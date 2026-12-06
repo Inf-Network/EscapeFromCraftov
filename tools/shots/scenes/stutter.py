@@ -77,20 +77,26 @@ def run(s):
     def still(t):
         time.sleep(t)
 
-    def sprint(t):
-        s.down('Control_L')
+    # Sprint by tapping W twice, not with left Ctrl: on macOS the vanilla client turns Ctrl + left
+    # click into a right click (MouseHandler's fake right mouse), so Ctrl-sprinting Mac players aim
+    # instead of firing.
+    def sprint_down():
         s.down('w')
+        time.sleep(0.06)
+        s.up('w')
+        time.sleep(0.06)
+        s.down('w')
+
+    def sprint(t):
+        sprint_down()
         time.sleep(t)
         s.up('w')
-        s.up('Control_L')
 
     def sprint_fire(t):
-        s.down('Control_L')
-        s.down('w')
+        sprint_down()
         with s.mouse(1):
             time.sleep(t)
         s.up('w')
-        s.up('Control_L')
 
     def ads_fire(t):
         with s.mouse(3):
@@ -99,13 +105,11 @@ def run(s):
                 time.sleep(t)
 
     def sprint_then_fire(t):
-        s.down('Control_L')
-        s.down('w')
+        sprint_down()
         time.sleep(0.5)
         with s.mouse(1):
             time.sleep(t)
         s.up('w')
-        s.up('Control_L')
 
     def walk_fire(t):
         s.down('w')

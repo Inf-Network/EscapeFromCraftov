@@ -1039,6 +1039,18 @@ class Session:
         keys = ('count', 'mean', 'p50', 'p95', 'p99', 'max', 'over33', 'over50')
         return {k: (int(x) if k in ('count', 'over33', 'over50') else float(x)) for k, x in zip(keys, v)}
 
+    def strip_start(self):
+        """Starts grabbing a grey band across the middle of every frame (macOS agent only)."""
+        if not MACOS:
+            raise Fail('frame strips need the macOS client agent')
+        self.link.call('strip start')
+
+    def strip_stop(self, path):
+        """Stops the strips and writes them to path (see tools/shots/agent/Agent.java); returns the count."""
+        if not MACOS:
+            raise Fail('frame strips need the macOS client agent')
+        return int(self.link.call(f'strip stop {path}') or 0)
+
     def mouse_to(self, x, y):
         """Moves the pointer to a screen pixel. Only while a menu is open: in game the pointer is
         captured and moving it turns the camera."""

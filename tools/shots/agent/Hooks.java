@@ -55,6 +55,60 @@ public final class Hooks {
     private static int resizes;
     /** Frames drawn so far (ping reports it, so a caller can tell the client's frame rate). */
     private static long frames;
+    /**
+     * Per-frame strips while {@link #stripping}: a band across the middle of the frame, scaled down by
+     * {@link #STRIP_SCALE} to grey levels, with its swap time. The agent's strip command writes them out
+     * for camera motion analysis (tools/shots/scenes/shake.py).
+     */
+    static final java.util.List<byte[]> STRIPS = new java.util.ArrayList<>();
+    static final java.util.List<Long> STRIP_TIMES = new java.util.ArrayList<>();
+    static volatile boolean stripping;
+    static int stripW;
+    static int stripH;
+    static final int STRIP_SCALE = 4;
+
+    private static void strip(long w) {
+        int[] fw = new int[1];
+        int[] fh = new int[1];
+        GLFW.glfwGetFramebufferSize(w, fw, fh);
+        int width = fw[0] / STRIP_SCALE * STRIP_SCALE;
+        int band = fh[0] / 3 / STRIP_SCALE * STRIP_SCALE;   // the middle third, the crosshair's row in it
+        int y0 = (fh[0] - band) / 2;
+        ByteBuffer px = ByteBuffer.allocateDirect(width * band * 4);
+        int readFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int packBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
+        int alignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+        int readBuffer = GL11.glGetInteger(GL11.GL_READ_BUFFER);
+        GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
+        GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+        GL11.glReadBuffer(GL11.GL_BACK);
+        GL11.glReadPixels(0, y0, width, band, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
+        GL11.glReadBuffer(readBuffer);
+        GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, alignment);
+        GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, packBuffer);
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFramebuffer);
+        int sw = width / STRIP_SCALE;
+        int sh = band / STRIP_SCALE;
+        byte[] out = new byte[sw * sh];
+        for (int y = 0; y < sh; y++) {
+            for (int x = 0; x < sw; x++) {
+                // One pixel per block (cheap enough to do every frame without costing frames).
+                int i = ((y * STRIP_SCALE) * width + x * STRIP_SCALE) * 4;
+                int sum = (px.get(i) & 0xFF) * 3 + (px.get(i + 1) & 0xFF) * 6 + (px.get(i + 2) & 0xFF);
+                out[(sh - 1 - y) * sw + x] = (byte) (sum / 10);
+            }
+        }
+        synchronized (STRIPS) {
+            if (STRIPS.size() < 2000) {
+                stripW = sw;
+                stripH = sh;
+                STRIPS.add(out);
+                STRIP_TIMES.add(System.nanoTime());
+            }
+        }
+    }
+
     /** Swap times (System.nanoTime) while {@link #recording}: the frame timer behind the agent's frames command. */
     static final java.util.List<Long> SWAPS = new java.util.ArrayList<>();
     static volatile boolean recording;
@@ -173,6 +227,9 @@ public final class Hooks {
                     SWAPS.add(now);
                 }
             }
+        }
+        if (stripping) {
+            strip(w);
         }
         if (Agent.SHOTS.isEmpty()) {
             return;

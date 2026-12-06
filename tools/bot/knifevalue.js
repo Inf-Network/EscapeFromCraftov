@@ -3,18 +3,18 @@
 //   1. lobby, carrying only a karambit (◈95,000): the main menu, the deploy screen and (when the
 //      server shows the boss-bar HUD) the lobby bar all say 战备值 0, and queueing for 机密 is
 //      refused with "战备值 ◈0 不足 机密 要求的 ◈60,000" (the bot is not in the queue afterwards);
-//   2. free kit: the carry limit (◈15,000) no longer stops a player with only a karambit, but the
-//      asset check still counts the knife: with the starting money the claim is refused on total
-//      assets, and the figure is over ◈200,000 only because of the karambit; with the money taken
-//      away the kit is handed out;
+//   2. free kit: neither the carry limit (◈15,000) nor the asset check (◈200,000) counts the
+//      karambit, which is the profile's and no item (#214): with ◈199,000 of other assets the kit is
+//      handed out to a player carrying it;
 //   3. a karambit and a gold bar (◈68,000) in a pack_1 (◈3,000; a valuable goes in a backpack only,
 //      #10): the deploy screen says 战备值 ◈71,000, 机密 lets the bot in, and dying there reports
 //      损失 -◈71,000 (the kept knife is not lost); the karambit is back in the melee slot in the lobby;
 //   4. extracting from a 常规 raid carrying only the karambit: 净收益 +0 (the knife counts at deploy
 //      and at extraction alike) and no flat extraction experience (经验 +0, rank.extract-xp needs
 //      gear value);
-//   5. a second karambit held on the cursor (copied there with /item) when the bot dies in a 常规
-//      raid goes into the body: 损失 -◈95,000, and the equipped karambit is still kept.
+//   5. a copy of the karambit put on the cursor (with /item) in a 常规 raid is taken away at once
+//      (knives are never items, #214), so dying there loses nothing, and the karambit on key 3 is
+//      still the player's.
 //
 //   node knifevalue.js     env: PORT=25565 RCON_PORT=25575 RCON_PASS=craftov-local
 //
@@ -202,19 +202,17 @@ async function scenario (bot) {
   check('and the bot is neither queued nor in a raid', !!notQueued && notQueued.includes('不在匹配队列中') && inLobby(bot),
     { said: notQueued, world: bot.worldName })
 
-  // 2. Free kit: the carry limit ignores the knife, the asset check counts it.
+  // 2. Free kit: the karambit counts towards neither the carry limit nor the total assets (#214).
   const assetsIn = said => money((said.match(/总资产[^◈]*(◈[\d,]+)/) || [])[1])
   let said = await claimFreeKit(bot)
-  check('free kit: refused on total assets, not on the carry limit (战备值 0)', said.includes('总资产'), said)
-  // Total assets to ◈250,000: over the ◈200,000 limit with the karambit, ◈155,000 without it.
-  const assets = assetsIn(said)
-  if (Number.isFinite(assets)) await rcon(`cv money ${name} ${250000 - assets}`)
-  said = await claimFreeKit(bot)
-  check('free kit: total assets count the carried karambit (refused at ◈250,000)',
-    said.includes('总资产') && assetsIn(said) === 250000, said)
-  await rcon(`cv money ${name} -${await balance(bot)}`)
-  const granted = await claimFreeKit(bot)
-  check('free kit: handed out once the money is gone (the karambit is no gear value)', granted.includes('已领取免费补给'), granted)
+  check('free kit: not refused on the carry limit (战备值 0)', !said.includes('战备值超过'), said)
+  if (said.includes('总资产')) {
+    // Assets to ◈199,000 without the karambit: under the ◈200,000 limit only if it counts nothing.
+    const assets = assetsIn(said)
+    if (Number.isFinite(assets)) await rcon(`cv money ${name} ${199000 - assets}`)
+    said = await claimFreeKit(bot)
+  }
+  check('free kit: handed out with ◈199,000 of other assets and a karambit (◈95,000) carried', said.includes('已领取免费补给'), said)
 
   // 3. A karambit and a gold bar, the bar in a pack_1 (valuables go in a backpack only, #10; cv give
   // puts the pack on): gear value 68,000 + 3,000, 机密 lets the bot in, the death loses the same.
@@ -246,18 +244,18 @@ async function scenario (bot) {
   if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
   await waitFor(() => inLobby(bot), 30000)
 
-  // 5. A second knife held on the cursor at death goes into the body and is lost; only the one in
-  //    the melee slot is kept. Normal play never puts a knife on the cursor, so /item copies the
-  //    equipped karambit there.
+  // 5. A copy of the knife on the cursor (/item; normal play cannot put one there) is taken away at
+  //    once, as any knife that is not the one on key 3: dying with it loses nothing.
   await carryOnly(bot, 'knife_karambit')
   if (!await deploy(bot, 'NORMAL')) throw new Error('the bot never reached the second 常规 raid')
   const copied = await rcon(`item replace entity ${name} player.cursor from entity ${name} hotbar.2`)
   log('cursor copy:', copied)
+  await sleep(500)
   from = bot.chatLog.length
   await rcon(`damage ${name} 1000 minecraft:generic`)
   const lost2 = await waitChat(bot, /损失|击败干员 \d+ · 击败敌兵/, 60000, from)
-  check('a karambit on the cursor at death is lost with the body: 损失 -◈95,000',
-    !!lost2 && lost2.includes('损失') && money(lost2) === 95000, lost2)
+  check('a copy of the karambit on the cursor is gone before the death: nothing lost',
+    !!lost2 && (!lost2.includes('损失') || money(lost2) === 0), lost2)
   if (!await waitFor(() => inLobby(bot), 60000)) throw new Error('the bot did not get back to the lobby')
   await waitFor(() => melee(bot) === 'knife_karambit', 5000)
   check('the karambit in the melee slot is still kept', melee(bot) === 'knife_karambit', melee(bot))

@@ -279,10 +279,8 @@ public final class TrainingService {
         if (rig != null) {
             player.getInventory().setItem(CarryService.LEGS, rig);
         }
-        ItemStack knife = plugin.items().create("knife_starter", 1);
-        if (knife != null) {
-            player.getInventory().setItem(CarryService.MELEE_SLOT, knife);
-        }
+        // The knife the player uses (KnifeService): theirs whatever kit the course hands out.
+        plugin.knives().fix(player);
         player.getInventory().setItem(CarryService.TERMINAL_SLOT, UiItems.raidTerminal());
         player.getInventory().setHeldItemSlot(0);
         plugin.carry().refreshLocks(player);

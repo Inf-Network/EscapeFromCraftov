@@ -151,7 +151,8 @@ public final class RangeService implements Listener {
         player.getInventory().clear();
         player.setItemOnCursor(null);
         player.getInventory().setItem(CarryService.TERMINAL_SLOT, exitItem());
-        player.getInventory().setItem(CarryService.MELEE_SLOT, plugin.items().create("knife_starter", 1));
+        // The knife the player uses: it is theirs, not a loaner, and never an item (#214).
+        plugin.knives().fix(player);
         wearLoanerGear(player);
         player.teleport(new Location(world, offset(plot) + 14.5, LobbyBuilder.Y + 1, -5.5, 180f, 0f));
         player.setGameMode(GameMode.ADVENTURE);

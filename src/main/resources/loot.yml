@@ -9,7 +9,7 @@
 # Revision of this file. The server copies it from the jar only when it is missing, so raise this
 # whenever a change must reach servers that already have the file (prices, weights, new items):
 # a server whose copy has a lower revision warns at start-up and on /cv reload.
-revision: 2
+revision: 3
 # Jackpot items: the top collectibles. The rarity rolls above never draw them; instead every
 # container that can hold a red item (soldier bodies and supply drops included) has this chance per
 # item of holding one more, shared like the rest of its contents. Players who go long without one
@@ -41,7 +41,8 @@ containers:
     items: [1, 3]
     hitbox-width: 1.2
     hitbox-height: 0.5
-    categories: { WEAPON: 60, AMMO: 30, THROWABLE: 10, ATTACHMENT: 12, MELEE: 5 }
+    # No MELEE since #214 (revision 3): knives are unlocked in the profile, never found.
+    categories: { WEAPON: 60, AMMO: 30, THROWABLE: 10, ATTACHMENT: 12 }
     rarity: { WHITE: 20, GREEN: 38, BLUE: 26, PURPLE: 12, GOLD: 3.5, RED: 0.5 }
   ammo_box:
     name: "弹药箱"

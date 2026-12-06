@@ -137,10 +137,9 @@ public final class TraderService {
     /**
      * Everything the player owns, at item value: money, stash, mailbox, insurance claims on their
      * way, what they carry, the secure container, their market listings and an escrowed escort
-     * reward. A carried knife counts here, unlike in gear value: one in the stash counts too, and
-     * moving it between the two must not change the answer. The escrow is read from the
-     * profile, where EscortService records it with the deduction: that also covers a contract lost
-     * in a crash whose reward has not been handed back yet.
+     * reward. Knives are the profile's and never items (#214), so they count for nothing here. The
+     * escrow is read from the profile, where EscortService records it with the deduction: that also
+     * covers a contract lost in a crash whose reward has not been handed back yet.
      */
     public long assets(Player player) {
         Profile profile = plugin.profiles().get(player);

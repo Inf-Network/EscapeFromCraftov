@@ -24,6 +24,9 @@ final class TraderMenu extends Menu {
 
     private final CraftovPlugin plugin;
     private TraderService.Tab tab = TraderService.Tab.WEAPON;
+    /** The knife whose unlock was clicked once and when that click runs out: a second one unlocks it. */
+    private String confirmKnife = "";
+    private long confirmUntil;
 
     TraderMenu(CraftovPlugin plugin, Player viewer) {
         super(viewer, 6, "trader", Text.mm("商人 · 军需处"));
@@ -63,6 +66,9 @@ final class TraderMenu extends Menu {
                     redraw();
                 });
             }
+            if (tab == TraderService.Tab.WEAPON) {
+                drawKnives(p, slot);
+            }
         }
         fillRow(5, UiItems.filler());
         int slot = 45;
@@ -71,6 +77,48 @@ final class TraderMenu extends Menu {
             tabButton(slot++, UiItems.button("craftov:ui/tab_" + t.name().toLowerCase(), (selected ? "<accent>▶ " : "<white>") + t.label,
                     List.of("<muted>块币 ◈" + Text.money(p.money), "<muted>潜行点击下方背包物品可直接出售")), e -> {
                 tab = t;
+                redraw();
+            });
+        }
+    }
+
+    /**
+     * Knives after the guns (#214): unlocked once and owned for good, never items, so there is
+     * nothing to carry home, sell or lose. The starter knife is everyone's and not listed.
+     */
+    private void drawKnives(Profile p, int first) {
+        int slot = first;
+        for (ItemDef def : plugin.knives().knives()) {
+            if (slot >= 45 || net.infnetwork.snowball.craftov.weapon.KnifeService.STARTER.equals(def.id())) {
+                continue;
+            }
+            boolean owned = plugin.knives().owns(p, def.id());
+            long price = plugin.knives().price(def);
+            ItemStack display = plugin.items().create(def, 1);
+            List<Component> lore = new ArrayList<>(display.getData(DataComponentTypes.LORE).lines());
+            lore.add(Component.empty());
+            lore.add(Text.mm("<muted>刀不是物品：解锁后永久拥有，记在档案里，不进仓库、不能出售"));
+            boolean confirming = def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil;
+            lore.add(Text.mm(owned ? "<ok>已解锁 <muted>· 在「外观」里或点快捷栏第 3 格换刀"
+                    : confirming ? "<accent>再点一次确认解锁 ◈" + Text.money(price) + " <muted>（不能退）"
+                    : "<ok>左键 解锁 <accent>◈" + Text.money(price) + " <muted>· 点两次确认"));
+            display.setData(DataComponentTypes.LORE, ItemLore.lore(lore));
+            button(slot++, display, e -> {
+                if (!owned && !(def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil)) {
+                    confirmKnife = def.id();
+                    confirmUntil = System.currentTimeMillis() + net.infnetwork.snowball.craftov.weapon.KnifeService.CONFIRM_MILLIS;
+                    Notify.info(viewer, "<accent>再点一次确认解锁 " + def.coloredName() + " <accent>◈" + Text.money(price)
+                            + " <muted>（5 秒内，解锁后不能退）");
+                    redraw();
+                    return;
+                }
+                confirmKnife = "";
+                String error = plugin.knives().unlock(viewer, def);
+                if (error != null) {
+                    Notify.error(viewer, error);
+                } else {
+                    Notify.ok(viewer, "已解锁 " + def.coloredName() + " <muted>-◈" + Text.money(price) + " · 在「外观」里换刀");
+                }
                 redraw();
             });
         }
@@ -169,7 +217,12 @@ final class TraderMenu extends Menu {
             Notify.error(viewer, "试验场物资不能出售");
             return;
         }
-        ItemRecord record = plugin.items().toRecord(event.getClickedInventory().getItem(event.getSlot()));
+        ItemStack clicked = event.getClickedInventory().getItem(event.getSlot());
+        if (plugin.carry().isMelee(clicked)) {
+            Notify.error(viewer, "刀不是物品，不能出售");
+            return;
+        }
+        ItemRecord record = plugin.items().toRecord(clicked);
         if (record == null) {
             return;
         }

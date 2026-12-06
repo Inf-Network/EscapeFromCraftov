@@ -61,6 +61,10 @@ final class DeployMenu extends Menu {
                 out.add(def);
             }
         }
+        // Maps open at every difficulty first (in registry order, by file name), the hard maps after
+        // them: 赤渊地热站 sorts before 锈港 by name, and a new player's first card, chosen by default,
+        // must not be the hardest map.
+        out.sort(java.util.Comparator.comparing(def -> !def.tiers().isEmpty()));
         return out;
     }
 

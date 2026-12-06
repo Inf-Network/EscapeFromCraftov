@@ -86,14 +86,16 @@ DEFAULT_SCENES = ['lobby', 'gun', 'inventory', 'deploy', 'raid']
 START_TIMEOUT = 240  # seconds for the test server to start and answer RCON
 
 # Client options forced on every launch. The first-run screens (accessibility onboarding,
-# multiplayer warning, tutorial toasts) would sit in front of the game, and a client that pauses on
-# lost focus would open the pause menu whenever the X focus wanders.
+# multiplayer warning, tutorial toasts) would sit in front of the game, a client that pauses on
+# lost focus would open the pause menu whenever the X focus wanders, and one left without a key
+# press for a minute (waiting in the raid queue) drops to 30 frames a second.
 OPTIONS = {
     'onboardAccessibility': 'false',
     'skipMultiplayerWarning': 'true',
     'joinedFirstServer': 'true',
     'tutorialStep': 'none',
     'pauseOnLostFocus': 'false',
+    'inactivityFpsLimit': '"minimized"',
     'realmsNotifications': 'false',
     'narrator': '0',
     'fullscreen': 'false',

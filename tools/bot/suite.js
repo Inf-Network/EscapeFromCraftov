@@ -122,6 +122,7 @@ const SCRIPTS = [
   ...['end', 'stop', 'offline', 'two'].map(v => ({ name: 'itemloss:insure-' + v, file: 'itemloss.js', args: ['insure', v] })),
   { name: 'knifevalue' },
   { name: 'launch', minutes: 40 },
+  { name: 'lobby' },
   { name: 'loopholes', minutes: 40 },
   { name: 'luck', minutes: 90 },
   { name: 'mail' },

@@ -423,7 +423,8 @@ public final class MapRegistry {
                 y.getBoolean("test", id.equals(ProvingGroundGenerator.ID)),
                 // Maps saved before drafts existed were all live.
                 y.getBoolean("enabled", true),
-                tiers(y.getStringList("tiers")));
+                tiers(y.getStringList("tiers")),
+                y.getInt("ai-gear", 0));
     }
 
     /** Tier ids as config.yml spells them (upper case), each once, blanks left out. */
@@ -503,6 +504,9 @@ public final class MapRegistry {
         y.set("enabled", def.enabled());
         if (!def.tiers().isEmpty()) {
             y.set("tiers", def.tiers());
+        }
+        if (def.aiGear() > 0) {
+            y.set("ai-gear", def.aiGear());
         }
         y.set("camera", def.camera().write());
         Map<String, Object> bounds = new LinkedHashMap<>();

@@ -18,6 +18,8 @@ final class MapDraft {
     boolean test;
     /** The difficulties the map is played at (tier ids); empty for every one. */
     List<String> tiers = List.of();
+    /** Added to the difficulty's soldier gear on this map. */
+    int aiGear;
     Pos camera;
     double minX = Double.NaN, minZ = Double.NaN, maxX = Double.NaN, maxZ = Double.NaN;
     final List<MapDef.SpawnDef> spawns = new ArrayList<>();
@@ -38,6 +40,7 @@ final class MapDraft {
         d.time = def.timeOfDay();
         d.test = def.test();
         d.tiers = def.tiers();
+        d.aiGear = def.aiGear();
         d.camera = def.camera();
         if (def.minX() > -9000) {
             d.minX = def.minX();
@@ -90,6 +93,6 @@ final class MapDraft {
         Pos cam = camera != null ? camera : new Pos((x0 + x1) / 2, 120, (z0 + z1) / 2, 0);
         return new MapDef(id, name, description, template, raidMinutes * 60, cam, List.copyOf(spawns), List.copyOf(extracts),
                 List.copyOf(containers), List.copyOf(ai), List.copyOf(bosses), List.copyOf(doors), List.copyOf(switches),
-                x0, z0, x1, z1, time, test, false, tiers);
+                x0, z0, x1, z1, time, test, false, tiers, aiGear);
     }
 }

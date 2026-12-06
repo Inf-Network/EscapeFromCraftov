@@ -12,6 +12,9 @@ import java.util.List;
  * @param tiers   the difficulties (config.yml tier ids) the map is played at, in the order given;
  *                empty for every one. A hard map keeps its easiest tier out of the deploy screen
  *                and the queue
+ * @param aiGear  added to the difficulty's soldier gear (config.yml ai-gear: guns, armour and
+ *                ammunition, at most 3) on this map, so a hard map's soldiers carry what a harder
+ *                difficulty would give them
  */
 public record MapDef(
         String id,
@@ -31,19 +34,21 @@ public record MapDef(
         String timeOfDay,
         boolean test,
         boolean enabled,
-        List<String> tiers
+        List<String> tiers,
+        int aiGear
 ) {
     public MapDef {
         tiers = List.copyOf(tiers);
+        aiGear = Math.max(0, aiGear);
     }
 
-    /** A map open at every difficulty (most maps). */
+    /** A map open at every difficulty, its soldiers geared as the difficulty says (most maps). */
     public MapDef(String id, String name, String description, String template, int raidSeconds, Pos camera,
                   List<SpawnDef> spawns, List<ExtractDef> extracts, List<ContainerDef> containers, List<AiDef> ai,
                   List<BossDef> bosses, List<DoorDef> doors, List<SwitchDef> switches, double minX, double minZ,
                   double maxX, double maxZ, String timeOfDay, boolean test, boolean enabled) {
         this(id, name, description, template, raidSeconds, camera, spawns, extracts, containers, ai, bosses, doors, switches,
-                minX, minZ, maxX, maxZ, timeOfDay, test, enabled, List.of());
+                minX, minZ, maxX, maxZ, timeOfDay, test, enabled, List.of(), 0);
     }
 
     /** Whether the map is played at this difficulty (tier id): it lists it, or lists none. */
@@ -93,6 +98,6 @@ public record MapDef(
 
     public MapDef withEnabled(boolean enabled) {
         return new MapDef(id, name, description, template, raidSeconds, camera, spawns, extracts, containers, ai, bosses,
-                doors, switches, minX, minZ, maxX, maxZ, timeOfDay, test, enabled, tiers);
+                doors, switches, minX, minZ, maxX, maxZ, timeOfDay, test, enabled, tiers, aiGear);
     }
 }

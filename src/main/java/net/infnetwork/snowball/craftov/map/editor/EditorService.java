@@ -676,10 +676,20 @@ public final class EditorService implements Listener {
                 Text.send(player, "<ok>已设置开放难度：" + (tiers.isEmpty() ? "全部" : tierNames(tiers)));
                 return;
             }
+            case "aigear" -> {
+                int gear;
+                try {
+                    gear = Integer.parseInt(value.trim());
+                } catch (IllegalArgumentException ex) {
+                    Text.send(player, "<muted>用法：/cv editor set aigear <0-3>（在难度的敌兵装备等级上再加几级）");
+                    return;
+                }
+                session.draft.aiGear = Math.max(0, Math.min(3, gear));
+            }
             case "camera" -> session.draft.camera = Pos.of(player.getEyeLocation());
             default -> {
                 Text.send(player, "<danger>可设置：name / description / minutes / time(day|dusk|night|dawn) / test(true|false)"
-                        + " / tiers(难度 ID，逗号隔开，all 为全部) / camera");
+                        + " / tiers(难度 ID，逗号隔开，all 为全部) / aigear(0-3) / camera");
                 return;
             }
         }
@@ -694,7 +704,8 @@ public final class EditorService implements Listener {
         }
         MapDraft d = session.draft;
         Text.send(player, "<white>" + Text.escape(d.name) + " <muted>(" + d.id + ") 世界 " + d.template + " · " + d.raidMinutes + " 分钟 · " + d.time
-                + (d.test ? " · <accent>测试图" : "") + (d.tiers.isEmpty() ? "" : " <muted>· 只开放 " + tierNames(d.tiers)));
+                + (d.test ? " · <accent>测试图" : "") + (d.tiers.isEmpty() ? "" : " <muted>· 只开放 " + tierNames(d.tiers))
+                + (d.aiGear > 0 ? " <muted>· 敌兵装备 +" + d.aiGear : ""));
         Text.send(player, "<muted>出生点 " + d.spawns.size() + " · 撤离点 " + d.extracts.size() + " · 物资箱 " + d.containers.size()
                 + " · 敌兵 " + d.ai.size() + " · 首领 " + d.bosses.size() + " · 门禁 " + d.doors.size() + " · 电闸 " + d.switches.size());
         Text.send(player, session.copy

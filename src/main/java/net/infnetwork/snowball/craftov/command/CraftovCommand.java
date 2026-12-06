@@ -493,7 +493,7 @@ public final class CraftovCommand implements TabExecutor {
                         Text.send(p, "<text>地图编辑器");
                         p.sendMessage(Text.mm("<muted>/cv editor world <世界名> <muted>创建/前往一个空的建图世界"));
                         p.sendMessage(Text.mm("<muted>/cv editor start <地图ID> <muted>新地图在当前世界开始标点；已发布的地图在编辑副本里改"));
-                        p.sendMessage(Text.mm("<muted>/cv editor set name|description|minutes|time|test|tiers|camera <值>"));
+                        p.sendMessage(Text.mm("<muted>/cv editor set name|description|minutes|time|test|tiers|aigear|camera <值>"));
                         p.sendMessage(Text.mm("<muted>/cv editor info · save · exit · discard <muted>保存只写草稿"));
                         p.sendMessage(Text.mm("<muted>/cv editor publish [地图ID] <muted>发布草稿，之后才会出现在「开始行动」里"));
                     }
@@ -786,7 +786,7 @@ public final class CraftovCommand implements TabExecutor {
         } else if (args.length == 3 && args[0].equalsIgnoreCase("editor") && args[1].equalsIgnoreCase("discard")) {
             out.add("confirm");
         } else if (args.length == 3 && args[0].equalsIgnoreCase("editor") && args[1].equalsIgnoreCase("set")) {
-            out.addAll(List.of("name", "description", "minutes", "time", "test", "tiers", "camera"));
+            out.addAll(List.of("name", "description", "minutes", "time", "test", "tiers", "aigear", "camera"));
         } else if (args.length == 4 && args[0].equalsIgnoreCase("editor") && args[1].equalsIgnoreCase("set")
                 && args[2].equalsIgnoreCase("tiers")) {
             out.add("all");

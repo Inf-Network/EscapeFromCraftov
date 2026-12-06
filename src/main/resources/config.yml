@@ -3,7 +3,7 @@
 # Goes up with every plugin update that changes a default. On start-up a server copy with a lower
 # number gets each such key moved to the new default if it still holds an old one; a value someone
 # changed stays, and so do the comments. The log lists what changed. Leave it to the plugin.
-config-revision: 6
+config-revision: 7
 
 # New players receive this once. Loadout keys are inventory slots:
 # 0-7 hotbar, 9-17 chest rig cells, 18-35 backpack cells, 36 backpack, 37 rig, 38 body armor, 39 helmet.
@@ -157,15 +157,17 @@ medical:
 stamina:
   # Stamina runs from 0 to 100. Sprinting drains sprint-drain a tick and a jump costs jump-cost,
   # both times the load factor below (a slide drains its own, see slide.stamina-multiplier); after
-  # regen-delay-ticks (0.75 s) without either it comes back at regen a tick (regen-sneaking while
+  # regen-delay-ticks (0.5 s) without either it comes back at regen a tick (regen-sneaking while
   # sneaking). At 0 sprinting stops until it is back at recover-at. With these numbers a full bar
-  # lasts about 17 s of sprinting and takes about 13 s to refill.
-  sprint-drain: 0.3
-  jump-cost: 5
-  regen: 0.4
-  regen-sneaking: 0.5
-  regen-delay-ticks: 15
-  recover-at: 30
+  # lasts 25 s of sprinting, takes under 9 s to refill and, run down, lets the player sprint again
+  # after under 3 s (#220; it was 17 s, 13 s and 4.5 s: sprint-drain 0.3, jump-cost 5, regen 0.4,
+  # regen-sneaking 0.5, regen-delay-ticks 15, recover-at 30).
+  sprint-drain: 0.2
+  jump-cost: 3.5
+  regen: 0.6
+  regen-sneaking: 0.75
+  regen-delay-ticks: 10
+  recover-at: 25
   # Load (kg, items.yml weight). Above comfort-kg every kilogram slows by penalty-per-kg and drains
   # stamina 1/30 faster. Above overload-kg sprinting is impossible and every further kilogram slows
   # by overload-penalty-per-kg. The slowdown never goes past max-penalty. A class 6 helmet and vest
@@ -193,7 +195,7 @@ slide:
   # Blocks a tick the player must have been moving at lately (walking is 0.216, sprinting 0.28).
   min-speed: 0.2
   # Stamina needed to start, and spent on starting; while sliding it drains stamina-multiplier
-  # times stamina.sprint-drain a tick (times the load factor), about 10 for a slide under 32 kg.
+  # times stamina.sprint-drain a tick (times the load factor), about 7 for a slide under 32 kg.
   min-stamina: 15
   start-cost: 0
   stamina-multiplier: 2.0

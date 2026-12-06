@@ -91,7 +91,14 @@ final class ConfigMigration {
             new Change(6, "ai.burst.pause-max-ticks", List.of(40), 50),
             new Change(6, "ai.close-in-speed", List.of(0.8), 0.7),
             new Change(6, "ai.chase-leash", List.of(4), 3),
-            new Change(6, "ai.threat.seconds", List.of(8), 6));
+            new Change(6, "ai.threat.seconds", List.of(8), 6),
+            // Revision 7 (#220): a full bar sprints 25 s instead of 17 and refills in under 9 s.
+            new Change(7, "stamina.sprint-drain", List.of(0.3), 0.2),
+            new Change(7, "stamina.jump-cost", List.of(5), 3.5),
+            new Change(7, "stamina.regen", List.of(0.4), 0.6),
+            new Change(7, "stamina.regen-sneaking", List.of(0.5), 0.75),
+            new Change(7, "stamina.regen-delay-ticks", List.of(15), 10),
+            new Change(7, "stamina.recover-at", List.of(30), 25));
 
     private static final String REVISION_KEY = "config-revision";
     private static final Pattern REVISION = Pattern.compile("(?m)^" + REVISION_KEY + ":[ \\t]*(\\d+)");

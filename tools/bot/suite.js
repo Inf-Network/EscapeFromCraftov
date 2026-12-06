@@ -138,6 +138,7 @@ const SCRIPTS = [
   { name: 'reload' },
   { name: 'reload:arrive', file: 'reload.js', args: ['arrive'] },
   { name: 'replayhit', config: { ...QUIET, 'match.wait-seconds': 6 } },
+  { name: 'replaydowned', config: { ...QUIET, 'match.wait-seconds': 6 } },
   { name: 'revive', config: { debug: true }, minutes: 40 },
   { name: 'security' },
   { name: 'shutdown', args: ['--crash'], minutes: 40 },

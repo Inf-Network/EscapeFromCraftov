@@ -123,6 +123,11 @@ public final class RaidManager implements Listener {
         return spectators.containsKey(player.getUniqueId());
     }
 
+    /** The raid a dead player is watching a squadmate in, with their own record of it, or null. */
+    public Map.@Nullable Entry<Raid, RaidPlayer> watching(Player player) {
+        return spectators.get(player.getUniqueId());
+    }
+
     public @Nullable RaidPlayer session(Player player) {
         Raid raid = raidOf(player);
         return raid == null ? null : raid.player(player.getUniqueId());

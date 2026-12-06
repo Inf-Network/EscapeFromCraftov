@@ -42,10 +42,10 @@ import java.util.UUID;
 
 /**
  * Private shooting ranges, the one place outside a raid to shoot. Entering saves the player's lobby
- * inventory and moves them to a firing line built on a copy of the hangar's north-east corner in a
- * separate world, one plot per player, far from all others and with other players hidden, wearing a
- * loaner rig and backpack. The corner's lane has steel silhouettes; two lanes built beside it
- * ({@link RangeBuilder}) have bullseyes and silhouettes moving on rails ({@link RangeTargets}).
+ * inventory and moves them to the firing gallery of a range built for the session in a separate world
+ * ({@link RangeBuilder}), one plot per player, far from all others and with other players hidden,
+ * wearing a loaner rig and backpack. Three lanes run from it: steel silhouettes, bullseyes and
+ * silhouettes moving on rails ({@link RangeTargets}), with a calibration target at 50 m.
  * Leaving wipes everything they hold and restores the saved inventory, so
  * nothing handed out on the range can ever reach the lobby, the stash or a raid. The saved
  * inventory is kept here as well as in the profile and written back on leaving, so nothing that
@@ -56,13 +56,8 @@ public final class RangeService implements Listener {
     public static final String WORLD = "craftov_range";
     public static final String EXIT = "range_exit";
     private static final int SPACING = 256;
-    // The hangar's north-east corner, copied block for block into every plot under its firing lane.
-    private static final int X0 = 6;
-    private static final int X1 = LobbyBuilder.R + 1;
-    private static final int Z0 = -LobbyBuilder.R - 1;
-    private static final int Z1 = -2;
+    /** The plot's floor, for the fell-off-the-world check. */
     private static final int Y0 = LobbyBuilder.Y - 1;
-    private static final int Y1 = LobbyBuilder.Y + 8;
 
     private final CraftovPlugin plugin;
     private @Nullable World world;
@@ -146,7 +141,7 @@ public final class RangeService implements Listener {
         int plot = used.nextClearBit(0);
         used.set(plot);
         plots.put(player.getUniqueId(), plot);
-        build(lobby, plot);
+        build(plot);
         player.closeInventory();
         player.getInventory().clear();
         player.setItemOnCursor(null);
@@ -250,21 +245,13 @@ public final class RangeService implements Listener {
 
     // ------------------------------------------------------------------ plots
 
-    private void build(World lobby, int plot) {
+    private void build(int plot) {
         if (world == null) {
             return;
         }
         int dx = offset(plot);
         hold(plot, true);
-        for (int x = X0; x <= X1; x++) {
-            for (int z = Z0; z <= Z1; z++) {
-                for (int y = Y0; y <= Y1; y++) {
-                    world.getBlockAt(x + dx, y, z).setBlockData(lobby.getBlockAt(x, y, z).getBlockData(), false);
-                }
-            }
-        }
-        // The lobby itself has no lane any more (#164): the range is where shooting is done.
-        LobbyBuilder.lane(world, dx);
+        // The whole plot is built for each session, so every session has the current design.
         RangeBuilder.build(world, dx);
         List<Entity> spawned = new ArrayList<>();
         Location rack = new Location(world, dx + LobbyService.RACK_X, LobbyBuilder.Y + 1, LobbyService.RACK_Z);
@@ -287,7 +274,7 @@ public final class RangeService implements Listener {
             it.getPersistentDataContainer().set(Keys.key("station"), PersistentDataType.STRING, "range_rack");
         }));
         targets.spawn(world, plot, dx, spawned);
-        calibration(lobby, plot, dx, spawned);
+        calibration(dx, spawned);
         plotEntities.put(plot, spawned);
     }
 
@@ -296,20 +283,13 @@ public final class RangeService implements Listener {
     private static final float CALIBRATION_SIZE = 5f;
 
     /**
-     * A 50 m calibration target straight down the lane from where the range puts the player, seen
-     * through a window cut in the back walls: a ring 40 mil across the radius, where the 4x reticle's
-     * thin centre ends (its posts just touch the ring when the zoom is right), ticks every 5 mil for
-     * the 3x hash marks and the 8x mil-dots.
+     * A 50 m calibration target straight down the silhouette lane from where the range puts the
+     * player, in its frame at the end of the long lanes (RangeBuilder): a ring 40 mil across the
+     * radius, where the 4x reticle's thin centre ends (its posts just touch the ring when the zoom is
+     * right), ticks every 5 mil for the 3x hash marks and the 8x mil-dots.
      */
-    private void calibration(World lobby, int plot, int dx, List<Entity> spawned) {
+    private void calibration(int dx, List<Entity> spawned) {
         double eye = LobbyBuilder.Y + 1 + 1.62;
-        for (int x = 11; x <= 18; x++) {
-            for (int y = LobbyBuilder.Y + 1; y <= LobbyBuilder.Y + 3; y++) {
-                for (int z = -LobbyBuilder.R - 1; z <= -LobbyBuilder.R + 1; z++) {
-                    world.getBlockAt(x + dx, y, z).setType(org.bukkit.Material.AIR, false);
-                }
-            }
-        }
         Location at = new Location(world, dx + 14.5, eye, -5.5 - CALIBRATION_DISTANCE, 0f, 0f);
         org.bukkit.inventory.ItemStack target = org.bukkit.inventory.ItemStack.of(org.bukkit.Material.PAPER);
         target.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, net.kyori.adventure.key.Key.key("craftov", "fx/calibration"));
@@ -323,10 +303,10 @@ public final class RangeService implements Listener {
             d.setViewRange(2f);
             d.setPersistent(false);
         }));
-        // Under the target (a text display grows upwards from where it stands) and a little to the left:
-        // above it, the label hung at the height of the 7 m dummy's name tag, which is wide that close
-        // and covered it, and the top of the window cut its title; centred, the dummy's body hid its end.
-        spawned.add(world.spawn(at.clone().add(-2.0, -CALIBRATION_SIZE / 2 - 1.6, 0), TextDisplay.class, d -> {
+        // Left of the target, a little under its middle (a text display grows upwards from where it
+        // stands): above it, the label hung at the height of the 7 m dummy's name tag, which is wide that
+        // close and covered it; under it the lane's floor hides it now that the lanes run all the way.
+        spawned.add(world.spawn(at.clone().add(-10.5, -1.0, 0), TextDisplay.class, d -> {
             d.text(Text.mm("<heavy><text>50 m 校准靶</heavy>\n<muted>4 倍镜粗线碰到外圈 · 刻度 5 mil"));
             d.setBillboard(Display.Billboard.CENTER);
             d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.Quaternionf(),
@@ -349,8 +329,8 @@ public final class RangeService implements Listener {
             return;
         }
         int dx = offset(plot);
-        int z0 = Math.min(RangeBuilder.FAR, (int) Math.floor(-5.5 - CALIBRATION_DISTANCE)) - 1;
-        for (int cx = Math.floorDiv(dx + RangeBuilder.WEST - 1, 16); cx <= Math.floorDiv(dx + X1 + 1, 16); cx++) {
+        int z0 = Math.min(RangeBuilder.LONG_FAR, (int) Math.floor(-5.5 - CALIBRATION_DISTANCE)) - 1;
+        for (int cx = Math.floorDiv(dx + RangeBuilder.WEST - 1, 16); cx <= Math.floorDiv(dx + RangeBuilder.EAST + 1, 16); cx++) {
             for (int cz = Math.floorDiv(z0, 16); cz <= Math.floorDiv(RangeBuilder.BACK + 1, 16); cz++) {
                 if (held) {
                     world.addPluginChunkTicket(cx, cz, plugin);
@@ -398,7 +378,8 @@ public final class RangeService implements Listener {
             }
             Location l = player.getLocation();
             int dx = offset(plot);
-            if (l.getX() < dx + RangeBuilder.WEST - 1 || l.getX() > dx + X1 + 1 || l.getZ() < RangeBuilder.FAR - 1
+            // Off the plot: past its walls, down the long lanes past the calibration target, or fallen.
+            if (l.getX() < dx + RangeBuilder.WEST - 1 || l.getX() > dx + RangeBuilder.EAST + 1 || l.getZ() < RangeBuilder.LONG_FAR - 1
                     || l.getZ() > RangeBuilder.BACK + 1 || l.getY() < Y0 - 4) {
                 player.teleport(new Location(world, dx + 14.5, LobbyBuilder.Y + 1, -5.5, 180f, 0f));
             }

@@ -26,8 +26,9 @@
 //   open     with a gun out, right-clicking the range's weapon rack 2.5 blocks away opens it although
 //            the crosshair lands on a capture block, and does not aim the gun as well. With a range target moved
 //            in front of the rack, the same right-click aims at the target and leaves the rack shut.
-//   fall     a 12-block fall looking straight down with a gun out is a free fall (18 ticks; the cobweb
-//            used before held it up), and no capture block is by the feet where it lands.
+//   fall     a 12-block fall looking straight down with a gun out (onto the lane in front of the
+//            roofed firing gallery) is a free fall (18 ticks; the cobweb used before held it up), and
+//            no capture block is by the feet where it lands.
 //   stray    looking at the floor with a K47 on full auto, Q on a full magazine followed by the arm
 //            swing a vanilla client sends after it, and then a swing alone (as after opening a door or
 //            pulling a lever): neither fires, although in adventure mode the server turns each swing
@@ -569,12 +570,14 @@ async function stray (spot) {
 }
 
 // ---------------------------------------------------------------- fall
-async function fall (spot) {
+async function fall (firing) {
   await arm('k47')
+  // On the lane seven blocks out: the firing gallery is roofed over the firing point (#223).
+  const spot = firing.offset(0, 0, -7)
   const height = 12
   for (let dy = 1; dy <= height + 2; dy++) {
     const b = bot.blockAt(spot.offset(0, dy, 0))
-    if (b && b.name !== 'air') throw new Error('no room to fall from above the firing point: ' + b.name + ' at +' + dy)
+    if (b && b.name !== 'air') throw new Error('no room to fall from above the lane: ' + b.name + ' at +' + dy)
   }
   await home(spot)
   await rcon(`execute as ${name} at @s run tp @s ${spot.x.toFixed(3)} ${spot.y + height} ${spot.z.toFixed(3)} 180 90`)

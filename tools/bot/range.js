@@ -12,8 +12,8 @@
 // lobby inventory slot for slot, with nothing taken on the range, and so must being teleported off
 // the range by an admin, at once, so that a rifle stashed straight after /cv lobby is not handed
 // back a moment later.
-// Then the range's targets (#165), on a second visit: the plot has its three lanes (silhouettes in
-// the corner's, bullseyes and moving targets on rails built beside it); rounds at a bullseye are
+// Then the range's targets (#165), on a second visit: the plot has its three lanes (silhouettes,
+// bullseyes and moving targets on rails, out from the firing gallery, #223); rounds at a bullseye are
 // counted, a hit leaves a hole and scores the ring under it, a miss beside the board counts against
 // the hit rate and the rack's reset clears it all; a silhouette shot down falls through interpolated
 // keyframes (not at once), lets rounds pass while down and stands up again with its health back
@@ -205,10 +205,10 @@ async function rangePhase () {
 
   await enterRange()
   check('the lobby rack enters the private range', (await dimension()).includes('craftov_range'), await dimension())
-  const laneHay = await rcon(`execute as ${name} at @s positioned ~-4 65 -21 if block ~ ~ ~ minecraft:hay_block`)
-  // Three silhouettes in the corner's lane and three on the rails beside it, each an invisible zombie.
+  const rail = await rcon(`execute as ${name} at @s positioned ~-4 65 -9 if block ~ ~ ~ minecraft:polished_blackstone_slab`)
+  // Three standing silhouettes and three on the rails, each an invisible zombie.
   const dummies = Object.values(bot.entities).filter(e => e.name === 'zombie').length
-  check('the range plot has its firing lane and six silhouettes', /passed/.test(laneHay) && dummies === 6, `hay: ${laneHay} | ${dummies} silhouettes`)
+  check('the range plot has its firing rail and six silhouettes', /passed/.test(rail) && dummies === 6, `rail: ${rail} | ${dummies} silhouettes`)
   const inside = layout()
   const rig = bot.inventory.slots[7]
   const pack = bot.inventory.slots[8]
@@ -432,11 +432,13 @@ async function targetsPhase () {
   DX = Math.round(bot.entity.position.x - 14.5)
   log('plot offset', DX)
 
-  // Layout: the corner's lane and the two lanes built west of it, walled, with their stands and rails.
-  const blocks = [['hay at the corner lane\'s end', DX + 10, 65, -21, 'hay_block'], ['hay at the new lanes\' end', DX - 20, 65, -42, 'hay_block'],
+  // Layout (#223): the three lanes out from the gallery, walled, with their stands, rails and baffles,
+  // and the calibration target's backboard at the end of the long lanes.
+  const blocks = [['the calibration target\'s backboard', DX + 14, 65, -57, 'black_concrete'], ['the moving lane\'s far wall', DX - 20, 67, -46, 'gray_concrete'],
+    ['a baffle over the lanes', DX, 71, -15, 'polished_deepslate_stairs'],
     ['the 10 m rail', DX - 22, 65, -19, 'rail'], ['the 20 m rail', DX - 22, 65, -29, 'rail'], ['the 30 m rail', DX - 22, 65, -39, 'rail'],
     ['the 10 m bullseye stand', DX - 5, 65, -19, 'dark_oak_fence'], ['the 25 m bullseye stand', DX + 1, 65, -34, 'dark_oak_fence'],
-    ['the back wall', DX - 10, 66, -1, 'deepslate_tiles'], ['the west wall', DX - 34, 66, -20, 'deepslate_tiles'],
+    ['the back wall', DX - 10, 66, 0, 'polished_blackstone_bricks'], ['the west wall', DX - 36, 66, -20, 'polished_blackstone_bricks'],
     ['the firing rail', DX - 20, 65, -9, 'polished_blackstone_slab']]
   const missing = []
   for (const [what, x, y, z, block] of blocks) {

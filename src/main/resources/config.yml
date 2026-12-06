@@ -99,7 +99,7 @@ match:
   # or once the longest-waiting player has waited wait-seconds, with everyone queued by then. Extra squads
   # launch the next raid. Nobody joins a raid after it starts.
   wait-seconds: 30
-  # Squads per raid; never more than the map has spawn groups (试验场 4, 锈港 6).
+  # Squads per raid; never more than the map has spawn groups (试验场 4, 锈港 6, 赤渊地热站 6).
   max-squads: 4
 
 raid:

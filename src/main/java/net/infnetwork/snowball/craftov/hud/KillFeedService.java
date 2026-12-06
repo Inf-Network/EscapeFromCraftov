@@ -111,6 +111,22 @@ public final class KillFeedService implements Listener {
         add(viewer, new Entry(now(), null, "", -1, "", false, null, "", -1, false, miniMessage), plugin.raids().raidOf(viewer));
     }
 
+    /**
+     * Sample lines for a screenshot of the feed (/cv feed <player> sample): the player's own kill with a
+     * long enemy name and a headshot, an enemy's kill of a squadmate with two long names, a soldier and a
+     * note. They count toward no streak.
+     */
+    public void sample(Player viewer) {
+        Raid raid = plugin.raids().raidOf(viewer);
+        add(viewer, new Entry(now(), viewer.getUniqueId(), viewer.getName(), -1, "SV9 冲锋枪", true,
+                null, "Xx_LongEnemyName_xX", 99, false, null), raid);
+        add(viewer, new Entry(now(), null, "Another_Long_Name", 98, "K47 突击步枪", false,
+                null, "Squadmate_Name_16", -2, false, null), raid);
+        add(viewer, new Entry(now(), viewer.getUniqueId(), viewer.getName(), -1, "AWR 栓动狙击步枪", true,
+                null, "巡逻兵", -1, true, null), raid);
+        note(viewer, "<ok>队友 <text>Squadmate_Name_16 <muted>拿到了 <danger>机密主控芯片");
+    }
+
     private void add(Player viewer, Entry entry, @Nullable Raid raid) {
         Deque<Entry> feed = feeds.computeIfAbsent(viewer.getUniqueId(), k -> new ArrayDeque<>());
         feed.addLast(entry);
@@ -208,13 +224,37 @@ public final class KillFeedService implements Listener {
         if (entry.note() != null) {
             return entry.note();
         }
-        String victim = name(entry.victim(), entry.victimName(), entry.victimSquad(), viewer, raid, entry.soldier());
+        // The row has room for HudFont.budget px and used to be cut at its end, which took the victim's
+        // name, the part that matters, whenever the killer's name was long (#217). The weapon is its
+        // code alone (SV9, not "SV9 冲锋枪"), and long names are shortened before anything is cut,
+        // the killer's first.
+        int room = HudFont.budget("craftov_feed_1", 170);
+        String victimName = entry.victimName();
         if (entry.killer() == null) {
-            return "<muted>☠ " + victim;
+            victimName = HudFont.fit(victimName, room - HudFont.width("☠ "));
+            return "<muted>☠ " + name(entry.victim(), victimName, entry.victimSquad(), viewer, raid, entry.soldier());
         }
-        return name(entry.killer(), entry.killerName(), entry.killerSquad(), viewer, raid, false)
-                + " <muted>[" + Text.escape(entry.weapon()) + "]" + (entry.headshot() ? " <danger>◎" : "")
-                + " <muted>→ " + victim;
+        String middle = " <muted>" + Text.escape(shortWeapon(entry.weapon())) + (entry.headshot() ? " <danger>◎" : "") + " <muted>→ ";
+        String killerName = entry.killerName();
+        int over = HudFont.width(killerName) + HudFont.width(middle) + HudFont.width(victimName) - room;
+        if (over > 0) {
+            int least = HudFont.width("MMMMM…");
+            int cut = Math.min(over, Math.max(0, HudFont.width(killerName) - least));
+            killerName = HudFont.fit(killerName, HudFont.width(killerName) - cut);
+            over -= cut;
+            if (over > 0) {
+                victimName = HudFont.fit(victimName, Math.max(least, HudFont.width(victimName) - over));
+            }
+        }
+        return name(entry.killer(), killerName, entry.killerSquad(), viewer, raid, false) + middle
+                + name(entry.victim(), victimName, entry.victimSquad(), viewer, raid, entry.soldier());
+    }
+
+    /** A gun's code for the feed ("SV9 冲锋枪" -> "SV9"); a name without a code as it is. */
+    static String shortWeapon(String weapon) {
+        int space = weapon.indexOf(' ');
+        String head = space > 0 ? weapon.substring(0, space) : weapon;
+        return head.chars().anyMatch(c -> c < 128 && Character.isLetterOrDigit(c)) ? head : weapon;
     }
 
     /** A name in the viewer's colours: amber for themselves, green for their squad, red for enemies, white for soldiers. */

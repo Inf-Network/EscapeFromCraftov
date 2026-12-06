@@ -311,6 +311,10 @@ public final class CraftovCommand implements TabExecutor {
                     Text.send(sender, "/cv feed <玩家>");
                     return;
                 }
+                if (args.length > 2 && args[2].equalsIgnoreCase("sample")) {
+                    // /cv feed <player> sample: sample lines for a screenshot of the feed.
+                    plugin.killFeed().sample(target);
+                }
                 java.util.List<String> lines = plugin.killFeed().allLines(target);
                 if (lines.isEmpty()) {
                     sender.sendMessage(Text.mm("<muted>（击杀栏是空的）"));

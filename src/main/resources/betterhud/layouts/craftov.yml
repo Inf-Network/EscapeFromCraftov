@@ -730,6 +730,11 @@ craftov_mate_2:
       operation: ==
   offset: left
 craftov_feed_1:
+  images:
+    '1':
+      name: craftov_feed_band
+      x: -174
+      y: -1
   texts:
     '1':
       name: craftov_text
@@ -746,6 +751,11 @@ craftov_feed_1:
       operation: ==
   offset: left
 craftov_feed_2:
+  images:
+    '1':
+      name: craftov_feed_band
+      x: -174
+      y: -1
   texts:
     '1':
       name: craftov_text
@@ -762,6 +772,11 @@ craftov_feed_2:
       operation: ==
   offset: left
 craftov_feed_3:
+  images:
+    '1':
+      name: craftov_feed_band
+      x: -174
+      y: -1
   texts:
     '1':
       name: craftov_text
@@ -778,6 +793,11 @@ craftov_feed_3:
       operation: ==
   offset: left
 craftov_feed_4:
+  images:
+    '1':
+      name: craftov_feed_band
+      x: -174
+      y: -1
   texts:
     '1':
       name: craftov_text
@@ -794,6 +814,11 @@ craftov_feed_4:
       operation: ==
   offset: left
 craftov_feed_5:
+  images:
+    '1':
+      name: craftov_feed_band
+      x: -174
+      y: -1
   texts:
     '1':
       name: craftov_text

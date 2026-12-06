@@ -1026,6 +1026,8 @@ HUD_IMAGES = {
     'craftov/panel_alert_more.png': lambda: hudart.panel(COLUMN_W, 12, accent=rgb(palette.ACCENT), top=False),
     # Behind the interaction prompt, which is amber or white text that vanished on a sunlit floor.
     'craftov/prompt_band.png': lambda: hudart.band(200, 12, accent=rgb(palette.LINE)),
+    # Behind each kill feed row (#217), a little wider than the text's room so the text keeps clear of it.
+    'craftov/feed_band.png': lambda: hudart.feed_band(FEED_W + 8, 12),
     'craftov/hp_empty.png': lambda: hudart.bar(64, 3, (0, 0, 0, 0), empty=True),
     'craftov/hp_bar.png': lambda: hudart.bar(64, 3, rgb(palette.OK)),
     'craftov/armor_empty.png': lambda: hudart.bar(30, 2, (0, 0, 0, 0), empty=True),
@@ -1068,8 +1070,9 @@ HUD_IMAGES = {
 }
 
 IN_RAID = {'1': {'first': 'craftov_in_raid', 'second': 'true', 'operation': '=='}}
-# Kill feed rows, KillFeedService.LINES of them.
+# Kill feed rows, KillFeedService.LINES of them, and the room a row's text has (HudFont.budget).
 FEED_LINES = (1, 2, 3, 4, 5)
+FEED_W = 170
 
 
 def cond(*pairs):
@@ -1160,7 +1163,7 @@ def hud_budgets(advances, default):
         # the big magazine digits (right-aligned at 40); the fire mode right of "／" and the reserve.
         'craftov_weapon': 114 - TEXT_PAD, 'craftov_ammo_type': 114 - 44, 'craftov_weapon_hint': 114 - 44,
         'craftov_firemode': 114 - (42 + w('／9999') + TEXT_PAD),
-        **{'craftov_feed_%d' % i: 170 for i in FEED_LINES},
+        **{'craftov_feed_%d' % i: FEED_W for i in FEED_LINES},
         'craftov_prompt': 200 - 2 * TEXT_PAD,
     }
 
@@ -1198,7 +1201,7 @@ def build_betterhud():
     for part in hudart.BODY_PARTS:
         for state in range(len(hudart.BODY_STATES)):
             save(hudart.body_part(part, state), os.path.join(BH, 'assets', 'craftov', 'body', '%s_%d.png' % (part, state)))
-    singles = ['panel_vitals', 'panel_weapon', 'panel_info', 'panel_mate', 'panel_skill', 'panel_objective', 'panel_alert', 'panel_alert_more', 'prompt_band', 'hp_empty', 'armor_empty',
+    singles = ['panel_vitals', 'panel_weapon', 'panel_info', 'panel_mate', 'panel_skill', 'panel_objective', 'panel_alert', 'panel_alert_more', 'prompt_band', 'feed_band', 'hp_empty', 'armor_empty',
                'progress_empty', 'stamina_empty', 'hit', 'hit_head', 'hit_kill', 'hit_knock',
                'icon_bleed', 'icon_heavy', 'icon_fracture', 'icon_pain'] + ['damage_%d' % i for i in range(8)]
     images = {'craftov_' + n: {'type': 'single', 'file': 'craftov/%s.png' % n} for n in singles}
@@ -1300,6 +1303,7 @@ def build_betterhud():
         # Kill feed (KillFeedService): the last five lines, oldest on top, each for a few seconds, one
         # layout per line so an empty one takes no room.
         **{'craftov_feed_%d' % i: {
+            'images': numbered([image('craftov_feed_band', -(FEED_W + 4), -1)]),
             'texts': numbered([text('[craftov_feed_%d]' % i, 0, 0, align='right')]),
             'conditions': cond(('craftov_has_feed_%d' % i, 'true')),
         } for i in FEED_LINES},

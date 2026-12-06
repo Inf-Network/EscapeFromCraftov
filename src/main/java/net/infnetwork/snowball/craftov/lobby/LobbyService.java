@@ -254,7 +254,7 @@ public final class LobbyService implements Listener {
         String[][] guns = {{"m4c", "-2.5", "2.4"}, {"k47", "-2.5", "3.5"}, {"scr", "4.5", "2.4"}, {"awr", "4.5", "3.5"}};
         for (String[] g : guns) {
             decor(g[0], new Location(world, -20.9, LobbyBuilder.Y + Double.parseDouble(g[2]), Double.parseDouble(g[1]), 90f, 0f),
-                    1.6f, Display.Billboard.FIXED);
+                    2.8f, Display.Billboard.FIXED);
         }
         String[] treasures = {"gold_crown", "lion_statue", "star_crystal", "master_chip", "gold_crown", "star_crystal"};
         int i = 0;

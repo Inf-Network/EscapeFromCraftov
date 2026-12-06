@@ -23,7 +23,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * ("BetterHud is still on reload!"), so the new pack had no HUD and players saw rows of empty boxes
  * where the HUD and compass belong; and the two passes filled CraftEngine's asset cache at the same
  * time, which threw and left no new pack at all. So the rebuild waits until that start-up pass, and
- * any other pack pass under way, is over and BetterHud is idle.
+ * any other pack pass under way, is over and BetterHud is idle. Then it checks that BetterHud really
+ * made it into the new pack, and rebuilds once more when it did not (someone may have reloaded
+ * BetterHud just then).
  *
  * <p>CraftEngine is only a soft dependency, so its event is reached by name.
  */
@@ -34,9 +36,13 @@ final class PackRebuild implements Listener {
     private static final String STARTUP_PASS = "initCachedAssets";
     /** How long the rebuild waits for CraftEngine and BetterHud before it goes anyway. */
     private static final long WAIT_MILLIS = 60_000L;
+    /** Rebuilds in all, when BetterHud keeps missing the pack. */
+    private static final int ATTEMPTS = 2;
 
     private final Plugin plugin;
     private final @Nullable BetterHudState hud;
+    /** Whether CraftEngine's pack passes can be watched at all. */
+    private final boolean watching;
     /**
      * Enabled while the server starts, so CraftEngine's start-up pass is still to come. Enabled on a
      * running server (a hot reload), that pass is long over and there is nothing to wait for.
@@ -45,13 +51,16 @@ final class PackRebuild implements Listener {
     /** CraftEngine pack passes seen getting as far as BetterHud, some maybe still under way. */
     private final Set<Pass> passes = ConcurrentHashMap.newKeySet();
     private volatile boolean startupSeen;
+    /** Set from asking for a rebuild until its pack pass has got past BetterHud. */
+    private volatile boolean awaiting;
+    private int attempts;
     private boolean toldWaiting;
 
     PackRebuild(Plugin plugin, boolean betterHud) {
         this.plugin = plugin;
         this.hud = betterHud ? betterHud(plugin) : null;
         Plugin craftEngine = Bukkit.getPluginManager().getPlugin("CraftEngine");
-        boolean watching = craftEngine != null && listen(craftEngine);
+        this.watching = craftEngine != null && listen(craftEngine);
         this.atStartup = watching && Bukkit.getCurrentTick() <= 0;
     }
 
@@ -72,7 +81,12 @@ final class PackRebuild implements Listener {
             Class<? extends Event> type = Class.forName(CACHE_EVENT, false, craftEngine.getClass().getClassLoader())
                     .asSubclass(Event.class);
             PluginManager plugins = Bukkit.getPluginManager();
-            // MONITOR: after BetterHud's own handler, which runs its reload for the pass.
+            // Around BetterHud's own handler, which runs its reload for the pass at NORMAL.
+            plugins.registerEvent(type, this, EventPriority.LOWEST, (listener, event) -> {
+                if (type.isInstance(event) && hud != null) {
+                    hud.passStarted();
+                }
+            }, plugin);
             plugins.registerEvent(type, this, EventPriority.MONITOR, (listener, event) -> {
                 if (type.isInstance(event)) {
                     passBeyondBetterHud();
@@ -88,13 +102,29 @@ final class PackRebuild implements Listener {
 
     /** On CraftEngine's worker thread, partway through one of its pack passes. */
     private void passBeyondBetterHud() {
+        boolean merged = hud == null || hud.passMerged();
         Pass pass = Pass.current();
-        if (pass == null) {
-            return;
+        if (pass != null) {
+            passes.add(pass);
         }
-        passes.add(pass);
-        if (pass.method().equals(STARTUP_PASS)) {
+        if (pass != null && pass.method().equals(STARTUP_PASS)) {
             startupSeen = true;
+        } else if (awaiting) {
+            awaiting = false;
+            if (!merged) {
+                Bukkit.getScheduler().runTask(plugin, this::missed);
+            }
+        }
+    }
+
+    /** The rebuild Craftov asked for went out without BetterHud's files. */
+    private void missed() {
+        if (attempts < ATTEMPTS) {
+            plugin.getLogger().warning("BetterHud did not make it into the rebuilt resource pack, rebuilding it once more...");
+            request();
+        } else {
+            plugin.getLogger().warning("BetterHud is still missing from the resource pack, so players see the HUD and compass "
+                    + "as rows of empty boxes. Run /ce reload all once the server has settled.");
         }
     }
 
@@ -118,6 +148,8 @@ final class PackRebuild implements Listener {
                         + " s, rebuilding the CraftEngine resource pack anyway.");
             }
             plugin.getLogger().info("Craftov resources updated, rebuilding the CraftEngine resource pack...");
+            attempts++;
+            awaiting = watching;
             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ce reload all");
         }, 40L, 10L);
     }

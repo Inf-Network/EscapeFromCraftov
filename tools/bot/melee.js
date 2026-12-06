@@ -2,8 +2,9 @@
 // (it has a boss); the attacker cuts soldiers and then the other bot, and RCON reads health and
 // armour durability before and after every hit.
 //
-//   1. lobby: the trader's weapons page has the tactical dagger but not the machete or the karambit,
-//      and a karambit's lore gives its damage, penetration, swing interval and reach;
+//   1. lobby: the trader's weapons page has the tactical dagger, the machete and the karambit to
+//      unlock (#214) but not the starter knife, and a karambit's lore gives its damage, penetration,
+//      swing interval and reach;
 //   2. soldiers have no vanilla armour (attribute minecraft:armor is 0 on a patrol, a shield soldier
 //      and the boss);
 //   3. an unarmoured patrol (helmet and vest taken off) goes down in exactly 2 machete hits and
@@ -438,8 +439,9 @@ async function armourAttr (sel) {
   }
   const sold = traderWindow.slots.slice(0, 45).map(s => pdc(s, 'id')).filter(Boolean)
   attacker.closeWindow(traderWindow)
-  check('trader weapons page: the tactical dagger is sold, the machete and the karambit are not',
-    sold.includes('knife_tactical') && !sold.includes('knife_machete') && !sold.includes('knife_karambit'), sold.filter(id => id.startsWith('knife')))
+  // Knives are unlocks since #214: the weapons page ends with every knife but the starter one.
+  check('trader weapons page: the tactical dagger, the machete and the karambit are there to unlock, the starter knife is not',
+    ['knife_tactical', 'knife_machete', 'knife_karambit'].every(id => sold.includes(id)) && !sold.includes('knife_starter'), sold.filter(id => id.startsWith('knife')))
   for (const bot of bots) {
     await rcon(`cv give ${bot.username} knife_karambit`)
     await rcon(`cv give ${bot.username} gold_bar`) // the 机密 gear requirement: the knife counts nothing

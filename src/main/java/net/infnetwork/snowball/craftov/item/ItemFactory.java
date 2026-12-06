@@ -170,6 +170,17 @@ public final class ItemFactory {
         return stack;
     }
 
+    /** The knife on key 3, built from the profile (KnifeService): never an item, see {@link Keys#OWNED_KNIFE}. */
+    public static boolean isOwnedKnife(@Nullable ItemStack stack) {
+        return stack != null && !stack.isEmpty() && stack.getPersistentDataContainer().has(Keys.OWNED_KNIFE);
+    }
+
+    /** Marks a knife as the one on key 3 (KnifeService): it has no stored form from then on. */
+    public ItemStack markOwnedKnife(ItemStack stack) {
+        stack.editPersistentDataContainer(pdc -> pdc.set(Keys.OWNED_KNIFE, PersistentDataType.BYTE, (byte) 1));
+        return stack;
+    }
+
     public static boolean isRange(@Nullable ItemStack stack) {
         return stack != null && !stack.isEmpty() && stack.getPersistentDataContainer().has(Keys.RANGE);
     }
@@ -472,13 +483,14 @@ public final class ItemFactory {
     }
 
     /**
-     * Storable form of a stack, or null for non-Craftov stacks, shooting-range loaners and proving-ground
-     * armory items (never persisted). Armory items packed inside a rig or backpack are left out of it.
-     * Stash, traders, the market, the secure container, collection, raid value and the lobby loadout all
-     * read items through this, so test items count for nothing anywhere.
+     * Storable form of a stack, or null for non-Craftov stacks, shooting-range loaners, proving-ground
+     * armory items and the knife on key 3 (never persisted: knives are the profile's, #214). Armory
+     * items packed inside a rig or backpack are left out of it. Stash, traders, the market, the secure
+     * container, collection, raid value and the lobby loadout all read items through this, so test
+     * items and the knife count for nothing anywhere.
      */
     public @Nullable ItemRecord toRecord(@Nullable ItemStack stack) {
-        return isRange(stack) ? null : persistent(recordOf(stack));
+        return isRange(stack) || isOwnedKnife(stack) ? null : persistent(recordOf(stack));
     }
 
     /**
@@ -487,7 +499,7 @@ public final class ItemFactory {
      * Never store it; {@link #persistent} turns it into something that may be stored.
      */
     public @Nullable ItemRecord packRecord(@Nullable ItemStack stack) {
-        return isRange(stack) ? null : recordOf(stack);
+        return isRange(stack) || isOwnedKnife(stack) ? null : recordOf(stack);
     }
 
     /** The record without proving-ground armory items: null if it is one, otherwise minus any packed inside. */

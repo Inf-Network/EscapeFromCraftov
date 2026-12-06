@@ -108,7 +108,8 @@ final class PresetMenu extends Menu {
         }
         p.stash.addAll(current);
         for (int slot = 0; slot <= CarryService.HEAD; slot++) {
-            if (slot != CarryService.TERMINAL_SLOT) {
+            // The knife on key 3 is the profile's (#214): no preset changes it.
+            if (slot != CarryService.TERMINAL_SLOT && slot != CarryService.MELEE_SLOT) {
                 viewer.getInventory().setItem(slot, null);
             }
         }
@@ -125,6 +126,9 @@ final class PresetMenu extends Menu {
             if (def == null) {
                 missing.add(e.getValue()); // an id items.yml no longer has: nothing to take or buy
                 continue;
+            }
+            if (def.isMelee()) {
+                continue; // a preset saved when knives were items: the knife is the profile's now
             }
             if (!exists(slot, def)) {
                 // A rig or backpack cell whose container could not be put on: nothing is taken or bought for it.

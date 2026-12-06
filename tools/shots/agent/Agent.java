@@ -180,6 +180,65 @@ public final class Agent {
                 }
                 return "ok";
             }
+            case "frames": {
+                // frames start: forget earlier swaps and time every frame from now; frames stop: stop and
+                // answer "ok <count> <mean ms> <p50> <p95> <p99> <max> <frames over 33 ms> <frames over 50 ms>".
+                if (parts.length > 1 && parts[1].equals("start")) {
+                    synchronized (Hooks.SWAPS) {
+                        Hooks.SWAPS.clear();
+                    }
+                    Hooks.recording = true;
+                    return "ok";
+                }
+                Hooks.recording = false;
+                long[] at;
+                synchronized (Hooks.SWAPS) {
+                    at = Hooks.SWAPS.stream().mapToLong(Long::longValue).toArray();
+                }
+                if (at.length < 2) {
+                    return "ok 0 0 0 0 0 0 0 0";
+                }
+                double[] ms = new double[at.length - 1];
+                double sum = 0;
+                int over33 = 0;
+                int over50 = 0;
+                for (int i = 1; i < at.length; i++) {
+                    ms[i - 1] = (at[i] - at[i - 1]) / 1e6;
+                    sum += ms[i - 1];
+                    over33 += ms[i - 1] > 33.4 ? 1 : 0;
+                    over50 += ms[i - 1] > 50 ? 1 : 0;
+                }
+                double[] sorted = ms.clone();
+                java.util.Arrays.sort(sorted);
+                java.util.function.IntFunction<Double> pct = p -> sorted[Math.min(sorted.length - 1, (int) Math.floor(sorted.length * p / 100.0))];
+                return String.format(java.util.Locale.ROOT, "ok %d %.2f %.2f %.2f %.2f %.2f %d %d", ms.length, sum / ms.length,
+                        pct.apply(50), pct.apply(95), pct.apply(99), sorted[sorted.length - 1], over33, over50);
+            }
+            case "strip": {
+                // strip start: grab a grey band across the middle of every frame from now; strip stop
+                // <path>: stop and write them as "<w> <h> <n>\n" then per frame 8 bytes of nanoTime and w*h bytes.
+                String[] args = parts[1].split(" ", 2);
+                if (args[0].equals("start")) {
+                    synchronized (Hooks.STRIPS) {
+                        Hooks.STRIPS.clear();
+                        Hooks.STRIP_TIMES.clear();
+                    }
+                    Hooks.stripping = true;
+                    return "ok";
+                }
+                Hooks.stripping = false;
+                Thread.sleep(50);
+                synchronized (Hooks.STRIPS) {
+                    try (var out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(Files.newOutputStream(Path.of(args[1]))))) {
+                        out.write((Hooks.stripW + " " + Hooks.stripH + " " + Hooks.STRIPS.size() + "\n").getBytes(StandardCharsets.US_ASCII));
+                        for (int i = 0; i < Hooks.STRIPS.size(); i++) {
+                            out.writeLong(Hooks.STRIP_TIMES.get(i));
+                            out.write(Hooks.STRIPS.get(i));
+                        }
+                    }
+                    return "ok " + Hooks.STRIPS.size();
+                }
+            }
             case "flush":
                 ENCODER.submit(() -> { }).get(60, TimeUnit.SECONDS);
                 return "ok";

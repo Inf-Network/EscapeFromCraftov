@@ -90,12 +90,12 @@ public final class StaminaService implements Listener {
 
     /** Stamina a sprint spends a tick before the load factor (stamina.sprint-drain). */
     public double sprintDrain() {
-        return setting("sprint-drain", 0.3);
+        return setting("sprint-drain", 0.2);
     }
 
     /** Stamina at which a player out of breath may sprint again. */
     private double recoverAt() {
-        return Math.max(0, Math.min(MAX, setting("recover-at", 30)));
+        return Math.max(0, Math.min(MAX, setting("recover-at", 25)));
     }
 
     public void refill(Player player) {
@@ -213,8 +213,8 @@ public final class StaminaService implements Listener {
             if (player.isSprinting() && !plugin.slides().isSliding(player)) {
                 s.stamina = Math.max(0, s.stamina - sprintDrain() * drainFactor(player));
                 s.lastSpend = now;
-            } else if (now - s.lastSpend > setting("regen-delay-ticks", 15)) {
-                s.stamina = Math.min(MAX, s.stamina + (player.isSneaking() ? setting("regen-sneaking", 0.5) : setting("regen", 0.4)));
+            } else if (now - s.lastSpend > setting("regen-delay-ticks", 10)) {
+                s.stamina = Math.min(MAX, s.stamina + (player.isSneaking() ? setting("regen-sneaking", 0.75) : setting("regen", 0.6)));
             }
             if (!s.exhausted && s.stamina <= 0) {
                 s.exhausted = true;
@@ -234,7 +234,7 @@ public final class StaminaService implements Listener {
             return;
         }
         State s = state(player);
-        s.stamina = Math.max(0, s.stamina - setting("jump-cost", 5) * drainFactor(player));
+        s.stamina = Math.max(0, s.stamina - setting("jump-cost", 3.5) * drainFactor(player));
         s.lastSpend = Bukkit.getCurrentTick();
     }
 

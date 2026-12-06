@@ -859,6 +859,61 @@ def hand_elements(gid):
     return grip_hand(gid, els) + fore_hand(gid, els)
 
 
+# Aimed, a long gun is pushed out to its eye relief (the gun spec's eye: the rear sight that far in front of
+# the eye). The stock and anything else wholly behind the rear sight would then sit in front of the camera,
+# just under the sight line, as a slab rising from the bottom of the screen (issue #215): the aimed body
+# leaves them out. The gloved hand stays.
+ADS_CUT_MARGIN = 0.5
+
+
+def _element_max_x(e):
+    """The largest model x of an element's box after its rotation (one axis, about its origin)."""
+    (x0, y0, z0), (x1, y1, z1) = e['from'], e['to']
+    corners = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    r = e.get('rotation')
+    if r and r.get('angle'):
+        a = math.radians(r['angle'])
+        ox, oy, oz = r.get('origin', [8, 8, 8])
+        c, sn = math.cos(a), math.sin(a)
+        out = []
+        for x, y, z in corners:
+            x, y, z = x - ox, y - oy, z - oz
+            if r['axis'] == 'y':
+                x, z = x * c + z * sn, -x * sn + z * c
+            elif r['axis'] == 'z':
+                x, y = x * c - y * sn, x * sn + y * c
+            out.append((x + ox, y + oy, z + oz))
+        corners = out
+    return max(x for x, _, _ in corners)
+
+
+def ads_cut(gid, model):
+    """`model` without the gun parts wholly behind the rear sight (see ADS_CUT_MARGIN), for the aimed body
+    of a gun with modelled iron sights. Hands (texture #h) are kept."""
+    try:
+        spec = meshprim.spec(gid)
+    except FileNotFoundError:
+        spec = {}
+    eye = spec.get('eye')
+    if not eye:
+        return model
+    # ads_cut in the gun spec moves the plane (model x) for a gun whose stock reaches up to the sight.
+    cut = spec.get('ads_cut', eye[0] - ADS_CUT_MARGIN)
+    kept = []
+    for e in model['elements']:
+        faces = e.get('faces', {})
+        hand = any(f.get('texture') == '#h' for f in faces.values())
+        if hand or _element_max_x(e) >= cut:
+            # A part the stock butted against has no rear face (meshprim leaves hidden faces out): with
+            # the stock gone the eye would look into it. Close it with its front face's picture.
+            if not hand and min(e['from'][0], e['to'][0]) < cut + 1 and 'west' not in faces:
+                donor = faces.get('east') or faces.get('up') or next(iter(faces.values()), None)
+                if donor is not None:
+                    e = dict(e, faces=dict(faces, west=dict(donor)))
+            kept.append(e)
+    return dict(model, elements=kept)
+
+
 def with_hands(model, elements):
     """A gun model (the fine or mid body, or the mid body's reload part) holding `elements` too: every pose,
     sight, kick, draw and reload frame below it in the item definition carries them, being a model that

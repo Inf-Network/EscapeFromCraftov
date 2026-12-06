@@ -428,9 +428,9 @@ async function insureOne () {
     const p = readProfile(name)
     check('no insurance claim: the mailbox is empty', p.mailbox.length === 0 && (p.claims || []).length === 0,
       { mailbox: p.mailbox.map(r => r.id), claims: (p.claims || []).map(c => c.item && c.item.id) })
-    // The lobby's starter knife in the melee slot went in too.
+    // The knife on key 3 is the profile's, never part of a loadout (#214).
     const kept = Object.values(p.loadout)
-    const want = ['armor_3', 'k47', 'knife_starter', 'm4c', 'optic_reddot', 'pack_3']
+    const want = ['armor_3', 'k47', 'm4c', 'optic_reddot', 'pack_3']
     check('loadout as it went in, the dropped backpack and k47 included',
       JSON.stringify(kept.map(r => r.id).sort()) === JSON.stringify(want), kept.map(r => r.id))
     check('the m4c came back without the red dot fitted in the raid', kept.some(r => r.id === 'm4c' && !r.optic),

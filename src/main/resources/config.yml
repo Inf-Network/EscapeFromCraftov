@@ -3,7 +3,7 @@
 # Goes up with every plugin update that changes a default. On start-up a server copy with a lower
 # number gets each such key moved to the new default if it still holds an old one; a value someone
 # changed stays, and so do the comments. The log lists what changed. Leave it to the plugin.
-config-revision: 5
+config-revision: 6
 
 # New players receive this once. Loadout keys are inventory slots:
 # 0-7 hotbar, 9-17 chest rig cells, 18-35 backpack cells, 36 backpack, 37 rig, 38 body armor, 39 helmet.
@@ -575,41 +575,52 @@ ai:
   # difficulty.
   damage-multiplier: 0.55
   # Ticks between a soldier spotting a player and its first shot, divided by its accuracy (常规
-  # 0.55, 绝密 1.0) plus up to 7 more: 22 since #199 (18 since #183, was 14), about 2 s on 常规 and
-  # 1.1-1.5 s on 绝密.
-  reaction-ticks: 22
+  # 0.55, 绝密 1.0) plus up to 7 more: 28 since #219 (22 since #199, 18 since #183, was 14), about
+  # 2.5-2.9 s on 常规 and 1.4-1.8 s on 绝密.
+  reaction-ticks: 28
   # How far from the point it aims at a soldier's rounds land, in metres at the target, the same at
   # any distance: from the first value at the lowest accuracy (常规 0.55) to the second at 1.0 and up
   # (绝密 operators and bosses). On a moving target it grows with the target's measured speed (x1.4
-  # at a walk, about x1.5 sprinting); x2.6 when it has just started shooting (settling over 3 s).
+  # at a walk, about x1.5 sprinting); x2.6 on its first round of a fight (settling over 3 s from that
+  # round, not from the spot: since #219 the wait before it no longer steadies it).
   # Past the gun's effective range it fires one or two rounds at a time. aim-error-scale multiplies
-  # both lists: 1.2 since #199, so 0.72 m on 常规 and 0.3 m on 绝密.
+  # both lists: 1.35 since #219 (1.2 since #199), so 0.81 m on 常规 and 0.34 m on 绝密.
   aim-error: [0.6, 0.25]
   sniper-aim-error: [0.2, 0.1]
-  aim-error-scale: 1.2
-  # An automatic gun fires rounds-min to rounds-max rounds a burst inside its effective range, then
-  # waits pause-min-ticks to pause-max-ticks on top of its rate of fire (#199: was 3-6 rounds and
-  # 12-29 ticks).
+  aim-error-scale: 1.35
+  # Farther targets are harder to hit (#219; snipers excepted): past from blocks the error above
+  # grows by per-block for every further block, x1.6 at 40 blocks and x1.9 at 50.
+  aim-error-far:
+    from: 20
+    per-block: 0.03
+  # An automatic gun fires rounds-min to rounds-max rounds a burst inside its effective range, aimed
+  # or suppressing, then waits pause-min-ticks to pause-max-ticks on top of its rate of fire (#219:
+  # 2-3 rounds and 24-50 ticks; #199: 2-4 and 18-40; before that 3-6 and 12-29).
   burst:
     rounds-min: 2
-    rounds-max: 4
-    pause-min-ticks: 18
-    pause-max-ticks: 40
+    rounds-max: 3
+    pause-min-ticks: 24
+    pause-max-ticks: 50
   # A soldier that has spotted a player out of its gun's range walks over at close-in-speed (the
-  # mob's own pace is 1; 0.8 since #199), and after losing sight follows to where it was last seen
-  # for chase-seconds (was 10). Either way it goes no further than chase-leash times its leash from
-  # its post (patrols 6 blocks, guards 4, the rest 3: 24, 16 and 12 blocks); at that edge it holds
-  # and fights from there. Rival operator squads roam and follow anywhere.
-  close-in-speed: 0.8
+  # mob's own pace is 1; 0.7 since #219, 0.8 since #199), and after losing sight follows to where
+  # it was last seen for chase-seconds (6 since #199, was 10). Chasing, closing in,
+  # coming to look or pushing towards a shooter it has not seen, it goes no further than
+  # chase-leash times its leash from its post (patrols 6 blocks, guards 4, the rest 3: 18, 12 and
+  # 9 blocks at 3, since #219; it was 4); at that edge it holds and fights from there. Rival
+  # operator squads roam and follow anywhere.
+  close-in-speed: 0.7
   chase-seconds: 6
-  chase-leash: 4
+  chase-leash: 3
+  # Soldiers within call-radius blocks of one that spots a player, or is shot at by someone it has
+  # not seen, come over to look (16 since #219, was 24).
+  call-radius: 16
   # A hit from someone a soldier has not spotted tells it roughly where the shot came from (within
   # error-meters; 1 + a tenth of the distance close up) but not who. Its awareness of the shooter
-  # jumps by 0.5 (to at most 0.9) and it looks 1.5 times as far for them; for seconds it fires
-  # bursts at that spot, works its way there from cover to cover and calls soldiers within 24
-  # blocks over, then goes to look.
+  # jumps by 0.5 (to at most 0.9) and it looks 1.5 times as far for them; for seconds (6 since
+  # #219, was 8) it fires bursts at that spot, works its way there from cover to cover and calls
+  # soldiers within call-radius over, then goes to look.
   threat:
-    seconds: 8
+    seconds: 6
     error-meters: 5
   # A boss and its guards asleep at their post until their time ignore gunfire and explosions
   # elsewhere, but wake (all of them) when one goes off within this many blocks of any of them, as
@@ -621,16 +632,20 @@ ai:
     gun-chance: [0.6, 0.45, 0.35]
     armor-durability: [0.3, 0.7]
   # Soldiers notice players gradually. Every look (10 a second) adds rate/10 times how close you are
-  # ((1 - distance/sight)^1.5, x3 within 6 blocks straight ahead; sight is 48 blocks, a sniper's 90,
-  # x0.55 at night), crouching (x0.5), standing still (x0.7) or sprinting (x1.5), light on you
-  # (x0.3 in the dark to x1 in full light), how much of you shows (head, chest and pelvis; glass,
-  # panes, bars, fences and leaves let half through each) and where you are in its view (x1 in the
-  # 120 degree cone ahead, x0.3 out to the sides, nothing behind; wider and x1.5 once it is alert).
-  # At 0.4 it turns and comes to look, at 1 it has spotted you. Out of sight it fades by fade a second.
-  # rate 1.6 since #199 (was 2.0): about a quarter longer to be spotted.
+  # ((1 - distance/sight)^1.5, x3 within 6 blocks straight ahead; sight in blocks, sniper-sight for
+  # a sniper, x0.55 at night), crouching (x0.5), standing still (x0.7) or sprinting (x1.5), light on
+  # you (x0.3 in the dark to x1 in full light), how much of you shows (head, chest and pelvis;
+  # glass, panes, bars, fences and leaves let half through each) and where you are in its view (x1
+  # in the 120 degree cone ahead, x0.3 out to the sides, nothing behind; wider and x1.5 once it is
+  # alert). At 0.4 it turns and comes to look, at 1 it has spotted you. Out of sight it fades by fade
+  # a second. #219: rate 1.3 (1.6 since #199, was 2.0), sight 40 and sniper-sight 75 (were 48 and
+  # 90): crouched 20 blocks ahead takes about 1.6 times as long to be spotted, and past 40 blocks
+  # nobody but a sniper sees you in daylight.
   awareness:
-    rate: 1.6
+    rate: 1.3
     fade: 0.25
+    sight: 40
+    sniper-sight: 75
   # Soldiers open the wooden doors on their way and close them again this many ticks after the last
   # one went through (once nobody stands in the doorway). Iron and locked doors stay shut.
   door-close-ticks: 40

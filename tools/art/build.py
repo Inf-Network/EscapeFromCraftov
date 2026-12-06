@@ -216,12 +216,13 @@ def build_gun(item_id, spec, item_defs):
     held = 'craftov:item/gun/' + item_id
     # Aimed, the eye is down on the stock right over the grip: a long gun's right fist would fill the
     # view (and is below the screen anyway), so the sights coming up and the aimed poses use a body with
-    # the left hand alone. A pistol, held out at arm's length, keeps both fists.
+    # the left hand alone, and without the stock (models.ads_cut). A pistol, held out at arm's length,
+    # keeps both fists.
     aim_held = held
     if item_id not in models.PISTOLS:
         aim_held = 'craftov:item/gun_aimhands/' + item_id
         write_json(os.path.join(CV, 'models', 'item', 'gun_aimhands', item_id + '.json'),
-                   models.with_hands(fine, models.fore_hand(item_id)))
+                   models.ads_cut(item_id, models.with_hands(fine, models.fore_hand(item_id))))
     if models.has_lods(item_id):
         write_json(os.path.join(CV, 'models', 'item', 'gun_low', item_id + '.json'), models.gun_low_model(item_id))
         write_json(os.path.join(CV, 'models', 'item', 'gun_mid', item_id + '.json'),

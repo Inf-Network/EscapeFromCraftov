@@ -542,6 +542,8 @@ def write_options(lang, gui_scale=0):
     lines = path.read_text(encoding='utf-8').splitlines() if path.exists() else []
     # guiScale 0 is the client's "auto": the largest scale that still fits the window.
     forced = dict(OPTIONS, lang=lang, guiScale=str(gui_scale))
+    # SHOTS_FOV=85: the field of view a player set (options.txt keeps it as (fov - 70) / 40); 70 by default.
+    forced['fov'] = f"{(float(os.environ.get('SHOTS_FOV') or 70) - 70) / 40:.4f}"
     kept = [line for line in lines if line.split(':', 1)[0] not in forced]
     path.write_text('\n'.join(kept + [f'{k}:{v}' for k, v in forced.items()]) + '\n', encoding='utf-8')
 

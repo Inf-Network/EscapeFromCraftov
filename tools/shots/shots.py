@@ -141,9 +141,12 @@ def rcon(cfg, command, timeout=10, port=None):
             raise Fail('rcon password rejected')
         send(sock, 2, 2, command)
         # Long replies come in several packets; the server answers the empty type-0 packet sent
-        # after the command only once the command's reply is complete.
+        # after the command only once the command's reply is complete. It goes out only after the
+        # first packet of the reply is back: the server takes each read for exactly one packet and
+        # drops the connection when two arrive together, which macOS's loopback does most times.
+        rid, body = recv(sock)
+        out = [body] if rid == 2 else []
         send(sock, 3, 0, '')
-        out = []
         while True:
             rid, body = recv(sock)
             if rid != 2:

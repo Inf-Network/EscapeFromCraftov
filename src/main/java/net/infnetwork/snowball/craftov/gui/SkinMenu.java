@@ -20,8 +20,9 @@ import java.util.List;
  * skins as tabs down the left, and a card for each look of the chosen knife, its own first. The
  * background draws each look at twice an item's size with its name; the card's cells are one
  * button (left click wears it, right click previews its inspect), and under it are a well for its
- * state (worn, ready to wear, or locked with its 点券 price) and one for the preview. The 点券 shop
- * and balance are at the right end of the top band.
+ * state (worn, ready to wear, or locked with its 点券 price) and one for the preview. At the right
+ * end of the top band are the knife's own button (use it on key 3, or unlock it: knives are the
+ * profile's, #214, KnifeService), the 点券 shop and the balance.
  */
 final class SkinMenu extends Menu {
 
@@ -37,8 +38,8 @@ final class SkinMenu extends Menu {
         List<ItemDef> knives = plugin.skins().knives();
         String start = knife;
         if (start == null || knives.stream().noneMatch(d -> d.id().equals(knife))) {
-            // The knife in the melee slot, when it has skins; the first knife otherwise.
-            ItemDef held = plugin.items().defOf(viewer.getInventory().getItem(CarryService.MELEE_SLOT));
+            // The knife in use, when it has skins; the first knife otherwise.
+            ItemDef held = plugin.knives().selected(plugin.profiles().get(viewer));
             start = held != null && knives.contains(held) ? held.id() : knives.isEmpty() ? "" : knives.get(0).id();
         }
         this.knife = start;
@@ -55,7 +56,7 @@ final class SkinMenu extends Menu {
             return;
         }
         // Tabs.
-        ItemDef carried = plugin.items().defOf(viewer.getInventory().getItem(CarryService.MELEE_SLOT));
+        ItemDef carried = plugin.knives().selected(profile);
         List<ItemDef> knives = skins.knives();
         for (int i = 0; i < knives.size() && i < 4; i++) {
             ItemDef k = knives.get(i);
@@ -63,7 +64,11 @@ final class SkinMenu extends Menu {
             List<String> lore = new ArrayList<>();
             lore.add("<muted>当前外观 <white>" + (worn == null ? "默认" : Text.escape(worn.name())));
             if (carried != null && carried.id().equals(k.id())) {
-                lore.add("<ok>近战格里就是这把刀");
+                lore.add("<ok>正在使用：快捷栏第 3 格就是这把刀");
+            } else if (plugin.knives().owns(profile, k.id())) {
+                lore.add("<ok>已拥有 <muted>· 右上角按钮换上它");
+            } else {
+                lore.add("<dim>未解锁 <muted>· ◈" + Text.money(plugin.knives().price(k)));
             }
             lore.add(k.id().equals(knife) ? "<accent>正在查看" : "<muted>点击查看它的皮肤");
             // The tab shows the knife as the player wears it.
@@ -81,6 +86,7 @@ final class SkinMenu extends Menu {
         for (int i = 0; i < looks.size() && i < CARD_COLUMNS.length; i++) {
             card(CARD_COLUMNS[i], def, looks.get(i), profile, worn);
         }
+        knifeButton(def, profile, carried);
         // 点券 shop and balance.
         button(7, UiItems.button("craftov:ui/icon_points_shop", "<text><b>点券商店", skins.shopOpen()
                 ? List.of("<muted>没有的皮肤点它下方的锁购买", "<muted>点券是服务器的全局货币，块币不能兑换")
@@ -100,11 +106,43 @@ final class SkinMenu extends Menu {
         // Bottom bar.
         backButton(45, () -> plugin.menus().openMain(viewer));
         set(49, UiItems.button("craftov:ui/icon_help", "<text><b>关于外观", List.of(
-                "<muted>皮肤只改变刀的样子：第一、第三人称、检视动作、掉在地上",
-                "<muted>不是物品：不进仓库、交易行、安全箱，阵亡也不会丢",
-                "<muted>每种刀各选一套，换刀、阵亡、重新登录都保留",
+                "<muted>刀和皮肤都不是物品，记在你的档案里：不进仓库、交易行、安全箱，阵亡也不会丢",
+                "<muted>快捷栏第 3 格永远是你选的刀：右上角按钮换刀（行动中不能换），没解锁的刀在这里或商人处解锁",
+                "<muted>皮肤只改变刀的样子：第一、第三人称、检视动作；每种刀各选一套，换刀、阵亡、重新登录都保留",
                 "<muted>左键卡片装备 · 右键卡片或点眼睛预览检视")));
         closeButton(53);
+    }
+
+    /**
+     * The knife's own button (#214): in use, use it (it goes on key 3 at once, outside a raid), or
+     * unlock it for 块币, once and for good.
+     */
+    private void knifeButton(ItemDef def, Profile profile, @Nullable ItemDef carried) {
+        SkinDef worn = plugin.skins().selected(profile, def.id());
+        String model = worn != null ? worn.model() : def.model();
+        String stats = def.melee() == null ? "" : "<muted>伤害 " + Math.round(def.melee().damage()) + " · 穿透 "
+                + def.melee().penetration() + " · 出手间隔 " + Text.decimal(def.melee().cooldownTicks() / 20.0) + " 秒";
+        if (carried != null && carried.id().equals(def.id())) {
+            set(6, UiItems.button(model, "<accent><b>正在使用 " + def.coloredName(), List.of(stats, "<muted>快捷栏第 3 格就是这把刀")));
+            return;
+        }
+        boolean owned = plugin.knives().owns(profile, def.id());
+        long price = plugin.knives().price(def);
+        ItemStack button = owned
+                ? UiItems.button(model, "<ok><b>使用这把刀 " + def.coloredName(), List.of(stats, "<muted>点击换到快捷栏第 3 格（行动中不能换）"))
+                : UiItems.button("craftov:ui/locked", "<muted>未解锁 " + def.coloredName() + " <accent>◈" + Text.money(price),
+                List.of(stats, "<muted>点击用块币解锁（也可以在商人的武器页解锁）", "<muted>解锁后永久拥有，不是物品，阵亡不丢"));
+        button(6, button, e -> {
+            if (!owned) {
+                String error = plugin.knives().unlock(viewer, def);
+                redraw();
+                flash(error == null ? "<ok>已解锁 " + Text.escape(def.name()) + "，再点一次换上它" : "<danger>" + Text.escape(error), error == null);
+                return;
+            }
+            String error = plugin.knives().use(viewer, def.id());
+            redraw();
+            flash(error == null ? "<ok>已换上 " + Text.escape(def.name()) : "<danger>" + Text.escape(error), error == null);
+        });
     }
 
     /** One look's card: the art (background) under an invisible button, its state and its preview below. */

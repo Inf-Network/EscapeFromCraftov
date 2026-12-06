@@ -610,12 +610,12 @@ def skin_screen(knife, knives, skins):
     card per look (the knife's own, then its skins in skins.yml order): the look drawn at twice the
     size of an item with its name under it, above a well for its state (worn, owned, locked: bought
     with 点券) and one for the inspect preview. The card cells hold invisible buttons, so the art
-    shows through. The 点券 shop and balance sit at the right end of the top band, back, help and
-    close in the bottom bar. `knives` are the tabs in order, `skins` is [(name, sprite)] for this
-    knife's skins."""
+    shows through. The knife's own button (use it, or unlock it: knives are the profile's, #214),
+    the 点券 shop and the balance sit at the right end of the top band, back, help and close in the
+    bottom bar. `knives` are the tabs in order, `skins` is [(name, sprite)] for this knife's skins."""
     import icons
     s = Screen(6)
-    s.band(0, 0, 6, '皮肤只改变刀的外观').wells([7, 8])
+    s.band(0, 0, 5, '皮肤只改变刀的外观').wells([6, 7, 8])
     # Tabs: one well per knife; this one framed in amber and joined to the cards.
     s.wells([9 + 9 * i for i in range(len(knives))])
     x, y = slot_xy(9 + 9 * knives.index(knife))

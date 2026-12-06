@@ -89,6 +89,13 @@ public final class CarryListener implements Listener {
             event.setCancelled(true);
             return;
         }
+        if (ownScreen && slot == CarryService.MELEE_SLOT && (cursor == null || cursor.isEmpty())
+                && (event.getClick() == ClickType.LEFT || event.getClick() == ClickType.RIGHT)) {
+            // The knife is the profile's, not an item (#214): a click on it is where it is changed.
+            event.setCancelled(true);
+            chooseKnife(player, current);
+            return;
+        }
         if (violatesMeleeSlot(player, event, slot, current, cursor)) {
             event.setCancelled(true);
             return;
@@ -192,6 +199,21 @@ public final class CarryListener implements Listener {
             event.setCancelled(true);
             Notify.error(player, why);
         }
+    }
+
+    /** Opens 外观 on the knife on key 3, where knives are changed and unlocked; never in a raid. */
+    private void chooseKnife(Player player, @org.jspecify.annotations.Nullable ItemStack knife) {
+        if (plugin.raids().raidOf(player) != null || plugin.raids().isSpectating(player)) {
+            Notify.error(player, "行动中不能换刀，回到大厅再换");
+            return;
+        }
+        ItemDef def = items.defOf(knife);
+        String id = def != null && def.isMelee() ? def.id() : null;
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            if (player.isOnline()) {
+                plugin.menus().openSkins(player, id);
+            }
+        });
     }
 
     /** Only melee weapons go into the melee slot, and they never leave it. */

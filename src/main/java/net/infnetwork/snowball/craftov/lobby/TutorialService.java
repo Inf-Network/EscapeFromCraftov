@@ -265,6 +265,11 @@ public final class TutorialService {
         Briefing.open(plugin, player, page);
     }
 
+    /** The briefing answered (its buttons, or /cv guide start|skip): guide pointers on or off. */
+    public void answerBriefing(Player player, boolean skip) {
+        Briefing.answer(plugin, player, skip);
+    }
+
     /**
      * Joining: a new player who has not answered the briefing yet gets it once they stand in the
      * lobby (a moment after joining, so it comes after the resource pack and the welcome line).

@@ -87,19 +87,14 @@ public final class CraftovCommand implements TabExecutor {
                 if (player != null) plugin.menus().openGunsmith(player);
             }
             case "guide" -> {
-                // /cv guide: the new-player briefing again; /cv guide start|skip answers it without the
-                // window (for bots and players whose client cannot show dialogs).
+                // /cv guide: the new-player briefing again; /cv guide start|skip answers it (what the
+                // briefing's own buttons run, and what bots use).
                 if (player == null) {
                     return true;
                 }
                 String action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
                 if (action.equals("start") || action.equals("skip")) {
-                    plugin.tutorial().mute(player, action.equals("skip"));
-                    Text.send(player, action.equals("skip") ? "<muted>已关闭新手指引的目标栏、箭头和提醒（步骤照样记录，六步做完照样发奖励）。"
-                            : "<ok>已开启新手指引。");
-                    if (action.equals("start")) {
-                        plugin.tutorial().show(player, plugin.profiles().get(player));
-                    }
+                    plugin.tutorial().answerBriefing(player, action.equals("skip"));
                 } else {
                     // /cv guide 1|2|3 opens that page (the controls page straight away, say).
                     int page = action.matches("[1-3]") ? Integer.parseInt(action) - 1 : 0;

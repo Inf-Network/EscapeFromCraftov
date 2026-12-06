@@ -8,14 +8,11 @@ import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.infnetwork.snowball.craftov.CraftovPlugin;
 import net.infnetwork.snowball.craftov.util.Text;
-import net.kyori.adventure.text.event.ClickCallback;
-import org.bukkit.Bukkit;
+import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.entity.Player;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 
 /**
  * The first-join briefing: three short pages in a vanilla dialog window (Paper's dialog API; every
@@ -25,13 +22,15 @@ import java.util.function.Consumer;
  * guide off) or skip it; skipping only turns off the guide's pointers, the steps still count and
  * the bonus for all six is still paid. Either answer means the briefing no longer opens by itself; the terminal's
  * guide button opens it again.
+ *
+ * <p>Every button runs a {@code /cv guide} command rather than a custom click callback: behind a
+ * Velocity proxy the custom click packet never reached the server, and the client sat on "waiting for
+ * the server" for good. A command goes through any proxy, and it is the same path bots and players
+ * without dialogs already use.
  */
 final class Briefing {
 
     private static final String[] TITLES = {"目标", "规则", "操作"};
-    private static final ClickCallback.Options ONCE_IN_A_WHILE = ClickCallback.Options.builder()
-            .uses(ClickCallback.UNLIMITED_USES).lifetime(Duration.ofMinutes(30)).build();
-
     private Briefing() {
     }
 
@@ -46,15 +45,15 @@ final class Briefing {
         }
         List<ActionButton> buttons = new ArrayList<>();
         if (page > 0) {
-            buttons.add(button("<muted>‹ " + TITLES[page - 1], "上一页", 90, p -> open(plugin, p, page - 1)));
+            buttons.add(button("<muted>‹ " + TITLES[page - 1], "上一页", 90, "/cv guide " + page));
         }
         if (page < TITLES.length - 1) {
-            buttons.add(button("<accent>下一页：" + TITLES[page + 1] + " ›", "下一页", 130, p -> open(plugin, p, page + 1)));
+            buttons.add(button("<accent>下一页：" + TITLES[page + 1] + " ›", "下一页", 130, "/cv guide " + (page + 2)));
         }
         buttons.add(button("<muted>跳过指引", "不显示目标栏、指引箭头和提醒。步骤照样记录，六步做完照样发新手奖励；"
-                + "之后可以在战术终端的「新手指引」里重新开启。", 90, p -> answer(plugin, p, true)));
-        ActionButton start = button("<ok><b>开始指引", "左上角显示当前目标，罗盘和琥珀色箭头指路。", 150,
-                p -> answer(plugin, p, false));
+                + "之后可以在战术终端的「新手指引」里重新开启。", 90, "/cv guide skip"));
+        ActionButton start = button("<ok><heavy>开始指引", "左上角显示当前目标，罗盘和琥珀色箭头指路。", 150,
+                "/cv guide start");
         DialogBase base = DialogBase.builder(Text.mm("<accent>新手简报 <muted>" + (page + 1) + "/" + TITLES.length
                         + " · <text>" + TITLES[page]))
                 .externalTitle(Text.mm("新手简报"))
@@ -92,21 +91,13 @@ final class Briefing {
         };
     }
 
-    private static ActionButton button(String label, String tooltip, int width, Consumer<Player> action) {
+    private static ActionButton button(String label, String tooltip, int width, String command) {
         return ActionButton.builder(Text.mm(label)).tooltip(Text.mm("<muted>" + tooltip)).width(width)
-                .action(DialogAction.customClick((view, audience) -> {
-                    if (audience instanceof Player player) {
-                        // Paper may answer a click off the main thread; everything here touches the game.
-                        if (Bukkit.isPrimaryThread()) {
-                            action.accept(player);
-                        } else {
-                            Bukkit.getScheduler().runTask(CraftovPlugin.get(), () -> action.accept(player));
-                        }
-                    }
-                }, ONCE_IN_A_WHILE)).build();
+                .action(DialogAction.staticAction(ClickEvent.runCommand(command))).build();
     }
 
-    private static void answer(CraftovPlugin plugin, Player player, boolean skip) {
+    /** The answer to the briefing, from its buttons or /cv guide start|skip: the window closes either way. */
+    static void answer(CraftovPlugin plugin, Player player, boolean skip) {
         player.closeDialog();
         if (!player.isOnline()) {
             return;

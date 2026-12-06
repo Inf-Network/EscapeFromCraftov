@@ -3641,6 +3641,12 @@ public final class RaidManager implements Listener {
         // taken and the rest stays on the ground; when nothing fits the player is told why, instead of
         // walking over it with nothing happening (#212).
         event.setCancelled(true);
+        // While the event runs Paper has cut the entity's stack down to what vanilla's own inventory
+        // could hold (event.getRemaining() is the rest), and puts the count back once it is cancelled.
+        // Whatever is written back here must be the whole stack less what was taken, or the rest goes.
+        ItemStack whole = stack.clone();
+        whole.setAmount(stack.getAmount() + Math.max(0, event.getRemaining()));
+        stack = whole;
         ItemStack left = plugin.carry().giveOrWear(player, stack, false, true);
         int taken = stack.getAmount() - (left == null ? 0 : left.getAmount());
         if (plugin.getConfig().getBoolean("debug", false)) {

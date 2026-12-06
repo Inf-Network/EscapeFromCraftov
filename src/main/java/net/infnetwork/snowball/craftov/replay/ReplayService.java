@@ -149,18 +149,14 @@ public final class ReplayService implements Listener {
                 if (player == null || !rp.active() || player.getWorld() != raid.world || player.getGameMode() == GameMode.SPECTATOR) {
                     continue;
                 }
-                boolean downed = plugin.downed().isDowned(player);
-                // A slide plays back crouched on the ground it slid over (the body itself sat 0.6 into it).
-                boolean sliding = plugin.slides().isSliding(player);
-                Pose pose = downed || player.isSwimming() ? Pose.SWIMMING : sliding || player.isSneaking() ? Pose.SNEAKING : Pose.STANDING;
                 ItemStack hand = hand(track, player.getUniqueId(), player.getInventory().getItemInMainHand());
-                samples.put(player.getUniqueId(), sample(player, plugin.slides().feet(player), pose, plugin.stance().recorded(player), hand));
+                samples.put(player.getUniqueId(), sample(player, plugin.slides().feet(player), pose(player), plugin.stance().recorded(player), hand));
                 look(track, player, now, () -> new Look(player.getName(), ResolvableProfile.resolvableProfile(player.getPlayerProfile()),
                         false, copy(player.getInventory().getHelmet()), copy(player.getInventory().getChestplate())));
             }
             for (Zombie mob : plugin.ai().mobsIn(raid)) {
                 ItemStack hand = hand(track, mob.getUniqueId(), mob.getEquipment().getItemInMainHand());
-                samples.put(mob.getUniqueId(), sample(mob, mob.getLocation(), Pose.STANDING, plugin.stance().recorded(mob), hand));
+                samples.put(mob.getUniqueId(), sample(mob, mob.getLocation(), shown(mob.getPose()), plugin.stance().recorded(mob), hand));
                 EntityEquipment eq = mob.getEquipment();
                 look(track, mob, now, () -> new Look(DamageService.displayName(mob), null, mob instanceof Husk,
                         copy(eq.getHelmet()), copy(eq.getChestplate())));
@@ -174,6 +170,28 @@ public final class ReplayService implements Listener {
             }
         }
         tracks.keySet().retainAll(live);
+    }
+
+    /**
+     * The pose others see the player in, as a stand-in can take it. The server's own pose covers
+     * sneaking, swimming, a crawl under something low, and the poses DownedService holds with no
+     * Shift pressed: the crouch over a squadmate being revived and the kneel of one getting up. A
+     * downed player crawls whatever the pose says, and a slide plays back crouched on the ground it
+     * slid over (the body itself sat 0.6 into it, standing on its seat).
+     */
+    private Pose pose(Player player) {
+        if (plugin.downed().isDowned(player)) {
+            return Pose.SWIMMING;
+        }
+        if (plugin.slides().isSliding(player)) {
+            return Pose.SNEAKING;
+        }
+        return shown(player.getPose());
+    }
+
+    /** A pose a mannequin can take; the rest (dying, say) are shown standing. */
+    private static Pose shown(Pose pose) {
+        return Mannequin.validPoses().contains(pose) ? pose : Pose.STANDING;
     }
 
     private static Sample sample(LivingEntity entity, Location at, Pose pose, StanceService.Stance stance, @Nullable ItemStack hand) {

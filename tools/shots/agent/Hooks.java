@@ -55,6 +55,9 @@ public final class Hooks {
     private static int resizes;
     /** Frames drawn so far (ping reports it, so a caller can tell the client's frame rate). */
     private static long frames;
+    /** Swap times (System.nanoTime) while {@link #recording}: the frame timer behind the agent's frames command. */
+    static final java.util.List<Long> SWAPS = new java.util.ArrayList<>();
+    static volatile boolean recording;
 
     private Hooks() {
     }
@@ -163,6 +166,14 @@ public final class Hooks {
     /** The finished frame is in the back buffer: read it for any screenshot asked for. */
     public static void beforeSwap(long w) {
         frames++;
+        if (recording) {
+            long now = System.nanoTime();
+            synchronized (SWAPS) {
+                if (SWAPS.size() < 100_000) {
+                    SWAPS.add(now);
+                }
+            }
+        }
         if (Agent.SHOTS.isEmpty()) {
             return;
         }

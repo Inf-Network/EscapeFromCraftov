@@ -24,6 +24,9 @@ final class TraderMenu extends Menu {
 
     private final CraftovPlugin plugin;
     private TraderService.Tab tab = TraderService.Tab.WEAPON;
+    /** The knife whose unlock was clicked once and when that click runs out: a second one unlocks it. */
+    private String confirmKnife = "";
+    private long confirmUntil;
 
     TraderMenu(CraftovPlugin plugin, Player viewer) {
         super(viewer, 6, "trader", Text.mm("商人 · 军需处"));
@@ -95,10 +98,21 @@ final class TraderMenu extends Menu {
             List<Component> lore = new ArrayList<>(display.getData(DataComponentTypes.LORE).lines());
             lore.add(Component.empty());
             lore.add(Text.mm("<muted>刀不是物品：解锁后永久拥有，记在档案里，不进仓库、不能出售"));
+            boolean confirming = def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil;
             lore.add(Text.mm(owned ? "<ok>已解锁 <muted>· 在「外观」里或点快捷栏第 3 格换刀"
-                    : "<ok>左键 解锁 <accent>◈" + Text.money(price)));
+                    : confirming ? "<accent>再点一次确认解锁 ◈" + Text.money(price) + " <muted>（不能退）"
+                    : "<ok>左键 解锁 <accent>◈" + Text.money(price) + " <muted>· 点两次确认"));
             display.setData(DataComponentTypes.LORE, ItemLore.lore(lore));
             button(slot++, display, e -> {
+                if (!owned && !(def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil)) {
+                    confirmKnife = def.id();
+                    confirmUntil = System.currentTimeMillis() + net.infnetwork.snowball.craftov.weapon.KnifeService.CONFIRM_MILLIS;
+                    Notify.info(viewer, "<accent>再点一次确认解锁 " + def.coloredName() + " <accent>◈" + Text.money(price)
+                            + " <muted>（5 秒内，解锁后不能退）");
+                    redraw();
+                    return;
+                }
+                confirmKnife = "";
                 String error = plugin.knives().unlock(viewer, def);
                 if (error != null) {
                     Notify.error(viewer, error);

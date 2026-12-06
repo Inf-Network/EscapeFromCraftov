@@ -31,6 +31,9 @@ final class SkinMenu extends Menu {
 
     private final CraftovPlugin plugin;
     private String knife;
+    /** When the first click on a locked knife's button runs out: a second one unlocks it. */
+    private long confirmUntil;
+    private String confirmKnife = "";
 
     SkinMenu(CraftovPlugin plugin, Player viewer, @Nullable String knife) {
         super(viewer, 6, Text.mm("外观"));
@@ -128,12 +131,22 @@ final class SkinMenu extends Menu {
         }
         boolean owned = plugin.knives().owns(profile, def.id());
         long price = plugin.knives().price(def);
+        boolean confirming = def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil;
         ItemStack button = owned
                 ? UiItems.button(model, "<ok><b>使用这把刀 " + def.coloredName(), List.of(stats, "<muted>点击换到快捷栏第 3 格（行动中不能换）"))
                 : UiItems.button("craftov:ui/locked", "<muted>未解锁 " + def.coloredName() + " <accent>◈" + Text.money(price),
-                List.of(stats, "<muted>点击用块币解锁（也可以在商人的武器页解锁）", "<muted>解锁后永久拥有，不是物品，阵亡不丢"));
+                List.of(stats, confirming ? "<accent>再点一次确认解锁（不能退）" : "<muted>点两次用块币解锁（也可以在商人的武器页解锁）",
+                        "<muted>解锁后永久拥有，不是物品，阵亡不丢"));
         button(6, button, e -> {
+            if (!owned && !(def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil)) {
+                confirmKnife = def.id();
+                confirmUntil = System.currentTimeMillis() + net.infnetwork.snowball.craftov.weapon.KnifeService.CONFIRM_MILLIS;
+                redraw();
+                flash("<accent>再点一次确认解锁 ◈" + Text.money(price) + "（5 秒内）", null);
+                return;
+            }
             if (!owned) {
+                confirmKnife = "";
                 String error = plugin.knives().unlock(viewer, def);
                 redraw();
                 flash(error == null ? "<ok>已解锁 " + Text.escape(def.name()) + "，再点一次换上它" : "<danger>" + Text.escape(error), error == null);

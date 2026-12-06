@@ -429,6 +429,7 @@ def start_server(cfg):
                     done = b'Done (' in f.read()
             if done and rcon_alive(cfg):
                 log('server up')
+                settle_pack(cfg, console, offset)
                 return proc.pid
             time.sleep(1)
         if done:
@@ -447,6 +448,38 @@ def start_server(cfg):
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
         raise
+
+
+# CraftEngine's host.upload_finished, in the languages its console may use.
+PACK_UPLOADED = re.compile(r'资源包上传成功|資源包上傳成功|Successfully uploaded resource pack|erfolgreich hochgeladen|'
+                           r'cargado con éxito|업로드 완료')
+HUD_MISSED = 'BetterHud is still on reload'
+
+
+def settle_pack(cfg, console, offset):
+    """Craftov installs its HUD into BetterHud when the files are new or changed (a fresh server's
+    first start) and has CraftEngine rebuild the pack two seconds later. If BetterHud is still
+    loading then ("BetterHud is still on reload!"), that pack has no HUD and the client draws it as
+    rows of empty boxes, so this waits for that build and rebuilds the pack until one has the HUD."""
+    def since(start):
+        with open(console, 'rb') as f:
+            f.seek(start)
+            return f.read().decode('utf-8', 'replace')
+    if not re.search(r'Installed \d+ files into \S*BetterHud', since(offset)):
+        return
+    end = time.time() + 180
+    mark = offset
+    while time.time() < end:
+        text = since(mark)
+        if PACK_UPLOADED.search(text):
+            if HUD_MISSED not in text:
+                return
+            log('rebuilding the resource pack: it was built while BetterHud was still loading the HUD')
+            time.sleep(5)
+            mark = console.stat().st_size
+            rcon(cfg, 'ce reload all', timeout=60)
+        time.sleep(1)
+    log('warning: no resource pack with the HUD after 3 minutes; the HUD may show as empty boxes')
 
 
 def stop_server(cfg, pid, rcon_port):

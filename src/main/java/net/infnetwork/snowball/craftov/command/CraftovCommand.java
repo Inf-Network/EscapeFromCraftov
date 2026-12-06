@@ -550,6 +550,7 @@ public final class CraftovCommand implements TabExecutor {
                 plugin.maps().warnCloseSpawns();
                 plugin.maps().warnLiveProblems(Math.max(1, plugin.getConfig().getInt("match.max-squads", 4)));
                 plugin.loadTiers();
+                plugin.loadNetworkTuning();
                 if (itemError == null) {
                     Text.send(sender, "<ok>已重新加载配置、物品、掉落与地图。");
                 } else {

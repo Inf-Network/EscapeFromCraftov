@@ -148,6 +148,7 @@ public final class CraftovPlugin extends JavaPlugin {
                     + " copy (or merge the changes and set revision: " + old.bundled() + "), then /cv reload.");
         }
         loadTiers();
+        loadNetworkTuning();
         registry = new ItemRegistry(getLogger(), ItemRegistry.bundled(getResource("items.yml")));
         if (registry.load(new File(getDataFolder(), "items.yml")) != null) {
             // Running without an item table would empty every loadout it captures: stay off until
@@ -388,6 +389,12 @@ public final class CraftovPlugin extends JavaPlugin {
                 team.unregister();
             }
         }
+    }
+
+    /** Settings the network layer reads (start and /cv reload): how recoil turns go out to the client. */
+    public void loadNetworkTuning() {
+        net.infnetwork.snowball.craftov.util.Nms.rotationSmoothing(getConfig().getInt("weapons.recoil.substeps", 3),
+                getConfig().getInt("weapons.recoil.substep-ms", 15));
     }
 
     public void loadTiers() {

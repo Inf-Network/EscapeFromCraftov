@@ -497,6 +497,12 @@ weapons:
     ads-h: 0.35
     # The camera eases into each kick: this share on the tick of the shot, the rest on the next one.
     first-tick-share: 0.6
+    # The server can only turn the camera once per tick (20 times a second), so at a higher frame rate,
+    # and magnified by a scope, recoil climbed in visible jumps with still frames between (issue #211).
+    # Each turn now goes out in this many parts, substep-ms apart, within the tick: the view moves
+    # every frame. 1 sends each turn whole (the old behaviour).
+    substeps: 3
+    substep-ms: 15
     # Recovery: this many ticks after the gun stops firing (plus the player's round trip), the camera
     # drifts back toward where the spray began, return-per-tick (0..1, 0 = no recovery) of the kick
     # each tick but never more than return-max-step degrees in one tick (a long spray takes longer),

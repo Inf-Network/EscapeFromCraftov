@@ -37,6 +37,7 @@ import pixelfont  # noqa: E402
 import screens  # noqa: E402
 import textfont  # noqa: E402
 import ui  # noqa: E402
+import widgets  # noqa: E402
 import px  # noqa: E402
 from px import rgb  # noqa: E402
 
@@ -1486,6 +1487,14 @@ void main() {
 """
 
 
+def build_widgets():
+    """Vanilla's buttons, sliders and text fields in Craftov's colours (widgets.py)."""
+    for rel, (img, meta) in widgets.sprites().items():
+        path = os.path.join(MC, 'textures', 'gui', 'sprites', rel + '.png')
+        save(img, path)
+        write_json(path + '.mcmeta', meta)
+
+
 def build_trigger_capture():
     """Assets for left-click firing: the capture block (a sculk vein on all six faces, see Nms.CAPTURE_BLOCK)
     is invisible and silent when "mined", stood in (its step sound replaces the floor's) or landed on.
@@ -1553,6 +1562,7 @@ def main():
     build_fx()
     build_ui()
     build_screens()
+    build_widgets()
     build_fonts()
     build_tooltips()
     build_skins()

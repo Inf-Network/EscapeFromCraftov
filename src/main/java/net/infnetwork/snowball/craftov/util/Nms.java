@@ -351,14 +351,22 @@ public final class Nms {
         }
     }
 
-    private static @Nullable Object connection(Player player) throws ReflectiveOperationException {
+    static @Nullable Object connection(Player player) throws ReflectiveOperationException {
         Object handle = getHandle.invoke(player);
         return playerConnection.get(handle);
     }
 
+    /** Sends one packet to the player, through every handler in their connection (SquadPackets). */
+    static void send(Player player, Object packet) throws ReflectiveOperationException {
+        Object listener = connection(player);
+        if (listener != null) {
+            sendPacket.invoke(listener, packet);
+        }
+    }
+
     // ------------------------------------------------------------------ capture cells
 
-    private static @Nullable Channel channel(Player player) throws ReflectiveOperationException {
+    static @Nullable Channel channel(Player player) throws ReflectiveOperationException {
         Object listener = connection(player);
         return listener == null ? null : (Channel) channelField.get(networkManager.get(listener));
     }
@@ -368,7 +376,7 @@ public final class Nms {
      * name that is not of {@code type} was left by an earlier load of the plugin (a /reload whose
      * shutdown could not remove it): it still feeds the old plugin's state, so it is replaced.
      */
-    private static void install(Channel channel, String name, Class<? extends ChannelHandler> type, ChannelHandler handler) {
+    static void install(Channel channel, String name, Class<? extends ChannelHandler> type, ChannelHandler handler) {
         ChannelPipeline pipeline = channel.pipeline();
         ChannelHandler existing = pipeline.get(name);
         if (type.isInstance(existing) || pipeline.get("packet_handler") == null) {

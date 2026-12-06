@@ -1283,7 +1283,7 @@ class Session:
         bot_dir = ROOT / 'tools' / 'bot'
         if not (bot_dir / 'node_modules' / 'mineflayer').exists():
             raise Fail('tools/bot/node_modules is missing; run npm install in tools/bot')
-        log_path = CACHE / 'puppet.log'
+        log_path = CACHE / f'puppet-{name}.log'  # one each, so two puppets can be on at once
         granted = grant(self.cfg, name, op=False)
         with open(log_path, 'wb') as out:
             proc = subprocess.Popen(['node', 'puppet.js', name], cwd=bot_dir, env=dict(os.environ, PORT=str(self.cfg.port)),

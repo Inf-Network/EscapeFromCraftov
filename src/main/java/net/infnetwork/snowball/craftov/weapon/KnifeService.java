@@ -104,6 +104,9 @@ public final class KnifeService implements Listener {
         return Math.max(0, plugin.getConfig().getLong("knives.prices." + def.id(), plugin.traders().buyPrice(def)));
     }
 
+    /** How long the first click of an unlock waits for the second (TraderMenu, SkinMenu): it cannot be undone. */
+    public static final long CONFIRM_MILLIS = 5000;
+
     /** Unlocks a knife for 块币 at the trader. Null when unlocked, otherwise why not. */
     public @Nullable String unlock(Player player, ItemDef def) {
         if (!def.isMelee()) {
@@ -159,9 +162,12 @@ public final class KnifeService implements Listener {
 
     /**
      * Key 3 holds the knife in use and nothing else on the player is a knife: any other knife on
-     * them (a cell, the cursor, key 3 itself holding the wrong one) is taken off, a real one
-     * unlocked ({@link #claim}). Whatever else sat on key 3 goes where it belongs. Players in
-     * creative or spectator mode are left alone.
+     * them (a cell, the cursor, key 3 itself holding the wrong one) is taken off. It unlocks nothing:
+     * every way a knife is handed to a player claims it on the way in (CarryService#give), and a
+     * knife the sweep finds is a leftover, the vanilla inventory a login carries over from an older
+     * version before the lobby lays out the loadout (a raid-found knife in a raid the server went
+     * down in, say, which the void takes back). Whatever else sat on key 3 goes where it belongs.
+     * Players in creative or spectator mode are left alone.
      */
     public void fix(Player player) {
         if (!CarryService.manages(player) || plugin.registry().isEmpty()) {
@@ -180,17 +186,13 @@ public final class KnifeService implements Listener {
                 continue;
             }
             inv.setItem(slot, null);
-            claim(player, profile, stack);
+            stray(player, stack);
         }
         ItemStack cursor = player.getItemOnCursor();
         ItemDef held = plugin.items().defOf(cursor);
         if (held != null && held.isMelee()) {
             player.setItemOnCursor(null);
-            claim(player, profile, cursor);
-        }
-        want = selected(profile); // a knife just claimed is the one in use now
-        if (want == null) {
-            return;
+            stray(player, cursor);
         }
         ItemStack there = inv.getItem(CarryService.MELEE_SLOT);
         if (current(there, want)) {
@@ -207,6 +209,14 @@ public final class KnifeService implements Listener {
         }
     }
 
+    /** Logs a knife the sweep took off a player that was a real item (the key 3 knife is rebuilt anyway). */
+    private void stray(Player player, ItemStack stack) {
+        if (plugin.items().toRecord(stack) != null) {
+            plugin.getLogger().info("Took a knife item (" + ItemFactory.idOf(stack) + ") off " + player.getName()
+                    + ": knives are the profile's, not items");
+        }
+    }
+
     /** Whether {@code stack} is the knife key 3 should hold: {@code want}, built from the profile, and current. */
     private static boolean current(@Nullable ItemStack stack, ItemDef want) {
         if (!ItemFactory.isOwnedKnife(stack) || !want.id().equals(ItemFactory.idOf(stack))) {
@@ -217,9 +227,10 @@ public final class KnifeService implements Listener {
     }
 
     /**
-     * A knife item that turned up on the player: a real one (not the key 3 knife, a range loaner or an
-     * armory item) unlocks that knife for them and becomes the knife in use (the way /cv give hands a
-     * knife over, in a raid too); either way it is gone as an item. True for a real one.
+     * A knife item handed to the player (CarryService#give: /cv give, the test catalogue, a stash or
+     * mail record of one): a real one (not the key 3 knife, a range loaner or an armory item) unlocks
+     * that knife for them and becomes the knife in use, in a raid too; either way it is gone as an
+     * item. True for a real one.
      */
     public boolean claim(Player player, @Nullable ItemStack stack) {
         return claim(player, plugin.profiles().get(player), stack);
@@ -248,11 +259,12 @@ public final class KnifeService implements Listener {
      * stash, mailbox, letters and secure container, and in the snapshot of a raid the server went
      * down in, is taken out and its knife unlocked; the knife on key 3 of the loadout (or of that
      * snapshot) becomes the knife in use if none is chosen yet. Presets forget their knife (a preset
-     * holds ids, not items). Returns the knives it unlocked (empty when it had only ones the player
-     * owned already), or null when the save held no knife at all and nothing changed.
+     * holds ids, not items). A knife the player owns already (the starter, a second copy) is worth
+     * what the trader paid for it, which they could have had before: {@link Migrated#refund}.
+     * Returns what it did, or null when the save held no knife at all and nothing changed.
      */
-    public @Nullable Set<String> migrate(Profile profile) {
-        List<String> found = new ArrayList<>();
+    public @Nullable Migrated migrate(Profile profile) {
+        List<ItemRecord> found = new ArrayList<>();
         String equipped = takeKnives(profile.loadout, found);
         strip(profile.stash, found);
         strip(profile.mailbox, found);
@@ -279,26 +291,45 @@ public final class KnifeService implements Listener {
             strip(deployment.mailed, found);
         }
         Set<String> unlocked = new LinkedHashSet<>();
-        for (String id : found) {
-            if (!owns(profile, id)) {
-                profile.knives.add(id);
-                unlocked.add(id);
+        long refund = 0;
+        int spares = 0;
+        for (ItemRecord record : found) {
+            if (!owns(profile, record.id)) {
+                profile.knives.add(record.id);
+                unlocked.add(record.id);
+                if (record.amount <= 1) {
+                    continue;
+                }
+                record = record.copy();
+                record.amount -= 1; // the rest of a stack of them (knives never stack, but a hand-made save might)
+            }
+            long worth = plugin.traders().sellPrice(record);
+            if (worth > 0) {
+                refund += worth;
+                spares += Math.max(1, record.amount);
             }
         }
         if (profile.knife == null && equipped != null && isKnife(equipped)) {
             profile.knife = equipped;
         }
-        return found.isEmpty() && !presets ? null : unlocked;
+        return found.isEmpty() && !presets ? null : new Migrated(unlocked, spares, refund);
+    }
+
+    /**
+     * What {@link #migrate} did: the knives it unlocked, and the copies of knives the player owned
+     * already (worth something at the trader) with what the trader would have paid for them.
+     */
+    public record Migrated(Set<String> unlocked, int spares, long refund) {
     }
 
     /** Takes the knives out of a loadout into {@code found}; returns the one on key 3, or null. */
-    private @Nullable String takeKnives(Map<Integer, ItemRecord> loadout, List<String> found) {
+    private @Nullable String takeKnives(Map<Integer, ItemRecord> loadout, List<ItemRecord> found) {
         String equipped = null;
         for (Iterator<Map.Entry<Integer, ItemRecord>> it = loadout.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<Integer, ItemRecord> entry = it.next();
             ItemRecord record = entry.getValue();
             if (record != null && isKnife(record.id)) {
-                found.add(record.id);
+                found.add(record);
                 if (entry.getKey() == CarryService.MELEE_SLOT) {
                     equipped = record.id;
                 }
@@ -311,7 +342,7 @@ public final class KnifeService implements Listener {
     }
 
     /** Takes every knife out of {@code records} (and out of what they hold) into {@code found}. */
-    private void strip(@Nullable List<ItemRecord> records, List<String> found) {
+    private void strip(@Nullable List<ItemRecord> records, List<ItemRecord> found) {
         if (records == null) {
             return;
         }
@@ -321,7 +352,7 @@ public final class KnifeService implements Listener {
                 continue;
             }
             if (isKnife(record.id)) {
-                found.add(record.id);
+                found.add(record);
                 it.remove();
             } else if (record.contents != null) {
                 strip(record.contents, found);
@@ -337,26 +368,31 @@ public final class KnifeService implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         Profile profile = plugin.profiles().get(player);
-        Set<String> unlocked = migrate(profile);
-        if (unlocked == null) {
+        Migrated done = migrate(profile);
+        if (done == null) {
             return;
+        }
+        if (done.refund() > 0) {
+            net.infnetwork.snowball.craftov.profile.MailService.deliver(profile,
+                    net.infnetwork.snowball.craftov.profile.MailService.letter("刀已改为档案解锁",
+                            "刀不再是物品，记在档案里。你存档里有 " + done.spares() + " 把刀是你已经拥有的同款（重复的），"
+                                    + "按商人收购价共 ◈" + Text.money(done.refund()) + " 折成块币随信附上。", done.refund(), List.of()));
         }
         plugin.profiles().markDirty(player.getUniqueId());
         plugin.profiles().saveNow(player.getUniqueId());
-        plugin.getLogger().info(player.getName() + ": knives in the save are unlocks now: " + unlocked + ", in use " + profile.knife);
-        if (unlocked.isEmpty()) {
-            return;
-        }
+        plugin.getLogger().info(player.getName() + ": knives in the save are unlocks now: " + done.unlocked() + ", in use "
+                + profile.knife + ", " + done.spares() + " already owned paid " + done.refund());
         List<String> names = new ArrayList<>();
-        for (String id : unlocked) {
+        for (String id : done.unlocked()) {
             ItemDef def = plugin.registry().get(id);
             names.add(def == null ? Text.escape(id) : def.coloredName());
         }
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (player.isOnline()) {
-                Text.send(player, "<accent>刀不再是物品了：<white>" + String.join("<muted>、", names)
-                        + " <accent>已解锁，记在你的档案里，原来的刀已从仓库、邮箱和配装里移除。"
-                        + "<muted>快捷栏第 3 格永远是你选的刀，在「外观」里或点第 3 格换刀。");
+                Text.send(player, "<accent>刀不再是物品了" + (names.isEmpty() ? "" : "：<white>" + String.join("<muted>、", names)
+                        + " <accent>已解锁，记在你的档案里") + "，原来的刀已从仓库、邮箱和配装里移除"
+                        + (done.refund() > 0 ? "，已经拥有的 " + done.spares() + " 把按商人收购价折成 ◈" + Text.money(done.refund())
+                        + "，见仓库邮箱的系统邮件" : "") + "。<muted>快捷栏第 3 格永远是你选的刀，在「外观」里或点第 3 格换刀。");
             }
         }, 80L);
     }

@@ -660,6 +660,10 @@ public final class MarketService implements Listener {
         if (listing == null || !listing.seller.equals(player.getUniqueId())) {
             return false;
         }
+        if (plugin.knives().isKnife(listing.item.id)) {
+            returnKnife(listing); // never back as an item (#214), not even before the first tick
+            return true;
+        }
         takeOff(listing);
         Profile profile = plugin.profiles().get(player);
         profile.mailbox.add(listing.item);
@@ -779,36 +783,52 @@ public final class MarketService implements Listener {
     }
 
     /**
-     * A knife listed before knives became the profile's (#214): it comes off the market, its seller
-     * owns that knife from now on (an unlock, not an item), and a letter refunds the listing fee they
-     * paid. A seller whose profile cannot be used right now keeps the listing until it can.
+     * A knife listed before knives became the profile's (#214): it comes off the market and its seller
+     * owns that knife from now on (an unlock, not an item). A letter refunds the listing fee (at
+     * today's market.listing-fee: the rate paid is not on record) and, when they owned that knife
+     * already, pays what the trader gave for it, which they could have had instead. A seller whose
+     * profile cannot be used right now keeps the listing until it can.
      */
     private void returnKnife(Listing listing) {
         ItemDef def = plugin.registry().get(listing.item.id);
         String name = def == null ? listing.item.id : def.name();
         long fee = Math.round(listing.price * plugin.getConfig().getDouble("market.listing-fee", 0.02));
-        Profile.Mail letter = net.infnetwork.snowball.craftov.profile.MailService.letter("交易行：刀已撤回",
-                "刀不再是物品，记在档案里，在「外观」里切换。你在交易行上架的" + name + "已撤回，并解锁到你的档案。"
-                        + "\n上架手续费 ◈" + Text.money(fee) + " 随信退回。", fee, List.of());
+        long worth = plugin.traders().sellPrice(listing.item);
+        Profile.Mail[] sent = new Profile.Mail[1];
         java.util.function.Supplier<String> change = () -> "market listing " + listing.id + " of the knife " + listing.item.id
-                + " withdrawn (#214): knives add " + listing.item.id + ", add to mail " + ProfileService.json(letter);
+                + " withdrawn (#214): knives add " + listing.item.id + ", add to mail a letter refunding the listing fee "
+                + fee + " (plus " + worth + " if the knife was owned already)";
         java.util.function.Consumer<Profile> unlock = p -> {
+            boolean had = plugin.knives().owns(p, listing.item.id);
             p.knives.add(listing.item.id);
+            Profile.Mail letter = net.infnetwork.snowball.craftov.profile.MailService.letter("交易行：刀已撤回",
+                    "刀不再是物品，记在档案里，在「外观」里切换。你在交易行上架的" + name + "已撤回"
+                            + (had ? "；你已经拥有这把刀，这一把按商人收购价 ◈" + Text.money(worth) + " 折成块币。"
+                            : "，并解锁到你的档案。")
+                            + "\n上架手续费 ◈" + Text.money(fee) + " 随信退回。", fee + (had ? worth : 0), List.of());
             net.infnetwork.snowball.craftov.profile.MailService.deliver(p, letter);
+            sent[0] = letter;
         };
+        boolean done;
         if (plugin.profiles().canEdit(listing.seller)) {
             takeOff(listing); // off the market on disk before the profile has the knife
             plugin.profiles().edit(listing.seller, change, unlock);
             plugin.profiles().saveNow(listing.seller);
             Player seller = Bukkit.getPlayer(listing.seller);
-            if (seller != null) {
-                plugin.mail().announce(seller, letter);
+            if (seller != null && sent[0] != null) {
+                plugin.mail().announce(seller, sent[0]);
             }
-        } else if (plugin.profiles().tryEdit(listing.seller, change, unlock)) {
-            takeOff(listing); // a seller with no account at all: the return is only logged
+            done = true;
+        } else {
+            done = plugin.profiles().tryEdit(listing.seller, change, unlock);
+            if (done) {
+                takeOff(listing); // a seller with no account at all: the return is only logged
+            }
         }
-        plugin.getLogger().info("Market listing " + listing.id + " of the knife " + listing.item.id + " withdrawn: an unlock for "
-                + listing.sellerName + " now, listing fee " + fee + " refunded by letter.");
+        if (done) {
+            plugin.getLogger().info("Market listing " + listing.id + " of the knife " + listing.item.id + " withdrawn: an unlock for "
+                    + listing.sellerName + " now, listing fee " + fee + " refunded by letter.");
+        }
     }
 
     /** False for an item that items.yml no longer lets onto the market; an unknown id is left alone. */

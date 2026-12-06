@@ -60,7 +60,8 @@ import java.util.UUID;
  * six seconds again through the killer's eyes: stand-ins (mannequins wearing the killer's, the
  * victim's and nearby soldiers' looks, visible only to the dead player) re-enact the fight with
  * tracers and gunfire, the final second in slow motion. They crawl, crouch and stand as the fighters
- * did, and whoever died in those seconds, the victim last, falls dead where they died. Shift skips it.
+ * did, and whoever died in those seconds, the victim last, falls dead where they died (bodies left
+ * in those seconds are hidden until it is over). Shift skips it.
  */
 public final class ReplayService implements Listener {
 
@@ -406,6 +407,16 @@ public final class ReplayService implements Listener {
                     viewer.hideEntity(plugin, mob);
                     playback.hidden.add(mob);
                 }
+            }
+        }
+        // Bodies left within the replayed seconds, the victim's own among them, were not there yet:
+        // hidden, so the stand-ins fall where they died rather than standing over their own bodies.
+        long span = Bukkit.getCurrentTick() - playback.startTick;
+        for (Mannequin body : world.getEntitiesByClass(Mannequin.class)) {
+            if (body.getTicksLived() <= span
+                    && "container".equals(body.getPersistentDataContainer().get(Keys.ENTITY_ROLE, PersistentDataType.STRING))) {
+                viewer.hideEntity(plugin, body);
+                playback.hidden.add(body);
             }
         }
         Set<UUID> cast = new HashSet<>();

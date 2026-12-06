@@ -17,7 +17,7 @@
 # Revision of this file. The server copies it from the jar only when it is missing, so raise this
 # whenever a change must reach servers that already have the file (prices, weights, new items):
 # a server whose copy has a lower revision warns at start-up and on /cv reload.
-revision: 11
+revision: 12
 items:
   # ------------------------------------------------------------------ handguns
   p18:
@@ -146,17 +146,17 @@ items:
   helmet_1: { name: "防暴软帽", category: HELMET, rarity: WHITE, value: 1800, class: 1, durability: 20, equipment: "craftov:helmet_soft", lore: "聊胜于无。" }
   helmet_2: { name: "轻型战术头盔", category: HELMET, rarity: GREEN, value: 6000, class: 2, durability: 30, equipment: "craftov:helmet_light" }
   helmet_3: { name: "复合战术头盔", category: HELMET, rarity: BLUE, value: 18000, class: 3, durability: 40, equipment: "craftov:helmet_light" }
-  helmet_4: { name: "重型防弹头盔", category: HELMET, rarity: PURPLE, value: 42000, class: 4, durability: 45, speed-penalty: 0.02, equipment: "craftov:helmet_heavy" }
-  helmet_5: { name: "钛合金突击头盔", category: HELMET, rarity: GOLD, value: 95000, class: 5, durability: 50, speed-penalty: 0.03, equipment: "craftov:helmet_heavy" }
-  helmet_6: { name: "堡垒全覆式头盔", category: HELMET, rarity: RED, value: 220000, class: 6, durability: 60, speed-penalty: 0.05, equipment: "craftov:helmet_full" }
+  helmet_4: { name: "重型防弹头盔", category: HELMET, rarity: PURPLE, value: 42000, class: 4, durability: 45, speed-penalty: 0.01, equipment: "craftov:helmet_heavy" }
+  helmet_5: { name: "钛合金突击头盔", category: HELMET, rarity: GOLD, value: 95000, class: 5, durability: 50, speed-penalty: 0.02, equipment: "craftov:helmet_heavy" }
+  helmet_6: { name: "堡垒全覆式头盔", category: HELMET, rarity: RED, value: 220000, class: 6, durability: 60, speed-penalty: 0.03, equipment: "craftov:helmet_full" }
 
   # ------------------------------------------------------------------ body armor
   armor_1: { name: "软质防刺背心", category: ARMOR, rarity: WHITE, value: 2500, class: 1, durability: 40, equipment: "craftov:vest_soft" }
   armor_2: { name: "警用防弹背心", category: ARMOR, rarity: GREEN, value: 8000, class: 2, durability: 60, equipment: "craftov:vest_soft" }
-  armor_3: { name: "战术防弹衣", category: ARMOR, rarity: BLUE, value: 24000, class: 3, durability: 80, speed-penalty: 0.02, equipment: "craftov:vest_tactical" }
-  armor_4: { name: "陶瓷插板背心", category: ARMOR, rarity: PURPLE, value: 60000, class: 4, durability: 90, speed-penalty: 0.04, equipment: "craftov:vest_tactical" }
-  armor_5: { name: "重型突击护甲", category: ARMOR, rarity: GOLD, value: 130000, class: 5, durability: 100, speed-penalty: 0.06, equipment: "craftov:vest_heavy" }
-  armor_6: { name: "堡垒重甲", category: ARMOR, rarity: RED, value: 280000, class: 6, durability: 120, speed-penalty: 0.09, equipment: "craftov:vest_heavy" }
+  armor_3: { name: "战术防弹衣", category: ARMOR, rarity: BLUE, value: 24000, class: 3, durability: 80, speed-penalty: 0.01, equipment: "craftov:vest_tactical" }
+  armor_4: { name: "陶瓷插板背心", category: ARMOR, rarity: PURPLE, value: 60000, class: 4, durability: 90, speed-penalty: 0.03, equipment: "craftov:vest_tactical" }
+  armor_5: { name: "重型突击护甲", category: ARMOR, rarity: GOLD, value: 130000, class: 5, durability: 100, speed-penalty: 0.04, equipment: "craftov:vest_heavy" }
+  armor_6: { name: "堡垒重甲", category: ARMOR, rarity: RED, value: 280000, class: 6, durability: 120, speed-penalty: 0.05, equipment: "craftov:vest_heavy" }
 
   # ------------------------------------------------------------------ rigs & backpacks
   rig_1: { name: "简易胸挂", category: RIG, rarity: WHITE, value: 2000, slots: 4 }
@@ -164,7 +164,7 @@ items:
   rig_3: { name: "突击胸挂", category: RIG, rarity: BLUE, value: 26000, slots: 9 }
   pack_1: { name: "小型挎包", category: BACKPACK, rarity: WHITE, value: 3000, slots: 6 }
   pack_2: { name: "战术背包", category: BACKPACK, rarity: GREEN, value: 14000, slots: 12 }
-  pack_3: { name: "大型登山包", category: BACKPACK, rarity: BLUE, value: 38000, slots: 18, speed-penalty: 0.03 }
+  pack_3: { name: "大型登山包", category: BACKPACK, rarity: BLUE, value: 38000, slots: 18, speed-penalty: 0.02 }
 
   # ------------------------------------------------------------------ medical
   # use: seconds a use takes; cues: [share of the use time 0..1, craftov sound], played in turn as it goes.

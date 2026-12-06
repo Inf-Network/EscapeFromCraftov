@@ -150,12 +150,12 @@ public final class StaminaService implements Listener {
 
     /** Load (kg) above which weight starts to slow the player and drain stamina faster. */
     public double comfortKg() {
-        return setting("comfort-kg", 25);
+        return setting("comfort-kg", 32);
     }
 
     /** Load (kg) above which the player cannot sprint at all. */
     public double overloadKg() {
-        return setting("overload-kg", 40);
+        return setting("overload-kg", 50);
     }
 
     /** True while the player carries more than {@link #overloadKg()}: no sprinting. */
@@ -164,7 +164,7 @@ public final class StaminaService implements Listener {
     }
 
     /**
-     * Speed lost to the load: penalty-per-kg (1%) for each kilogram over the comfortable load up to
+     * Speed lost to the load: penalty-per-kg (0.8%) for each kilogram over the comfortable load up to
      * the overload limit, overload-penalty-per-kg (2.5%) for each one beyond it, at most max-penalty
      * (50%). It used to stop at 25%, so a pack of gold bars and statues at 57 kg was barely slower.
      */
@@ -172,7 +172,7 @@ public final class StaminaService implements Listener {
         double weight = weight(player);
         double comfort = comfortKg();
         double overload = Math.max(comfort, overloadKg());
-        double penalty = Math.max(0, Math.min(weight, overload) - comfort) * setting("penalty-per-kg", 0.01)
+        double penalty = Math.max(0, Math.min(weight, overload) - comfort) * setting("penalty-per-kg", 0.008)
                 + Math.max(0, weight - overload) * setting("overload-penalty-per-kg", 0.025);
         return Math.min(setting("max-penalty", 0.5), penalty);
     }

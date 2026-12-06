@@ -55,7 +55,12 @@ import java.util.UUID;
 public final class LobbyService implements Listener {
 
     public static final String WORLD = "craftov_lobby";
-    static final int[][] STATIONS_XZ = {{0, -8}, {-8, -4}, {-8, 4}, {0, 8}, {8, 4}, {8, -2}, {-14, 0}, {14, 6}};
+    /**
+     * Where the stations stand (STATIONS order): deploy under the command wall, logistics (stash,
+     * trader, market) along the west wall, personnel (operator, escort, collection) along the east,
+     * rank by the podium near the door. LobbyBuilder builds each one's booth around it.
+     */
+    static final int[][] STATIONS_XZ = {{0, -9}, {-13, -9}, {-16, 1}, {-13, 11}, {16, 1}, {14, -12}, {13, 11}, {7, 16}};
     private static final String[][] STATIONS = {
             {"deploy", "开始行动", "选择地图 · 难度 · 单三排", "craftov:ui/icon_deploy"},
             {"stash", "仓库", "整理物资 · 配装", "craftov:ui/icon_stash"},
@@ -96,30 +101,50 @@ public final class LobbyService implements Listener {
         }
         WorldService.applyRules(world, false);
         world.setTime(6000);
-        world.setSpawnLocation(0, LobbyBuilder.Y + 1, 0);
+        world.setSpawnLocation(0, LobbyBuilder.Y + 1, 18);
         // Stations and the range entrance are non-persistent entities, which the server discards when
         // their chunk unloads (an empty server); keep the whole hangar loaded so they always exist.
-        int r = LobbyBuilder.R + 2;
+        int r = Math.max(LobbyBuilder.HX, LobbyBuilder.HZ) + 3;
         for (int cx = Math.floorDiv(-r, 16); cx <= Math.floorDiv(r, 16); cx++) {
             for (int cz = Math.floorDiv(-r, 16); cz <= Math.floorDiv(r, 16); cz++) {
                 world.getChunkAt(cx, cz).addPluginChunkTicket(plugin);
             }
         }
-        if (fresh || !new File(folder, "craftov_lobby.built").exists()) {
+        // The marker holds the version of the hangar the world has (empty: the first one, before
+        // versions were kept). An older hangar is swept away and the current one built in its place,
+        // so an update reaches servers whose lobby was built long ago; the marker is written once the
+        // world is saved, so a crash in between builds it again on the next start.
+        File marker = new File(folder, "craftov_lobby.built");
+        int built = fresh ? 0 : builtVersion(marker);
+        if (built < LobbyBuilder.VERSION) {
+            long t0 = System.currentTimeMillis();
             LobbyBuilder.build(world);
+            world.save(true);
             try {
-                new File(folder, "craftov_lobby.built").createNewFile();
-            } catch (java.io.IOException ignored) {
+                java.nio.file.Files.writeString(marker.toPath(), String.valueOf(LobbyBuilder.VERSION));
+            } catch (java.io.IOException ex) {
+                plugin.getLogger().warning("Could not write " + marker + ": " + ex.getMessage());
             }
-        }
-        if (LobbyBuilder.hasLane(world)) {
-            // A hangar built before #164 still has the old firing lane in its corner: plain hangar now.
-            LobbyBuilder.clearLane(world);
+            plugin.getLogger().info((built == 0 ? "Built the lobby hangar" : "Rebuilt the lobby hangar (it was version " + built + ")")
+                    + " in " + (System.currentTimeMillis() - t0) + " ms");
         }
         spawnStations();
         Bukkit.getScheduler().runTaskTimer(plugin, this::refreshLeaderboard, 40L, 20L * 30);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tickPlayers, 40L, 40L);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tickRange, 10L, 10L);
+    }
+
+    /** The hangar version a lobby world's marker names: 0 without one, 1 for an empty one (the first hangar). */
+    private static int builtVersion(File marker) {
+        if (!marker.isFile()) {
+            return 0;
+        }
+        try {
+            String text = java.nio.file.Files.readString(marker.toPath()).strip();
+            return text.isEmpty() ? 1 : Integer.parseInt(text);
+        } catch (java.io.IOException | NumberFormatException ex) {
+            return 1;
+        }
     }
 
     public @Nullable World world() {
@@ -132,7 +157,8 @@ public final class LobbyService implements Listener {
 
     public Location spawn() {
         World w = world != null ? world : Bukkit.getWorlds().get(0);
-        return new Location(w, 0.5, LobbyBuilder.Y + 1, 12.5, 180f, 0f);
+        // On the pad in front of the hangar door, looking up the hall at the briefing table.
+        return new Location(w, 0.5, LobbyBuilder.Y + 1, 18.5, 180f, 0f);
     }
 
     /** True while the player is in their private shooting range (see {@link RangeService}). */
@@ -181,7 +207,9 @@ public final class LobbyService implements Listener {
                 it.getPersistentDataContainer().set(Keys.key("station"), PersistentDataType.STRING, s[0]);
             });
         }
-        leaderboard = world.spawn(new Location(world, 14.5, LobbyBuilder.Y + 3.2, 8.5), TextDisplay.class, d -> {
+        // Over the podium behind the rank station.
+        int[] rank = STATIONS_XZ[7];
+        leaderboard = world.spawn(new Location(world, rank[0] + 0.5, LobbyBuilder.Y + 5.2, rank[1] + 4.5), TextDisplay.class, d -> {
             d.setBillboard(Display.Billboard.CENTER);
             d.setBrightness(LABEL_LIGHT);
             d.setPersistent(false);
@@ -210,7 +238,49 @@ public final class LobbyService implements Listener {
             it.setPersistent(false);
             it.getPersistentDataContainer().set(Keys.key("station"), PersistentDataType.STRING, "range_rack");
         });
+        spawnDecor();
         refreshLeaderboard();
+    }
+
+    /**
+     * Props the hangar shows with the game's own models: guns on the trader's weapon wall and
+     * collectibles over the collection's pedestals (LobbyBuilder builds the wall and the pedestals).
+     * Tagged as station entities so a restart clears them with the stations; nothing to click.
+     */
+    private void spawnDecor() {
+        if (world == null) {
+            return;
+        }
+        String[][] guns = {{"m4c", "-2.5", "2.4"}, {"k47", "-2.5", "3.5"}, {"scr", "4.5", "2.4"}, {"awr", "4.5", "3.5"}};
+        for (String[] g : guns) {
+            decor(g[0], new Location(world, -20.9, LobbyBuilder.Y + Double.parseDouble(g[2]), Double.parseDouble(g[1]), 90f, 0f),
+                    2.8f, Display.Billboard.FIXED);
+        }
+        String[] treasures = {"gold_crown", "lion_statue", "star_crystal", "master_chip", "gold_crown", "star_crystal"};
+        int i = 0;
+        for (int z : new int[]{8, 11, 14}) {
+            for (int x : new int[]{18, 21}) {
+                decor(treasures[i++], new Location(world, x + 0.5, LobbyBuilder.Y + 3.0, z + 0.5), 0.75f, Display.Billboard.VERTICAL);
+            }
+        }
+    }
+
+    private void decor(String item, Location at, float scale, Display.Billboard billboard) {
+        ItemDef def = plugin.registry().get(item);
+        if (def == null || world == null) {
+            return;
+        }
+        ItemStack stack = plugin.items().create(def, 1);
+        world.spawn(at, ItemDisplay.class, d -> {
+            d.setItemStack(stack);
+            d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+            d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.Quaternionf(),
+                    new org.joml.Vector3f(scale, scale, scale), new org.joml.Quaternionf()));
+            d.setBillboard(billboard);
+            d.setBrightness(LABEL_LIGHT);
+            d.setPersistent(false);
+            d.getPersistentDataContainer().set(Keys.key("station"), PersistentDataType.STRING, "decor");
+        });
     }
 
     /**

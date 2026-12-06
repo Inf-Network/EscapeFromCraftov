@@ -9,13 +9,14 @@ def run(s):
     s.lobby()
     s.key('1')
     s.clear_chat()
-    # The market's label floats at (0.5, 67.55, 8.5) (LobbyService.STATIONS_XZ, LobbyBuilder.Y + 3.55).
-    for name, z, pitch in (('near', 6.0, -12), ('far', 3.5, -8)):
-        s.rcon(f'execute as {s.name} at @s run tp @s 0.5 65 {z} 0 {pitch}')
+    # The market's label floats at (-12.5, 67.55, 11.5) (LobbyService.STATIONS_XZ, LobbyBuilder.Y + 3.55),
+    # its booth facing east; the leaderboard over the podium at (7.5, 69.2, 20.5).
+    for name, x, pitch in (('near', -10.0, -12), ('far', -7.5, -8)):
+        s.rcon(f'execute as {s.name} at @s run tp @s {x} 65 11.5 90 {pitch}')
         s.clear_chat()
         s.wait(1.5)
         s.shot(prefix + name)
-    s.rcon(f'execute as {s.name} at @s run tp @s 14.5 65 4.5 0 -22')
+    s.rcon(f'execute as {s.name} at @s run tp @s 7.5 65 14.5 0 -22')
     s.clear_chat()
     s.wait(1.5)
     s.shot(prefix + 'board')

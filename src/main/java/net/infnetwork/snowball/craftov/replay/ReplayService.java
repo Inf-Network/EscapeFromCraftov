@@ -8,6 +8,7 @@ import net.infnetwork.snowball.craftov.combat.DamageService;
 import net.infnetwork.snowball.craftov.item.Keys;
 import net.infnetwork.snowball.craftov.raid.Raid;
 import net.infnetwork.snowball.craftov.raid.RaidPlayer;
+import net.infnetwork.snowball.craftov.util.Nms;
 import net.infnetwork.snowball.craftov.util.Text;
 import net.infnetwork.snowball.craftov.weapon.GunSpec;
 import net.infnetwork.snowball.craftov.weapon.StanceService;
@@ -15,6 +16,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
+import org.bukkit.EntityEffect;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Particle;
@@ -29,7 +31,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
@@ -55,7 +59,9 @@ import java.util.UUID;
  * weapon (10 samples a second) plus every shot fired. When a player is killed, they watch the last
  * six seconds again through the killer's eyes: stand-ins (mannequins wearing the killer's, the
  * victim's and nearby soldiers' looks, visible only to the dead player) re-enact the fight with
- * tracers and gunfire, the final second in slow motion. Shift skips it.
+ * tracers and gunfire, the final second in slow motion. They crawl, crouch and stand as the fighters
+ * did, and whoever died in those seconds, the victim last, falls dead where they died (bodies left
+ * in those seconds are hidden until it is over). Shift skips it.
  */
 public final class ReplayService implements Listener {
 
@@ -63,6 +69,11 @@ public final class ReplayService implements Listener {
     private static final int KEEP_TICKS = 20 * 10;
     private static final int WINDOW_TICKS = 20 * 6;
     private static final int SLOW_TICKS = 20;
+    /**
+     * Recorded ticks shown after the last frame, at half speed (1.5 s): the victim's death fall,
+     * which takes the client about 0.7 s, and a moment on the ground.
+     */
+    private static final int TAIL_TICKS = 15;
     private static final double SHOW_RADIUS = 48;
     private static final Color TRACER = Color.fromRGB(255, 206, 128);
 
@@ -89,11 +100,13 @@ public final class ReplayService implements Listener {
         final Map<UUID, Long> lookAt = new HashMap<>();
         final Map<UUID, ItemStack> hands = new HashMap<>();
         final Map<UUID, Integer> handKeys = new HashMap<>();
+        /** Tick of each death in the raid (players and soldiers), so the replay can show the fall. */
+        final Map<UUID, Long> deaths = new HashMap<>();
     }
 
     /** What a dead player is shown. */
     private record Clip(UUID victim, UUID killer, String killerName, String weapon, int distance, Location deathAt,
-                        List<Frame> frames, List<Shot> shots, Map<UUID, Look> looks) {
+                        List<Frame> frames, List<Shot> shots, Map<UUID, Look> looks, Map<UUID, Long> deaths) {
     }
 
     private final class Playback {
@@ -102,6 +115,8 @@ public final class ReplayService implements Listener {
         final Runnable after;
         final Map<UUID, Mannequin> standIns = new HashMap<>();
         final Set<Entity> hidden = new HashSet<>();
+        /** Stand-ins already shown dying; they stay where they fell. */
+        final Set<UUID> fallen = new HashSet<>();
         final long startTick;
         final long endTick;
         double recorded;
@@ -149,18 +164,14 @@ public final class ReplayService implements Listener {
                 if (player == null || !rp.active() || player.getWorld() != raid.world || player.getGameMode() == GameMode.SPECTATOR) {
                     continue;
                 }
-                boolean downed = plugin.downed().isDowned(player);
-                // A slide plays back crouched on the ground it slid over (the body itself sat 0.6 into it).
-                boolean sliding = plugin.slides().isSliding(player);
-                Pose pose = downed || player.isSwimming() ? Pose.SWIMMING : sliding || player.isSneaking() ? Pose.SNEAKING : Pose.STANDING;
                 ItemStack hand = hand(track, player.getUniqueId(), player.getInventory().getItemInMainHand());
-                samples.put(player.getUniqueId(), sample(player, plugin.slides().feet(player), pose, plugin.stance().recorded(player), hand));
+                samples.put(player.getUniqueId(), sample(player, plugin.slides().feet(player), pose(player), plugin.stance().recorded(player), hand));
                 look(track, player, now, () -> new Look(player.getName(), ResolvableProfile.resolvableProfile(player.getPlayerProfile()),
                         false, copy(player.getInventory().getHelmet()), copy(player.getInventory().getChestplate())));
             }
             for (Zombie mob : plugin.ai().mobsIn(raid)) {
                 ItemStack hand = hand(track, mob.getUniqueId(), mob.getEquipment().getItemInMainHand());
-                samples.put(mob.getUniqueId(), sample(mob, mob.getLocation(), Pose.STANDING, plugin.stance().recorded(mob), hand));
+                samples.put(mob.getUniqueId(), sample(mob, mob.getLocation(), shown(mob.getPose()), plugin.stance().recorded(mob), hand));
                 EntityEquipment eq = mob.getEquipment();
                 look(track, mob, now, () -> new Look(DamageService.displayName(mob), null, mob instanceof Husk,
                         copy(eq.getHelmet()), copy(eq.getChestplate())));
@@ -172,8 +183,31 @@ public final class ReplayService implements Listener {
             while (!track.shots.isEmpty() && now - track.shots.peekFirst().tick() > KEEP_TICKS) {
                 track.shots.removeFirst();
             }
+            track.deaths.values().removeIf(at -> now - at > KEEP_TICKS);
         }
         tracks.keySet().retainAll(live);
+    }
+
+    /**
+     * The pose others see the player in, as a stand-in can take it. The server's own pose covers
+     * sneaking, swimming, a crawl under something low, and the poses DownedService holds with no
+     * Shift pressed: the crouch over a squadmate being revived and the kneel of one getting up. A
+     * downed player crawls whatever the pose says, and a slide plays back crouched on the ground it
+     * slid over (the body itself sat 0.6 into it, standing on its seat).
+     */
+    private Pose pose(Player player) {
+        if (plugin.downed().isDowned(player)) {
+            return Pose.SWIMMING;
+        }
+        if (plugin.slides().isSliding(player)) {
+            return Pose.SNEAKING;
+        }
+        return shown(player.getPose());
+    }
+
+    /** A pose a mannequin can take; the rest (dying, say) are shown standing. */
+    private static Pose shown(Pose pose) {
+        return Mannequin.validPoses().contains(pose) ? pose : Pose.STANDING;
     }
 
     private static Sample sample(LivingEntity entity, Location at, Pose pose, StanceService.Stance stance, @Nullable ItemStack hand) {
@@ -220,6 +254,24 @@ public final class ReplayService implements Listener {
         }
     }
 
+    /** Marks a death in the raid's recording: the replays that show it play the fall there. */
+    private void died(World world, UUID id) {
+        for (Map.Entry<Raid, Track> entry : tracks.entrySet()) {
+            if (entry.getKey().world == world) {
+                entry.getValue().deaths.put(id, (long) Bukkit.getCurrentTick());
+                return;
+            }
+        }
+    }
+
+    /** A soldier killed in a raid (players are marked in afterDeath, which every raid death goes through). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDeath(EntityDeathEvent event) {
+        if (event.getEntity() instanceof Zombie mob) {
+            died(mob.getWorld(), mob.getUniqueId());
+        }
+    }
+
     // ------------------------------------------------------------------ after a death
 
     /**
@@ -232,6 +284,8 @@ public final class ReplayService implements Listener {
      */
     public void afterDeath(Player victim, Raid raid, DamageService.@Nullable LastHit hit, Runnable after) {
         UUID id = victim.getUniqueId();
+        // Marked first: this clip ends with the victim's fall, and a squadmate's later one shows it too.
+        died(raid.world, id);
         Clip clip = hit == null || hit.attacker() == null || Bukkit.getCurrentTick() - hit.struck() > WINDOW_TICKS
                 || !plugin.getConfig().getBoolean("replay.enabled", true) ? null : clip(victim, raid, hit);
         // After the clip: the camera moves the player up to eye height, and the clip keeps the feet.
@@ -324,8 +378,14 @@ public final class ReplayService implements Listener {
         }
         int distance = killer == null ? 0 : (int) Math.round(Math.sqrt(Math.pow(killer.x() - deathAt.getX(), 2)
                 + Math.pow(killer.y() - deathAt.getY(), 2) + Math.pow(killer.z() - deathAt.getZ(), 2)));
+        Map<UUID, Long> deaths = new HashMap<>();
+        for (Map.Entry<UUID, Long> death : track.deaths.entrySet()) {
+            if (now - death.getValue() <= WINDOW_TICKS) {
+                deaths.put(death.getKey(), death.getValue());
+            }
+        }
         return new Clip(victim.getUniqueId(), hit.attacker(), hit.attackerName(), hit.weapon(), distance, deathAt, frames, shots,
-                new HashMap<>(track.looks));
+                new HashMap<>(track.looks), deaths);
     }
 
     // ------------------------------------------------------------------ playback
@@ -347,6 +407,16 @@ public final class ReplayService implements Listener {
                     viewer.hideEntity(plugin, mob);
                     playback.hidden.add(mob);
                 }
+            }
+        }
+        // Bodies left within the replayed seconds, the victim's own among them, were not there yet:
+        // hidden, so the stand-ins fall where they died rather than standing over their own bodies.
+        long span = Bukkit.getCurrentTick() - playback.startTick;
+        for (Mannequin body : world.getEntitiesByClass(Mannequin.class)) {
+            if (body.getTicksLived() <= span
+                    && "container".equals(body.getPersistentDataContainer().get(Keys.ENTITY_ROLE, PersistentDataType.STRING))) {
+                viewer.hideEntity(plugin, body);
+                playback.hidden.add(body);
             }
         }
         Set<UUID> cast = new HashSet<>();
@@ -469,9 +539,9 @@ public final class ReplayService implements Listener {
         if (camera != null && viewer.getSpectatorTarget() == camera) {
             unlockCamera(viewer.getUniqueId()); // the replay has the view now
         }
-        // Real time until the last second, which plays at half speed.
+        // Real time until the last second, which plays at half speed (and so does the fall after it).
         playback.recorded += playback.endTick - playback.recorded <= SLOW_TICKS ? 0.5 : 1.0;
-        if (playback.recorded > playback.endTick + 10) {
+        if (playback.recorded > playback.endTick + TAIL_TICKS) {
             finish(playback);
             return;
         }
@@ -482,11 +552,21 @@ public final class ReplayService implements Listener {
         Frame next = index + 1 < frames.size() ? frames.get(index + 1) : null;
         double mix = next == null ? 0 : Math.max(0, Math.min(1, (t - frame.tick()) / (double) Math.max(1, next.tick() - frame.tick())));
         for (Map.Entry<UUID, Mannequin> entry : playback.standIns.entrySet()) {
-            Sample sample = frame.samples().get(entry.getKey());
+            UUID id = entry.getKey();
+            if (playback.fallen.contains(id)) {
+                continue;
+            }
+            Long died = playback.clip.deaths().get(id);
+            if (died != null && playback.recorded >= died) {
+                playback.fallen.add(id);
+                fall(viewer, entry.getValue());
+                continue;
+            }
+            Sample sample = frame.samples().get(id);
             if (sample == null) {
                 continue;
             }
-            Sample after = next == null ? null : next.samples().get(entry.getKey());
+            Sample after = next == null ? null : next.samples().get(id);
             apply(entry.getValue(), sample, after, mix);
         }
         long now = (long) Math.floor(t);
@@ -498,6 +578,17 @@ public final class ReplayService implements Listener {
         playback.lastShotTick = Math.max(playback.lastShotTick, now);
         if ((long) playback.recorded % 20 == 0) {
             Notify.critical(viewer, "replay", "<danger>击杀回放 <muted>· 按 <white><key:key.sneak></white> 跳过");
+        }
+    }
+
+    /**
+     * The stand-in dies for the viewer alone: their client plays the vanilla death, a fall onto the
+     * side from the pose it was in (prone for a crawl), while the mannequin lives on for the server.
+     * Without the health packet the death effect does the same, standing up out of a crawl first.
+     */
+    private void fall(Player viewer, Mannequin standIn) {
+        if (!Nms.sendHealth(viewer, standIn.getEntityId(), 0f)) {
+            standIn.playEffect(EntityEffect.ENTITY_DEATH);
         }
     }
 

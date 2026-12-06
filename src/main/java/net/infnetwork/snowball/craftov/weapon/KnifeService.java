@@ -81,8 +81,12 @@ public final class KnifeService implements Listener {
         return def != null && def.isMelee();
     }
 
+    /**
+     * Knives are looks, not gear (owner, 12-07): every form is a cosmetic, like a skin, bought with 点券
+     * once the points shop opens. Until then everyone has every form (knives.own-all, as skins.own-all).
+     */
     public boolean owns(Profile profile, String id) {
-        return STARTER.equals(id) || profile.knives.contains(id);
+        return STARTER.equals(id) || profile.knives.contains(id) || plugin.getConfig().getBoolean("knives.own-all", true);
     }
 
     /** The knife the player uses: their choice when they own it, else the starter knife (null only without one in items.yml). */
@@ -109,6 +113,10 @@ public final class KnifeService implements Listener {
 
     /** Unlocks a knife for 块币 at the trader. Null when unlocked, otherwise why not. */
     public @Nullable String unlock(Player player, ItemDef def) {
+        if (!plugin.getConfig().getBoolean("knives.coin-unlock", false)) {
+            // A knife's form is a cosmetic: never sold for 块币 (owner, 12-07).
+            return "刀的形态是外观，用点券解锁（点券商店暂未开放）";
+        }
         if (!def.isMelee()) {
             return "这不是刀";
         }

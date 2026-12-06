@@ -67,7 +67,6 @@ final class TraderMenu extends Menu {
                 });
             }
             if (tab == TraderService.Tab.WEAPON) {
-                drawKnives(p, slot);
             }
         }
         fillRow(5, UiItems.filler());

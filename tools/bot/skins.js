@@ -6,11 +6,10 @@
 //      a left click on the 锈港 card puts craftov:knife_skin/starter_rustport on the melee knife and
 //      "· 锈港" after its name, and the menu's clicks never leave anything on the cursor or in the
 //      inventory: no stack but the melee knife ever shows a skin;
-//   3. a skin is not an item: the skinned knife put into the stash is stored as the plain knife (its
-//      stash entry shows the knife's own model) and comes back out wearing the skin; the same through
-//      the secure container; a tactical dagger wearing 黑曜, put into the stash and listed on the
-//      market, is listed as the plain dagger; meanwhile the starter knife given in its place wears
-//      锈港 again (each kind of knife keeps its own skin);
+//   3. a knife is not an item either (#214): a click on key 3 under the stash or the secure container
+//      stores nothing and the knife keeps 锈港; a tactical dagger given goes on key 3 in its own
+//      look and takes 黑曜 from its tab; back on the starter knife (its tab, then its button at the
+//      top right) it wears 锈港 again (each kind of knife keeps its own skin);
 //   4. the dagger wears 黑曜 in a raid on the proving ground; a click on it in the gallery crate's
 //      search screen puts nothing into the crate (the melee knife never moves there, #10) and it
 //      still wears 黑曜 afterwards; after dying in the raid it still wears 黑曜 in the lobby;
@@ -264,79 +263,39 @@ async function scenario (name, botRef) {
   check('the melee knife still wears 锈港 (the own-look click was undone by 锈港 again)', model(melee(bot)) === SKIN('starter_rustport'), model(melee(bot)))
   await closeAll(bot)
 
-  // 3a. The stash: stored as the plain knife, back out wearing the skin.
+  // 3. A knife is not an item (#214): a click on key 3 under the stash or the secure container stores
+  // nothing, and the knife keeps its skin.
+  const KNIVES = ['knife_starter', 'knife_tactical', 'knife_machete', 'knife_karambit']
   w = await openWith(bot, () => bot.chat('/cv stash'))
   if (!w) throw new Error('stash did not open')
-  const before = w.slots.slice(0, 45).filter(s => cid(s) === 'knife_starter').length
+  const stashKnives = win => win.slots.slice(0, 45).filter(s => KNIVES.includes(cid(s))).length
+  const before = stashKnives(w)
   await click(bot, meleeSlotIn(w), 0, 800)
-  // The stash retitles itself after a deposit (room and value in the title), which mineflayer takes
-  // for a new window: read the current one.
+  await click(bot, meleeSlotIn(w), 0, 800)
   w = bot.currentWindow || w
-  const stored = w.slots.slice(0, 45).map((s, i) => [s, i]).filter(([s]) => cid(s) === 'knife_starter')
-  check('the skinned knife goes into the stash', stored.length === before + 1, stored.length)
-  const entry = stored.length ? stored[stored.length - 1] : [null, -1]
-  check('its stash entry is the plain knife (craftov:knife_starter, no skin name)',
-    model(entry[0]) === 'craftov:knife_starter' && !title(entry[0]).includes('锈港'), [model(entry[0]), title(entry[0])])
+  check('a click on key 3 under the stash stores no knife', stashKnives(w) === before, stashKnives(w))
   await closeAll(bot)
-  // The lobby hands out a new starter knife for the empty slot; it wears the skin as well.
-  await waitFor(() => model(melee(bot)) === SKIN('starter_rustport'), 8000)
-  check('the replacement starter knife wears 锈港 too', model(melee(bot)) === SKIN('starter_rustport'), model(melee(bot)))
-  w = await openWith(bot, () => bot.chat('/cv stash'))
-  // A left click on an item takes it out (the stash has no modes since #10).
-  const stashed = w ? w.slots.slice(0, 45).findIndex(s => cid(s) === 'knife_starter') : -1
-  if (stashed >= 0) await click(bot, stashed, 0, 800)
-  await closeAll(bot)
-  await waitFor(() => model(melee(bot)) === SKIN('starter_rustport'), 3000)
-  check('taken back out of the stash, the knife wears 锈港 in the melee slot', model(melee(bot)) === SKIN('starter_rustport'), model(melee(bot)))
-
-  // 3b. The secure container.
+  check('the knife on key 3 still wears 锈港', model(melee(bot)) === SKIN('starter_rustport'), model(melee(bot)))
   w = await openWith(bot, () => bot.chat('/cv secure'))
   if (!w) throw new Error('secure container did not open')
   await click(bot, meleeSlotIn(w), 0, 800)
-  const secured = w.slots.slice(0, w.inventoryStart).find(s => cid(s) === 'knife_starter')
-  check('in the secure container the knife is the plain knife', !!secured && model(secured) === 'craftov:knife_starter' && !skinned(secured),
-    secured ? [model(secured), title(secured)] : '(not there)')
-  const at = w.slots.slice(0, w.inventoryStart).findIndex(s => cid(s) === 'knife_starter')
-  if (at >= 0) await click(bot, at, 0, 800)
+  check('nor does a click on it under the secure container', !w.slots.slice(0, w.inventoryStart).some(s => KNIVES.includes(cid(s))))
   await closeAll(bot)
-  await waitFor(() => model(melee(bot)) === SKIN('starter_rustport'), 5000)
-  check('out of the secure container it wears 锈港 again', model(melee(bot)) === SKIN('starter_rustport'), model(melee(bot)))
+  check('and it still wears 锈港', model(melee(bot)) === SKIN('starter_rustport'), model(melee(bot)))
 
-  // 3c. The tactical dagger: its own skin, stored and listed plain; the starter keeps 锈港.
+  // 3c. The tactical dagger: its own skin; back on the starter knife in 外观, 锈港 is back on that one.
   await give(bot, 'knife_tactical')
-  check('a tactical dagger replaces the starter knife and wears its own look (no skin chosen for it)',
+  check('a tactical dagger given goes on key 3 in its own look (no skin chosen for it)',
     cid(melee(bot)) === 'knife_tactical' && model(melee(bot)) === 'craftov:knife_tactical', [cid(melee(bot)), model(melee(bot))])
   await wear(bot, 'knife_tactical', 1)
   await waitFor(() => model(melee(bot)) === SKIN('tactical_obsidian'), 3000)
   check('黑曜 goes on the dagger from its tab', model(melee(bot)) === SKIN('tactical_obsidian'), model(melee(bot)))
-  w = await openWith(bot, () => bot.chat('/cv stash'))
-  await click(bot, meleeSlotIn(w), 0, 800)
-  w = bot.currentWindow || w
-  const dagger = w.slots.slice(0, 45).findIndex(s => cid(s) === 'knife_tactical')
-  check('the dagger is in the stash as the plain dagger', dagger >= 0 && model(w.slots[dagger]) === 'craftov:knife_tactical',
-    dagger >= 0 ? model(w.slots[dagger]) : '(not there)')
-  let listed = null
-  if (dagger >= 0) {
-    // A right click on an item opens its market listing.
-    const pm = await openWith(bot, () => bot.clickWindow(dagger, 1, 0))
-    if (pm) {
-      const from = bot.chatLog.length
-      const back = await openWith(bot, () => bot.clickWindow(26, 0, 0))
-      if (back) bot.closeWindow(back)
-      listed = await waitChat(bot, /已上架|无法上架|等级|手续费不足/, 4000, from)
-    }
-  }
+  await openSkins(bot)
+  await click(bot, TAB.knife_starter)
+  await click(bot, 6, 0, 800) // the knife's own button: use it
   await closeAll(bot)
-  check('the dagger is listed on the market', !!listed && listed.includes('已上架'), listed)
-  if (PLUGIN) {
-    const market = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'data', 'market.json'), 'utf8'))
-    const mine = (market.listings || []).filter(l => l.sellerName === name)
-    check('market.json: the listing is the plain dagger, nothing about a skin', mine.length === 1 && mine[0].item.id === 'knife_tactical'
-      && !/skin|obsidian/i.test(JSON.stringify(mine[0])), mine.map(l => l.item))
-  }
-  await waitFor(() => cid(melee(bot)) === 'knife_starter', 8000)
-  await waitFor(() => model(melee(bot)) === SKIN('starter_rustport'), 3000)
-  check('the starter knife handed out in its place wears 锈港 (each kind keeps its own skin)',
+  await waitFor(() => cid(melee(bot)) === 'knife_starter' && model(melee(bot)) === SKIN('starter_rustport'), 3000)
+  check('back on the starter knife (外观, its button), it wears 锈港 (each kind keeps its own skin)',
     cid(melee(bot)) === 'knife_starter' && model(melee(bot)) === SKIN('starter_rustport'), [cid(melee(bot)), model(melee(bot))])
 
   // 4. A raid and a death with the dagger.

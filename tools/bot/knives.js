@@ -4,8 +4,8 @@
 //   slot      a fresh player's key 3 holds the starter knife, marked as the profile's; the saved
 //             loadout has no knife in it; Q on it drops nothing
 //   click     a click on key 3 in the inventory opens 外观 instead of picking the knife up
-//   unlock    the trader's weapon page unlocks the tactical knife for its price; a second click
-//             takes nothing more; the profile lists it
+//   unlock    the trader's weapon page: a first click on the tactical knife only asks to confirm,
+//             a second unlocks it for its price, a third takes nothing more; the profile lists it
 //   use       外观: the tactical knife's tab, then its button at the top right puts it on key 3
 //   stash     the stash panel's key 3 opens 外观 instead of storing it, and a click on key 3 in the
 //             bottom inventory of the stash and of the secure container stores nothing
@@ -76,8 +76,11 @@ async function main () {
   if (tactical >= 0) {
     a.clickWindow(tactical, 0, 0)
     await c.sleep(800)
+    c.check('unlock: the first click only asks to confirm', before - await c.money(A) === 0, before - await c.money(A))
+    a.clickWindow(tactical, 0, 0)
+    await c.sleep(800)
     const paid = before - await c.money(A)
-    c.check('unlock: unlocking the tactical knife costs ◈20,700', paid === 20700, paid)
+    c.check('unlock: the second click unlocks the tactical knife for ◈20,700', paid === 20700, paid)
     a.clickWindow(tactical, 0, 0)
     await c.sleep(800)
     c.check('unlock: a second click takes nothing more', before - await c.money(A) === paid, before - await c.money(A))

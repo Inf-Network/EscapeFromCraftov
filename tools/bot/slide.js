@@ -15,8 +15,8 @@
 //   jump     a plain sprint-jump, then a jump out of a slide (jump pressed 100 ms after sitting
 //            down), both by mineflayer's vanilla physics, takeoff to landing: the slide ends
 //            (reason jump) and its jump goes no further than the plain one
-//   stamina  a slide under 25 kg costs 2 x stamina.sprint-drain (0.3) a tick, about 10; carrying
-//            30 to 40 kg of collectibles the load factor (1 + (kg - 25) / 30) on top
+//   stamina  a slide under 32 kg costs 2 x stamina.sprint-drain (0.3) a tick, about 10; carrying
+//            37 to 50 kg of collectibles the load factor (1 + (kg - 32) / 30) on top
 //   refuse   no slide: within 30 ticks of the last one ended (cooldown); past that but with under
 //            10 ticks of sprinting since; holding sneak (one long press); sneaking along then
 //            tapping; walking (no sprint) and double-tapping; with stamina under 15 (/cv slide A
@@ -488,12 +488,12 @@ async function stamina () {
   halt(A)
   const per = 0.3 * 2
   log('light', light.weight, 'kg', a)
-  check(`stamina: under 25 kg (${light.weight} kg) a slide costs 2 x 0.3 a tick (about 10)`,
+  check(`stamina: under 32 kg (${light.weight} kg) a slide costs 2 x 0.3 a tick (about 10)`,
     a && Math.abs(a.spent - per * a.ticks) < 0.7 && a.spent > 8 && a.spent < 12.5, a && `${a.spent} over ${a.ticks} ticks`)
-  // Heavy collectibles until A carries 30 to 40 kg (over 40 it could not sprint at all).
+  // Heavy collectibles until A carries 37 to 50 kg (over 50 it could not sprint at all).
   const given = []
   for (const id of ['lion_statue', 'eel_generator', 'gramophone', 'gold_bar', 'gold_bar', 'gold_bar', 'gold_bar']) {
-    if ((await slideInfo(A_NAME)).weight >= 30) break
+    if ((await slideInfo(A_NAME)).weight >= 37) break
     await rcon(`cv give ${A_NAME} ${id}`)
     given.push(id)
     await sleep(1200) // the weight is cached for a second
@@ -505,10 +505,10 @@ async function stamina () {
   await sprintAndSlide({ release: 200 })
   const b = (await slideEnded()).last
   halt(A)
-  const factor = 1 + Math.max(0, heavy.weight - 25) / 30
+  const factor = 1 + Math.max(0, heavy.weight - 32) / 30
   log('heavy', heavy.weight, 'kg factor', factor.toFixed(3), b)
   check(`stamina: at ${heavy.weight} kg the load factor (${factor.toFixed(2)}) makes it ${(per * factor).toFixed(2)} a tick`,
-    b && heavy.weight > 25 && heavy.weight <= 40 && Math.abs(b.spent - per * factor * b.ticks) < 0.9, b && `${b.spent} over ${b.ticks} ticks`)
+    b && heavy.weight > 32 && heavy.weight <= 50 && Math.abs(b.spent - per * factor * b.ticks) < 0.9, b && `${b.spent} over ${b.ticks} ticks`)
   for (const id of new Set(given)) await rcon(`clear ${A_NAME} *[minecraft:custom_data~{PublicBukkitValues:{"craftov:id":"${id}"}}]`)
 }
 

@@ -78,7 +78,10 @@ final class ConfigMigration {
             // Revision 4 (#197): a full class 6 kit runs, only heavy loot stops sprinting.
             new Change(4, "stamina.comfort-kg", List.of(25), 32),
             new Change(4, "stamina.overload-kg", List.of(40), 50),
-            new Change(4, "stamina.penalty-per-kg", List.of(0.01), 0.008));
+            new Change(4, "stamina.penalty-per-kg", List.of(0.01), 0.008),
+            // Revision 5 (#199): soldiers slower to spot and answer a player.
+            new Change(5, "ai.reaction-ticks", List.of(14, 18), 22),
+            new Change(5, "ai.awareness.rate", List.of(2.0), 1.6));
 
     private static final String REVISION_KEY = "config-revision";
     private static final Pattern REVISION = Pattern.compile("(?m)^" + REVISION_KEY + ":[ \\t]*(\\d+)");

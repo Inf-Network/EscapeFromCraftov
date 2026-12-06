@@ -57,6 +57,7 @@ MC_DIR = CACHE / 'minecraft'     # versions, libraries, assets
 GAME_DIR = CACHE / 'game'        # options.txt, servers.dat, logs, downloaded server packs
 STATE = CACHE / 'state.json'
 SCENES = HERE / 'scenes'
+MACOS = sys.platform == 'darwin'
 VERSION = '1.21.11'
 LAUNCHER_LIB = 'minecraft-launcher-lib==8.0'
 DEFAULT_SCENES = ['lobby', 'gun', 'inventory', 'deploy', 'raid']
@@ -180,10 +181,16 @@ def save_state(state):
 def pid_alive(pid, needle=None):
     if not pid:
         return False
-    try:
-        cmdline = Path(f'/proc/{pid}/cmdline').read_bytes().replace(b'\0', b' ').decode('utf-8', 'replace')
-    except OSError:
-        return False
+    if MACOS:  # no /proc: ask ps for the command line
+        found = subprocess.run(['ps', '-p', str(pid), '-o', 'command='], capture_output=True, text=True)
+        if found.returncode != 0:
+            return False
+        cmdline = found.stdout
+    else:
+        try:
+            cmdline = Path(f'/proc/{pid}/cmdline').read_bytes().replace(b'\0', b' ').decode('utf-8', 'replace')
+        except OSError:
+            return False
     return needle is None or needle in cmdline
 
 
@@ -206,6 +213,8 @@ def stop_pid(pid, needle, grace=15):
 def listener_pid(port):
     """The process listening on this TCP port: None when nothing listens, 0 when the socket belongs
     to a process this user cannot inspect."""
+    if MACOS:
+        return listener_pid_lsof(port)
     sockets = set()
     for table in ('/proc/net/tcp', '/proc/net/tcp6'):
         with contextlib.suppress(OSError):
@@ -226,6 +235,42 @@ def listener_pid(port):
     return 0
 
 
+def listener_pid_lsof(port):
+    """listener_pid without /proc. lsof only sees this user's sockets, so a port that takes
+    connections without one of them listening belongs to someone else."""
+    found = subprocess.run(['lsof', '-nP', f'-iTCP:{port}', '-sTCP:LISTEN', '-t'], capture_output=True, text=True)
+    pids = found.stdout.split()
+    if pids:
+        return int(pids[0])
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        return 0 if probe.connect_ex(('127.0.0.1', port)) == 0 else None
+
+
+def process_cwd(pid):
+    if MACOS:
+        found = subprocess.run(['lsof', '-a', '-p', str(pid), '-d', 'cwd', '-Fn'], capture_output=True, text=True)
+        names = [line[1:] for line in found.stdout.splitlines() if line.startswith('n')]
+        return Path(names[0]) if names else None
+    try:
+        return Path(os.readlink(f'/proc/{pid}/cwd'))
+    except OSError:
+        return None
+
+
+def guard_server_dir(cfg):
+    """On the Mac the owner's own test server (25565, the main checkout's server/run) runs next to
+    the ones shots.py makes, so shots.py refuses a server directory it did not set up: those only
+    listen on 127.0.0.1 (`shots.py setup` writes server-ip=127.0.0.1), the owner's takes players."""
+    if not MACOS:
+        return
+    props = cfg.server_dir / 'server.properties'
+    if props.exists() and read_properties(props).get('server-ip') != '127.0.0.1':
+        raise Fail(f'{cfg.server_dir} is not a server shots.py set up (its server-ip is not 127.0.0.1), so it may be the '
+                   'one people play on; give shots its own with --server-dir and --port (e.g. in a worktree: '
+                   '--port 25951, which uses that worktree\'s server/run)')
+
+
 def check_server(cfg):
     """The pid of the server on cfg's ports, or None when neither port is in use. shots reads and
     writes --server-dir (plugin jar, profiles, map files), so a server on those ports that does not
@@ -240,10 +285,7 @@ def check_server(cfg):
         raise Fail(f'ports {cfg.port} and {cfg.rcon_port} belong to different processes ({", ".join(map(str, sorted(pids)))}); '
                    'pick free ports with --port and --rcon-port')
     pid = pids.pop()
-    try:
-        cwd = Path(os.readlink(f'/proc/{pid}/cwd'))
-    except OSError:
-        cwd = None
+    cwd = process_cwd(pid)
     if cwd != cfg.server_dir:
         raise Fail(f'the server on port {cfg.port} (pid {pid}) runs from {cwd or "an unknown directory"}, not from '
                    f'{cfg.server_dir}; give this checkout a server of its own with --port (and --rcon-port)')
@@ -265,6 +307,7 @@ def set_properties(path, values):
 def setup_server(cfg):
     """A local offline-mode test server for screenshots: RCON on, test mode on, short queue."""
     run_dir = cfg.server_dir
+    guard_server_dir(cfg)
     if check_server(cfg):
         raise Fail(f'the server in {run_dir} is running; stop it before setting it up again')
     log('setting up the test server in', run_dir)
@@ -1051,6 +1094,7 @@ def up(cfg, state, started=None):
     """Starts whatever is not running yet. The parts it starts are added to `started` as it goes,
     so a caller can stop them even when a later step fails."""
     started = [] if started is None else started
+    guard_server_dir(cfg)
     # Only a server this tool started (and that still runs) is ever stopped by it, and the state
     # file tracks one at a time.
     if not pid_alive(state.get('server_pid'), 'paper.jar'):

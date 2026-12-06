@@ -42,7 +42,10 @@ import java.util.Map;
 public final class CarryService {
 
     public static final int TERMINAL_SLOT = 8;
-    /** Hotbar key 3 is reserved for the melee weapon; nothing else goes there and it is never lost. */
+    /**
+     * Hotbar key 3 always holds the knife the profile says the player uses (KnifeService, #214):
+     * nothing else goes there, and it is not an item, so it never leaves.
+     */
     public static final int MELEE_SLOT = 2;
     /** Hotbar keys 1-2: guns only. */
     public static final List<Integer> GUN_KEYS = List.of(0, 1);
@@ -90,17 +93,9 @@ public final class CarryService {
         return def != null && def.isMelee();
     }
 
-    /** Puts the starter knife into an empty melee slot and moves anything that does not belong there. */
+    /** Puts the player's knife on key 3 and moves anything that does not belong there (KnifeService#fix). */
     public void ensureMelee(Player player) {
-        PlayerInventory inv = player.getInventory();
-        ItemStack current = inv.getItem(MELEE_SLOT);
-        if (isMelee(current)) {
-            return;
-        }
-        inv.setItem(MELEE_SLOT, items.create("knife_starter", 1));
-        if (current != null && !current.isEmpty() && !ItemFactory.isUi(current)) {
-            give(player, current, true);
-        }
+        plugin.knives().fix(player);
     }
 
     public static boolean isRigSlot(int slot) {
@@ -361,13 +356,10 @@ public final class CarryService {
      */
     public @Nullable ItemStack give(Player player, ItemStack stack, boolean dropOverflow, boolean looting) {
         ItemStack remaining = stack.clone();
-        PlayerInventory inv = player.getInventory();
         if (isMelee(remaining)) {
-            // A new melee weapon replaces the free starter knife; any other one stays where it is.
-            ItemDef held = items.defOf(inv.getItem(MELEE_SLOT));
-            if (held != null && "knife_starter".equals(held.id())) {
-                inv.setItem(MELEE_SLOT, null);
-            }
+            // A knife is never an item (#214): one handed to the player unlocks that knife instead.
+            plugin.knives().claim(player, remaining);
+            return null;
         }
         return place(player, remaining, route(player, remaining, looting), dropOverflow);
     }
@@ -470,14 +462,11 @@ public final class CarryService {
             return true;
         }
         ItemStack remaining = stack.clone();
+        if (isMelee(remaining)) {
+            return true; // unlocked, not placed (see give)
+        }
         if (ItemFactory.hasContents(remaining)) {
             return false;
-        }
-        if (isMelee(remaining)) {
-            ItemDef held = items.defOf(cells[MELEE_SLOT]);
-            if (held != null && "knife_starter".equals(held.id())) {
-                cells[MELEE_SLOT] = null;
-            }
         }
         List<Integer> slots = route(remaining, capacity(cells[LEGS], RIG_MAX), capacity(cells[FEET], PACK_MAX), -1);
         for (int slot : slots) {
@@ -682,6 +671,9 @@ public final class CarryService {
 
     /** Whether {@link #giveOrWear} would place all of {@code stack} (loot: never into the held slot). */
     public boolean hasRoomFor(Player player, ItemStack stack, boolean looting) {
+        if (isMelee(stack)) {
+            return true; // unlocked, not placed (see give)
+        }
         PlayerInventory inv = player.getInventory();
         int wear = wearSlot(stack);
         if (wear >= 0 && (inv.getItem(wear) == null || inv.getItem(wear).isEmpty())) {
@@ -1224,12 +1216,13 @@ public final class CarryService {
         for (ItemStack stack : overflow) {
             give(player, stack, true);
         }
+        // Key 3 is the profile's knife, never part of a layout.
+        plugin.knives().fix(player);
     }
 
     /**
-     * Everything the player carries at item value, the melee weapon included. Raid profit and the
-     * free kit's asset check go by this: profit counts the knife at deploy and at extraction alike,
-     * so one brought in cancels out and one found in the raid is profit.
+     * Everything the player carries at item value. Raid profit and the free kit's asset check go by
+     * this. The knife on key 3 is no item and counts for nothing (#214).
      */
     public long carriedValue(Player player) {
         long total = 0;
@@ -1242,8 +1235,8 @@ public final class CarryService {
     /**
      * Gear value (战备值): what the player carries, without the melee slot and without any melee
      * weapon. The difficulty gates, the deploy screen, the main menu, the HUD and the free kit's
-     * carry limit go by this. The knife is never lost on death, so it puts nothing at stake: a
-     * ◈95,000 karambit alone used to clear 机密's requirement.
+     * carry limit go by this. The knife is the profile's and never lost (#81, #214), so it puts
+     * nothing at stake: a ◈95,000 karambit alone used to clear 机密's requirement.
      */
     public long gearValue(Player player) {
         long total = 0;

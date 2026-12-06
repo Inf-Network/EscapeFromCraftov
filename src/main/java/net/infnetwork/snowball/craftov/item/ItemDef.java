@@ -48,9 +48,9 @@ public record ItemDef(
         int secureStack
 ) {
 
-    /** True for what the secure container takes: anything but guns, armour, rigs and backpacks. */
+    /** True for what the secure container takes: anything but guns, armour, rigs, backpacks and knives. */
     public boolean fitsSecure() {
-        return !isGun() && !isArmor() && !isContainer() && category != Category.WEAPON;
+        return !isGun() && !isArmor() && !isContainer() && !isMelee() && category != Category.WEAPON && category != Category.MELEE;
     }
 
     /**

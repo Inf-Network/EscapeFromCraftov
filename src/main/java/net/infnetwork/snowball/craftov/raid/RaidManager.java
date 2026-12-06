@@ -1409,15 +1409,12 @@ public final class RaidManager implements Listener {
 
     /**
      * How a raid went for luck when the player died or went missing: they keep the secure container
-     * and the melee weapon, so what they own changed by that less what they brought in and paid.
+     * (and their knife, which is the profile's and no item, #214), so what they own changed by that
+     * less what they brought in and paid.
      */
-    private net.infnetwork.snowball.craftov.luck.LuckService.Outcome deathOutcome(Raid raid, RaidPlayer rp, @Nullable ItemStack melee) {
+    private net.infnetwork.snowball.craftov.luck.LuckService.Outcome deathOutcome(Raid raid, RaidPlayer rp) {
         List<ItemRecord> kept = new ArrayList<>(rp.secure);
-        ItemRecord meleeRecord = plugin.carry().isMelee(melee) ? plugin.items().toRecord(melee) : null;
-        if (meleeRecord != null) {
-            kept.add(meleeRecord);
-        }
-        long net = luckNet(raid, rp, kept, recordsValue(rp.secure) + (meleeRecord == null ? 0 : plugin.items().value(melee)), rp.fees);
+        long net = luckNet(raid, rp, kept, recordsValue(rp.secure), rp.fees);
         return new net.infnetwork.snowball.craftov.luck.LuckService.Outcome(false, net, false, rp.revives, plugin.luck().uids(kept));
     }
 
@@ -1519,22 +1516,20 @@ public final class RaidManager implements Listener {
         // alive it stayed up (or came out from under the white-out) for another tick.
         plugin.hud().clearCameraEffects(player);
         Location at = player.getLocation();
-        // Body with everything the player carried but the melee weapon, which is kept.
+        // Body with everything the player carried but their knife, which is the profile's (#214).
         List<ItemStack> drop = new ArrayList<>();
-        ItemStack melee = player.getInventory().getItem(CarryService.MELEE_SLOT);
         for (int slot = 0; slot <= CarryService.HEAD; slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
-            if (slot != CarryService.MELEE_SLOT && stack != null && !stack.isEmpty() && !ItemFactory.isUi(stack)) {
+            if (slot != CarryService.MELEE_SLOT && stack != null && !stack.isEmpty() && !ItemFactory.isUi(stack)
+                    && !plugin.carry().isMelee(stack)) {
                 drop.add(stack.clone());
             }
         }
-        // Whatever was held on the cursor (a picked-up backpack with everything in it, say) is carried too.
-        // A knife too: only the one in the melee slot is kept, so one on the cursor is a second knife and
-        // goes into the body like a second knife in a pocket. It used to be left out and then deleted by
-        // setItemOnCursor(null), while extracting or leaving mails it home. Nothing in normal play puts
-        // a knife there (the melee slot cannot be picked up and loot screens never use the cursor).
+        // Whatever was held on the cursor (a picked-up backpack with everything in it, say) is carried
+        // too. It used to be left out and then deleted by setItemOnCursor(null), while extracting or
+        // leaving mails it home. A knife never is: none is an item now (KnifeService).
         ItemStack cursor = player.getItemOnCursor();
-        if (!cursor.isEmpty() && !ItemFactory.isUi(cursor)) {
+        if (!cursor.isEmpty() && !ItemFactory.isUi(cursor) && !plugin.carry().isMelee(cursor)) {
             drop.add(cursor.clone());
         }
         // What was lost is what the body holds, as in missing(). The kept knife used to count too,
@@ -1548,7 +1543,6 @@ public final class RaidManager implements Listener {
         player.setItemOnCursor(null);
         Profile profile = plugin.profiles().get(player);
         profile.loadout.clear();
-        keepMelee(profile, melee);
         profile.secure = new ArrayList<>(rp.secure);
         profile.leaveRaid();
         profile.addStat("deaths", 1);
@@ -1557,12 +1551,12 @@ public final class RaidManager implements Listener {
         int rankDelta = rp.ranked ? plugin.ranks().onDeath(profile, rp, lost, raid) : 0;
         long xp = Math.round((40 + rp.kills * 60 + rp.aiKills * 20) * raid.tier.xpMultiplier());
         plugin.ranks().addXp(player, profile, xp);
-        plugin.luck().settle(raid, rp, profile, deathOutcome(raid, rp, melee));
+        plugin.luck().settle(raid, rp, profile, deathOutcome(raid, rp));
         Profile.RaidReport report = report(raid, rp, reason, 0, lost, rankDelta, xp);
         profile.reports.add(0, report);
         trimReports(profile);
         plugin.profiles().saveNow(player.getUniqueId());
-        leftWith(raid, rp, keptThroughDeath(rp, melee, List.of()));
+        leftWith(raid, rp, keptThroughDeath(rp, List.of()));
         plugin.escorts().settle(raid, rp, false);
         Player credited = creditKill(raid, hit, rp);
         plugin.killFeed().playerDied(raid, hit, rp, credited);
@@ -1786,23 +1780,9 @@ public final class RaidManager implements Listener {
         }
     }
 
-    /** The melee weapon is never lost: it goes back into the next loadout. */
-    private void keepMelee(Profile profile, @Nullable ItemStack melee) {
-        if (plugin.carry().isMelee(melee)) {
-            ItemRecord record = plugin.items().toRecord(melee);
-            if (record != null) {
-                profile.loadout.put(CarryService.MELEE_SLOT, record);
-            }
-        }
-    }
-
-    /** What a death leaves the player: the secure container, the melee weapon and {@code mailed}. */
-    private List<ItemRecord> keptThroughDeath(RaidPlayer rp, @Nullable ItemStack melee, List<ItemRecord> mailed) {
+    /** What a death leaves the player as items: the secure container and {@code mailed} (the knife is no item). */
+    private List<ItemRecord> keptThroughDeath(RaidPlayer rp, List<ItemRecord> mailed) {
         List<ItemRecord> kept = new ArrayList<>(rp.secure);
-        ItemRecord record = plugin.carry().isMelee(melee) ? plugin.items().toRecord(melee) : null;
-        if (record != null) {
-            kept.add(record);
-        }
         kept.addAll(mailed);
         return kept;
     }
@@ -1833,10 +1813,10 @@ public final class RaidManager implements Listener {
 
     /**
      * Settles a player who is gone from the raid for good while offline. Their body, in their skin
-     * and with everything they carried but the melee weapon, lies where their stand-in stood (or
-     * where they left, without one); the melee weapon goes back into the loadout and the secure
-     * container home, as on any death. A player who {@code died} (rather than went missing) also
-     * gets their raid kills into their stats and the experience die() grants.
+     * and with everything they carried, lies where their stand-in stood (or where they left, without
+     * one); the secure container goes home, as on any death, and the knife was never carried (it is
+     * the profile's, #214). A player who {@code died} (rather than went missing) also gets their raid
+     * kills into their stats and the experience die() grants.
      */
     private void lostOffline(Raid raid, RaidPlayer rp, String outcome, String why, boolean died) {
         Location standing = removeStandIn(rp);
@@ -1845,16 +1825,16 @@ public final class RaidManager implements Listener {
         List<ItemStack> drop = new ArrayList<>();
         // Items whose id items.yml no longer has cannot lie in the body: they go to the mailbox.
         List<ItemRecord> unknown = new ArrayList<>();
-        ItemStack kept = null;
         ItemStack helmet = null;
         ItemStack vest = null;
         if (rp.disconnectedInventory != null) {
             for (Map.Entry<Integer, ItemStack> entry : rp.disconnectedInventory.entrySet()) {
                 ItemStack stack = entry.getValue();
-                // As in die(): the melee weapon stays out of the body and goes back into the loadout.
-                if (entry.getKey() == CarryService.MELEE_SLOT && plugin.carry().isMelee(stack)) {
-                    kept = stack;
-                } else if (plugin.items().defOf(stack) == null) {
+                // As in die(): no knife goes into the body (the snapshot has none: KnifeService).
+                if (plugin.carry().isMelee(stack)) {
+                    continue;
+                }
+                if (plugin.items().defOf(stack) == null) {
                     // An armory item has no record and stays behind with the raid.
                     ItemRecord record = plugin.items().toRecord(stack);
                     if (record != null) {
@@ -1871,7 +1851,6 @@ public final class RaidManager implements Listener {
                 }
             }
         }
-        ItemStack melee = kept;
         if (at != null && !drop.isEmpty()) {
             // Dressed as they left, like the body of anyone who dies in the raid.
             spawnBody(raid, at, rp.name + " 的遗体", drop, rp.look == null ? Mannequin.defaultProfile() : rp.look,
@@ -1884,11 +1863,8 @@ public final class RaidManager implements Listener {
         long lostValue = lost;
         long xp = died ? Math.round((40 + rp.kills * 60 + rp.aiKills * 20) * raid.tier.xpMultiplier()) : 0;
         // For the journal, should the profile be unreadable: the gear is in the raid now, so the
-        // loadout must be emptied (but for the melee weapon) and the raid cleared, or a repaired
-        // profile brings it back.
-        ItemRecord meleeRecord = plugin.carry().isMelee(melee) ? plugin.items().toRecord(melee) : null;
-        Map<Integer, ItemRecord> left = meleeRecord == null ? Map.of() : Map.of(CarryService.MELEE_SLOT, meleeRecord);
-        Supplier<String> change = () -> why + ": loadout = " + ProfileService.json(left)
+        // loadout must be emptied and the raid cleared, or a repaired profile brings it back.
+        Supplier<String> change = () -> why + ": loadout = {}"
                 + " (the rest of that gear stayed in the raid),"
                 + (unknown.isEmpty() ? "" : " add to mailbox " + ProfileService.json(unknown) + ",")
                 + " secure = " + ProfileService.json(rp.secure) + ", activeRaid = null, deployment = null, stats.deaths +1"
@@ -1897,10 +1873,9 @@ public final class RaidManager implements Listener {
                 + (rp.ranked ? ", rankPoints " + plugin.ranks().deathDelta(1100, rp, lostValue) + " ("
                 + plugin.ranks().deathDelta(0, rp, lostValue) + " below 1100, never below 0)" : "");
         // Worked out here, not in the edit: a squadmate's credit must not depend on this profile.
-        net.infnetwork.snowball.craftov.luck.LuckService.Outcome luckOutcome = deathOutcome(raid, rp, melee);
+        net.infnetwork.snowball.craftov.luck.LuckService.Outcome luckOutcome = deathOutcome(raid, rp);
         plugin.profiles().edit(rp.uuid, change, profile -> {
             profile.loadout.clear();
-            keepMelee(profile, melee);
             profile.mailbox.addAll(unknown);
             profile.secure = new ArrayList<>(rp.secure);
             profile.leaveRaid();
@@ -1915,7 +1890,7 @@ public final class RaidManager implements Listener {
             trimReports(profile);
             plugin.luck().settle(raid, rp, profile, luckOutcome);
         });
-        leftWith(raid, rp, keptThroughDeath(rp, melee, unknown));
+        leftWith(raid, rp, keptThroughDeath(rp, unknown));
         plugin.escorts().settle(raid, rp, false);
         byPlayer.remove(rp.uuid);
         plugin.match().droppedOut(rp.uuid);

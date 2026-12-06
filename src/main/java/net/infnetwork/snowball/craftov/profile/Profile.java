@@ -110,6 +110,13 @@ public final class Profile {
     public Set<String> skins = new LinkedHashSet<>();
     /** Knife item id -> the skin that knife wears (SkinService); a knife not listed wears its own look. */
     public Map<String, String> knifeSkins = new HashMap<>();
+    /**
+     * Knives this player has unlocked (KnifeService, #214), by item id; the starter knife is everyone's
+     * without being listed. A knife is never an item: the one on key 3 is built from here.
+     */
+    public Set<String> knives = new LinkedHashSet<>();
+    /** The knife on key 3 (an item id); null, or one not owned, is the starter knife. */
+    public @Nullable String knife;
 
     /**
      * Raid.key while the player is inside a raid (ids start again at R1 after a restart, keys never

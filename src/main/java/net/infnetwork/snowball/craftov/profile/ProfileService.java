@@ -656,6 +656,8 @@ public final class ProfileService implements Listener {
         if (p.skins == null) p.skins = new java.util.LinkedHashSet<>();
         if (p.knifeSkins == null) p.knifeSkins = new HashMap<>();
         p.knifeSkins.values().removeIf(java.util.Objects::isNull);
+        if (p.knives == null) p.knives = new java.util.LinkedHashSet<>();
+        p.knives.removeIf(java.util.Objects::isNull);
         if (p.unlockedOperators == null || p.unlockedOperators.isEmpty()) {
             p.unlockedOperators = new java.util.LinkedHashSet<>(List.of("vanguard", "medic", "recon", "engineer"));
         }

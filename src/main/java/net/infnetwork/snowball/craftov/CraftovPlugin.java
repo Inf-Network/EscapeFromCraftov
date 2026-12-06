@@ -118,6 +118,7 @@ public final class CraftovPlugin extends JavaPlugin {
     private MenuService menus;
     private net.infnetwork.snowball.craftov.economy.PointsBank profilePoints;
     private net.infnetwork.snowball.craftov.cosmetic.SkinService skins;
+    private net.infnetwork.snowball.craftov.weapon.KnifeService knives;
     private net.infnetwork.snowball.craftov.map.editor.EditorService editor;
     private BetterHudHook betterHud = BetterHudHook.NONE;
     private final Map<String, Tier> tiers = new LinkedHashMap<>();
@@ -186,6 +187,7 @@ public final class CraftovPlugin extends JavaPlugin {
         triggers = new TriggerService(this);
         inspect = new InspectService(this);
         skins = new net.infnetwork.snowball.craftov.cosmetic.SkinService(this);
+        knives = new net.infnetwork.snowball.craftov.weapon.KnifeService(this);
         stance = new net.infnetwork.snowball.craftov.weapon.StanceService(this);
         lights = new net.infnetwork.snowball.craftov.weapon.TacticalLight(this);
         replays = new net.infnetwork.snowball.craftov.replay.ReplayService(this);
@@ -221,7 +223,7 @@ public final class CraftovPlugin extends JavaPlugin {
         // Registration order matters for same-priority handlers: weapons flush before menus move items.
         register(adminGuard, new net.infnetwork.snowball.craftov.security.VanillaGuardService(), editor, triggers, weapons, new MenuListener(this), new CarryListener(this, carry), damage, health, stamina, slides, downed,
                 raids, ai, lobby, range, stance, footsteps, lights, replays, drones, new ThrowableService(this),
-                inspect, new SwapKeyService(this), market, profiles, killFeed, fov, skins, carryInfo);
+                inspect, new SwapKeyService(this), market, profiles, killFeed, fov, skins, knives, carryInfo);
 
         PluginCommand command = getCommand("craftov");
         CraftovCommand executor = new CraftovCommand(this);
@@ -459,6 +461,7 @@ public final class CraftovPlugin extends JavaPlugin {
     public net.infnetwork.snowball.craftov.weapon.FovService fov() { return fov; }
     public InspectService inspect() { return inspect; }
     public net.infnetwork.snowball.craftov.cosmetic.SkinService skins() { return skins; }
+    public net.infnetwork.snowball.craftov.weapon.KnifeService knives() { return knives; }
     public RaidManager raids() { return raids; }
     public AiService ai() { return ai; }
     public LobbyService lobby() { return lobby; }

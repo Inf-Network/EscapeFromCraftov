@@ -8,17 +8,15 @@ Craftov：Paper 1.21.11 上的搜打撤（extraction shooter）插件，玩法�
 
 主分支 `main`（推到 `origin/main`）。旧版本保存在 `old` 分支；`craftov` 分支已并入 `main`，不再使用。这是对原先无法游玩的插件的完全重写，包名 `net.infnetwork.snowball.craftov`。
 
-### 当前状态（2026-11-22）
+### 当前状态（2026-12-06）
 
 所有待办都在 GitHub issue 里（`gh issue list -R Inf-Network/EscapeFromCraftov`），以 issue 为准，这里只记大方向。
 
 **进度看板：置顶的 #72。** 服主说过「我现在都不知道你一直在干什么」：每开始一批、每合并一次、每部署一次都要更新 #72 的正文（现在在做 / 接下来 / 已完成的勾选），并在对话里用几句话主动告诉服主现在在跑什么、跑到哪一步、大概还要多久。后台任务跑很久时也要中途汇报，不要只在全部做完后才说。
 
-- **已修复并合并**：#1 匹配（PR #11）；4 个 P0：#12 试验场（#47）、#13 交易行刷钱（#48）、#14 靶场吞装备 + 关服存档（#49）、#15 爆闪冻 AI（#50）；丢物品 / 存档 / 刷钱 6 个 P1：#16–#21（#54–#59，整合成一条线后一起合并）；工具：#52 截图（#53）、震撼弹截图场景（#65）。
-- **进行中（第三批）**：#22 经济数值、#23 运镜卡死、#24 掉线脱战、#26 护甲、#27 刀、#28 倒地救援、#29 击杀归属、#30 AI 伤害、#31 AI 行为、#32 精度后坐、#33 扳机、#34 切枪、#35 命中判定、#36 回放替身、#67 关服作废。分支在 `.claude/worktrees/` 里，按链叠放，最后合进一个整合分支 `integrate/batch3` 再合并。
-- **服主反馈待做**：#2 枪声（换 CC0 真实录音）、#3 持枪 / 刀 / 静步 / 倒地 / 救援动作、#4 枪模与拔枪动画、#5 开镜倍率、#6 界面与特效（含 #66 高分辨率下像素字发糊）、#7 新手引导、#8 参考「土豆史诗」的枪感、#9 双击 Shift 滑铲、#10 背包胸挂界面。这些都要截图给服主看。
-- **剩余审查发现**：P2 #37–#44、P3 #45–#46，以及整合时发现的 #60–#64。
-- 计划中但未开始（等服主确认）：商人剧情任务线、基础反作弊。
+- **截至 PR #195 全部完成**：P0–P3 审查发现、第三批修复（#22–#36、#67）、服主反馈（#2–#10、#66、#80–#82、#106、#116–#118）以及之后的 #134–#192，都已合并进 `main` 并部署到测试服。除 #72 外没有开着的 issue，等服主下一批反馈。
+- **反作弊**：做了移动检查（#155、#171），变速（伪造 tick 结束包）和队友推挤还没做。
+- 计划中但未开始（等服主确认）：商人剧情任务线。
 
 ### 服主定下的规则（改代码时不要违背）
 
@@ -40,34 +38,43 @@ Craftov：Paper 1.21.11 上的搜打撤（extraction shooter）插件，玩法�
 
 ```bash
 ./gradlew jar                 # build/libs/Craftov-1.0.0.jar（JDK 25 工具链，产出 Java 21 字节码）
-./gradlew deployLocal         # 构建并复制到 server/run/plugins/Craftov.jar
+./gradlew deployLocal         # 构建并原地覆盖 server/run/plugins/Craftov.jar（服务器开着时别用，部署见下）
 python3 tools/art/build.py    # 重新生成贴图、模型、音效、BetterHud 布局
 ```
 
-- 开发在远程服务器上（这台机器的 `java` 就是 25，`./gradlew` 直接能用），真人测试服在用户的 Mac 上，见下面「测试服运维」。
-- 没有单元测试目录；验证靠编译 + 部署 + `tools/bot/` 里的 mineflayer 脚本（`node test.js <名字> [场景]`，以及 fire / meds / revive / squad / doors / econ 等专项脚本）。bot 只能连这台机器上的本地测试服（Mac 的 25565 从这边连不到），用离线模式连 `127.0.0.1`，跑之前要临时加白名单，名字用随机的，否则会重连进旧对局。
-- 画面相关的改动（枪模、开镜、动作、界面、HUD、特效）用 `tools/shots/shots.py` 在这台机器上跑真客户端截图，见下面「真客户端截图」。
+- 开发和真人测试服都在用户的 Mac 上（2026-12 起；以前在远程 Linux 开发机上写代码、经 mac-bridge 的 `ssh mac` 操作 Mac，现在不用了）。`java` 就是 25（Zulu），`./gradlew` 直接能用；Mac 能联网，`gh`、`git fetch` 直接用。
+- 没有单元测试目录；验证靠编译 + 部署 + `tools/bot/` 里的 mineflayer 脚本（`node test.js <名字> [场景]`，以及 fire / meds / revive / squad / doors / econ 等专项脚本；第一次用先在 `tools/bot` 里 `npm ci`）。bot 用离线模式连 `127.0.0.1`，**只连自己 worktree 的无头测试服**（见「测试服运维」最后一条；端口用 `PORT` 环境变量指定，目录默认是脚本所在检出的 `server/run`，见 `tools/bot/env.js`），不要连 25565 上服主在玩的那个；跑之前要临时加白名单，名字用随机的，否则会重连进旧对局。
+- 画面相关的改动（枪模、开镜、动作、界面、HUD、特效）原本用 `tools/shots/shots.py` 跑真客户端截图，但它依赖 Linux 的 Xvfb / xdotool，**在 Mac 上跑不了**（见下面「真客户端截图」）。移植好之前，画面类改动先用 `tools/art/fpview.py`、`tpview.py`、`guiview.py` 这类离线预览自查，再请服主进游戏看。
 - `tools/art/build.py` 的音效编码是可复现的（同样的采样总得到同样的 .ogg，按内容哈希缓存在 `tools/art/.cache/ogg/`），没改过的音效不会出现在 diff 里，不用再还原 sounds 目录。贴图和模型 JSON 在别的 Pillow / numpy 版本下可能字节不同：没改它们时，提交前用 `git checkout --` 还原这些无关的生成文件。枪声录音要先由 `tools/art/fetch_audio.py` 下载（build.py 会自动调用），需要 `soundfile` 和 `7z`。
 - 生成的 BetterHud yml 和资源包文件不要手改，改 `tools/art/` 里的生成器，否则下次构建会被覆盖。
 
 ## 测试服运维
 
-真人测试在用户的 Mac 上：测试服是 Mac 上 `~/Documents/projects/plugins/EscapeFromCraftov/server/run`（被 gitignore，由 `server/setup.sh` 生成）。这台服务器通过 mac-bridge（`ssh mac`，只能运行 Mac 上的门卫脚本）和门卫扩展 `tools/mac/craftov` 操作它，命令一律走 `tools/mac/mac`：
+真人测试服是主检出 `~/Documents/projects/plugins/EscapeFromCraftov` 里的 `server/run`（被 gitignore，由 `server/setup.sh` 生成），端口 25565，服主和队友在上面玩。操作它一律用仓库里的 `tools/mac/craftov <命令>`：它原本是远程开发机经 `ssh mac` 调用的门卫扩展，在本机直接运行就行，从哪个 worktree 运行都只管主检出这一个服务器。`tools/mac/mac` 是远程开发机用的包装（全部走 `ssh mac`），不要再用。
 
-- **部署**：`tools/mac/mac deploy` = 把 `main` 的提交同步到 Mac 项目（git bundle 走 ssh，Mac 不联网）+ 在这边 `./gradlew jar` 后推过去 + 重启并等到 `Done (`。只换插件：`tools/mac/mac jar` 再 `tools/mac/mac restart`。jar 用改名的方式替换，运行中的服务器不受影响。
-- **开关服 / 状态**：`tools/mac/mac start|stop|restart|status`。扩展会处理 Mac 上的 `run-forever.sh` 重启循环（5 秒后自动拉起）和用户手动开的 `screen -S craftov`：关服先结束循环再 RCON `stop`，等 `paper.jar` 退出。不要用 `ssh mac` 之外的方式去动 Mac 上的进程。
-- **控制台命令**：`tools/mac/mac rcon <命令>`，命令原样传过去（JSON 引号保留）。
-- **日志**：`tools/mac/mac log [行数]`（`logs/latest.log`）；开服失败时 Paper 还没打开日志前的报错（坏 jar、java 起不来）在 `tools/mac/mac consolelog [行数]`；客户端日志 `tools/mac/mac clientlog [行数]`，排查资源包下载失败（`download_failed`）时看。
-- **`config.yml` 的默认值改动会自动迁移（#101）**：缺的键回落到 jar 默认值；已有的键靠文件开头的 `config-revision`：服务器那份版本比 jar 低时，开服把仍等于旧默认值的键换成新值（手改过的不动、注释保留、旧文件留作 `plugins/Craftov/config.yml.rev<n>`），日志里每个键一行 `config.yml: 键 旧值 -> 新值`，保留的写 `kept`。所以改了默认值不用再请服主或去 Mac 上手动改 `config.yml`，部署后看一眼 `tools/mac/mac log` 里的这几行就行。Mac 那份里的 `rank.min-level: 1`、`test.enabled: true` 是手改的，迁移不会碰。
+- **部署**：主检出就是测试服所在的检出，一直停在 `main` 上、不留改动。PR 合并后：
+  ```bash
+  git -C ~/Documents/projects/plugins/EscapeFromCraftov pull --ff-only
+  (cd ~/Documents/projects/plugins/EscapeFromCraftov && ./gradlew jar --quiet)
+  tools/mac/craftov jar < ~/Documents/projects/plugins/EscapeFromCraftov/build/libs/Craftov-1.0.0.jar
+  tools/mac/craftov restart
+  ```
+  `craftov jar` 用改名的方式替换 jar，运行中的服务器不受影响；`deployLocal` 和 `craftov build` 是原地覆盖，服务器开着时不要用。`restart` 会等到 `Done (`。
+- **开关服 / 状态**：`tools/mac/craftov start|stop|restart|status`。它会处理 `run-forever.sh` 重启循环（崩了 5 秒后自动拉起）和用户手动开的 `screen -S craftov`：开服把循环放进独立的会话（命令返回后服务器照样跑），关服先结束循环再 RCON `stop`，等 `paper.jar` 退出。不要自己 `kill` 或另起 java 进程。
+- **控制台命令**：`tools/mac/craftov rcon <命令>`，命令原样传过去（JSON 引号保留）。
+- **日志**：`tools/mac/craftov log [行数]`（`logs/latest.log`）；开服失败时 Paper 还没打开日志前的报错（坏 jar、java 起不来）在 `tools/mac/craftov consolelog [行数]`；客户端日志 `tools/mac/craftov clientlog [行数]`，排查资源包下载失败（`download_failed`）时看。
+- **`config.yml` 的默认值改动会自动迁移（#101）**：缺的键回落到 jar 默认值；已有的键靠文件开头的 `config-revision`：服务器那份版本比 jar 低时，开服把仍等于旧默认值的键换成新值（手改过的不动、注释保留、旧文件留作 `plugins/Craftov/config.yml.rev<n>`），日志里每个键一行 `config.yml: 键 旧值 -> 新值`，保留的写 `kept`。所以改了默认值不用再请服主或去 Mac 上手动改 `config.yml`，部署后看一眼 `tools/mac/craftov log` 里的这几行就行。Mac 那份里的 `rank.min-level: 1`、`test.enabled: true` 是手改的，迁移不会碰。
 - **白名单**：`online-mode=false`，离线 UUID 由名字的**确切大小写**算出，`whitelist add` 必须用玩家真实的大小写（看日志里的 `UUID of player Xxx`）。用户的名字是 `Snowball_233`。
-- **资源包地址**：`plugins/CraftEngine/config.yml` 的 `self-host.ip`，资源包托管在 MC 同一端口 25565。改用 `tools/mac/mac packip <IP>`（服务器运行中会自动 `ce reload all`）。平时用 Mac 的局域网 IP，`start.sh` 每次开服会自动刷新私有网段的地址；用户要让外网玩家进来时会告诉你公网 IP（"换ip x.x.x.x"），公网 IP 不会被自动覆盖，外网要能连还需要用户把 25565 映射到 Mac。Mac 当前的公网 IP 可以从这台机器 `who` 里用户 ssh 进来的地址看到。
-- **开放外网前先关掉冒名（#39）**：`online-mode=false` 时报出名字就能登进任何人的账号（包括服主的 OP 账号）。插件只拦 OP：离线模式下 OP 只能从 `security.admin-addresses`（默认本机 + 局域网）登录，普通玩家的仓库照样能被冒名拿走。所以 `packip` 收到公网 IP 而 `online-mode=false`（`server.properties` 里，或正在运行的服务器开服时用的，从它的 `latest.log` 判断）时会拒绝（`status` 也会警告），**不要直接加 `--force`**：先问服主选哪条路，① `tools/mac/mac online-mode true --restart`（服务器在运行时必须带 `--restart`：先关服、再改文件、再开服并确认生效，因为运行中的服务器在 `/whitelist on|off` 时会把旧值写回 `server.properties`；正版客户端能进、离线启动器进不来；所有人的 UUID 变成正版 UUID，白名单和 OP 要重新加，`data/players/` 里的旧档案不会自动迁移，等于大家重新开号），② 装登录插件（AuthMe 一类，和 Craftov 加入流程的兼容性要先实测），③ 服主明确接受风险时才 `packip <IP> --force`。
-- **服务器上的 `plugins/Craftov/items.yml`、`loot.yml` 只在缺失时才从 jar 复制**。改了物品后先 `tools/mac/mac yml diff items.yml` 确认服务器那份没有手动改动，再 `tools/mac/mac yml copy items.yml`（自动备份旧的），然后重启。`config.yml` 不用这样换（见上面「默认值改动会自动迁移」那条）。
-- **同步被拒绝**：Mac 项目有未提交改动、或有这边没有的提交时，`sync` 会拒绝而不是覆盖。`tools/mac/mac pull-mac` 把 Mac 的本地分支取到这边的 `refs/mac/*` 查看；确认保住之后用 `tools/mac/mac sync --park <名字>` 把那个分支改名保留，再切到 `main`。
-- **扩展本身**：Mac 上的 `~/.local/libexec/remote-gate/craftov` 会在每次 `sync`（包括 `deploy`）之后自动换成同步过去的 `tools/mac/craftov`，所以改扩展只要提交再 `deploy`；没提交时用 `tools/mac/mac selfupdate` 直接推工作区里的版本。替换前新版本必须在 Mac 上跑通 `selfupdate --check`，否则保留旧的，所以**新版本必须保留 `selfupdate` 指令**，不然以后就只能请用户手动装（`ssh mac put craftov < tools/mac/craftov`，用户在 Mac 终端运行 `install -m 755 ~/RemoteShare/craftov ~/.local/libexec/remote-gate/craftov`）。门卫 `~/.local/bin/remote-gate` 不会自动更新，源码在用户的 `SnowballXueQiu/mac-bridge` 仓库，改它要用户手动装。
-- **本机无头测试服**（给 bot 用）：在这台机器上 `server/setup.sh --local` 生成 `server/run/`，`server/run/start.sh` 开服；控制台命令用 `cd tools/bot && node -e "require('./rcon')('命令').then(console.log)"`（需要在 `server.properties` 里打开 RCON，密码和 `tools/bot/rcon.js` 一致）。
+- **资源包地址**：`plugins/CraftEngine/config.yml` 的 `self-host.ip`，资源包托管在 MC 同一端口 25565。改用 `tools/mac/craftov packip <IP>`（服务器运行中会自动 `ce reload all`）。平时用 Mac 的局域网 IP，`start.sh` 每次开服会自动刷新私有网段的地址；用户要让外网玩家进来时会告诉你公网 IP（"换ip x.x.x.x"），公网 IP 不会被自动覆盖，外网要能连还需要用户把 25565 映射到 Mac。
+- **开放外网前先关掉冒名（#39）**：`online-mode=false` 时报出名字就能登进任何人的账号（包括服主的 OP 账号）。插件只拦 OP：离线模式下 OP 只能从 `security.admin-addresses`（默认本机 + 局域网）登录，普通玩家的仓库照样能被冒名拿走。所以 `packip` 收到公网 IP 而 `online-mode=false`（`server.properties` 里，或正在运行的服务器开服时用的，从它的 `latest.log` 判断）时会拒绝（`status` 也会警告），**不要直接加 `--force`**：先问服主选哪条路，① `tools/mac/craftov online-mode true --restart`（服务器在运行时必须带 `--restart`：先关服、再改文件、再开服并确认生效，因为运行中的服务器在 `/whitelist on|off` 时会把旧值写回 `server.properties`；正版客户端能进、离线启动器进不来；所有人的 UUID 变成正版 UUID，白名单和 OP 要重新加，`data/players/` 里的旧档案不会自动迁移，等于大家重新开号），② 装登录插件（AuthMe 一类，和 Craftov 加入流程的兼容性要先实测），③ 服主明确接受风险时才 `packip <IP> --force`。
+- **服务器上的 `plugins/Craftov/items.yml`、`loot.yml` 只在缺失时才从 jar 复制**。改了物品后先 `tools/mac/craftov yml diff items.yml` 确认服务器那份没有手动改动，再 `tools/mac/craftov yml copy items.yml`（自动备份旧的），然后重启。`config.yml` 不用这样换（见上面「默认值改动会自动迁移」那条）。
+- **主检出有别的改动时**：主检出有未提交改动、不在 `main` 上，或有 `origin/main` 没有的提交时，`pull --ff-only` 会失败，也不该硬来：先告诉服主是什么改动，不要 stash、reset 或切走。
+- **`tools/mac/craftov` 本身**：从仓库运行，改了直接提交就是新版本。`~/.local/libexec/remote-gate/craftov` 是给 `ssh mac` 装的旧副本，以前每次 `sync` 自动更新，现在用不到也不会再更新；mac-bridge 的门卫 `~/.local/bin/remote-gate` 同样不用了。
+- **给 bot 用的无头测试服**：在自己的 worktree 里 `tools/shots/shots.py setup --port <端口>`（shots.py 里只有 `setup` 在 Mac 上能用：它跑 `server/setup.sh --local`，只监听 127.0.0.1，打开 RCON（端口 +10，密码 `craftov-local`，和 `tools/bot/env.js` 一致），放进完整的 `config.yml` 并打开 `test.enabled`），生成 worktree 自己的 `server/run/`，`server/run/start.sh` 开服；bot 和控制台命令都带上端口，例如 `cd tools/bot && PORT=25611 node -e "require('./rcon')('命令').then(console.log)"`，用完关掉。绝不在 25565 和主检出的 `server/run` 上跑 bot。
 
 ## 真客户端截图（`tools/shots/`）
+
+> **在 Mac 上用不了**：这套工具依赖 Xvfb、xdotool、ImageMagick 和 Mesa 软件渲染，只能在 Linux 上跑（`setup` 除外）。开发搬到 Mac 后要截图，得先把它移植到 macOS。下面是原来的说明。
 
 mineflayer 不渲染画面。要看「长什么样」时，`tools/shots/shots.py` 在这台机器上跑真正的 1.21.11 原版客户端：Xvfb 虚拟显示 + Mesa llvmpipe 软件渲染，离线账号 `ShotCam`（客户端在线期间临时 op，服务器开着白名单时也临时加进去，关客户端时收回；被踢、被封或进不去时直接报出服务器给的原因），Quick Play 直接进本地测试服；`servers.dat` 里给这个地址设了 `acceptTextures`，资源包不弹提示直接加载（客户端日志里最后一次 `Reloading ResourceManager` 带着 `server/...` 并且拼好了贴图集才算进服完成；资源包下载失败或重载失败被客户端回滚成原版时直接报错，不会拿原版贴图去截图）。
 
@@ -87,11 +94,11 @@ tools/shots/shots.py send m4c-ads raid-hud       # 发到服主 Mac 的 ~/Remote
 
 ## 协作方式
 
-- **分工：功能测试由假人自测，服主只看外观。** 伤害、经济、匹配、流程这些能用 `tools/bot/` 验证的，自己跑完再交付，不要请服主测；只有画面和手感需要服主，而且最好直接给截图（`tools/shots/shots.py run <场景> --send`），而不是让服主自己进游戏去找。
+- **分工：功能测试由假人自测，服主只看外观。** 伤害、经济、匹配、流程这些能用 `tools/bot/` 验证的，自己跑完再交付，不要请服主测；只有画面和手感需要服主，而且最好直接给截图，而不是让服主自己进游戏去找（`shots.py` 在 Mac 上能用之前，至少写清楚去哪、做什么、看哪里）。
 - **服主只负责策划和最终测试，合并由 Claude 操作。** 问题都记成 GitHub issue（`Inf-Network/EscapeFromCraftov`，标签：`P0-严重`…`P3-低`、`用户反馈` / `审查发现`、模块）。每个 issue 一个分支和一个 PR，不直接往 `main` 推。
 - PR 测试（编译 + `tools/bot/` 无头场景）和独立审查都通过后，由 Claude 用**普通合并提交**合进 `main`（不要 squash：后面叠着的分支要能干净接上）。PR 的目标分支是别的分支时，合并前先改成 `main`；**不要在还有 PR 以它为目标分支时删除这个分支**，GitHub 会直接关掉那些 PR。
 - PR 不是以 `main` 为目标时，`Closes #N` 不会生效，合并后要手动关掉对应 issue 并注明 PR 编号。
-- 合并后 `tools/mac/mac deploy` 部署到 Mac 测试服（items.yml / loot.yml 有改动时先 `yml diff` 再 `yml copy`），再把「需要进游戏确认」的清单整理给服主，**告诉服主具体测什么**（画面类的附上截图），而不是只说"已修复"。
+- 合并后按「测试服运维」的步骤部署到测试服（items.yml / loot.yml 有改动时先 `yml diff` 再 `yml copy`），再把「需要进游戏确认」的清单整理给服主，**告诉服主具体测什么**（画面类的附上截图），而不是只说"已修复"。
 - 几个修复并行写时会互相重叠（同一个问题修两遍、关服 / 存档 / 保险 / 护航等路径改到同一处）。合并前要按依赖顺序整合成一条线，并专门检查同一件事有没有被执行两次。
 - **批量修复的做法**：用 Workflow 按「实现 → 独立审查 → 修复审查意见」处理每个 issue，每个 issue 在 `.claude/worktrees/` 下自己的 worktree 和分支里做（已写进 `.git/info/exclude`），各自用不同端口起自己的测试服（25611、26011… 这类，RCON 为端口 +10），绝不碰主检出的 `server/run` 和 25565。会改到同一处的 issue 放进同一条链依次叠放；几条链之间并行，做完后合进一个整合分支解决冲突，再做一次「有没有执行两次」的全栈审查，然后才合并。
 - **会话中断**：Workflow 的运行记录存在当次会话的目录（`~/.claude/projects/<项目>/<会话 id>/subagents/workflows/<运行 id>/journal.jsonl`），换了会话就不能直接 resume。要从旧会话的 journal 里取出已完成的结果，手写一个续跑脚本只跑剩下的步骤；中断的代理可能在 worktree 里留下未提交的改动，续跑前先检查。

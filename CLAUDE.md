@@ -44,7 +44,7 @@ python3 tools/art/build.py    # 重新生成贴图、模型、音效、BetterHud
 
 - 开发和真人测试服都在用户的 Mac 上（2026-12 起；以前在远程 Linux 开发机上写代码、经 mac-bridge 的 `ssh mac` 操作 Mac，现在不用了）。`java` 就是 25（Zulu），`./gradlew` 直接能用；Mac 能联网，`gh`、`git fetch` 直接用。
 - 没有单元测试目录；验证靠编译 + 部署 + `tools/bot/` 里的 mineflayer 脚本（`node test.js <名字> [场景]`，以及 fire / meds / revive / squad / doors / econ 等专项脚本；第一次用先在 `tools/bot` 里 `npm ci`）。bot 用离线模式连 `127.0.0.1`，**只连自己 worktree 的无头测试服**（见「测试服运维」最后一条；端口用 `PORT` 环境变量指定，目录默认是脚本所在检出的 `server/run`，见 `tools/bot/env.js`），不要连 25565 上服主在玩的那个；跑之前要临时加白名单，名字用随机的，否则会重连进旧对局。
-- 画面相关的改动（枪模、开镜、动作、界面、HUD、特效）原本用 `tools/shots/shots.py` 跑真客户端截图，但它依赖 Linux 的 Xvfb / xdotool，**在 Mac 上跑不了**（见下面「真客户端截图」）。移植好之前，画面类改动先用 `tools/art/fpview.py`、`tpview.py`、`guiview.py` 这类离线预览自查，再请服主进游戏看。
+- 画面相关的改动（枪模、开镜、动作、界面、HUD、特效）用 `tools/shots/shots.py --port <自己的端口>` 跑真客户端截图（见下面「真客户端截图」），自己看过再发给服主；调位置时可以先用 `tools/art/fpview.py`、`tpview.py`、`guiview.py` 这类离线预览快速自查。
 - `tools/art/build.py` 的音效编码是可复现的（同样的采样总得到同样的 .ogg，按内容哈希缓存在 `tools/art/.cache/ogg/`），没改过的音效不会出现在 diff 里，不用再还原 sounds 目录。贴图和模型 JSON 在别的 Pillow / numpy 版本下可能字节不同：没改它们时，提交前用 `git checkout --` 还原这些无关的生成文件。枪声录音要先由 `tools/art/fetch_audio.py` 下载（build.py 会自动调用），需要 `soundfile` 和 `7z`。
 - 生成的 BetterHud yml 和资源包文件不要手改，改 `tools/art/` 里的生成器，否则下次构建会被覆盖。
 
@@ -70,31 +70,35 @@ python3 tools/art/build.py    # 重新生成贴图、模型、音效、BetterHud
 - **服务器上的 `plugins/Craftov/items.yml`、`loot.yml` 只在缺失时才从 jar 复制**。改了物品后先 `tools/mac/craftov yml diff items.yml` 确认服务器那份没有手动改动，再 `tools/mac/craftov yml copy items.yml`（自动备份旧的），然后重启。`config.yml` 不用这样换（见上面「默认值改动会自动迁移」那条）。
 - **主检出有别的改动时**：主检出有未提交改动、不在 `main` 上，或有 `origin/main` 没有的提交时，`pull --ff-only` 会失败，也不该硬来：先告诉服主是什么改动，不要 stash、reset 或切走。
 - **`tools/mac/craftov` 本身**：从仓库运行，改了直接提交就是新版本。`~/.local/libexec/remote-gate/craftov` 是给 `ssh mac` 装的旧副本，以前每次 `sync` 自动更新，现在用不到也不会再更新；mac-bridge 的门卫 `~/.local/bin/remote-gate` 同样不用了。
-- **给 bot 用的无头测试服**：在自己的 worktree 里 `tools/shots/shots.py setup --port <端口>`（shots.py 里只有 `setup` 在 Mac 上能用：它跑 `server/setup.sh --local`，只监听 127.0.0.1，打开 RCON（端口 +10，密码 `craftov-local`，和 `tools/bot/env.js` 一致），放进完整的 `config.yml` 并打开 `test.enabled`），生成 worktree 自己的 `server/run/`，`server/run/start.sh` 开服；bot 和控制台命令都带上端口，例如 `cd tools/bot && PORT=25611 node -e "require('./rcon')('命令').then(console.log)"`，用完关掉。绝不在 25565 和主检出的 `server/run` 上跑 bot。
+- **给 bot 用的无头测试服**：在自己的 worktree 里 `tools/shots/shots.py setup --port <端口>`（它跑 `server/setup.sh --local`，只监听 127.0.0.1，打开 RCON（端口 +10，密码 `craftov-local`，和 `tools/bot/env.js` 一致），放进完整的 `config.yml` 并打开 `test.enabled`），生成 worktree 自己的 `server/run/`，`server/run/start.sh` 开服；bot 和控制台命令都带上端口，例如 `cd tools/bot && PORT=25611 node -e "require('./rcon')('命令').then(console.log)"`，用完关掉。绝不在 25565 和主检出的 `server/run` 上跑 bot。
 
 ## 真客户端截图（`tools/shots/`）
 
-> **在 Mac 上用不了**：这套工具依赖 Xvfb、xdotool、ImageMagick 和 Mesa 软件渲染，只能在 Linux 上跑（`setup` 除外）。开发搬到 Mac 后要截图，得先把它移植到 macOS。下面是原来的说明。
+mineflayer 不渲染画面。要看「长什么样」时，`tools/shots/shots.py` 跑真正的 1.21.11 原版客户端：离线账号 `ShotCam`（客户端在线期间临时 op，服务器开着白名单时也临时加进去，关客户端时收回；被踢、被封或进不去时直接报出服务器给的原因），Quick Play 直接进本地测试服；`servers.dat` 里给这个地址设了 `acceptTextures`，资源包不弹提示直接加载（客户端日志里最后一次 `Reloading ResourceManager` 带着 `server/...` 并且拼好了贴图集才算进服完成；资源包下载失败或重载失败被客户端回滚成原版时直接报错，不会拿原版贴图去截图）。
 
-mineflayer 不渲染画面。要看「长什么样」时，`tools/shots/shots.py` 在这台机器上跑真正的 1.21.11 原版客户端：Xvfb 虚拟显示 + Mesa llvmpipe 软件渲染，离线账号 `ShotCam`（客户端在线期间临时 op，服务器开着白名单时也临时加进去，关客户端时收回；被踢、被封或进不去时直接报出服务器给的原因），Quick Play 直接进本地测试服；`servers.dat` 里给这个地址设了 `acceptTextures`，资源包不弹提示直接加载（客户端日志里最后一次 `Reloading ResourceManager` 带着 `server/...` 并且拼好了贴图集才算进服完成；资源包下载失败或重载失败被客户端回滚成原版时直接报错，不会拿原版贴图去截图）。
+- **Mac 上（现在的开发机）**：没有虚拟显示，客户端开一个真窗口（主屏右下角，Retina 屏上 800×450 点，画面正好 1600×900 像素）。`tools/shots/agent/` 是加载进客户端 JVM 的 Java agent，在 LWJGL 的 GLFW 层替系统送输入：记下客户端注册的键盘、鼠标回调，在 `glfwPollEvents` 之后直接调用（`glfwGetKey` 也按它按住的键回答，F3+D 这类组合键能用）；截图在 `glfwSwapBuffers` 之前从客户端自己的帧里读。客户端是不进程序坞、不在 Cmd-Tab 里的辅助 App，窗口创建时不拿焦点、之后也不抢，点击会穿过它，真实光标从不被捕获、隐藏或移动，所以跑的时候服主照常用 Mac；窗口被挡住也照样截图。shots 开的测试服带 `-Djava.awt.headless=true`：Mac 上 Paper 用到 AWT（BetterHud、CraftEngine 生成资源包时）会变成名叫「Main」的前台 App，开服时把焦点抢过去一下。**不需要「辅助功能」「屏幕录制」权限。** 需要 Python ≥ 3.10（系统的 python3 是 3.9，shots.py 会自己找 Homebrew 的 `python3.1x` 建 venv）和带 `javac` 的 JDK ≥ 24（Mac 上的 Zulu 25 就行；agent 第一次用时编译到 `tools/shots/.cache/agent/`）。
+- **Linux 上照旧**：Xvfb 虚拟显示 + Mesa llvmpipe 软件渲染，xdotool 发键盘鼠标，ImageMagick `import` 截图。场景两边通用，都用 xdotool 的写法（`s.key('Escape')`、`s.xdo('keydown', 'Control_L')`），Mac 上由 shots.py 翻译成 agent 的事件。
 
 ```bash
-tools/shots/shots.py run                         # 默认场景：lobby gun inventory deploy raid，约 100 秒
-tools/shots/shots.py run gun:k47 inventory       # 指定场景，冒号后是参数（这里是枪的物品 ID）
-tools/shots/shots.py run --build --fresh raid    # 先构建插件并重启测试服；把 ShotCam 重置成新玩家（新手物资）
-tools/shots/shots.py up | down | status          # 服务器和客户端常驻，反复调场景时省掉每次约 30 秒的启动
-tools/shots/shots.py send m4c-ads raid-hud       # 发到服主 Mac 的 ~/RemoteShare/shots/ 并打开；run --send 发本次全部
+tools/shots/shots.py run --port 25951                       # 默认场景：lobby gun inventory deploy raid，约 100 秒
+tools/shots/shots.py run --port 25951 gun:k47 inventory     # 指定场景，冒号后是参数（这里是枪的物品 ID）
+tools/shots/shots.py run --port 25951 --build --fresh raid  # 先构建插件并重启测试服；把 ShotCam 重置成新玩家（新手物资）
+tools/shots/shots.py up --port 25951                        # 服务器和客户端常驻（还有 down / status），反复调场景时省掉每次约 35 秒的启动
+tools/shots/shots.py send m4c-ads raid-hud                  # 放进服主的 ~/RemoteShare/shots/ 并打开；run --send 发本次全部
 ```
 
-- **一条 `run` 走完全程**：测试服没开就开（`--server-dir` 默认 `server/run`，不存在时先 `setup`：`server/setup.sh --local` + 只监听 127.0.0.1 + 打开 RCON + 从 jar 取完整的 `config.yml` 再改 `test.enabled: true` 和 `match.wait-seconds: 5`）→ 开虚拟显示和客户端进服 → 跑场景 → 截图存到 `tools/shots/out/<名字>.png` → 只关掉这次自己开的东西（`--keep` 都留着）。端口用 `--port` 或 `SHOTS_PORT`（默认 25565，RCON 默认是端口 +10）。同一个检出一次只跑一个。
-- **端口上的服务器必须就是 `--server-dir` 里的那个**（按监听进程的工作目录判断），否则直接拒绝：在 `.claude/worktrees/` 里一定要给自己的 `--port`（例如 `--port 25951`），不然会撞上主检出的测试服。已有的服务器目录 `server.properties` 里端口 / RCON 对不上时开服前就报错（`shots.py setup --port N` 会写好），开服超时会把它关掉而不是留在后台。`--build` 只会重启 shots 自己开的服务器，别人开的会被拒绝；局内场景撤离失败时只结束 ShotCam 独自一人的那局，否则留着并报错。
-- 第一次运行在 `tools/shots/.cache/` 建 venv（`minecraft-launcher-lib`，BSD-2-Clause）并下载客户端（约 550 MB，用系统的 JDK 25 启动）。`.cache/` 和 `out/` 都被 gitignore；客户端日志在 `tools/shots/.cache/game/logs/latest.log`。
-- **场景**是 `tools/shots/scenes/<名字>.py` 里的 `run(s)`，几行就能写：`s.rcon(...)`、`s.cmd('cv deploy')`（在客户端聊天栏打指令）、`s.hold('m4c')`（没有就发一把并选中）、`s.key('F5')`、`with s.mouse(3):`（按住右键）、`s.park_mouse()`（界面打开后把鼠标挪到角落，免得出现物品提示）、`s.clear_chat()`、`s.extract('proving', raids)`、`s.shot('名字')`；要画面里有另一个玩家时用 `with s.puppet() as mate:`（`tools/bot/puppet.js` 的 mineflayer 假人，`mate.hold('m4c')`、`mate.tp(...)`、`mate.orbit(角度)` 让镜头绕着它看）。内置场景：大厅；手持枪腰射 / 开镜 / 第三人称背面和正面；背包；部署菜单；试验场局内 HUD + 开火 + 换弹（最后从常驻撤离点撤离，保住装备，下次不会重连进旧对局）。另有 `others`：别的玩家眼里的双手持枪姿势（自己的第三人称看不到装备包改写），需要 `tools/bot/node_modules`，所以不在默认场景里。
+- **在 Mac 上一定要给自己的 `--port`**（例如 `--port 25951`，RCON 是端口 +10），用的是当前检出自己的 `server/run`。25565 上主检出的 `server/run` 是服主和队友在玩的服：Mac 上 shots.py 拒绝不是它建的服务器目录（`server.properties` 里 `server-ip` 不是 127.0.0.1），端口上的服务器不是 `--server-dir` 里那个也拒绝。
+- **一条 `run` 走完全程**：测试服没开就开（`--server-dir` 默认 `server/run`，不存在时先 `setup`：`server/setup.sh --local` + 只监听 127.0.0.1 + 打开 RCON + 从 jar 取完整的 `config.yml` 再改 `test.enabled: true` 和 `match.wait-seconds: 5`）→ 开客户端进服（Linux 先开虚拟显示）→ 跑场景 → 截图存到 `tools/shots/out/<名字>.png` → 只关掉这次自己开的东西（`--keep` 都留着）。端口用 `--port` 或 `SHOTS_PORT`（默认 25565，RCON 默认是端口 +10）。同一个检出一次只跑一个。
+- **端口上的服务器必须就是 `--server-dir` 里的那个**（按监听进程的工作目录判断），否则直接拒绝。已有的服务器目录 `server.properties` 里端口 / RCON 对不上时开服前就报错（`shots.py setup --port N` 会写好），开服超时会把它关掉而不是留在后台。`--build` 只会重启 shots 自己开的服务器，别人开的会被拒绝；局内场景撤离失败时只结束 ShotCam 独自一人的那局，否则留着并报错。
+- 第一次运行在 `tools/shots/.cache/` 建 venv（`minecraft-launcher-lib`，BSD-2-Clause）并下载客户端（约 550 MB，用系统的 JDK 25 启动）。`.cache/` 和 `out/` 都被 gitignore；客户端日志在 `tools/shots/.cache/game/logs/latest.log`，启动输出在 `client-console.log`。
+- **新服第一次开服**时 Craftov 把 HUD 装进 BetterHud，2 秒后让 CraftEngine 重建资源包；BetterHud 那时还没加载完，包里就没有 HUD（服务器日志 `BetterHud is still on reload!`，客户端把 HUD 和罗盘画成一排空方框）。shots.py 开服时看到这句会隔几秒再让 CraftEngine 重建，直到重建出的包里有 HUD。
+- **场景**是 `tools/shots/scenes/<名字>.py` 里的 `run(s)`，几行就能写：`s.rcon(...)`、`s.cmd('cv deploy')`（在客户端聊天栏打指令）、`s.hold('m4c')`（没有就发一把并选中）、`s.key('F5')`、`with s.mouse(3):`（按住右键）、`s.park_mouse()`（界面打开后把鼠标挪到角落，免得出现物品提示）、`s.clear_chat()`、`s.extract('proving', raids)`、`s.shot('名字')`；要画面里有另一个玩家时用 `with s.puppet() as mate:`（`tools/bot/puppet.js` 的 mineflayer 假人，`mate.hold('m4c')`、`mate.tp(...)`、`mate.orbit(角度)` 让镜头绕着它看）。内置场景：大厅；手持枪腰射 / 开镜 / 第三人称背面和正面；背包；部署菜单；试验场局内 HUD + 开火 + 换弹（最后从常驻撤离点撤离，保住装备，下次不会重连进旧对局）。另有 `others`：别的玩家眼里的双手持枪姿势（自己的第三人称看不到装备包改写），需要 `tools/bot/node_modules`，所以不在默认场景里。`gun` 的 `-ads` 是在大厅出生点拍的，那里服务器不让开镜，所以和腰射一样；要看开镜去对局或靶场（`optics` 场景）。
+- **只能在 Linux 上跑的场景**：adstime、hurtshake、insertion、scopeshake 用 X 的抓帧脚本（`framegrab.py`、`rollgrab.py`、`flightgrab.py`、`recoilgrab.py`），inspectkeys、inspectsprint 用 ImageMagick 的 `montage` 拼图；Mac 上跑它们会直接报错说明原因。
 - 截完**自己先看一遍**（Read 能直接看 PNG），画面确实是场景说的样子再发给服主。
 
 ## 协作方式
 
-- **分工：功能测试由假人自测，服主只看外观。** 伤害、经济、匹配、流程这些能用 `tools/bot/` 验证的，自己跑完再交付，不要请服主测；只有画面和手感需要服主，而且最好直接给截图，而不是让服主自己进游戏去找（`shots.py` 在 Mac 上能用之前，至少写清楚去哪、做什么、看哪里）。
+- **分工：功能测试由假人自测，服主只看外观。** 伤害、经济、匹配、流程这些能用 `tools/bot/` 验证的，自己跑完再交付，不要请服主测；只有画面和手感需要服主，而且最好直接给截图，而不是让服主自己进游戏去找（用 `shots.py` 截好、自己看过再发；截不到的写清楚去哪、做什么、看哪里）。
 - **服主只负责策划和最终测试，合并由 Claude 操作。** 问题都记成 GitHub issue（`Inf-Network/EscapeFromCraftov`，标签：`P0-严重`…`P3-低`、`用户反馈` / `审查发现`、模块）。每个 issue 一个分支和一个 PR，不直接往 `main` 推。
 - PR 测试（编译 + `tools/bot/` 无头场景）和独立审查都通过后，由 Claude 用**普通合并提交**合进 `main`（不要 squash：后面叠着的分支要能干净接上）。PR 的目标分支是别的分支时，合并前先改成 `main`；**不要在还有 PR 以它为目标分支时删除这个分支**，GitHub 会直接关掉那些 PR。
 - PR 不是以 `main` 为目标时，`Closes #N` 不会生效，合并后要手动关掉对应 issue 并注明 PR 编号。

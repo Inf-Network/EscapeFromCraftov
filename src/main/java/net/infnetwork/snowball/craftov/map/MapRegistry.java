@@ -422,7 +422,37 @@ public final class MapRegistry {
                 // Proving ground files written before the flag existed have no key: still a test map.
                 y.getBoolean("test", id.equals(ProvingGroundGenerator.ID)),
                 // Maps saved before drafts existed were all live.
-                y.getBoolean("enabled", true));
+                y.getBoolean("enabled", true),
+                tiers(y.getStringList("tiers")));
+    }
+
+    /** Tier ids as config.yml spells them (upper case), each once, blanks left out. */
+    public static List<String> tiers(List<String> raw) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String tier : raw) {
+            if (tier != null && !tier.isBlank()) {
+                out.add(tier.strip().toUpperCase(Locale.ROOT));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Logs maps that name a difficulty config.yml does not have, and maps that name none it has
+     * (nobody can queue for those at all).
+     */
+    public void warnTiers(Set<String> known) {
+        for (MapDef def : maps.values()) {
+            if (def.tiers().isEmpty()) {
+                continue;
+            }
+            List<String> unknown = def.tiers().stream().filter(t -> !known.contains(t)).toList();
+            if (!unknown.isEmpty()) {
+                logger.warning("Map " + def.name() + " (" + def.id() + ") lists difficulties config.yml does not have: "
+                        + String.join(", ", unknown) + (unknown.size() == def.tiers().size()
+                        ? ", and no other, so nobody can queue for it" : " (left out)"));
+            }
+        }
     }
 
     private static <T> List<T> list(YamlConfiguration y, String key, Function<Map<?, ?>, T> mapper) {
@@ -471,6 +501,9 @@ public final class MapRegistry {
         y.set("time", def.timeOfDay());
         y.set("test", def.test());
         y.set("enabled", def.enabled());
+        if (!def.tiers().isEmpty()) {
+            y.set("tiers", def.tiers());
+        }
         y.set("camera", def.camera().write());
         Map<String, Object> bounds = new LinkedHashMap<>();
         bounds.put("min-x", def.minX());

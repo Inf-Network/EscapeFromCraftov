@@ -239,6 +239,7 @@ public final class CraftovPlugin extends JavaPlugin {
         maps.load();
         maps.warnCloseSpawns();
         maps.warnLiveProblems(Math.max(1, getConfig().getInt("match.max-squads", 4)));
+        maps.warnTiers(tiers.keySet());
         lobby.start();
         range.start();
         stance.start();
@@ -412,6 +413,17 @@ public final class CraftovPlugin extends JavaPlugin {
 
     public @Nullable Tier tier(String id) {
         return tiers.get(id);
+    }
+
+    /** The difficulties a map is played at, in config.yml's order (every one for most maps). */
+    public List<Tier> tiersOf(net.infnetwork.snowball.craftov.map.MapDef map) {
+        return tiers.values().stream().filter(t -> map.allows(t.id())).toList();
+    }
+
+    /** "机密、绝密": the coloured names of the difficulties a map is played at. */
+    public String tierNames(net.infnetwork.snowball.craftov.map.MapDef map) {
+        List<Tier> open = tiersOf(map);
+        return open.isEmpty() ? "<danger>（没有可用难度）" : String.join("<muted>、", open.stream().map(Tier::tag).toList());
     }
 
     public ItemRegistry registry() { return registry; }

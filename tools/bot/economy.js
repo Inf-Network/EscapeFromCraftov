@@ -427,18 +427,21 @@ async function meds () {
   check('a med case treats one of two heavy bleeds for 40 points, then heals', (treated.match(/出血/g) || []).length === 1
     && Math.abs(400 - 40 - healed - left) <= 1, `${treated} / ${pool(r.item)}`)
 
-  // Load: four gold lions (10 kg each), a pack_3 (1.2) and a rig_3 (0.8) are 42 kg, past the 40 kg
-  // overload limit. A lion takes six cells and goes only into a backpack or rig (#10): three fill
-  // the pack_3's 18 cells, one the rig_3's 9; cv give puts the pack and rig on.
+  // Load: four gold lions (10 kg each), a pack_3 (1.2), a rig_3 (0.8), a class 6 helmet (2.9) and
+  // vest (11) are 55.9 kg, past the 50 kg overload limit. A lion takes six cells and goes only into
+  // a backpack or rig (#10): three fill the pack_3's 18 cells, one the rig_3's 9; cv give puts the
+  // pack, rig, helmet and vest on.
   await rcon(`clear ${name}`)
   await sleep(500)
   await rcon(`cv give ${name} pack_3`)
   await rcon(`cv give ${name} rig_3`)
+  await rcon(`cv give ${name} helmet_6`)
+  await rcon(`cv give ${name} armor_6`)
   await sleep(500)
   const from = bot.bars.length
   for (let i = 0; i < 4; i++) await rcon(`cv give ${name} lion_statue`)
   await waitFor(() => bot.food <= 6, 5000)
-  check('four gold lions (42 kg with the pack and rig) stop sprinting', bot.food <= 6 && bot.bars.slice(from).some(b => b.includes('无法冲刺')),
+  check('four gold lions (55.9 kg with the pack, rig, helmet and vest) stop sprinting', bot.food <= 6 && bot.bars.slice(from).some(b => b.includes('无法冲刺')),
     `food ${bot.food}; ${bot.bars.slice(from).join(' | ')}`)
   await rcon(`clear ${name}`)
   // The food level and the action bar come in separate packets, in either order.

@@ -3,7 +3,7 @@
 # Goes up with every plugin update that changes a default. On start-up a server copy with a lower
 # number gets each such key moved to the new default if it still holds an old one; a value someone
 # changed stays, and so do the comments. The log lists what changed. Leave it to the plugin.
-config-revision: 3
+config-revision: 4
 
 # New players receive this once. Loadout keys are inventory slots:
 # 0-7 hotbar, 9-17 chest rig cells, 18-35 backpack cells, 36 backpack, 37 rig, 38 body armor, 39 helmet.
@@ -168,10 +168,13 @@ stamina:
   recover-at: 30
   # Load (kg, items.yml weight). Above comfort-kg every kilogram slows by penalty-per-kg and drains
   # stamina 1/30 faster. Above overload-kg sprinting is impossible and every further kilogram slows
-  # by overload-penalty-per-kg. The slowdown never goes past max-penalty.
-  comfort-kg: 25
-  overload-kg: 40
-  penalty-per-kg: 0.01
+  # by overload-penalty-per-kg. The slowdown never goes past max-penalty. A class 6 helmet and vest
+  # with a fitted rifle, a pistol, rig, big pack, 180 rounds, meds and grenades come to about 28 kg:
+  # under comfort-kg, so a full kit runs freely and loot starts to tell from about 4 kg on; about
+  # 22 kg of loot over that (a gold lion, an eel generator and a few small things) stops sprinting.
+  comfort-kg: 32
+  overload-kg: 50
+  penalty-per-kg: 0.008
   overload-penalty-per-kg: 0.025
   max-penalty: 0.5
 
@@ -190,7 +193,7 @@ slide:
   # Blocks a tick the player must have been moving at lately (walking is 0.216, sprinting 0.28).
   min-speed: 0.2
   # Stamina needed to start, and spent on starting; while sliding it drains stamina-multiplier
-  # times stamina.sprint-drain a tick (times the load factor), about 10 for a slide under 25 kg.
+  # times stamina.sprint-drain a tick (times the load factor), about 10 for a slide under 32 kg.
   min-stamina: 15
   start-cost: 0
   stamina-multiplier: 2.0

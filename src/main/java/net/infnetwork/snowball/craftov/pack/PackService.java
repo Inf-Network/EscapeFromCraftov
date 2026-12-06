@@ -57,10 +57,7 @@ public final class PackService {
             plugin.getLogger().severe("Could not install resource pack files: " + ex.getMessage());
         }
         if (changed && ce && plugin.getConfig().getBoolean("pack.auto-reload", true)) {
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                plugin.getLogger().info("Craftov resources updated, rebuilding the CraftEngine resource pack...");
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ce reload all");
-            }, 40L);
+            new PackRebuild(plugin, bh).request();
         }
     }
 

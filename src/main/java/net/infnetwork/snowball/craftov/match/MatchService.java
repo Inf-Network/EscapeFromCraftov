@@ -281,6 +281,12 @@ public final class MatchService {
             Text.send(player, "<danger>" + Text.escape(map.name()) + " 正在维护（地图编辑中），暂时不能匹配。");
             return false;
         }
+        if (!map.allows(tier.id())) {
+            // A hard map keeps its easy difficulties out of the queue (/cv queue included), not just off the screen.
+            Text.send(player, "<danger>" + Text.escape(map.name()) + " 不开放 " + tier.tag() + " <danger>难度，只能选 "
+                    + plugin.tierNames(map) + "<danger>。");
+            return false;
+        }
         for (UUID uuid : members) {
             Player member = Bukkit.getPlayer(uuid);
             if (member == null) {
@@ -384,6 +390,13 @@ public final class MatchService {
             if (map == null || tier == null || !map.enabled()) {
                 for (QueueEntry entry : pool) {
                     cancelQueue(entry.members().get(0), "地图或难度已不存在");
+                }
+                continue;
+            }
+            if (!map.allows(tier.id())) {
+                // The map's file was changed (and reloaded) while they waited.
+                for (QueueEntry entry : pool) {
+                    cancelQueue(entry.members().get(0), Text.escape(map.name()) + " 不再开放" + tier.name() + "难度");
                 }
                 continue;
             }
@@ -536,6 +549,8 @@ public final class MatchService {
         } else if (!plugin.canPlay(player, map)) {
             // Test mode switched off (or admin rights taken away) while waiting.
             return "不能进入" + map.name() + "（只在测试模式开放）";
+        } else if (!map.allows(tier.id())) {
+            return "不能进入" + map.name() + "（不开放" + tier.name() + "难度）";
         }
         long value = plugin.carry().gearValue(player);
         if (value < tier.minValue()) {

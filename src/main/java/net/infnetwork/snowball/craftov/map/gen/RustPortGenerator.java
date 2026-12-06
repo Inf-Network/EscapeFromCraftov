@@ -113,7 +113,7 @@ public final class RustPortGenerator implements MapGenerator {
         }
         return new MapDef(def.id(), def.name(), def.description(), def.template(), def.raidSeconds(), def.camera(), spawns,
                 def.extracts(), def.containers(), ai, def.bosses(), def.doors(), def.switches(), def.minX(), def.minZ(),
-                def.maxX(), def.maxZ(), def.timeOfDay(), def.test(), def.enabled());
+                def.maxX(), def.maxZ(), def.timeOfDay(), def.test(), def.enabled(), def.tiers(), def.aiGear());
     }
 
     private static @Nullable Pos moved(Pos pos, double[][] table) {

@@ -207,12 +207,20 @@ public final class AiService implements Listener {
         return boss.name;
     }
 
+    /**
+     * The gear level a raid's soldiers are equipped at: the difficulty's ai-gear, plus the map's own
+     * (MapDef#aiGear, a hard map's soldiers carry better guns and armour), at most 3.
+     */
+    static int gear(Raid raid) {
+        return Math.min(3, raid.tier.aiGear() + raid.map.aiGear());
+    }
+
     /** A patrol of {@code count} soldiers appears at {@code at} and heads for {@code toward}. */
     public int reinforce(Raid raid, Location at, Location toward, int count) {
         int spawned = 0;
         for (int i = 0; i < count; i++) {
             Location spot = at.clone().add(ThreadLocalRandom.current().nextDouble(-2, 2), 0, ThreadLocalRandom.current().nextDouble(-2, 2));
-            Bot bot = spawn(raid, spot, 14, "patrol", Math.min(3, raid.tier.aiGear() + 1), false, "增援士兵");
+            Bot bot = spawn(raid, spot, 14, "patrol", Math.min(3, gear(raid) + 1), false, "增援士兵");
             if (bot != null) {
                 bot.alertPos = toward.clone();
                 bot.alertUntil = Bukkit.getCurrentTick() + 20L * 90;
@@ -227,7 +235,7 @@ public final class AiService implements Listener {
     public int shieldTeam(Raid raid, Location at, @Nullable Location toward) {
         int spawned = 0;
         for (int i = 0; i < 2; i++) {
-            Bot bot = spawn(raid, at.clone().add(i * 1.5, 0, 0), 10, "shield", Math.max(1, raid.tier.aiGear()), false, "持盾突击手");
+            Bot bot = spawn(raid, at.clone().add(i * 1.5, 0, 0), 10, "shield", Math.max(1, gear(raid)), false, "持盾突击手");
             if (bot != null && toward != null) {
                 bot.alertPos = toward.clone();
                 bot.alertUntil = Bukkit.getCurrentTick() + 20L * 60;
@@ -346,7 +354,7 @@ public final class AiService implements Listener {
             case "operator" -> "敌对干员 · 测试";
             default -> NAMES[ThreadLocalRandom.current().nextInt(NAMES.length)];
         };
-        int gear = "operator".equals(kind) ? Math.min(3, raid.tier.aiGear() + 1) : raid.tier.aiGear();
+        int gear = "operator".equals(kind) ? Math.min(3, gear(raid) + 1) : gear(raid);
         double leash = "guard".equals(kind) ? 4 : "patrol".equals(kind) ? 6 : 3;
         Bot bot = spawn(raid, at, leash, kind, gear, false, name);
         return bot == null ? null : bot.name;
@@ -380,7 +388,7 @@ public final class AiService implements Listener {
                 }
                 // From 机密 up some guards carry a ballistic shield.
                 String kind = "guard".equals(def.kind()) && raid.tier.aiGear() >= 1 && rng.nextDouble() < 0.3 ? "shield" : def.kind();
-                spawn(raid, at, def.radius(), kind, raid.tier.aiGear(), false, "shield".equals(kind) ? "持盾突击手" : NAMES[rng.nextInt(NAMES.length)]);
+                spawn(raid, at, def.radius(), kind, gear(raid), false, "shield".equals(kind) ? "持盾突击手" : NAMES[rng.nextInt(NAMES.length)]);
             }
         }
         List<Double> chances = plugin.getConfig().getDoubleList("ai.operator-chance");
@@ -507,7 +515,7 @@ public final class AiService implements Listener {
             if (!spot.getBlock().isPassable()) {
                 spot = at.clone();
             }
-            Bot bot = spawn(raid, spot, 6, "operator", Math.min(3, raid.tier.aiGear() + 1), false, "敌对干员 · " + team + "-" + (i + 1));
+            Bot bot = spawn(raid, spot, 6, "operator", Math.min(3, gear(raid) + 1), false, "敌对干员 · " + team + "-" + (i + 1));
             if (bot == null) {
                 continue;
             }
@@ -537,7 +545,7 @@ public final class AiService implements Listener {
             if (!g.getBlock().isPassable()) {
                 g = at.clone();
             }
-            Bot guard = spawn(raid, g, 10, "guard", Math.min(3, raid.tier.aiGear() + 1), false, "指挥官护卫");
+            Bot guard = spawn(raid, g, 10, "guard", Math.min(3, gear(raid) + 1), false, "指挥官护卫");
             if (guard != null) {
                 guard.dormant = asleep;
                 guard.group = def.id();
@@ -1517,7 +1525,8 @@ public final class AiService implements Listener {
         var config = plugin.getConfig();
         // Bodies are worth farming less the harder the raid: its guns are worth more there.
         List<Double> gunChances = config.getDoubleList("ai.drop.gun-chance");
-        double gunChance = gunChances.isEmpty() ? 0.6 : gunChances.get(Math.min(gunChances.size() - 1, Math.max(0, bot.raid.tier.aiGear())));
+        // By the gear the soldiers carried: on a map that arms them better (MapDef#aiGear) their guns are worth more too.
+        double gunChance = gunChances.isEmpty() ? 0.6 : gunChances.get(Math.min(gunChances.size() - 1, Math.max(0, gear(bot.raid))));
         if (!gun.isEmpty() && rng.nextDouble() < (bot.boss ? 1.0 : gunChance)) {
             ItemStack copy = gun.clone();
             plugin.items().setAmmo(copy, rng.nextInt(bot.gun.gun().magazine() / 2 + 1), bot.ammo == null ? null : bot.ammo.id());

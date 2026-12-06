@@ -23,7 +23,8 @@ import java.util.UUID;
  * listed only for players who may enter them, and are never picked for anyone else, not even from the
  * choice remembered from their last deploy. Unpublished editor drafts are not listed at all; a map
  * whose template is being edited in place is listed as under maintenance and cannot be queued for.
- * While a player's new-player guide runs, the first card is the training raid (TrainingService),
+ * A map played only at some difficulties (MapDef#tiers) shows only their cards, each in its usual
+ * place, and moves the chosen difficulty up to its easiest one. While a player's new-player guide runs, the first card is the training raid (TrainingService),
  * which starts at once, alone and with nothing at stake.
  */
 final class DeployMenu extends Menu {
@@ -60,6 +61,10 @@ final class DeployMenu extends Menu {
                 out.add(def);
             }
         }
+        // Maps open at every difficulty first (in registry order, by file name), the hard maps after
+        // them: 赤渊地热站 sorts before 锈港 by name, and a new player's first card, chosen by default,
+        // must not be the hardest map.
+        out.sort(java.util.Comparator.comparing(def -> !def.tiers().isEmpty()));
         return out;
     }
 
@@ -82,10 +87,24 @@ final class DeployMenu extends Menu {
         return maps.isEmpty() ? "" : maps.get(0).id();
     }
 
+    /**
+     * The chosen difficulty if the chosen map is played at it, otherwise the map's easiest one: a
+     * hard map has no 常规 card, so a choice carried over from another map moves up to 机密.
+     */
+    private String validTier(String wanted) {
+        MapDef chosen = plugin.maps().get(map);
+        if (chosen == null || chosen.allows(wanted)) {
+            return wanted;
+        }
+        List<Tier> open = plugin.tiersOf(chosen);
+        return open.isEmpty() ? wanted : open.get(0).id();
+    }
+
     @Override
     protected void draw() {
         long value = plugin.carry().gearValue(viewer);
         map = validMap(map);
+        tier = validTier(tier);
         int slot = 10;
         if (plugin.training().offered(viewer)) {
             ItemStack card = UiItems.button("craftov:ui/icon_start", "<accent><b>训练行动</b> <muted>· 推荐新手", List.of(
@@ -112,6 +131,9 @@ final class DeployMenu extends Menu {
             if (def.test()) {
                 mapLore.add("<accent>测试图 · 只对测试模式和管理员开放");
             }
+            if (!def.tiers().isEmpty()) {
+                mapLore.add("<accent>高难度地图 · 只开放 " + plugin.tierNames(def));
+            }
             boolean maintenance = plugin.editor().underMaintenance(def);
             if (maintenance) {
                 mapLore.add("<danger>维护中 · 地图正在编辑，暂时不能匹配");
@@ -128,10 +150,16 @@ final class DeployMenu extends Menu {
             }
         }
         int[] tierSlots = {20, 22, 24};
+        MapDef chosen = plugin.maps().get(map);
         int i = 0;
         for (Tier t : plugin.tiers().values()) {
             if (i >= tierSlots.length) {
                 break;
+            }
+            if (chosen != null && !chosen.allows(t.id())) {
+                // Not played on this map: no card, and the others keep their places.
+                i++;
+                continue;
             }
             boolean selected = t.id().equals(tier);
             boolean ok = value >= t.minValue();

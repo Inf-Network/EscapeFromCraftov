@@ -115,6 +115,7 @@ const SCRIPTS = [
   { name: 'gunaudio' },
   { name: 'gunfeel', config: { debug: true } },
   { name: 'handling', config: { debug: true } },
+  { name: 'hardmap' },
   { name: 'hitreg', config: { debug: true, 'ai.count-multiplier': 1.25, 'ai.operator-chance': [0, 0, 0], 'events.per-raid': 0 }, minutes: 40 },
   { name: 'hits' },
   { name: 'inspect' },

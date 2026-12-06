@@ -623,6 +623,16 @@ public final class EditorService implements Listener {
         Text.send(player, "<ok>地图 <white>" + Text.escape(def.name()) + "</white> 已发布，下一局起出现在「开始行动」里。");
     }
 
+    /** The difficulties' names, "机密、绝密" (an id config.yml does not have as it is). */
+    private String tierNames(List<String> tiers) {
+        List<String> names = new ArrayList<>();
+        for (String id : tiers) {
+            var tier = plugin.tier(id);
+            names.add(tier == null ? Text.escape(id) : tier.tag());
+        }
+        return String.join("<muted>、", names);
+    }
+
     private static void refuse(Player player, String name, List<String> problems) {
         Text.send(player, "<danger>地图 " + Text.escape(name) + " 还不能发布：");
         for (String problem : problems) {
@@ -652,9 +662,34 @@ public final class EditorService implements Listener {
             }
             case "time" -> session.draft.time = value;
             case "test" -> session.draft.test = Boolean.parseBoolean(value);
+            case "tiers" -> {
+                // "all" (or "*") opens every difficulty again; otherwise tier ids, comma or space apart.
+                List<String> tiers = value.isBlank() || value.strip().equalsIgnoreCase("all") || value.strip().equals("*") ? List.of()
+                        : MapRegistry.tiers(List.of(value.split("[,，\\s]+")));
+                List<String> unknown = tiers.stream().filter(t -> plugin.tier(t) == null).toList();
+                if (!unknown.isEmpty()) {
+                    Text.send(player, "<danger>没有这个难度：" + Text.escape(String.join("、", unknown)) + " <muted>（可用："
+                            + String.join(" / ", plugin.tiers().keySet()) + "，或 all）");
+                    return;
+                }
+                session.draft.tiers = tiers;
+                Text.send(player, "<ok>已设置开放难度：" + (tiers.isEmpty() ? "全部" : tierNames(tiers)));
+                return;
+            }
+            case "aigear" -> {
+                int gear;
+                try {
+                    gear = Integer.parseInt(value.trim());
+                } catch (IllegalArgumentException ex) {
+                    Text.send(player, "<muted>用法：/cv editor set aigear <0-3>（在难度的敌兵装备等级上再加几级）");
+                    return;
+                }
+                session.draft.aiGear = Math.max(0, Math.min(3, gear));
+            }
             case "camera" -> session.draft.camera = Pos.of(player.getEyeLocation());
             default -> {
-                Text.send(player, "<danger>可设置：name / description / minutes / time(day|dusk|night|dawn) / test(true|false) / camera");
+                Text.send(player, "<danger>可设置：name / description / minutes / time(day|dusk|night|dawn) / test(true|false)"
+                        + " / tiers(难度 ID，逗号隔开，all 为全部) / aigear(0-3) / camera");
                 return;
             }
         }
@@ -669,7 +704,8 @@ public final class EditorService implements Listener {
         }
         MapDraft d = session.draft;
         Text.send(player, "<white>" + Text.escape(d.name) + " <muted>(" + d.id + ") 世界 " + d.template + " · " + d.raidMinutes + " 分钟 · " + d.time
-                + (d.test ? " · <accent>测试图" : ""));
+                + (d.test ? " · <accent>测试图" : "") + (d.tiers.isEmpty() ? "" : " <muted>· 只开放 " + tierNames(d.tiers))
+                + (d.aiGear > 0 ? " <muted>· 敌兵装备 +" + d.aiGear : ""));
         Text.send(player, "<muted>出生点 " + d.spawns.size() + " · 撤离点 " + d.extracts.size() + " · 物资箱 " + d.containers.size()
                 + " · 敌兵 " + d.ai.size() + " · 首领 " + d.bosses.size() + " · 门禁 " + d.doors.size() + " · 电闸 " + d.switches.size());
         Text.send(player, session.copy

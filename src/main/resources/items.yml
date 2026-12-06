@@ -17,7 +17,7 @@
 # Revision of this file. The server copies it from the jar only when it is missing, so raise this
 # whenever a change must reach servers that already have the file (prices, weights, new items):
 # a server whose copy has a lower revision warns at start-up and on /cv reload.
-revision: 12
+revision: 13
 items:
   # ------------------------------------------------------------------ handguns
   p18:
@@ -187,6 +187,10 @@ items:
   key_dorm: { name: "宿舍顶层房间钥匙", category: KEY, rarity: BLUE, value: 15000, durability: 3, lock: dorm_201, lore: "锈港 · 宿舍楼二层尽头的房间。" }
   key_wh:   { name: "一号仓库办公室钥匙", category: KEY, rarity: BLUE, value: 22000, durability: 3, lock: wh_office, lore: "锈港 · 一号仓库东侧办公室。" }
   key_hq:   { name: "指挥中心机房门禁卡", category: KEY, rarity: GOLD, value: 90000, durability: 2, lock: hq_server, lore: "锈港 · 指挥中心三层机房。" }
+  key_cy_depot:   { name: "物流仓调度室钥匙", model: "craftov:key_wh", category: KEY, rarity: BLUE, value: 26000, durability: 3, lock: cy_depot, lore: "赤渊地热站 · 物流仓东头的调度室。" }
+  key_cy_turbine: { name: "涡轮机房控制间钥匙", model: "craftov:key_dorm", category: KEY, rarity: PURPLE, value: 48000, durability: 3, lock: cy_turbine, lore: "赤渊地热站 · 涡轮机房西头、走道上的控制间。" }
+  key_cy_archive: { name: "主控塔档案室门禁卡", model: "craftov:key_hq", category: KEY, rarity: GOLD, value: 120000, durability: 2, lock: cy_archive, lore: "赤渊地热站 · 主控塔四层的档案室。" }
+  key_cy_vault:   { name: "深层金库门禁卡", model: "craftov:key_hq", category: KEY, rarity: RED, value: 260000, durability: 1, lock: cy_vault, lore: "赤渊地热站 · 主控塔地下的金库，楼梯在大堂东北角。" }
 
   # ------------------------------------------------------------------ attachments: optics
   # magnification: true power while aiming (things look this many times as big), the same at whatever

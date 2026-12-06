@@ -648,7 +648,9 @@ def wait_agent_port(port_file, pid):
 def start_client(cfg, display, state=None):
     mll = install_client()
     GAME_DIR.mkdir(parents=True, exist_ok=True)
-    address = f'127.0.0.1:{cfg.port}'
+    # SHOTS_JOIN=host:port joins through something else in front of the server (a proxy, or a
+    # latency relay like tools/shots/lagrelay.py) while --port still names the server shots.py drives.
+    address = os.environ.get('SHOTS_JOIN') or f'127.0.0.1:{cfg.port}'
     write_servers_dat(address)
     write_options(cfg.lang, cfg.gui_scale)
     width, height = cfg.size.split('x')
@@ -1022,6 +1024,32 @@ class Session:
             yield
         finally:
             self.xdo('mouseup', str(button))
+
+    def frames_start(self):
+        """Starts timing every frame the client draws (macOS agent only)."""
+        if not MACOS:
+            raise Fail('frame timing needs the macOS client agent')
+        self.link.call('frames start')
+
+    def frames_stop(self):
+        """Stops timing frames: {count, mean, p50, p95, p99, max (ms), over33, over50 (frames)}."""
+        if not MACOS:
+            raise Fail('frame timing needs the macOS client agent')
+        v = self.link.call('frames stop').split()
+        keys = ('count', 'mean', 'p50', 'p95', 'p99', 'max', 'over33', 'over50')
+        return {k: (int(x) if k in ('count', 'over33', 'over50') else float(x)) for k, x in zip(keys, v)}
+
+    def strip_start(self):
+        """Starts grabbing a grey band across the middle of every frame (macOS agent only)."""
+        if not MACOS:
+            raise Fail('frame strips need the macOS client agent')
+        self.link.call('strip start')
+
+    def strip_stop(self, path):
+        """Stops the strips and writes them to path (see tools/shots/agent/Agent.java); returns the count."""
+        if not MACOS:
+            raise Fail('frame strips need the macOS client agent')
+        return int(self.link.call(f'strip stop {path}') or 0)
 
     def mouse_to(self, x, y):
         """Moves the pointer to a screen pixel. Only while a menu is open: in game the pointer is

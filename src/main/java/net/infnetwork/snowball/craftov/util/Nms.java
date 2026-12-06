@@ -107,6 +107,8 @@ public final class Nms {
     private static @Nullable Object livingFlags;
     private static int livingFlagsId = -1;
     private static boolean dataReady;
+    private static @Nullable Object healthData;
+    private static boolean healthDataReady;
     private static @Nullable Class<?> soundClass;
     private static @Nullable Method soundHolder;
     private static @Nullable Method soundSource;
@@ -275,6 +277,14 @@ public final class Nms {
             dataReady = viewReady;
         } catch (ReflectiveOperationException | RuntimeException ex) {
             logger.warning("Entity data hooks unavailable (" + ex + "); others see a gun held low as a one-handed carry.");
+        }
+        try {
+            Field field = Class.forName("net.minecraft.world.entity.LivingEntity").getDeclaredField("DATA_HEALTH_ID");
+            field.setAccessible(true);
+            healthData = field.get(null);
+            healthDataReady = dataReady;
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+            logger.warning("Health data hook unavailable (" + ex + "); kill-replay stand-ins die the server's way.");
         }
         try {
             soundClass = Class.forName("net.minecraft.network.protocol.game.ClientboundSoundPacket");
@@ -664,6 +674,26 @@ public final class Nms {
             sendPacket.invoke(connection(viewer), packet);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             // the stance is cosmetic
+        }
+    }
+
+    /**
+     * Tells only the viewer that a living entity has {@code health} left. At 0 their client plays the
+     * entity's death, the vanilla fall onto its side in the pose it is in, while the entity lives on
+     * for the server and everyone else (a kill replay's stand-in, which only that viewer sees). False
+     * when it could not be sent.
+     */
+    public static boolean sendHealth(Player viewer, int entityId, float health) {
+        if (!healthDataReady) {
+            return false;
+        }
+        try {
+            OwnValues values = new OwnValues(1);
+            values.add(dataValueCreate.invoke(null, healthData, health));
+            sendPacket.invoke(connection(viewer), entityDataCtor.newInstance(entityId, values));
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+            return false;
         }
     }
 

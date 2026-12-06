@@ -351,14 +351,22 @@ public final class Nms {
         }
     }
 
-    private static @Nullable Object connection(Player player) throws ReflectiveOperationException {
+    static @Nullable Object connection(Player player) throws ReflectiveOperationException {
         Object handle = getHandle.invoke(player);
         return playerConnection.get(handle);
     }
 
+    /** Sends one packet to the player, through every handler in their connection (SquadPackets). */
+    static void send(Player player, Object packet) throws ReflectiveOperationException {
+        Object listener = connection(player);
+        if (listener != null) {
+            sendPacket.invoke(listener, packet);
+        }
+    }
+
     // ------------------------------------------------------------------ capture cells
 
-    private static @Nullable Channel channel(Player player) throws ReflectiveOperationException {
+    static @Nullable Channel channel(Player player) throws ReflectiveOperationException {
         Object listener = connection(player);
         return listener == null ? null : (Channel) channelField.get(networkManager.get(listener));
     }
@@ -368,7 +376,7 @@ public final class Nms {
      * name that is not of {@code type} was left by an earlier load of the plugin (a /reload whose
      * shutdown could not remove it): it still feeds the old plugin's state, so it is replaced.
      */
-    private static void install(Channel channel, String name, Class<? extends ChannelHandler> type, ChannelHandler handler) {
+    static void install(Channel channel, String name, Class<? extends ChannelHandler> type, ChannelHandler handler) {
         ChannelPipeline pipeline = channel.pipeline();
         ChannelHandler existing = pipeline.get(name);
         if (type.isInstance(existing) || pipeline.get("packet_handler") == null) {
@@ -803,6 +811,20 @@ public final class Nms {
     }
 
     private static final String SELF_HANDLER = "craftov_self";
+    /**
+     * Relative camera turns the server sends (recoil kicks and their return) go out in this many parts,
+     * this many milliseconds apart, so the client turns smoothly within the tick instead of jumping
+     * once per server tick and standing still for the frames in between (issue #211). 1 sends them whole.
+     */
+    private static volatile int rotationParts = 3;
+    private static volatile int rotationPartMillis = 15;
+    private static @Nullable Class<?> rotationPacketClass;
+    private static @Nullable Constructor<?> rotationCtor;
+    private static @Nullable Method rotationY;
+    private static @Nullable Method rotationRelY;
+    private static @Nullable Method rotationX;
+    private static @Nullable Method rotationRelX;
+    private static @Nullable Class<?> positionPacketClass;
     private static boolean selfReady;
     private static @Nullable Class<?> attributesPacketClass;
     private static @Nullable Method attributesEntity;
@@ -881,6 +903,18 @@ public final class Nms {
                 abilityGetters[i] = abilitiesPacketClass.getMethod(ABILITY_GETTERS[i]);
             }
             walkingSpeedField = abilitiesClass.getField("walkingSpeed");
+            try {
+                rotationPacketClass = Class.forName("net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket");
+                rotationCtor = rotationPacketClass.getConstructor(float.class, boolean.class, float.class, boolean.class);
+                rotationY = rotationPacketClass.getMethod("yRot");
+                rotationRelY = rotationPacketClass.getMethod("relativeY");
+                rotationX = rotationPacketClass.getMethod("xRot");
+                rotationRelX = rotationPacketClass.getMethod("relativeX");
+                positionPacketClass = Class.forName("net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket");
+            } catch (ReflectiveOperationException | RuntimeException ex) {
+                rotationPacketClass = null;
+                logger.warning("Camera turns go out whole (" + ex + "): recoil moves the view once per server tick.");
+            }
             Class<?> stack = Class.forName("net.minecraft.world.item.ItemStack");
             setSlotClass = Class.forName("net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket");
             setSlotContainer = setSlotClass.getMethod("getContainerId");
@@ -1081,6 +1115,12 @@ public final class Nms {
     private static @Nullable Method slotItem;
     private static @Nullable Method itemCopy;
 
+    /** Recoil camera turns: split into {@code parts}, {@code millis} apart (weapons.recoil.substeps / substep-ms). */
+    public static void rotationSmoothing(int parts, int millis) {
+        rotationParts = Math.max(1, Math.min(8, parts));
+        rotationPartMillis = Math.max(1, Math.min(40, millis));
+    }
+
     /**
      * Rewrites what the player is told about themselves: every abilities packet carries the walking
      * speed {@link SelfView} asks for, every update of their movement speed is followed in the same
@@ -1108,8 +1148,21 @@ public final class Nms {
             this.view = view;
         }
 
+        /** Parts of camera turns still to go out (see {@link #rotationParts}); only touched on the event loop. */
+        private final java.util.List<io.netty.util.concurrent.ScheduledFuture<?>> turning = new java.util.ArrayList<>();
+
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+            if (rotationPacketClass != null) {
+                if (positionPacketClass.isInstance(msg)) {
+                    // A teleport sets the view outright: parts of an earlier turn landing after it
+                    // would only knock it off.
+                    turning.forEach(f -> f.cancel(false));
+                    turning.clear();
+                } else if (rotationPacketClass.isInstance(msg) && smooth(ctx, msg, promise)) {
+                    return;
+                }
+            }
             Object out = msg;
             try {
                 if (bundleClass.isInstance(msg)) {
@@ -1128,6 +1181,44 @@ public final class Nms {
                 out = msg;
             }
             super.write(ctx, out, promise);
+        }
+
+        /**
+         * Sends a relative camera turn in parts across the tick: the first now, the rest
+         * {@link #rotationPartMillis} apart on this channel's event loop, so they stay in order with
+         * each other. The server already counted the whole turn when it sent the packet.
+         */
+        private boolean smooth(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+            int parts = rotationParts;
+            if (parts <= 1) {
+                return false;
+            }
+            try {
+                if (!(boolean) rotationRelY.invoke(msg) || !(boolean) rotationRelX.invoke(msg)) {
+                    return false;
+                }
+                float yaw = (float) rotationY.invoke(msg);
+                float pitch = (float) rotationX.invoke(msg);
+                if (Math.abs(yaw) + Math.abs(pitch) < 0.05f) {
+                    return false;
+                }
+                float py = yaw / parts;
+                float pp = pitch / parts;
+                Object part = rotationCtor.newInstance(py, true, pp, true);
+                turning.removeIf(java.util.concurrent.Future::isDone);
+                ctx.writeAndFlush(part, promise);
+                int millis = rotationPartMillis;
+                for (int i = 1; i < parts; i++) {
+                    turning.add(ctx.executor().schedule(() -> {
+                        if (ctx.channel().isActive()) {
+                            ctx.writeAndFlush(part);
+                        }
+                    }, (long) i * millis, java.util.concurrent.TimeUnit.MILLISECONDS));
+                }
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException ex) {
+                return false;
+            }
         }
 
         /** Whether a packet on its own may need rewriting: most do not, and pass without any allocation. */

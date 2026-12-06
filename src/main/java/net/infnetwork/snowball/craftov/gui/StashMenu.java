@@ -435,7 +435,8 @@ final class StashMenu extends Menu {
                 : display.getData(DataComponentTypes.LORE).lines());
         lore.add(Component.empty());
         if (invSlot == CarryService.MELEE_SLOT) {
-            lore.add(Text.mm("<muted>近战武器固定在 3 号键，从仓库取出另一把即可替换"));
+            lore.add(Text.mm("<muted>刀不是物品，不进仓库：快捷栏第 3 格永远是你选的刀"));
+            lore.add(Text.mm("<ok>点击 换刀 <muted>（打开「外观」）"));
         } else {
             int inside = invSlot == CarryService.LEGS || invSlot == CarryService.FEET ? packedCount(invSlot) : 0;
             lore.add(Text.mm(inside > 0 ? "<ok>点击 存入仓库 <muted>· 连同里面的 " + inside + " 件" : "<ok>点击 存入仓库"));
@@ -464,7 +465,9 @@ final class StashMenu extends Menu {
      */
     private void stashCarried(int invSlot) {
         if (invSlot == CarryService.MELEE_SLOT) {
-            Notify.error(viewer, "近战武器固定在 3 号键");
+            // Knives are the profile's (#214): they are changed in 外观, never stored.
+            ItemDef knife = plugin.items().defOf(viewer.getInventory().getItem(CarryService.MELEE_SLOT));
+            plugin.menus().openSkins(viewer, knife == null ? null : knife.id());
             return;
         }
         plugin.weapons().flush(viewer);

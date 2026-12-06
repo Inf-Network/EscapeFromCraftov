@@ -852,6 +852,9 @@ public final class AiService implements Listener {
                 bot.firstSeenTick = now;
                 bot.burstLeft = 0;
                 bot.nextShotTick = now + reactionTicks(bot);
+                // Its aim settles from the first round on, so a longer wait to shoot buys it no
+                // steadier first shots (#219).
+                bot.engagedSince = bot.nextShotTick;
                 if (ThreadLocalRandom.current().nextInt(3) == 0) {
                     mob.getWorld().playSound(mob.getLocation(), "craftov:ai.spotted", SoundCategory.HOSTILE, 1.4f, 1f);
                 }
@@ -867,7 +870,7 @@ public final class AiService implements Listener {
                         mob.getPathfinder().stopPathfinding();
                     }
                 } else if (!mob.getPathfinder().hasPath() || every(10)) {
-                    go(bot, toward, plugin.getConfig().getDouble("ai.close-in-speed", 0.8), now);
+                    go(bot, toward, plugin.getConfig().getDouble("ai.close-in-speed", 0.7), now);
                 }
             } else if (distance < 6 && !"sniper".equals(bot.kind) && !"shield".equals(bot.kind)) {
                 Vector away = mob.getLocation().toVector().subtract(target.getLocation().toVector()).setY(0);
@@ -920,9 +923,10 @@ public final class AiService implements Listener {
         if (bot.alertPos != null && now < bot.alertUntil) {
             if (!"sniper".equals(bot.kind) && !mob.getPathfinder().hasPath()) {
                 Location toward = bot.alertPos.clone();
-                if (distanceSquared(toward, bot.home) > Math.pow(bot.leash * 4, 2)) {
+                double reach = chaseReach(bot);
+                if (distanceSquared(toward, bot.home) > reach * reach) {
                     // As far that way as its leash allows, if it can stand there.
-                    Vector dir = toward.toVector().subtract(bot.home.toVector()).normalize().multiply(bot.leash * 3);
+                    Vector dir = toward.toVector().subtract(bot.home.toVector()).normalize().multiply(reach * 0.75);
                     toward = standable(bot.raid, bot.home.clone().add(dir));
                 }
                 if (toward != null) {
@@ -957,7 +961,7 @@ public final class AiService implements Listener {
      * operators roam the map and follow anywhere.
      */
     private @Nullable Location withinChase(Bot bot, Location dest) {
-        double reach = bot.leash * plugin.getConfig().getDouble("ai.chase-leash", 4);
+        double reach = chaseReach(bot);
         if ("operator".equals(bot.kind) || reach <= 0 || dest.getWorld() != bot.home.getWorld()
                 || distanceSquared(dest, bot.home) <= reach * reach) {
             return dest;
@@ -971,6 +975,23 @@ public final class AiService implements Listener {
             return null;
         }
         return edge;
+    }
+
+    /**
+     * How far from its post a soldier goes after a player, chasing, closing in, coming to look or
+     * pushing towards a shooter it has not seen: ai.chase-leash times its leash (patrols 6 blocks,
+     * guards 4, the rest 3; 18, 12 and 9 blocks at the default 3).
+     */
+    private double chaseReach(Bot bot) {
+        return bot.leash * plugin.getConfig().getDouble("ai.chase-leash", 3);
+    }
+
+    /**
+     * Soldiers within this many blocks of one that spots a player, or is shot at by one it has not
+     * seen, come over to look (ai.call-radius).
+     */
+    private double callRadius() {
+        return plugin.getConfig().getDouble("ai.call-radius", 16);
     }
 
     /**
@@ -1011,7 +1032,7 @@ public final class AiService implements Listener {
     }
 
     private long reactionTicks(Bot bot) {
-        double base = plugin.getConfig().getDouble("ai.reaction-ticks", 22);
+        double base = plugin.getConfig().getDouble("ai.reaction-ticks", 28);
         return Math.round(base / Math.max(0.3, bot.accuracy) + ThreadLocalRandom.current().nextInt(0, 8));
     }
 
@@ -1031,12 +1052,14 @@ public final class AiService implements Listener {
         Look bestLook = null;
         Player suspect = null;
         double suspicion = 0;
-        double sight = "sniper".equals(bot.kind) ? 90 : 48;
         Location from = mob.getLocation();
         Vector facing = from.getDirection().setY(0);
         boolean alerted = now < bot.alertUntil;
         var config = plugin.getConfig();
-        double rate = config.getDouble("ai.awareness.rate", 1.6);
+        // How far it sees in daylight (ai.awareness.sight, a sniper's sniper-sight; 48 and 90 before #219).
+        double sight = "sniper".equals(bot.kind) ? config.getDouble("ai.awareness.sniper-sight", 75)
+                : config.getDouble("ai.awareness.sight", 40);
+        double rate = config.getDouble("ai.awareness.rate", 1.3);
         double fade = config.getDouble("ai.awareness.fade", 0.25) * 0.1;
         java.util.Set<UUID> present = new java.util.HashSet<>();
         for (Player player : bot.raid.online()) {
@@ -1226,9 +1249,10 @@ public final class AiService implements Listener {
     }
 
     private void alertSquadmates(Bot bot, Player target) {
+        double radius = callRadius();
         for (Bot other : bots.values()) {
             if (other != bot && other.raid == bot.raid && other.target == null && !other.dormant
-                    && distanceSquared(other.mob.getLocation(), bot.mob.getLocation()) < 24 * 24) {
+                    && distanceSquared(other.mob.getLocation(), bot.mob.getLocation()) < radius * radius) {
                 other.alertPos = target.getLocation();
                 other.alertUntil = Bukkit.getCurrentTick() + 20L * 10;
             }
@@ -1245,9 +1269,7 @@ public final class AiService implements Listener {
             return;
         }
         if (bot.burstLeft <= 0) {
-            var config = plugin.getConfig();
-            int fewest = Math.max(1, config.getInt("ai.burst.rounds-min", 2));
-            bot.burstLeft = burst(gun, distance, fewest, Math.max(fewest, config.getInt("ai.burst.rounds-max", 4)) + 1);
+            bot.burstLeft = burst(gun, distance);
         }
         Location eye = bot.mob.getEyeLocation();
         Vector point = aimPoint(target, bot.targetLook);
@@ -1264,7 +1286,7 @@ public final class AiService implements Listener {
             return;
         }
         // Rounds are hitscan, so there is nothing to lead: a moving target is just harder to hold on.
-        fireRound(bot, eye, point, aimError(bot) * movingFactor(target) * settle(bot, now), now, target);
+        fireRound(bot, eye, point, aimError(bot) * movingFactor(target) * settle(bot, now) * farFactor(bot, distance), now, target);
     }
 
     /**
@@ -1278,20 +1300,39 @@ public final class AiService implements Listener {
                 / net.infnetwork.snowball.craftov.weapon.WeaponService.WALK_SPEED);
     }
 
-    /** x2.6 on the first shot of a fight, settling to x1 over 3 s. */
+    /**
+     * How much wider a soldier's rounds land the farther away its target is (#219): x1 up to
+     * ai.aim-error-far.from blocks, then ai.aim-error-far.per-block more for each block past it
+     * (x1.6 at 40 blocks and x1.9 at 50 with 20 and 0.03), so it still hits at close quarters but
+     * a player across the map is hard to pin down. Snipers keep their aim at any range.
+     */
+    private double farFactor(Bot bot, double distance) {
+        if ("sniper".equals(bot.kind)) {
+            return 1;
+        }
+        var config = plugin.getConfig();
+        double from = config.getDouble("ai.aim-error-far.from", 20);
+        return 1 + Math.max(0, distance - from) * Math.max(0, config.getDouble("ai.aim-error-far.per-block", 0.03));
+    }
+
+    /** x2.6 on the first round of a fight, settling to x1 over the 3 s after it. */
     private static double settle(Bot bot, long now) {
-        return 1.0 + 1.6 * Math.max(0, 1 - (now - bot.engagedSince) / 60.0);
+        return 1.0 + 1.6 * Math.max(0, Math.min(1, 1 - (now - bot.engagedSince) / 60.0));
     }
 
     /**
-     * Rounds in the next burst: {@code min} to {@code max - 1} from an automatic gun, one or two past
-     * the gun's effective range (single aimed shots there), one from anything else.
+     * Rounds in the next burst: ai.burst.rounds-min to rounds-max from an automatic gun, aimed or
+     * suppressing, one or two past the gun's effective range (single aimed shots there), one from
+     * anything else.
      */
-    private static int burst(GunSpec gun, double distance, int min, int max) {
+    private int burst(GunSpec gun, double distance) {
         if (!gun.modes().contains(net.infnetwork.snowball.craftov.weapon.FireMode.AUTO)) {
             return 1;
         }
-        return distance > gun.range() ? ThreadLocalRandom.current().nextInt(1, 3) : ThreadLocalRandom.current().nextInt(min, max);
+        var config = plugin.getConfig();
+        int fewest = Math.max(1, config.getInt("ai.burst.rounds-min", 2));
+        int most = Math.max(fewest, config.getInt("ai.burst.rounds-max", 3));
+        return distance > gun.range() ? ThreadLocalRandom.current().nextInt(1, 3) : ThreadLocalRandom.current().nextInt(fewest, most + 1);
     }
 
     /**
@@ -1305,7 +1346,7 @@ public final class AiService implements Listener {
         double worst = range.isEmpty() ? (sniper ? 0.2 : 0.6) : range.get(0);
         double best = range.size() < 2 ? (sniper ? 0.1 : 0.25) : range.get(1);
         double skill = Math.max(0, Math.min(1, (bot.accuracy - 0.55) / 0.45));
-        return (worst + (best - worst) * skill) * plugin.getConfig().getDouble("ai.aim-error-scale", 1.2);
+        return (worst + (best - worst) * skill) * plugin.getConfig().getDouble("ai.aim-error-scale", 1.35);
     }
 
     /**
@@ -1323,9 +1364,9 @@ public final class AiService implements Listener {
         long interval = Math.max(2, Math.round(1200.0 / gun.rpm()));
         if (bot.burstLeft <= 0) {
             var config = plugin.getConfig();
-            int shortest = Math.max(0, config.getInt("ai.burst.pause-min-ticks", 18));
+            int shortest = Math.max(0, config.getInt("ai.burst.pause-min-ticks", 24));
             interval += ThreadLocalRandom.current().nextInt(shortest,
-                    Math.max(shortest, config.getInt("ai.burst.pause-max-ticks", 40)) + 1);
+                    Math.max(shortest, config.getInt("ai.burst.pause-max-ticks", 50)) + 1);
         }
         bot.nextShotTick = now + interval;
         double distance = Math.max(1, eye.toVector().distance(point));
@@ -1578,7 +1619,7 @@ public final class AiService implements Listener {
      * close up) but not who: the soldier grows more aware of the shooter (+0.5, at most 0.9, so it
      * still has to see them to fight them), turns that way and for ai.threat.seconds fires bursts at
      * the spot and works its way towards it from cover to cover (see {@link #respond}); soldiers within
-     * 24 blocks are called over to the spot.
+     * ai.call-radius blocks (16) are called over to the spot.
      */
     public void onBotHurt(LivingEntity victim, @Nullable LivingEntity attacker) {
         Bot bot = bots.get(victim.getUniqueId());
@@ -1602,7 +1643,7 @@ public final class AiService implements Listener {
         boolean fresh = bot.threatPos == null || now >= bot.threatUntil;
         bot.threatPos = guess;
         bot.threatFrom = id;
-        bot.threatUntil = now + 20L * config.getLong("ai.threat.seconds", 8);
+        bot.threatUntil = now + 20L * config.getLong("ai.threat.seconds", 6);
         bot.alertPos = guess.clone();
         bot.alertUntil = Math.max(bot.alertUntil, bot.threatUntil + 20L * 4);
         if (fresh) {
@@ -1614,9 +1655,10 @@ public final class AiService implements Listener {
                 victim.getWorld().playSound(victim.getLocation(), "craftov:ai.spotted", SoundCategory.HOSTILE, 1.4f, 1f);
             }
         }
+        double radius = callRadius();
         for (Bot other : bots.values()) {
             if (other != bot && other.raid == bot.raid && other.target == null && !other.dormant && other.mob.getWorld() == victim.getWorld()
-                    && other.mob.getLocation().distanceSquared(victim.getLocation()) < 24 * 24) {
+                    && other.mob.getLocation().distanceSquared(victim.getLocation()) < radius * radius) {
                 other.alertPos = guess.clone();
                 other.alertUntil = Math.max(other.alertUntil, now + 20L * 10);
             }
@@ -1651,7 +1693,7 @@ public final class AiService implements Listener {
                     Vector toward = threat.toVector().subtract(mob.getLocation().toVector()).setY(0);
                     if (toward.lengthSquared() > 16) {
                         Location step = standable(bot.raid, mob.getLocation().add(toward.normalize().multiply(5)));
-                        if (step != null && distanceSquared(step, bot.home) <= Math.pow(bot.leash * 4, 2)) {
+                        if (step != null && distanceSquared(step, bot.home) <= Math.pow(chaseReach(bot), 2)) {
                             go(bot, step, 1.0, now);
                         }
                     }
@@ -1676,7 +1718,7 @@ public final class AiService implements Listener {
         Location at = bot.mob.getLocation();
         Vector shooter = threat.toVector().add(new Vector(0, 1.5, 0));
         double current = at.distance(threat);
-        double reach = bot.leash * 4;
+        double reach = chaseReach(bot);
         Location best = null;
         double bestScore = Double.MAX_VALUE;
         for (int ring = 3; ring <= 9; ring += 2) {
@@ -1728,7 +1770,7 @@ public final class AiService implements Listener {
             return;
         }
         if (bot.burstLeft <= 0) {
-            bot.burstLeft = burst(gun, distance, 2, 5);
+            bot.burstLeft = burst(gun, distance);
         }
         fireRound(bot, eye, point, aimError(bot) * 2.5, now, null);
         if (bot.burstLeft <= 0) {

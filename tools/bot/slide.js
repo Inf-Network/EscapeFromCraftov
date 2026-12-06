@@ -15,7 +15,7 @@
 //   jump     a plain sprint-jump, then a jump out of a slide (jump pressed 100 ms after sitting
 //            down), both by mineflayer's vanilla physics, takeoff to landing: the slide ends
 //            (reason jump) and its jump goes no further than the plain one
-//   stamina  a slide under 32 kg costs 2 x stamina.sprint-drain (0.3) a tick, about 10; carrying
+//   stamina  a slide under 32 kg costs 2 x stamina.sprint-drain (0.2) a tick, about 7; carrying
 //            37 to 50 kg of collectibles the load factor (1 + (kg - 32) / 30) on top
 //   refuse   no slide: within 30 ticks of the last one ended (cooldown); past that but with under
 //            10 ticks of sprinting since; holding sneak (one long press); sneaking along then
@@ -486,10 +486,10 @@ async function stamina () {
   await sprintAndSlide({ release: 200 })
   const a = (await slideEnded()).last
   halt(A)
-  const per = 0.3 * 2
+  const per = 0.2 * 2
   log('light', light.weight, 'kg', a)
-  check(`stamina: under 32 kg (${light.weight} kg) a slide costs 2 x 0.3 a tick (about 10)`,
-    a && Math.abs(a.spent - per * a.ticks) < 0.7 && a.spent > 8 && a.spent < 12.5, a && `${a.spent} over ${a.ticks} ticks`)
+  check(`stamina: under 32 kg (${light.weight} kg) a slide costs 2 x 0.2 a tick (about 7)`,
+    a && Math.abs(a.spent - per * a.ticks) < 0.5 && a.spent > 5 && a.spent < 9, a && `${a.spent} over ${a.ticks} ticks`)
   // Heavy collectibles until A carries 37 to 50 kg (over 50 it could not sprint at all).
   const given = []
   for (const id of ['lion_statue', 'eel_generator', 'gramophone', 'gold_bar', 'gold_bar', 'gold_bar', 'gold_bar']) {

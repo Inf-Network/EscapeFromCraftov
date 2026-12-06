@@ -29,6 +29,12 @@ public final class Keys {
     public static final NamespacedKey KIT = key("kit");
     /** Proving-ground armory item: usable in its raid, never stored, sold or carried home. */
     public static final NamespacedKey TEST = key("test");
+    /**
+     * The knife on hotbar key 3 (KnifeService, #214): built from the profile, which keeps which knives
+     * the player owns and which one they use. Never an item: it has no stored form and never leaves
+     * its slot.
+     */
+    public static final NamespacedKey OWNED_KNIFE = key("owned_knife");
     /** Marks UI-only stacks (locked slots, menu buttons) that must never leave their slot. */
     public static final NamespacedKey UI = key("ui");
     /** Marks Craftov-managed entities (containers, corpses, AI) with their role. */

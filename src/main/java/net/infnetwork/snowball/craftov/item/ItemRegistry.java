@@ -397,8 +397,9 @@ public final class ItemRegistry {
                 s.getDouble("speed-penalty", 0),
                 s.getString("equipment"),
                 s.getString("lock"),
-                s.getBoolean("tradeable", true),
-                s.getBoolean("lootable", true),
+                // Knives are unlocked in the profile, never items (#214): no trading, no loot.
+                s.getBoolean("tradeable", true) && melee == null,
+                s.getBoolean("lootable", true) && melee == null,
                 s.getDouble("weight", defaultWeight),
                 optic,
                 melee,

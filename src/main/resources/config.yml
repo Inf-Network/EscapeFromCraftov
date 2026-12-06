@@ -984,6 +984,11 @@ luck:
 # clicking key 3, outside a raid. Unlocking costs what the trader charges for the knife's value
 # (items.yml value x trader.buy-multiplier) unless prices names it, e.g. knife_karambit: 120000.
 knives:
+  # A knife's forms are looks, like skins (owner, 12-07): never items, never sold for 块币. Until the
+  # 点券 shop opens everyone has every form; own-all: false makes them unlocks, and coin-unlock: true
+  # sells them at the trader for 块币 again (prices below, else the trader's price for their value).
+  own-all: true
+  coin-unlock: false
   prices: {}
 
 # Knife skins (#106): looks for a knife that a player owns in their profile, never as an item. The

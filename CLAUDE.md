@@ -61,6 +61,7 @@ python3 tools/art/build.py    # 重新生成贴图、模型、音效、BetterHud
   ```
   `craftov jar` 用改名的方式替换 jar，运行中的服务器不受影响；`deployLocal` 和 `craftov build` 是原地覆盖，服务器开着时不要用。`restart` 会等到 `Done (`。
 - **开关服 / 状态**：`tools/mac/craftov start|stop|restart|status`。它会处理 `run-forever.sh` 重启循环（崩了 5 秒后自动拉起）和用户手动开的 `screen -S craftov`：开服把循环放进独立的会话（命令返回后服务器照样跑），关服先结束循环再 RCON `stop`，等 `paper.jar` 退出。不要自己 `kill` 或另起 java 进程。
+- **服务器的 java 必须带 `-Djava.awt.headless=true`（#207）**：BetterHud / CraftEngine 生成资源包时会碰 AWT，Mac 上不带这个参数的 JVM 会变成名为 "Main" 的前台应用，每次生成资源包都抢走服主（包括正在玩的客户端）的焦点约一秒。`server/setup.sh` 生成的 `start.sh` 已经带上；之前生成的 `start.sh` 用 `tools/mac/craftov headless` 补上，下次重启生效（`craftov status` 会提示 `headless   no`）。自己写启动命令时也要带上。
 - **控制台命令**：`tools/mac/craftov rcon <命令>`，命令原样传过去（JSON 引号保留）。
 - **日志**：`tools/mac/craftov log [行数]`（`logs/latest.log`）；开服失败时 Paper 还没打开日志前的报错（坏 jar、java 起不来）在 `tools/mac/craftov consolelog [行数]`；客户端日志 `tools/mac/craftov clientlog [行数]`，排查资源包下载失败（`download_failed`）时看。
 - **`config.yml` 的默认值改动会自动迁移（#101）**：缺的键回落到 jar 默认值；已有的键靠文件开头的 `config-revision`：服务器那份版本比 jar 低时，开服把仍等于旧默认值的键换成新值（手改过的不动、注释保留、旧文件留作 `plugins/Craftov/config.yml.rev<n>`），日志里每个键一行 `config.yml: 键 旧值 -> 新值`，保留的写 `kept`。所以改了默认值不用再请服主或去 Mac 上手动改 `config.yml`，部署后看一眼 `tools/mac/craftov log` 里的这几行就行。Mac 那份里的 `rank.min-level: 1`、`test.enabled: true` 是手改的，迁移不会碰。

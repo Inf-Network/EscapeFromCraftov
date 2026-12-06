@@ -43,6 +43,10 @@ command works on one checkout only, ~/Documents/projects/plugins/EscapeFromCraft
                                  changes every player's UUID); while the server
                                  runs only with --restart, which stops it, writes
                                  the file and starts it again
+  craftov headless               add -Djava.awt.headless=true to server/run/start.sh
+                                 (servers set up before #207 lack it and take the
+                                 focus on this Mac while the pack builds); takes
+                                 effect at the next restart
 
 sync, jar and build run code from the repository on this Mac: that is the
 point of the extension, and why it touches nothing outside the checkout and
@@ -89,6 +93,9 @@ JDKS = ("/Library/Java/JavaVirtualMachines/zulu-25.jdk/Contents/Home",
         "/usr/lib/jvm/java-25-openjdk-amd64", "/usr/lib/jvm/java-25-openjdk")
 # sshd gives forced commands a bare PATH; Homebrew tools live outside it.
 BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+# Without it BetterHud and CraftEngine drawing the resource pack make the server's JVM an app called
+# "Main" on this Mac, which takes the focus from whatever the user is doing (#207).
+HEADLESS = "-Djava.awt.headless=true"
 YML_COPY = ("items.yml", "loot.yml")
 YML_DIFF = YML_COPY + ("config.yml",)
 TCC_HINT = (
@@ -501,6 +508,17 @@ def cmd_status():
     if lan:
         print("lan ip     %s" % lan)
     print("java       %s" % (java_home() or "JDK 25 not found"))
+    start = os.path.join(RUN, "start.sh")
+    if os.path.exists(start):
+        with open(start, encoding="utf-8", errors="replace") as f:
+            script_ok = HEADLESS in f.read()
+    else:
+        script_ok = True  # craftov start runs java with it itself
+    stale = not_headless(srv)
+    if not script_ok or stale:
+        print("headless   no: the server takes the focus on this Mac while it builds the pack;\n"
+              "           %s" % ("craftov headless, then a restart" if not script_ok else
+                                 "start.sh has it, the running server gets it at its next restart"))
     if srv and p.get("enable-rcon") == "true":
         try:
             print("players    " + rcon("list").strip())
@@ -709,7 +727,8 @@ def cmd_start(timeout=300):
         raise Fail("JDK 25 not found")
     script = next((s for s in ("run-forever.sh", "start.sh") if os.path.exists(os.path.join(RUN, s))), None)
     argv = (["/bin/bash", script] if script else
-            [os.path.join(jh, "bin", "java"), "-Xms2G", "-Xmx4G", "-XX:+UseG1GC", "-jar", "paper.jar", "--nogui"])
+            [os.path.join(jh, "bin", "java"), "-Xms2G", "-Xmx4G", "-XX:+UseG1GC", HEADLESS,
+             "-jar", "paper.jar", "--nogui"])
     out = open(os.path.join(RUN, "console.log"), "ab")
     # Own session, no inherited fds: it outlives this ssh call and the call can return.
     proc = subprocess.Popen(argv, cwd=RUN, env=env(), stdin=subprocess.DEVNULL, stdout=out,
@@ -886,6 +905,42 @@ def cmd_online_mode(args):
     print("the server is running with online-mode=%s" % value)
 
 
+def not_headless(pids):
+    """Running servers whose JVM was started without HEADLESS on its command line."""
+    return [pid for pid in pids if HEADLESS not in proc_cmd(pid)]
+
+
+def cmd_headless():
+    """server/setup.sh writes HEADLESS into new start.sh files; this adds it to one
+    written before (#207). run-forever.sh runs start.sh, so the loop picks it up
+    too. The file is replaced by a rename, never rewritten in place: bash reads a
+    script as it runs it. The running server keeps the JVM it has until a restart."""
+    check_run()
+    path = os.path.join(RUN, "start.sh")
+    if not os.path.exists(path):
+        raise Fail("no server/run/start.sh; craftov start runs java headless without one")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    if HEADLESS in text:
+        print("start.sh already starts java with " + HEADLESS)
+    else:
+        new, n = re.subn(r"(?m)^([^#\n]*\S)[ \t]+-jar[ \t]+paper\.jar\b",
+                         lambda m: "%s %s -jar paper.jar" % (m.group(1), HEADLESS), text)
+        if n != 1:
+            raise Fail("start.sh has %d lines that run -jar paper.jar, so it is left alone;\n"
+                       "add %s before -jar by hand" % (n, HEADLESS))
+        tmp = path + ".part"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(new)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+        print("start.sh now starts java with " + HEADLESS)
+    stale = not_headless(server_pids())
+    if stale:
+        print("the running server (pid %s) is not headless until it restarts (craftov restart)"
+              % ",".join(map(str, stale)))
+
+
 def cmd_yml(action, name):
     check_run()
     allowed = YML_COPY if action == "copy" else YML_DIFF
@@ -950,6 +1005,8 @@ def main():
             cmd_packip(rest)
         elif cmd == "online-mode" and len(rest) in (1, 2):
             cmd_online_mode(rest)
+        elif cmd == "headless" and not rest:
+            cmd_headless()
         elif cmd == "yml" and len(rest) == 2:
             cmd_yml(rest[0], rest[1])
         else:

@@ -74,7 +74,11 @@ final class ConfigMigration {
             new Change(2, "weapons.recoil.ads", List.of(0.6), 0.5),
             // Revision 3 (#183): soldiers a little weaker.
             new Change(3, "ai.damage-multiplier", List.of(0.65), 0.55),
-            new Change(3, "ai.reaction-ticks", List.of(14), 18));
+            new Change(3, "ai.reaction-ticks", List.of(14), 18),
+            // Revision 4 (#197): a full class 6 kit runs, only heavy loot stops sprinting.
+            new Change(4, "stamina.comfort-kg", List.of(25), 32),
+            new Change(4, "stamina.overload-kg", List.of(40), 50),
+            new Change(4, "stamina.penalty-per-kg", List.of(0.01), 0.008));
 
     private static final String REVISION_KEY = "config-revision";
     private static final Pattern REVISION = Pattern.compile("(?m)^" + REVISION_KEY + ":[ \\t]*(\\d+)");

@@ -25,6 +25,9 @@ craftov_panel_alert_more:
 craftov_prompt_band:
   type: single
   file: craftov/prompt_band.png
+craftov_feed_band:
+  type: single
+  file: craftov/feed_band.png
 craftov_hp_empty:
   type: single
   file: craftov/hp_empty.png

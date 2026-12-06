@@ -554,7 +554,12 @@ public final class MatchService {
     }
 
     private String teamName(Raid raid, int squad) {
-        return ("cv" + raid.id + "s" + squad);
+        return teamPrefix(raid) + squad;
+    }
+
+    /** What the names of a raid's squad teams start with; the squad's number follows. */
+    public static String teamPrefix(Raid raid) {
+        return "cv" + raid.id + "s";
     }
 
     public void teamFor(Raid raid, RaidPlayer rp, Player player) {

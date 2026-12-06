@@ -30,6 +30,22 @@ def band(w, h, accent=ACCENT):
     return img
 
 
+def feed_band(w, h):
+    """Behind a kill feed row (#217): the text's outline alone vanished on a bright sky. Dark, fading out
+    toward the left over its first quarter (the rows are right-aligned and most are shorter than the band),
+    with a 1 px line on the right edge."""
+    img = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    base = rgb(PAL.BG)
+    fade = max(1, w // 4)
+    for x in range(w):
+        a = int(190 * min(1.0, x / fade))
+        for y in range(h):
+            img.putpixel((x, y), (base[0], base[1], base[2], a))
+    d = ImageDraw.Draw(img)
+    d.line([(w - 1, 0), (w - 1, h - 1)], fill=rgb(PAL.LINE, 230))
+    return img
+
+
 def icon(kind, size=9):
     """9x9 status icons for the vitals panel: bleeding, heavy bleeding, fracture, painkiller, and the
     tiny helmet and vest marks in front of the armour bars."""

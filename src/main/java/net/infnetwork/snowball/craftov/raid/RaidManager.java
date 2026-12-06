@@ -123,6 +123,11 @@ public final class RaidManager implements Listener {
         return spectators.containsKey(player.getUniqueId());
     }
 
+    /** The raid a dead player is watching a squadmate in, with their own record of it, or null. */
+    public Map.@Nullable Entry<Raid, RaidPlayer> watching(Player player) {
+        return spectators.get(player.getUniqueId());
+    }
+
     public @Nullable RaidPlayer session(Player player) {
         Raid raid = raidOf(player);
         return raid == null ? null : raid.player(player.getUniqueId());
@@ -3612,14 +3617,25 @@ public final class RaidManager implements Listener {
             return;
         }
         // Vanilla would put it into the first free cell whatever the carry zones take: it goes where it
-        // belongs (CarryService#route) and never into the slot in hand, and only when all of it fits.
+        // belongs (CarryService#route) and never into the slot in hand. As much of a stack as fits is
+        // taken and the rest stays on the ground; when nothing fits the player is told why, instead of
+        // walking over it with nothing happening (#212).
         event.setCancelled(true);
-        if (!plugin.carry().hasRoomFor(player, stack, true)) {
-            return;
-        }
+        // While the event runs Paper has cut the entity's stack down to what vanilla's own inventory
+        // could hold (event.getRemaining() is the rest), and puts the count back once it is cancelled.
+        // Whatever is written back here must be the whole stack less what was taken, or the rest goes.
+        ItemStack whole = stack.clone();
+        whole.setAmount(stack.getAmount() + Math.max(0, event.getRemaining()));
+        stack = whole;
         ItemStack left = plugin.carry().giveOrWear(player, stack, false, true);
         int taken = stack.getAmount() - (left == null ? 0 : left.getAmount());
+        if (plugin.getConfig().getBoolean("debug", false)) {
+            plugin.getLogger().info(String.format("[debug] %s pickup %s x%d (entity holds %d, %d more on the ground) took %d",
+                    player.getName(), plugin.items().defOf(stack) == null ? stack.getType() : plugin.items().defOf(stack).id(),
+                    stack.getAmount(), item.getItemStack().getAmount(), event.getRemaining(), taken));
+        }
         if (taken <= 0) {
+            noRoom(player, stack);
             return;
         }
         player.playPickupItemAnimation(item, taken);
@@ -3630,6 +3646,30 @@ public final class RaidManager implements Listener {
         }
         player.getWorld().playSound(player.getLocation(), org.bukkit.Sound.ENTITY_ITEM_PICKUP, 0.2f,
                 (float) (1.4 + java.util.concurrent.ThreadLocalRandom.current().nextDouble(0.4)));
+    }
+
+    /** When each player was last told something on the ground does not fit (ms), so standing on it is not a flood. */
+    private final Map<UUID, Long> noRoomSaid = new HashMap<>();
+
+    /** Standing on loot that fits nowhere: says why, at most every two seconds. */
+    private void noRoom(Player player, ItemStack stack) {
+        long now = System.currentTimeMillis();
+        Long last = noRoomSaid.get(player.getUniqueId());
+        if (last != null && now - last < 2000) {
+            return;
+        }
+        noRoomSaid.put(player.getUniqueId(), now);
+        ItemDef def = plugin.items().defOf(stack);
+        String name = def == null ? "这件物品" : def.name();
+        String where;
+        if (def != null && def.category() == net.infnetwork.snowball.craftov.item.Category.WEAPON) {
+            where = plugin.carry().backpackCapacity(player) > 0 ? "1、2 号键和背包都满了" : "1、2 号键都有枪，又没有背包";
+        } else if (def != null && def.category().isGear()) {
+            where = plugin.carry().backpackCapacity(player) > 0 ? "背包满了" : "身上已经穿着，又没有背包放";
+        } else {
+            where = "口袋、胸挂和背包都满了";
+        }
+        Notify.hint(player, "捡不起 <white>" + Text.escape(name) + "</white><muted>：" + where + "，先丢掉或放下别的东西");
     }
 
     @EventHandler(priority = EventPriority.LOW)

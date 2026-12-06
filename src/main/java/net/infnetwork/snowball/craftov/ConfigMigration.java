@@ -81,7 +81,24 @@ final class ConfigMigration {
             new Change(4, "stamina.penalty-per-kg", List.of(0.01), 0.008),
             // Revision 5 (#199): soldiers slower to spot and answer a player.
             new Change(5, "ai.reaction-ticks", List.of(14, 18), 22),
-            new Change(5, "ai.awareness.rate", List.of(2.0), 1.6));
+            new Change(5, "ai.awareness.rate", List.of(2.0), 1.6),
+            // Revision 6 (#219): soldiers one step softer again (sight 40 and call-radius 16 are new keys).
+            new Change(6, "ai.reaction-ticks", List.of(22), 28),
+            new Change(6, "ai.awareness.rate", List.of(1.6), 1.3),
+            new Change(6, "ai.aim-error-scale", List.of(1.2), 1.35),
+            new Change(6, "ai.burst.rounds-max", List.of(4), 3),
+            new Change(6, "ai.burst.pause-min-ticks", List.of(18), 24),
+            new Change(6, "ai.burst.pause-max-ticks", List.of(40), 50),
+            new Change(6, "ai.close-in-speed", List.of(0.8), 0.7),
+            new Change(6, "ai.chase-leash", List.of(4), 3),
+            new Change(6, "ai.threat.seconds", List.of(8), 6),
+            // Revision 7 (#220): a full bar sprints 25 s instead of 17 and refills in under 9 s.
+            new Change(7, "stamina.sprint-drain", List.of(0.3), 0.2),
+            new Change(7, "stamina.jump-cost", List.of(5), 3.5),
+            new Change(7, "stamina.regen", List.of(0.4), 0.6),
+            new Change(7, "stamina.regen-sneaking", List.of(0.5), 0.75),
+            new Change(7, "stamina.regen-delay-ticks", List.of(15), 10),
+            new Change(7, "stamina.recover-at", List.of(30), 25));
 
     private static final String REVISION_KEY = "config-revision";
     private static final Pattern REVISION = Pattern.compile("(?m)^" + REVISION_KEY + ":[ \\t]*(\\d+)");

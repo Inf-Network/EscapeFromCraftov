@@ -107,6 +107,7 @@ public final class CraftovPlugin extends JavaPlugin {
     private net.infnetwork.snowball.craftov.lobby.RangeService range;
     private net.infnetwork.snowball.craftov.raid.TrainingService training;
     private MatchService match;
+    private net.infnetwork.snowball.craftov.match.SquadViewService squadView;
     private TraderService traders;
     private MarketService market;
     private OperatorService operators;
@@ -131,6 +132,7 @@ public final class CraftovPlugin extends JavaPlugin {
     public void onEnable() {
         instance = this;
         net.infnetwork.snowball.craftov.util.Nms.init(getLogger());
+        net.infnetwork.snowball.craftov.util.SquadPackets.init(getLogger());
         net.infnetwork.snowball.craftov.util.Notify.start(this);
         long writeDelay = net.infnetwork.snowball.craftov.util.AtomicFiles.testDelayMs();
         if (writeDelay > 0) {
@@ -149,6 +151,7 @@ public final class CraftovPlugin extends JavaPlugin {
                     + " copy (or merge the changes and set revision: " + old.bundled() + "), then /cv reload.");
         }
         loadTiers();
+        loadNetworkTuning();
         registry = new ItemRegistry(getLogger(), ItemRegistry.bundled(getResource("items.yml")));
         if (registry.load(new File(getDataFolder(), "items.yml")) != null) {
             // Running without an item table would empty every loadout it captures: stay off until
@@ -204,6 +207,7 @@ public final class CraftovPlugin extends JavaPlugin {
         range = new net.infnetwork.snowball.craftov.lobby.RangeService(this);
         training = new net.infnetwork.snowball.craftov.raid.TrainingService(this);
         match = new MatchService(this);
+        squadView = new net.infnetwork.snowball.craftov.match.SquadViewService(this);
         traders = new TraderService(this);
         market = new MarketService(this);
         operators = new OperatorService(this);
@@ -223,7 +227,7 @@ public final class CraftovPlugin extends JavaPlugin {
         // Registration order matters for same-priority handlers: weapons flush before menus move items.
         register(adminGuard, new net.infnetwork.snowball.craftov.security.VanillaGuardService(), editor, triggers, weapons, new MenuListener(this), new CarryListener(this, carry), damage, health, stamina, slides, downed,
                 raids, ai, lobby, range, stance, footsteps, lights, replays, drones, new ThrowableService(this),
-                inspect, new SwapKeyService(this), market, profiles, killFeed, fov, skins, knives, carryInfo);
+                inspect, new SwapKeyService(this), market, profiles, killFeed, fov, skins, knives, carryInfo, squadView);
 
         PluginCommand command = getCommand("craftov");
         CraftovCommand executor = new CraftovCommand(this);
@@ -244,6 +248,7 @@ public final class CraftovPlugin extends JavaPlugin {
         lobby.start();
         range.start();
         stance.start();
+        squadView.start();
         lights.start();
         hitboxes.start();
         backups = new net.infnetwork.snowball.craftov.util.Backups(this);
@@ -265,6 +270,7 @@ public final class CraftovPlugin extends JavaPlugin {
     public void onDisable() {
         // Every step on its own: one throwing must not skip the refunds, saves and backup after it.
         step("network hooks", this, () -> net.infnetwork.snowball.craftov.util.Nms.shutdown(Bukkit.getOnlinePlayers()));
+        step("squad view hooks", this, () -> net.infnetwork.snowball.craftov.util.SquadPackets.shutdown(Bukkit.getOnlinePlayers()));
         // Whatever is held on the cursor goes back on its player before anything below saves an
         // inventory or sends someone home. Closing the inventory and logging off do that, but a stop
         // removes the players only once the plugin is disabled, so neither runs and the item would
@@ -392,6 +398,12 @@ public final class CraftovPlugin extends JavaPlugin {
         }
     }
 
+    /** Settings the network layer reads (start and /cv reload): how recoil turns go out to the client. */
+    public void loadNetworkTuning() {
+        net.infnetwork.snowball.craftov.util.Nms.rotationSmoothing(getConfig().getInt("weapons.recoil.substeps", 3),
+                getConfig().getInt("weapons.recoil.substep-ms", 15));
+    }
+
     public void loadTiers() {
         tiers.clear();
         ConfigurationSection section = getConfig().getConfigurationSection("tiers");
@@ -468,6 +480,7 @@ public final class CraftovPlugin extends JavaPlugin {
     public net.infnetwork.snowball.craftov.lobby.RangeService range() { return range; }
     public net.infnetwork.snowball.craftov.raid.TrainingService training() { return training; }
     public MatchService match() { return match; }
+    public net.infnetwork.snowball.craftov.match.SquadViewService squadView() { return squadView; }
     public TraderService traders() { return traders; }
     public MarketService market() { return market; }
     public OperatorService operators() { return operators; }

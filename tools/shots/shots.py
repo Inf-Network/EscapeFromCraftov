@@ -2,10 +2,21 @@
 """Screenshots from a real Minecraft client, for what a headless bot cannot see.
 
 Gun models, aiming, animations, menus, the HUD and effects only show up in a rendered client. This
-runs vanilla 1.21.11 on a virtual X display (Xvfb) with Mesa's software renderer (llvmpipe), joins a
-local test server in offline mode, loads the server resource pack without a prompt and drives it
-with the scene scripts in tools/shots/scenes/: RCON to set things up, xdotool for keys and mouse,
-ImageMagick `import` for the picture. Screenshots land in tools/shots/out/<shot>.png.
+runs vanilla 1.21.11, joins a local test server in offline mode, loads the server resource pack
+without a prompt and drives it with the scene scripts in tools/shots/scenes/: RCON to set things
+up, keys and mouse for the client. Screenshots land in tools/shots/out/<shot>.png.
+
+On Linux the client runs on a virtual X display (Xvfb) with Mesa's software renderer (llvmpipe),
+xdotool types into it and ImageMagick `import` takes the picture. On macOS there is no virtual
+display: the client opens a real window (bottom right of the main screen, 800x450 points on a Retina
+screen for a 1600x900 picture) and tools/shots/agent, a Java agent loaded into the client, stands
+in for the window system: it feeds the client keys and mouse at the GLFW layer and reads each
+screenshot from the client's own frame. The client is an accessory app (no Dock icon, not in the
+app switcher), its window is created without focus and never takes it, nor the keyboard or the
+pointer, and clicks go through it, so the Mac stays usable during a run; the shots do not depend on
+the window being visible. The test server runs with AWT headless, as on Linux: a Paper server that
+draws with AWT (BetterHud, CraftEngine) otherwise comes to the front on a Mac as it starts. Scenes speak xdotool either way (s.key('Escape'), s.xdo('keydown',
+'Control_L')); the agent translates.
 
   tools/shots/shots.py run [scene ...]   start the server and client if they are not running, run
                                           the scenes (default: lobby gun inventory deploy raid) and
@@ -15,20 +26,27 @@ ImageMagick `import` for the picture. Screenshots land in tools/shots/out/<shot>
   tools/shots/shots.py status            what is running
   tools/shots/shots.py scenes            list the scenes
   tools/shots/shots.py setup             (re)create the test server in --server-dir
-  tools/shots/shots.py send <shot> ...   copy PNGs to the owner's Mac and open them there
+  tools/shots/shots.py send <shot> ...   put PNGs in the owner's ~/RemoteShare/shots and open them
 
 Common options (before or after the subcommand): --port (env SHOTS_PORT, default 25565),
 --rcon-port (SHOTS_RCON_PORT, default port + 10), --server-dir (default server/run), --name (the
-client's offline user name, default ShotCam), --size (window, default 1600x900) and --gui-scale
+client's offline user name, default ShotCam), --size (the picture, default 1600x900) and --gui-scale
 (default 0, auto: 3 at 1600x900; `--size 2560x1440 --gui-scale 3` is a 1440p screen with the GUI
 at 3). A server already on the ports is only used when it
-runs from --server-dir, so a second checkout needs a --port of its own. `run --build` rebuilds the
+runs from --server-dir, so a second checkout needs a --port of its own. On macOS, where the owner's
+own server runs next to these, shots.py also refuses a server directory it did not set up (one not
+bound to 127.0.0.1). `run --build` rebuilds the
 plugin and restarts the server first (only one shots started), `run --fresh` resets the player to
 a new profile with the starter kit, and `run --send` sends every shot of the run to the Mac. A
 scene can take an argument: `run gun:k47`.
 
 The first run creates a venv with minecraft-launcher-lib (BSD-2-Clause) in tools/shots/.cache/ and
-downloads the client (about 550 MB) there. Needs Xvfb, xdotool, ImageMagick and Mesa.
+downloads the client (about 550 MB) there. Linux needs Xvfb, xdotool, ImageMagick and Mesa. macOS
+needs a JDK of 24 or later with javac (the agent is compiled on first use; the Mac's Zulu 25 does)
+and Python 3.10 or later for the venv (Homebrew's; the system python3 is 3.9, and shots.py finds a
+newer one by itself). No Accessibility or Screen Recording permission is involved. The scenes that
+grab frames with their own X tools or montage with ImageMagick (adstime, hurtshake, insertion,
+inspectkeys, inspectsprint, scopeshake) only run on Linux.
 """
 import argparse
 import contextlib
@@ -37,6 +55,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -58,6 +77,8 @@ GAME_DIR = CACHE / 'game'        # options.txt, servers.dat, logs, downloaded se
 STATE = CACHE / 'state.json'
 SCENES = HERE / 'scenes'
 MACOS = sys.platform == 'darwin'
+AGENT_SRC = HERE / 'agent'       # the in-client agent that drives the client on macOS
+AGENT_DIR = CACHE / 'agent'      # its jar, its settings and the port it listens on
 VERSION = '1.21.11'
 LAUNCHER_LIB = 'minecraft-launcher-lib==8.0'
 DEFAULT_SCENES = ['lobby', 'gun', 'inventory', 'deploy', 'raid']
@@ -99,6 +120,19 @@ def in_venv():
     return Path(sys.prefix).resolve() == VENV.resolve()
 
 
+def venv_python():
+    """A Python for the venv: minecraft-launcher-lib 8 needs 3.10 or later, and macOS's own python3
+    is 3.9, so look for a newer one (Homebrew's) when this one is too old."""
+    if sys.version_info >= (3, 10):
+        return sys.executable
+    for name in ('python3.15', 'python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3.10'):
+        for found in (shutil.which(name), f'/opt/homebrew/bin/{name}', f'/usr/local/bin/{name}'):
+            if found and os.access(found, os.X_OK):
+                return found
+    raise Fail(f'{LAUNCHER_LIB} needs Python 3.10 or later and this is {sys.version.split()[0]}; '
+               'install one (`brew install python`) and run again')
+
+
 def ensure_venv():
     """Re-runs this script inside tools/shots/.cache/venv, creating it on first use."""
     if in_venv():
@@ -108,7 +142,9 @@ def ensure_venv():
     if not marker.exists():
         log('creating venv with', LAUNCHER_LIB)
         CACHE.mkdir(parents=True, exist_ok=True)
-        subprocess.run([sys.executable, '-m', 'venv', str(VENV)], check=True)
+        if VENV.exists():
+            shutil.rmtree(VENV)  # half made, or made with a Python too old for the library
+        subprocess.run([venv_python(), '-m', 'venv', str(VENV)], check=True)
         subprocess.run([str(py), '-m', 'pip', 'install', '-q', LAUNCHER_LIB], check=True)
         marker.touch()
     os.execv(str(py), [str(py), str(Path(__file__).resolve()), *sys.argv[1:]])
@@ -510,7 +546,70 @@ def client_log():
     return path.read_text(encoding='utf-8', errors='replace') if path.exists() else ''
 
 
-def start_client(cfg, display):
+def build_agent(cfg):
+    """tools/shots/agent compiled into .cache/agent/shots-agent.jar, again whenever its sources or
+    the LWJGL it is compiled against change. It uses the java.lang.classfile API, so the JDK that
+    runs the client must be 24 or later (the Mac's is 25)."""
+    sources = sorted(AGENT_SRC.glob('*.java'))
+    lwjgl = sorted(jar for name in ('lwjgl', 'lwjgl-glfw', 'lwjgl-opengl')
+                   for jar in (MC_DIR / 'libraries' / 'org' / 'lwjgl' / name).glob(f'*/{name}-*.jar')
+                   if not re.search(r'-natives-|-sources|-javadoc', jar.name))
+    if len(lwjgl) != 3:
+        raise Fail(f'expected the LWJGL, GLFW and OpenGL jars of {VERSION} in {MC_DIR / "libraries"}, found {lwjgl}')
+    javac = Path(cfg.java).with_name('javac')
+    javac = str(javac) if javac.exists() else shutil.which('javac')
+    if not javac:
+        raise Fail(f'no javac next to {cfg.java} or on PATH: the agent is compiled with the JDK that runs the client')
+    stamp = hashlib.sha256()
+    for path in sources:
+        stamp.update(path.read_bytes())
+    stamp.update(' '.join(map(str, lwjgl + [cfg.java])).encode())
+    jar, stamp_file = AGENT_DIR / 'shots-agent.jar', AGENT_DIR / 'stamp'
+    if jar.exists() and stamp_file.exists() and stamp_file.read_text() == stamp.hexdigest():
+        return jar
+    log('compiling the client agent')
+    classes = AGENT_DIR / 'classes'
+    shutil.rmtree(classes, ignore_errors=True)
+    classes.mkdir(parents=True)
+    built = subprocess.run([javac, '-d', str(classes), '-cp', os.pathsep.join(map(str, lwjgl)), *map(str, sources)],
+                           capture_output=True, text=True)
+    if built.returncode != 0:
+        raise Fail(f'javac could not compile the agent (it needs JDK 24 or later):\n{built.stdout}{built.stderr}')
+    with zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as out:
+        out.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\nPremain-Class: craftovshots.Agent\n')
+        for path in sorted(classes.rglob('*.class')):
+            out.write(path, path.relative_to(classes).as_posix())
+    stamp_file.write_text(stamp.hexdigest())
+    return jar
+
+
+def start_agent_client(cfg, command):
+    """macOS: the client command with the agent in it, and what to connect to it with. The agent
+    takes its settings from a file (no quoting on the command line) and writes the loopback port it
+    listens on to another one once the JVM starts."""
+    jar = build_agent(cfg)
+    port_file, settings = AGENT_DIR / 'port', AGENT_DIR / 'agent.properties'
+    port_file.unlink(missing_ok=True)
+    token = secrets.token_hex(16)
+    settings.write_text(f'token={token}\nsize={cfg.size}\nportfile={port_file}\n', encoding='utf-8')
+    java = command.index(cfg.java) if cfg.java in command else 0
+    # The agent calls into the Objective-C runtime through the FFM API (Hooks.afterInit).
+    agent = [f'-javaagent:{jar}={settings}', '--enable-native-access=ALL-UNNAMED']
+    return command[:java + 1] + agent + command[java + 1:], token, port_file
+
+
+def wait_agent_port(port_file, pid):
+    end = time.time() + 60
+    while time.time() < end:
+        if port_file.exists():
+            return int(port_file.read_text())
+        if not pid_alive(pid):
+            raise Fail(f'the client exited; see {GAME_DIR / "client-console.log"}')
+        time.sleep(0.3)
+    raise Fail(f'the client agent did not start; see {GAME_DIR / "client-console.log"}')
+
+
+def start_client(cfg, display, state=None):
     mll = install_client()
     GAME_DIR.mkdir(parents=True, exist_ok=True)
     address = f'127.0.0.1:{cfg.port}'
@@ -524,9 +623,16 @@ def start_client(cfg, display):
         'customResolution': True, 'resolutionWidth': width, 'resolutionHeight': height,
         'quickPlayMultiplayer': address,
     })
-    env = dict(os.environ, DISPLAY=display, LIBGL_ALWAYS_SOFTWARE='1', GALLIUM_DRIVER='llvmpipe',
-               ALSOFT_DRIVERS='null')  # OpenAL's null backend: no sound card here
-    env.pop('WAYLAND_DISPLAY', None)
+    if MACOS:
+        command, token, port_file = start_agent_client(cfg, command)
+        env = dict(os.environ, ALSOFT_DRIVERS='null')  # OpenAL's null backend: shots are silent anyway
+        log('macOS: the client opens a small window in the bottom right corner of the main screen. It takes neither '
+            'the focus nor the keyboard or the pointer, and clicks go through it (its input comes from shots.py through '
+            'the agent), so the Mac stays usable during the run')
+    else:
+        env = dict(os.environ, DISPLAY=display, LIBGL_ALWAYS_SOFTWARE='1', GALLIUM_DRIVER='llvmpipe',
+                   ALSOFT_DRIVERS='null')  # OpenAL's null backend: no sound card here
+        env.pop('WAYLAND_DISPLAY', None)
     # The join checks read logs/latest.log, which still is the previous client's log (with its
     # disconnect and its pack) until the new client starts writing; keep that one as previous.log.
     old_log = GAME_DIR / 'logs' / 'latest.log'
@@ -536,6 +642,12 @@ def start_client(cfg, display):
     with open(GAME_DIR / 'client-console.log', 'wb') as out:
         proc = subprocess.Popen(command, cwd=GAME_DIR, env=env, stdout=out, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
+    if MACOS:
+        try:
+            state['agent'] = {'port': wait_agent_port(port_file, proc.pid), 'token': token}
+        except BaseException:
+            stop_pid(proc.pid, 'net.minecraft.client')
+            raise
     return proc.pid
 
 
@@ -608,20 +720,205 @@ def pack_state(text):
     return None, ''
 
 
+# ---------------------------------------------------------------------------------------- macOS agent
+
+# xdotool key names, as the GLFW key codes the agent hands the client (macOS has no xdotool, and the
+# scenes speak its language: s.key('Escape'), s.xdo('keydown', 'Control_L')).
+GLFW_KEYS = {
+    'space': 32, 'apostrophe': 39, 'comma': 44, 'minus': 45, 'period': 46, 'slash': 47, 'semicolon': 59,
+    'equal': 61, 'bracketleft': 91, 'backslash': 92, 'bracketright': 93, 'grave': 96,
+    'Escape': 256, 'Return': 257, 'Tab': 258, 'BackSpace': 259, 'Insert': 260, 'Delete': 261,
+    'Right': 262, 'Left': 263, 'Down': 264, 'Up': 265, 'Page_Up': 266, 'Prior': 266, 'Page_Down': 267,
+    'Next': 267, 'Home': 268, 'End': 269, 'Caps_Lock': 280, 'KP_Enter': 335,
+    'Shift_L': 340, 'Control_L': 341, 'Alt_L': 342, 'Super_L': 343,
+    'Shift_R': 344, 'Control_R': 345, 'Alt_R': 346, 'Super_R': 347,
+    'shift': 340, 'ctrl': 341, 'control': 341, 'alt': 342, 'super': 343,
+    **{f'F{n}': 289 + n for n in range(1, 13)},
+    **{str(n): 48 + n for n in range(10)},
+    **{c: ord(c.upper()) for c in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'},
+}
+GLFW_BUTTONS = {1: 0, 2: 2, 3: 1, 8: 3, 9: 4}          # xdotool button -> GLFW button
+WHEEL = {4: (0, 1), 5: (0, -1), 6: (-1, 0), 7: (1, 0)}  # xdotool wheel "buttons" -> scroll
+XDO_COMMANDS = {'key', 'keydown', 'keyup', 'click', 'mousedown', 'mouseup', 'mousemove', 'type', 'sleep',
+                'windowfocus', 'windowactivate', 'windowmove', 'windowsize'}
+
+
+class AgentLink:
+    """The loopback socket to tools/shots/agent inside the client (macOS): input and screenshots.
+    Every command returns once the client has it, so what follows sees its effect."""
+
+    def __init__(self, agent, size):
+        if not agent:
+            raise Fail('the client was started without the agent; restart it (`shots.py down`, then run again)')
+        try:
+            self.sock = socket.create_connection(('127.0.0.1', agent['port']), timeout=60)
+        except OSError as e:
+            raise Fail(f'cannot reach the client agent on port {agent["port"]} ({e}); restart the client with '
+                       '`shots.py down` and run again') from e
+        self.file = self.sock.makefile('rw', encoding='utf-8', newline='\n')
+        self.file.write(agent['token'] + '\n')
+        self.file.flush()
+        self.batch = []
+        self._wait_ready(size)
+
+    def call(self, line):
+        self.file.write(line + '\n')
+        self.file.flush()
+        reply = self.file.readline().strip()
+        if not reply:
+            raise Fail(f'the client closed the agent connection; see {GAME_DIR / "client-console.log"}')
+        if reply != 'ok' and not reply.startswith('ok '):
+            raise Fail(f'client agent: {reply.removeprefix("err ")} (after `{line[:80]}`)')
+        return reply[3:]
+
+    def _wait_ready(self, size):
+        end = time.time() + 120
+        status = ''
+        while time.time() < end:
+            status = self.call('ping')
+            if status.startswith('error'):
+                raise Fail(f'client agent: {status}')
+            if status.startswith('ready'):
+                framebuffer = status.split()[1]
+                if framebuffer != size:
+                    log(f'warning: the client draws {framebuffer}, not {size} (the screen scale cannot fit it); '
+                        'slot positions may be off')
+                return
+            time.sleep(0.5)
+        raise Fail(f'the client agent is not ready ({status or "no answer"}); see {GAME_DIR / "client-console.log"}')
+
+    # -- xdotool commands, as the agent's events
+
+    def _add(self, *events):
+        self.batch.extend(events)
+
+    def _pause(self, ms):
+        """Sends what is batched (it reaches the client on its next frame) and waits `ms`. Events
+        with no pause between them land in the same frame, as xdotool's `--delay 0` does."""
+        if ms <= 0:
+            return
+        self._flush()
+        time.sleep(ms / 1000)
+
+    def _flush(self):
+        if self.batch:
+            self.call('ev ' + ' '.join(self.batch))
+            self.batch = []
+
+    @staticmethod
+    def _key(name):
+        codes = []
+        for part in name.split('+'):
+            if part not in GLFW_KEYS:
+                raise Fail(f'shots.py does not know the key {part!r} on macOS (add it to GLFW_KEYS)')
+            codes.append(GLFW_KEYS[part])
+        return codes
+
+    def xdo(self, args):
+        """Runs an xdotool command line (the subset the scenes use: key, keydown, keyup, click,
+        mousedown, mouseup, mousemove, type, sleep; window commands are no-ops) through the agent.
+        Mouse positions are pixels of the screenshots."""
+        args = [str(a) for a in args]
+        i = 0
+        while i < len(args):
+            cmd = args[i]
+            i += 1
+            opts = {}
+            while i < len(args) and args[i].startswith('--'):
+                opt = args[i][2:]
+                i += 1
+                if opt in ('delay', 'repeat', 'window'):
+                    opts[opt] = args[i]
+                    i += 1
+                else:
+                    opts[opt] = True
+            if cmd in ('key', 'keydown', 'keyup'):
+                names = []
+                while i < len(args) and args[i] not in XDO_COMMANDS:
+                    names.append(args[i])
+                    i += 1
+                delay = float(opts.get('delay', 12))
+                for n, name in enumerate(names):
+                    codes = self._key(name)
+                    if n:
+                        self._pause(delay / 2)
+                    if cmd != 'keyup':
+                        self._add(*(f'k{c}:1' for c in codes))
+                    if cmd == 'key':
+                        self._pause(delay / 2)  # a press and its release in different frames
+                    if cmd != 'keydown':
+                        self._add(*(f'k{c}:0' for c in reversed(codes)))
+            elif cmd in ('click', 'mousedown', 'mouseup'):
+                button = int(args[i])
+                i += 1
+                for n in range(int(opts.get('repeat', 1))):
+                    if n:
+                        self._pause(float(opts.get('delay', 100)))
+                    if button in WHEEL:
+                        if cmd != 'mouseup':
+                            self._add('s{}:{}'.format(*WHEEL[button]))
+                        continue
+                    if button not in GLFW_BUTTONS:
+                        raise Fail(f'no mouse button {button}')
+                    if cmd != 'mouseup':
+                        self._add(f'b{GLFW_BUTTONS[button]}:1')
+                    if cmd == 'click':
+                        self._pause(12)
+                    if cmd != 'mousedown':
+                        self._add(f'b{GLFW_BUTTONS[button]}:0')
+            elif cmd == 'mousemove':
+                self._add(f'm{float(args[i])}:{float(args[i + 1])}')
+                i += 2
+            elif cmd == 'type':
+                # Characters only, all in one frame: chat boxes take them as fast as they come.
+                for ch in args[i]:
+                    if ch == '\n':
+                        self._add('k257:1', 'k257:0')
+                    else:
+                        self._add(f'c{ord(ch)}')
+                i += 1
+            elif cmd == 'sleep':
+                self._pause(float(args[i]) * 1000)
+                i += 1
+            elif cmd in ('windowfocus', 'windowactivate'):
+                if i < len(args) and args[i] not in XDO_COMMANDS:
+                    i += 1  # the window: the agent always means the client
+            elif cmd in ('windowmove', 'windowsize'):
+                i += 3
+            else:
+                raise Fail(f'xdotool {cmd} has no macOS counterpart in shots.py')
+        self._flush()
+
+
 # ---------------------------------------------------------------------------------------- session
 
 class Session:
-    """What a scene script gets: RCON, keyboard and mouse on the client, and screenshots."""
+    """What a scene script gets: RCON, keyboard and mouse on the client, and screenshots. On Linux
+    the input goes through xdotool on the virtual display, on macOS through the agent in the client
+    (AgentLink), which understands the same xdotool commands."""
 
-    def __init__(self, cfg, display):
+    def __init__(self, cfg, display, agent=None):
         self.cfg = cfg
         self.name = cfg.name
-        self.display = display
+        self._display = display
         self.arg = None
         self.shots = []
         self.raw = []  # (raw frame, PNG) of quick shots not written yet
-        self.env = dict(os.environ, DISPLAY=display)
-        self.window = self._window()
+        if MACOS:
+            self.link = AgentLink(agent, cfg.size)
+            self.window = None
+        else:
+            self.env = dict(os.environ, DISPLAY=display)
+            self.window = self._window()
+
+    @property
+    def display(self):
+        """The X display, for scenes that grab frames with their own X tools (framegrab.py and
+        friends). There is none on macOS."""
+        if MACOS:
+            raise Fail('this scene grabs frames from the X display itself (framegrab.py, rollgrab.py, flightgrab.py), '
+                       'which only exists on Linux')
+        return self._display
 
     # -- low level
 
@@ -641,6 +938,9 @@ class Session:
         raise Fail('no Minecraft window on the virtual display')
 
     def xdo(self, *args):
+        if MACOS:
+            self.link.xdo(args)
+            return
         subprocess.run(['xdotool', *args], env=self.env, check=True)
 
     def rcon(self, command):
@@ -660,7 +960,8 @@ class Session:
     # -- input
 
     def focus(self):
-        self.xdo('windowfocus', self.window)
+        if not MACOS:  # the agent's input reaches the client without focus
+            self.xdo('windowfocus', self.window)
 
     def key(self, *keys, gap=0.25):
         """Taps keys in order (xdotool key names: e, Escape, F5, 1, Return, ctrl+a ...)."""
@@ -944,9 +1245,17 @@ class Session:
     def shot(self, name, quick=False):
         """Saves the whole virtual screen as tools/shots/out/<name>.png. Writing the PNG takes about
         0.7 s; `quick` grabs the raw frame (about 20 ms) and writes the PNG when the scene is done
-        (develop), for shots a fraction of a second apart such as the frames of an animation."""
+        (develop), for shots a fraction of a second apart such as the frames of an animation. On
+        macOS the agent reads the client's frame itself, so the shot is the window's content."""
         OUT.mkdir(parents=True, exist_ok=True)
         path = OUT / f'{name}.png'
+        if MACOS:
+            self.link.call(f'shot {0 if quick else 1} {path}')
+            if quick:
+                self.raw.append((None, path))
+            self.shots.append(name)
+            log('shot', path.relative_to(ROOT))
+            return path
         target = path.with_suffix('.ppm') if quick else path
         subprocess.run(['import', '-window', 'root', '-display', self.display, str(target)], check=True)
         if quick:
@@ -957,6 +1266,11 @@ class Session:
 
     def develop(self):
         """Writes the PNGs of the quick shots taken so far."""
+        if MACOS:
+            if self.raw:
+                self.link.call('flush')  # the agent writes them in the background
+                self.raw.clear()
+            return
         for raw, path in self.raw:
             subprocess.run(['convert', str(raw), str(path)], check=True)
             raw.unlink()
@@ -1129,24 +1443,28 @@ def up(cfg, state, started=None):
         fresh_server = True
     else:
         wait_rcon(cfg, pid)
-    client_up = pid_alive(state.get('client_pid'), 'net.minecraft.client') and pid_alive(state.get('xvfb_pid'), 'Xvfb')
+    if MACOS:  # no display: the client draws in a window of its own and the agent drives it
+        client_up = pid_alive(state.get('client_pid'), 'net.minecraft.client') and bool(state.get('agent'))
+    else:
+        client_up = pid_alive(state.get('client_pid'), 'net.minecraft.client') and pid_alive(state.get('xvfb_pid'), 'Xvfb')
     # The client reads the window size and GUI scale only when it starts.
     same_view = state.get('size', cfg.size) == cfg.size and state.get('gui_scale', 0) == cfg.gui_scale
     if client_up and state.get('port') == cfg.port and same_view and not fresh_server and not cfg.fresh and player_online(cfg):
-        log('reusing the client on', state['display'])
+        log('reusing the client' + ('' if MACOS else f' on {state["display"]}'))
     else:
         down(cfg, state, ('client', 'display'))
         wait_offline(cfg)  # the old client's disconnect must land in the log before the offset below
         if cfg.fresh:
             reset_profile(cfg)
-        state['display'], state['xvfb_pid'] = start_display(cfg.size)
-        save_state(state)
-        if not client_up:
-            started.append('display')  # a client that was up before stays up afterwards
+        if not MACOS:
+            state['display'], state['xvfb_pid'] = start_display(cfg.size)
+            save_state(state)
+            if not client_up:
+                started.append('display')  # a client that was up before stays up afterwards
         state['client_grants'] = {'name': cfg.name, 'rcon_port': cfg.rcon_port, 'changed': grant(cfg, cfg.name)}
         save_state(state)
         log_offset = server_log_size(cfg)
-        state['client_pid'] = start_client(cfg, state['display'])
+        state['client_pid'] = start_client(cfg, state.get('display'), state)
         if not client_up:
             started.append('client')
         state.update(port=cfg.port, rcon_port=cfg.rcon_port, server_dir=str(cfg.server_dir), size=cfg.size,
@@ -1173,6 +1491,8 @@ def down(cfg, state, parts=('client', 'display', 'server')):
     if 'client' in parts and pid_alive(state.get('client_pid'), 'net.minecraft.client'):
         log('stopping the client')
         stop_pid(state.pop('client_pid'), 'net.minecraft.client')
+    if 'client' in parts:
+        state.pop('agent', None)
     if 'client' in parts and state.get('client_grants'):
         # Op and whitelist only last as long as the client: the name is public and the server is
         # in offline mode, so anyone could log in as it.
@@ -1196,7 +1516,7 @@ def run_scenes(cfg, names):
     session = None
     try:
         up(cfg, state, started)
-        session = Session(cfg, state['display'])
+        session = Session(cfg, state.get('display'), state.get('agent'))
         for spec, scene, arg in scenes:
             session.arg = arg
             log('scene', spec)
@@ -1239,7 +1559,8 @@ def status(cfg, state):
     print('server   ', server, f'(port {cfg.port}, rcon {cfg.rcon_port}, {cfg.server_dir})',
           '[started by shots]' if ours else '')
     alive = pid_alive(state.get('client_pid'), 'net.minecraft.client')
-    print('client   ', f'up on {state.get("display")} as {cfg.name}' if alive else 'down')
+    where = f'agent on port {state.get("agent", {}).get("port")}' if MACOS else state.get('display')
+    print('client   ', f'up ({where}) as {cfg.name}' if alive else 'down')
     shots = sorted(OUT.glob('*.png')) if OUT.exists() else []
     print('shots    ', ', '.join(p.stem for p in shots) or 'none', f'({OUT})' if shots else '')
 
@@ -1308,7 +1629,7 @@ def main(argv):
         elif cfg.command == 'down':
             down(cfg, load_state())
         else:
-            for tool in ('Xvfb', 'xdotool', 'import'):
+            for tool in () if MACOS else ('Xvfb', 'xdotool', 'import'):
                 if not shutil.which(tool):
                     raise Fail(f'{tool} is not installed')
             ensure_venv()

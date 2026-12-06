@@ -1886,6 +1886,19 @@ public final class ChiyuanGenerator implements MapGenerator {
             b.set(23, G + 1, z, "rail[shape=north_south]");
             b.set(27, G + 1, z, "rail[shape=north_south]");
         }
+        // The map's invisible wall closes the tunnel again where the bore cut through it (z -1): the
+        // tunnel is seen running on, but nobody walks past the extract into it.
+        for (int x = x0 + 1; x < x1; x++) {
+            for (int y = G + 1; y <= G + 8; y++) {
+                Material m = b.type(x, y, -1);
+                if (m == Material.AIR || m == Material.RAIL) {
+                    b.set(x, y, -1, m == Material.RAIL ? "rail[shape=north_south]" : "barrier");
+                    if (m == Material.RAIL) {
+                        b.set(x, y + 1, -1, Material.BARRIER);
+                    }
+                }
+            }
+        }
         // The portal: an arch of upside-down stairs on piers, the name over it.
         int z = 10;
         for (int y = G + 1; y <= G + 9; y++) {

@@ -39,7 +39,11 @@ import java.util.Set;
  * Knives are unlocked at the trader, once and for good ({@link #unlock}), and the knife in use is
  * changed in 外观, or by clicking key 3 in the inventory, outside a raid ({@link #use}). A knife item
  * that still turns up anywhere on a player (an old save, /cv give, the test catalogue) unlocks itself,
- * goes on key 3 and is gone as an item ({@link #claim}).
+ * goes on key 3 and is gone as an item ({@link #claim}). Saves from before all this keep their
+ * knives the same way: on login every knife in the loadout, stash, mailbox, letters, secure
+ * container and an unfinished raid's snapshot is unlocked and taken out (the one on key 3 of the
+ * loadout becomes the knife in use) and presets forget theirs ({@link #migrate}); the market hands
+ * listed knives back as unlocks with the listing fee refunded (MarketService).
  * <p>
  * A sweep every other tick keeps it so whatever happened to the inventory: key 3 holds the knife in
  * use (in the player's skin for it, SkinService) and nothing else on the player is a knife.
@@ -235,5 +239,125 @@ public final class KnifeService implements Listener {
         plugin.profiles().markDirty(player.getUniqueId());
         Notify.ok(player, (fresh ? "已解锁并换上 " : "已换上 ") + def.coloredName() + " <muted>· 刀不是物品，在「外观」里换刀");
         return true;
+    }
+
+    // ------------------------------------------------------------------ saves from before #214
+
+    /**
+     * Turns the knives a save still holds as items into unlocks: every knife record in the loadout,
+     * stash, mailbox, letters and secure container, and in the snapshot of a raid the server went
+     * down in, is taken out and its knife unlocked; the knife on key 3 of the loadout (or of that
+     * snapshot) becomes the knife in use if none is chosen yet. Presets forget their knife (a preset
+     * holds ids, not items). Returns the knives it unlocked (empty when it had only ones the player
+     * owned already), or null when the save held no knife at all and nothing changed.
+     */
+    public @Nullable Set<String> migrate(Profile profile) {
+        List<String> found = new ArrayList<>();
+        String equipped = takeKnives(profile.loadout, found);
+        strip(profile.stash, found);
+        strip(profile.mailbox, found);
+        strip(profile.secure, found);
+        for (Profile.Mail mail : profile.mail) {
+            strip(mail.items, found);
+        }
+        boolean presets = false;
+        for (Profile.Preset preset : profile.presets) {
+            for (Iterator<Map.Entry<Integer, String>> it = preset.slots.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<Integer, String> entry = it.next();
+                if (isKnife(entry.getValue())) {
+                    it.remove();
+                    preset.amounts.remove(entry.getKey());
+                    presets = true;
+                }
+            }
+        }
+        Profile.Deployment deployment = profile.deployment;
+        if (deployment != null) {
+            String carried = takeKnives(deployment.loadout, found);
+            equipped = equipped != null ? equipped : carried;
+            strip(deployment.secure, found);
+            strip(deployment.mailed, found);
+        }
+        Set<String> unlocked = new LinkedHashSet<>();
+        for (String id : found) {
+            if (!owns(profile, id)) {
+                profile.knives.add(id);
+                unlocked.add(id);
+            }
+        }
+        if (profile.knife == null && equipped != null && isKnife(equipped)) {
+            profile.knife = equipped;
+        }
+        return found.isEmpty() && !presets ? null : unlocked;
+    }
+
+    /** Takes the knives out of a loadout into {@code found}; returns the one on key 3, or null. */
+    private @Nullable String takeKnives(Map<Integer, ItemRecord> loadout, List<String> found) {
+        String equipped = null;
+        for (Iterator<Map.Entry<Integer, ItemRecord>> it = loadout.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<Integer, ItemRecord> entry = it.next();
+            ItemRecord record = entry.getValue();
+            if (record != null && isKnife(record.id)) {
+                found.add(record.id);
+                if (entry.getKey() == CarryService.MELEE_SLOT) {
+                    equipped = record.id;
+                }
+                it.remove();
+            } else if (record != null && record.contents != null) {
+                strip(record.contents, found);
+            }
+        }
+        return equipped;
+    }
+
+    /** Takes every knife out of {@code records} (and out of what they hold) into {@code found}. */
+    private void strip(@Nullable List<ItemRecord> records, List<String> found) {
+        if (records == null) {
+            return;
+        }
+        for (Iterator<ItemRecord> it = records.iterator(); it.hasNext(); ) {
+            ItemRecord record = it.next();
+            if (record == null) {
+                continue;
+            }
+            if (isKnife(record.id)) {
+                found.add(record.id);
+                it.remove();
+            } else if (record.contents != null) {
+                strip(record.contents, found);
+                if (record.contents.isEmpty()) {
+                    record.contents = null;
+                }
+            }
+        }
+    }
+
+    /** Before the lobby (HIGH) puts the loadout on the player or voids a raid the server went down in. */
+    @EventHandler(priority = EventPriority.LOW)
+    public void onJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        Profile profile = plugin.profiles().get(player);
+        Set<String> unlocked = migrate(profile);
+        if (unlocked == null) {
+            return;
+        }
+        plugin.profiles().markDirty(player.getUniqueId());
+        plugin.profiles().saveNow(player.getUniqueId());
+        plugin.getLogger().info(player.getName() + ": knives in the save are unlocks now: " + unlocked + ", in use " + profile.knife);
+        if (unlocked.isEmpty()) {
+            return;
+        }
+        List<String> names = new ArrayList<>();
+        for (String id : unlocked) {
+            ItemDef def = plugin.registry().get(id);
+            names.add(def == null ? Text.escape(id) : def.coloredName());
+        }
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (player.isOnline()) {
+                Text.send(player, "<accent>刀不再是物品了：<white>" + String.join("<muted>、", names)
+                        + " <accent>已解锁，记在你的档案里，原来的刀已从仓库、邮箱和配装里移除。"
+                        + "<muted>快捷栏第 3 格永远是你选的刀，在「外观」里或点第 3 格换刀。");
+            }
+        }, 80L);
     }
 }

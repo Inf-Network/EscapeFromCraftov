@@ -743,8 +743,12 @@ public final class MarketService implements Listener {
         boolean counting = virtualCap() > 0;
         rollVirtualDay();
         for (Listing listing : new ArrayList<>(data.listings)) {
-            // An item items.yml has since made untradeable (the machete and the karambit) goes back
-            // to its seller like an expired listing instead of staying buyable until it expires.
+            if (plugin.knives().isKnife(listing.item.id)) {
+                returnKnife(listing);
+                continue;
+            }
+            // An item items.yml has since made untradeable goes back to its seller like an expired
+            // listing instead of staying buyable until it expires.
             boolean withdrawn = !tradeable(listing.item);
             if (now >= listing.expires || withdrawn) {
                 java.util.function.Supplier<String> change = () -> "market listing " + listing.id
@@ -772,6 +776,39 @@ public final class MarketService implements Listener {
             }
         }
         save();
+    }
+
+    /**
+     * A knife listed before knives became the profile's (#214): it comes off the market, its seller
+     * owns that knife from now on (an unlock, not an item), and a letter refunds the listing fee they
+     * paid. A seller whose profile cannot be used right now keeps the listing until it can.
+     */
+    private void returnKnife(Listing listing) {
+        ItemDef def = plugin.registry().get(listing.item.id);
+        String name = def == null ? listing.item.id : def.name();
+        long fee = Math.round(listing.price * plugin.getConfig().getDouble("market.listing-fee", 0.02));
+        Profile.Mail letter = net.infnetwork.snowball.craftov.profile.MailService.letter("交易行：刀已撤回",
+                "刀不再是物品，记在档案里，在「外观」里切换。你在交易行上架的" + name + "已撤回，并解锁到你的档案。"
+                        + "\n上架手续费 ◈" + Text.money(fee) + " 随信退回。", fee, List.of());
+        java.util.function.Supplier<String> change = () -> "market listing " + listing.id + " of the knife " + listing.item.id
+                + " withdrawn (#214): knives add " + listing.item.id + ", add to mail " + ProfileService.json(letter);
+        java.util.function.Consumer<Profile> unlock = p -> {
+            p.knives.add(listing.item.id);
+            net.infnetwork.snowball.craftov.profile.MailService.deliver(p, letter);
+        };
+        if (plugin.profiles().canEdit(listing.seller)) {
+            takeOff(listing); // off the market on disk before the profile has the knife
+            plugin.profiles().edit(listing.seller, change, unlock);
+            plugin.profiles().saveNow(listing.seller);
+            Player seller = Bukkit.getPlayer(listing.seller);
+            if (seller != null) {
+                plugin.mail().announce(seller, letter);
+            }
+        } else if (plugin.profiles().tryEdit(listing.seller, change, unlock)) {
+            takeOff(listing); // a seller with no account at all: the return is only logged
+        }
+        plugin.getLogger().info("Market listing " + listing.id + " of the knife " + listing.item.id + " withdrawn: an unlock for "
+                + listing.sellerName + " now, listing fee " + fee + " refunded by letter.");
     }
 
     /** False for an item that items.yml no longer lets onto the market; an unknown id is left alone. */

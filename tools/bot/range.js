@@ -674,7 +674,7 @@ async function operatorPhase () {
   const base = await speedOf()
   lines = await skill()
   const fast = await speedOf()
-  check('the vanguard\'s sprint speeds the player up on the range', lines.some(l => l.includes('技能 · 战术冲刺')) && fast > base * 1.2,
+  check('the vanguard\'s sprint speeds the player up on the range', lines.some(l => l.includes('技能 · 掠步')) && fast > base * 1.2,
     `${base} -> ${fast} | ${lines.join(' | ')}`)
   await tryOperator(12) // the medic, still being tried when leaving
   bot.setQuickBarSlot(8)
@@ -687,7 +687,7 @@ async function operatorPhase () {
   const opButton = main && main.slots[14]
   const lore = opButton ? JSON.stringify(opButton.components || '') : ''
   if (main) { bot.closeWindow(main); await sleep(400) }
-  check('in the lobby the operator is the bot\'s own again, not the one tried', /疾风/.test(lore) && !/白鸮/.test(lore), lore.slice(0, 200))
+  check('in the lobby the operator is the bot\'s own again, not the one tried', /掠影/.test(lore) && !/白鸮/.test(lore), lore.slice(0, 200))
   // Back on the range the skill is ready: the range's cooldown went with the visit.
   await enterRange()
   await stand(DX + 14.5, -5.5)

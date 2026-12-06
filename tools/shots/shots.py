@@ -79,6 +79,7 @@ SCENES = HERE / 'scenes'
 MACOS = sys.platform == 'darwin'
 AGENT_SRC = HERE / 'agent'       # the in-client agent that drives the client on macOS
 AGENT_DIR = CACHE / 'agent'      # its jar, its settings and the port it listens on
+SHARE = Path.home() / 'RemoteShare' / 'shots'  # where `send` puts shots on the owner's Mac
 VERSION = '1.21.11'
 LAUNCHER_LIB = 'minecraft-launcher-lib==8.0'
 DEFAULT_SCENES = ['lobby', 'gun', 'inventory', 'deploy', 'raid']
@@ -1535,11 +1536,19 @@ def run_scenes(cfg, names):
 
 
 def send(names):
-    """Copies the shots to ~/RemoteShare/shots on the owner's Mac and opens them there."""
+    """Copies the shots to ~/RemoteShare/shots on the owner's Mac and opens them there: straight
+    into that folder when this is the Mac, over `ssh mac` from the Linux machine."""
     paths = [OUT / f'{Path(name).stem}.png' for name in names]
     missing = [str(p) for p in paths if not p.exists()]
     if missing:
         raise Fail('no screenshot ' + ', '.join(missing))
+    if MACOS:
+        SHARE.mkdir(parents=True, exist_ok=True)
+        for path in paths:
+            shutil.copyfile(path, SHARE / path.name)
+            subprocess.run(['open', str(SHARE / path.name)], check=True)
+            log('sent', path.stem, 'to', SHARE)
+        return
     subprocess.run(['ssh', 'mac', 'mkdir', 'shots'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for path in paths:
         name = path.stem

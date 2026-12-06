@@ -7,6 +7,7 @@ import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.infnetwork.snowball.craftov.CraftovPlugin;
+import net.infnetwork.snowball.craftov.gui.UiItems;
 import net.infnetwork.snowball.craftov.util.Text;
 import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.entity.Player;
@@ -39,9 +40,13 @@ final class Briefing {
     }
 
     private static Dialog page(CraftovPlugin plugin, int page) {
+        // One row per point: Craftov's own icon (the same as the terminal button it is about) and the
+        // text beside it, wrapped by the client at the row's width (#210: the plain lines were a wall).
         List<DialogBody> body = new ArrayList<>();
-        for (String line : lines(plugin, page)) {
-            body.add(DialogBody.plainMessage(Text.mm(line), 360));
+        for (String[] row : rows(plugin, page)) {
+            body.add(DialogBody.item(UiItems.button("craftov:ui/" + row[0], "", List.of(), "briefing"))
+                    .description(DialogBody.plainMessage(Text.mm(row[1]), 300))
+                    .showDecorations(false).showTooltip(false).width(24).height(24).build());
         }
         List<ActionButton> buttons = new ArrayList<>();
         if (page > 0) {
@@ -65,29 +70,28 @@ final class Briefing {
                 .exitAction(start).build()));
     }
 
-    private static List<String> lines(CraftovPlugin plugin, int page) {
+    /** The page's rows: {icon (a craftov:ui model), text}. */
+    private static List<String[]> rows(CraftovPlugin plugin, int page) {
         return switch (page) {
-            // Each paragraph is broken by hand: the client wraps at the window's width and left one or
-            // two characters on a line of their own.
             case 0 -> List.of(
-                    "<text>这是一款<accent>搜打撤</accent>射击：带着装备进入地图，搜刮物资，\n对抗敌兵和其他小队，然后<accent>活着撤离</accent>。",
-                    "<text>只有撤离成功，带出来的东西才真正归你：\n存进仓库、卖给商人、挂上交易行都行。",
-                    "<muted>每局都有时间限制。撤离点在罗盘上显示为绿色菱形，\n有的要等开放、付费、拉闸，或者不许带背包。",
-                    "<muted>新手指引共六步，顺序随意，最后一步是活着撤离；\n六步做完奖励 <accent>◈"
-                            + Text.money(plugin.getConfig().getLong("tutorial.reward", 20_000)) + "<muted>。");
+                    new String[]{"icon_deploy", "<text>这是一款<accent>搜打撤</accent>射击：带着装备进入地图，搜刮物资，对抗敌兵和其他小队，然后<accent>活着撤离</accent>。"},
+                    new String[]{"icon_stash", "<text>只有撤离成功，带出来的东西才真正归你：存进仓库、卖给商人、挂上交易行都行。"},
+                    new String[]{"icon_map", "<muted>每局都有时间限制。撤离点在罗盘上是<ok>绿色菱形</ok><muted>，有的要等开放、付费、拉闸，或者不许带背包。"},
+                    new String[]{"icon_value", "<muted>新手指引共六步，顺序随意，最后一步是活着撤离；六步做完奖励 <accent>◈"
+                            + Text.money(plugin.getConfig().getLong("tutorial.reward", 20_000)) + "<muted>。"});
             case 1 -> List.of(
-                    "<text>大厅里身上穿戴的就是下一局的<accent>出发装备</accent>，\n先在仓库和商人那里配好再出发。",
-                    "<text>阵亡会丢掉身上的一切，掉在遗体里谁都能搜走；\n只有<accent>安全箱</accent>里的东西和近战刀能保住。",
-                    "<muted>难度越高，物资越好、敌兵越强，入场有战备值门槛和入场费。\n出发前可以给装备投保。",
-                    "<muted>没钱也别慌：总资产很少时，战术终端里可以领一套免费补给。");
+                    new String[]{"icon_preset", "<text>大厅里身上穿戴的就是下一局的<accent>出发装备</accent>，先在仓库和商人那里配好再出发。"},
+                    new String[]{"icon_secure", "<text>阵亡会丢掉身上的一切，掉在遗体里谁都能搜走；只有<accent>安全箱</accent>里的东西和近战刀能保住。"},
+                    new String[]{"icon_rank", "<muted>难度越高，物资越好、敌兵越强，入场有战备值门槛和入场费。出发前可以给装备投保。"},
+                    new String[]{"icon_freekit", "<muted>没钱也别慌：总资产很少时，战术终端里可以领一套免费补给。"});
             default -> List.of(
-                    "<white><key:key.attack></white> <muted>开火（按住连发）   <white><key:key.use></white> <muted>按住瞄准",
-                    "<white><key:key.drop></white> <muted>换弹   <white><key:key.sneak></white>+<white><key:key.drop></white> <muted>切换弹种",
-                    "<white><key:key.swapOffhand></white> <muted>射击模式（拿刀时检视）   <white><key:key.sneak></white>+<white><key:key.swapOffhand></white> <muted>干员技能",
-                    "<white><key:key.sneak></white> <muted>静步，敌兵听不到   <white><key:key.pickItem></white> <muted>战术手电",
-                    "<white><key:key.use></white> <muted>物资箱和遗体：逐格搜索   对准倒地队友按住 <white><key:key.use></white><muted>：救援",
-                    "<muted>医疗品拿在手上按住 <white><key:key.use></white> <muted>使用   <white><key:key.inventory></white> <muted>背包：第 2 行胸挂，第 3、4 行背包",
-                    "<white><key:key.hotbar.9></white> <muted>第 9 格战术终端：大厅里是菜单，局内看伤势、安全箱和撤离点");
+                    new String[]{"icon_target", "<white><key:key.attack></white> <muted>开火（按住连发）   <white><key:key.use></white> <muted>按住瞄准"},
+                    new String[]{"icon_ammo", "<white><key:key.drop></white> <muted>换弹   <white><key:key.sneak></white>+<white><key:key.drop></white> <muted>切换弹种"},
+                    new String[]{"icon_mode", "<white><key:key.swapOffhand></white> <muted>射击模式（拿刀时检视）   <white><key:key.sneak></white>+<white><key:key.swapOffhand></white> <muted>干员技能"},
+                    new String[]{"icon_inspect", "<white><key:key.sneak></white> <muted>静步，敌兵听不到   <white><key:key.pickItem></white> <muted>战术手电"},
+                    new String[]{"icon_fill", "<white><key:key.use></white> <muted>物资箱和遗体：逐格搜索   对准倒地队友按住 <white><key:key.use></white><muted>：救援"},
+                    new String[]{"body_chest", "<muted>医疗品拿在手上按住 <white><key:key.use></white> <muted>使用   <white><key:key.inventory></white> <muted>背包：第 2 行胸挂，第 3、4 行背包"},
+                    new String[]{"icon_help", "<white><key:key.hotbar.9></white> <muted>第 9 格战术终端：大厅里是菜单，局内看伤势、安全箱和撤离点"});
         };
     }
 

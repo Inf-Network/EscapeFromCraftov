@@ -372,8 +372,13 @@ def start_server(cfg):
     console = run_dir / 'console.log'
     offset = console.stat().st_size if console.exists() else 0
     log('starting the test server in', run_dir)
+    env = dict(os.environ)
+    if MACOS:
+        # BetterHud and CraftEngine draw with AWT while they build the pack, and on a Mac that makes
+        # the server JVM a foreground app that comes to the front ("Main"). Headless, as on Linux.
+        env['JAVA_TOOL_OPTIONS'] = (env.get('JAVA_TOOL_OPTIONS', '') + ' -Djava.awt.headless=true').strip()
     with open(console, 'ab') as out:
-        proc = subprocess.Popen(['./start.sh'], cwd=run_dir, stdout=out, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen(['./start.sh'], cwd=run_dir, env=env, stdout=out, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
     done = False
     try:

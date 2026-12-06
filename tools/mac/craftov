@@ -89,6 +89,9 @@ JDKS = ("/Library/Java/JavaVirtualMachines/zulu-25.jdk/Contents/Home",
         "/usr/lib/jvm/java-25-openjdk-amd64", "/usr/lib/jvm/java-25-openjdk")
 # sshd gives forced commands a bare PATH; Homebrew tools live outside it.
 BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+# Without it BetterHud and CraftEngine drawing the resource pack make the server's JVM an app called
+# "Main" on this Mac, which takes the focus from whatever the user is doing (#207).
+HEADLESS = "-Djava.awt.headless=true"
 YML_COPY = ("items.yml", "loot.yml")
 YML_DIFF = YML_COPY + ("config.yml",)
 TCC_HINT = (
@@ -709,7 +712,8 @@ def cmd_start(timeout=300):
         raise Fail("JDK 25 not found")
     script = next((s for s in ("run-forever.sh", "start.sh") if os.path.exists(os.path.join(RUN, s))), None)
     argv = (["/bin/bash", script] if script else
-            [os.path.join(jh, "bin", "java"), "-Xms2G", "-Xmx4G", "-XX:+UseG1GC", "-jar", "paper.jar", "--nogui"])
+            [os.path.join(jh, "bin", "java"), "-Xms2G", "-Xmx4G", "-XX:+UseG1GC", HEADLESS,
+             "-jar", "paper.jar", "--nogui"])
     out = open(os.path.join(RUN, "console.log"), "ab")
     # Own session, no inherited fds: it outlives this ssh call and the call can return.
     proc = subprocess.Popen(argv, cwd=RUN, env=env(), stdin=subprocess.DEVNULL, stdout=out,

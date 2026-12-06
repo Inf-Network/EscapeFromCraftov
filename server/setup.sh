@@ -126,13 +126,16 @@ if [ -f "$CE" ] && grep -qE '^ *ip: "(192\.168|10\.|172\.(1[6-9]|2[0-9]|3[01])\.
     echo "Resource pack host: $LAN"
   fi
 fi
-exec "$JAVA" -Xms2G -Xmx${MEMORY:-4G} -XX:+UseG1GC -jar paper.jar --nogui
+# Headless AWT: BetterHud and CraftEngine draw fonts and images while they build the resource pack,
+# and on macOS a JVM that touches AWT otherwise shows up as an app called "Main" and takes the focus
+# from whatever the user is doing. Linux servers without a display are headless already.
+exec "$JAVA" -Xms2G -Xmx${MEMORY:-4G} -XX:+UseG1GC -Djava.awt.headless=true -jar paper.jar --nogui
 START
 chmod +x "$RUN/start.sh"
 cat > "$RUN/start.bat" <<'START'
 @echo off
 cd /d %~dp0
-java -Xms2G -Xmx4G -XX:+UseG1GC -jar paper.jar --nogui
+java -Xms2G -Xmx4G -XX:+UseG1GC -Djava.awt.headless=true -jar paper.jar --nogui
 pause
 START
 

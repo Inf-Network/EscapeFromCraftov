@@ -23,8 +23,15 @@ public final class Text {
     private Text() {
     }
 
+    /**
+     * No text shadow either: the client draws it as a quarter-bright copy one GUI pixel down and to
+     * the right, which under the rounded font reads as a ghost of every letter (#218; the owner's
+     * client showed it in tooltip titles even with the softened text shader). A component that sets
+     * its own shadow colour keeps it.
+     */
     public static Component mm(String miniMessage) {
-        return MM.deserialize(miniMessage).decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE);
+        return MM.deserialize(miniMessage).decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE)
+                .shadowColorIfAbsent(net.kyori.adventure.text.format.ShadowColor.none());
     }
 
     public static List<Component> mm(List<String> lines) {

@@ -66,6 +66,11 @@ public final class FovService implements Listener {
         return views.computeIfAbsent(player.getUniqueId(), id -> new Nms.SelfView());
     }
 
+    /** The player's own tactical light, for the light cone on their screen: 0 off, 1 steady, 2 strobe. */
+    public void light(Player player, int mode) {
+        Nms.light(player, view(player), mode);
+    }
+
     private void attach(Player player) {
         Nms.SelfView view = view(player);
         view.effects = effects(player);

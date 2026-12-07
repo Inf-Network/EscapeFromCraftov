@@ -33,7 +33,7 @@ import java.util.UUID;
 /**
  * Gun-mounted tactical light, cycled with the middle mouse button: off, steady, strobe. Vanilla has no
  * moving lights, so the beam is a client-side light block where it lands (plus a dim one at the
- * muzzle), moved every tick and shown to everyone nearby. The strobe blinks at about 5 Hz; anyone
+ * muzzle), moved every tick and shown to everyone nearby. The strobe blinks at 2.5 Hz; anyone
  * caught looking into it gets a white flicker on screen and soldiers lose their aim for a moment
  * (they keep fighting, and get used to it for a few seconds afterwards: AiService.dazzle).
  */
@@ -74,7 +74,7 @@ public final class TacticalLight implements Listener {
     }
 
     /** Middle click: off -> steady -> strobe (if the light has one) -> off. */
-    private void cycle(Player player) {
+    public void cycle(Player player) {
         WeaponService.GunState state = plugin.weapons().state(player);
         if (state == null || state.light() == null) {
             Notify.hint(player, "这把枪没有装战术手电 <dim>(改枪台 · 战术位)");
@@ -108,10 +108,14 @@ public final class TacticalLight implements Listener {
                 clear(entry.getKey());
                 if (player == null) {
                     modes.remove(entry.getKey());
+                } else {
+                    plugin.fov().light(player, 0);
                 }
                 continue;
             }
-            boolean on = mode == Mode.STEADY || (now / 2) % 2 == 0;
+            plugin.fov().light(player, mode == Mode.STROBE ? 2 : 1);
+            // Strobe: 4 ticks on, 4 off (2.5 Hz, under the 3 flashes a second photosensitivity limit).
+            boolean on = mode == Mode.STEADY || (now / 4) % 2 == 0;
             Location eye = player.getEyeLocation();
             Vector dir = eye.getDirection();
             showFx(player, eye, dir, on, mode == Mode.STROBE);

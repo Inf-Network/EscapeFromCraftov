@@ -776,6 +776,14 @@ public final class Nms {
         final java.util.concurrent.atomic.AtomicLong loudLoss = new java.util.concurrent.atomic.AtomicLong(NO_MARK);
         /** The event loop of the connection {@link SelfHandler} rewrites, once it is installed. */
         volatile java.util.concurrent.@Nullable Executor loop;
+        /**
+         * The player's own tactical light as their client's light pass reads it (0 off, 1 steady,
+         * 2 strobe): while not 0 the game time in every time update they are sent is rewritten to
+         * say so (see {@link #lightTime}).
+         */
+        volatile int light;
+        /** The last time update this player was sent, as the server made it; resent when the light changes. */
+        volatile @Nullable Object lastTime;
 
         /** Whether a loss marked quiet is waiting for this health update; takes the mark either way. */
         boolean takeQuietLoss() {
@@ -819,6 +827,10 @@ public final class Nms {
     private static volatile int rotationParts = 3;
     private static volatile int rotationPartMillis = 15;
     private static @Nullable Class<?> rotationPacketClass;
+    private static @Nullable Class<?> timePacketClass;
+    private static @Nullable Constructor<?> timeCtor;
+    private static @Nullable Method timeDay;
+    private static @Nullable Method timeTicks;
     private static @Nullable Constructor<?> rotationCtor;
     private static @Nullable Method rotationY;
     private static @Nullable Method rotationRelY;
@@ -915,6 +927,15 @@ public final class Nms {
                 rotationPacketClass = null;
                 logger.warning("Camera turns go out whole (" + ex + "): recoil moves the view once per server tick.");
             }
+            try {
+                timePacketClass = Class.forName("net.minecraft.network.protocol.game.ClientboundSetTimePacket");
+                timeCtor = timePacketClass.getConstructor(long.class, long.class, boolean.class);
+                timeDay = timePacketClass.getMethod("dayTime");
+                timeTicks = timePacketClass.getMethod("tickDayTime");
+            } catch (ReflectiveOperationException | RuntimeException ex) {
+                timePacketClass = null;
+                logger.warning("No tactical light cone on screen (" + ex + ").");
+            }
             Class<?> stack = Class.forName("net.minecraft.world.item.ItemStack");
             setSlotClass = Class.forName("net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket");
             setSlotContainer = setSlotClass.getMethod("getContainerId");
@@ -999,6 +1020,33 @@ public final class Nms {
     }
 
     /** Routes everything this player is sent about their own speed, abilities and helmet through {@code view}. */
+    /**
+     * The game time that tells the client's light pass (resource pack, post_effect/transparency.json)
+     * the light is in {@code mode}: negative, so no real time is mistaken for it, with the server's
+     * tick mod 240 added so the strobe on screen keeps step with the light blocks. Only the game time
+     * changes; the day time, which sets the sky, does not.
+     */
+    private static long lightTime(int mode) {
+        return -24000L + 3000L * mode + Math.floorMod(org.bukkit.Bukkit.getCurrentTick(), 240);
+    }
+
+    /** Sets the player's own light for their light pass and resends the time so it shows now. */
+    public static void light(Player player, SelfView view, int mode) {
+        if (view.light == mode) {
+            return;
+        }
+        view.light = mode;
+        Object last = view.lastTime;
+        if (!selfReady || last == null) {
+            return;
+        }
+        try {
+            sendPacket.invoke(playerConnection.get(getHandle.invoke(player)), last);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // shows at the next time update, within a second
+        }
+    }
+
     public static void installSelf(Player player, SelfView view) {
         if (!selfReady) {
             return;
@@ -1153,6 +1201,17 @@ public final class Nms {
 
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+            if (timePacketClass != null && timePacketClass.isInstance(msg)) {
+                view.lastTime = msg;
+                int light = view.light;
+                if (light != 0) {
+                    try {
+                        msg = timeCtor.newInstance(lightTime(light), timeDay.invoke(msg), timeTicks.invoke(msg));
+                    } catch (ReflectiveOperationException | RuntimeException ignored) {
+                        // the real time then: no cone this second
+                    }
+                }
+            }
             if (rotationPacketClass != null) {
                 if (positionPacketClass.isInstance(msg)) {
                     // A teleport sets the view outright: parts of an earlier turn landing after it

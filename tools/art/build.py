@@ -30,6 +30,7 @@ import audiocheck  # noqa: E402
 import gunaudio  # noqa: E402
 import gunsamples  # noqa: E402
 import guiview  # noqa: E402
+import flashlight  # noqa: E402
 import hands  # noqa: E402
 import oggenc  # noqa: E402
 import palette  # noqa: E402
@@ -1548,6 +1549,8 @@ def build_trigger_capture():
     # nothing to see.
     save(Image.new('RGBA', (64, 64), (0, 0, 0, 0)), os.path.join(CV, 'textures', 'entity', 'camera.png'))
     write_text(os.path.join(MC, 'shaders', 'core', 'rendertype_lines.fsh'), LINES_FSH)
+    write_text(os.path.join(MC, 'post_effect', 'transparency.json'), flashlight.TRANSPARENCY_JSON)
+    write_text(os.path.join(CV, 'shaders', 'post', 'flashlight.fsh'), flashlight.FLASHLIGHT_FSH)
 
 
 def main():

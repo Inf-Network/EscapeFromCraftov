@@ -129,6 +129,7 @@ public final class LobbyService implements Listener {
                     + " in " + (System.currentTimeMillis() - t0) + " ms");
         }
         spawnStations();
+        Bukkit.getScheduler().runTaskTimer(plugin, this::turnStations, 20L, SPIN_TICKS);
         Bukkit.getScheduler().runTaskTimer(plugin, this::refreshLeaderboard, 40L, 20L * 30);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tickPlayers, 40L, 40L);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tickRange, 10L, 10L);
@@ -172,10 +173,32 @@ public final class LobbyService implements Listener {
 
     // ------------------------------------------------------------------ stations
 
+    /** The station sculptures, a third of a turn every SPIN_TICKS, interpolated by the client. */
+    private final List<ItemDisplay> spinning = new java.util.ArrayList<>();
+    private static final int SPIN_TICKS = 80;
+    private int spinStep;
+
+    private static org.bukkit.util.Transformation spin(int step) {
+        return new org.bukkit.util.Transformation(new org.joml.Vector3f(),
+                new org.joml.Quaternionf().rotateY((float) (step * Math.PI * 2 / 3)),
+                new org.joml.Vector3f(1.6f, 1.6f, 1.6f), new org.joml.Quaternionf()); // about 0.8 blocks: an item display draws a model at half size
+    }
+
+    private void turnStations() {
+        spinStep++;
+        spinning.removeIf(d -> !d.isValid());
+        for (ItemDisplay d : spinning) {
+            d.setInterpolationDelay(0);
+            d.setInterpolationDuration(SPIN_TICKS);
+            d.setTransformation(spin(spinStep));
+        }
+    }
+
     private void spawnStations() {
         if (world == null) {
             return;
         }
+        spinning.clear();
         // Left over from before a reload, and the dummies older builds stood in the hangar (#164).
         for (Entity entity : world.getEntities()) {
             if (entity.getPersistentDataContainer().has(Keys.key("station")) || isTarget(entity)) {
@@ -185,13 +208,19 @@ public final class LobbyService implements Listener {
         for (int i = 0; i < STATIONS.length && i < STATIONS_XZ.length; i++) {
             String[] s = STATIONS[i];
             Location base = new Location(world, STATIONS_XZ[i][0] + 0.5, LobbyBuilder.Y + 2, STATIONS_XZ[i][1] + 0.5);
-            ItemStack icon = UiItems.button(s[3], s[1], List.of(), "station");
-            world.spawn(base.clone().add(0, 0.6, 0), ItemDisplay.class, d -> {
-                d.setItemStack(icon);
-                d.setBillboard(Display.Billboard.VERTICAL);
+            // A small sculpture of what the station is (tools/art/stations.py), turning slowly on the
+            // stand; it was the flat interface icon turned to face the viewer, which read as a cheap
+            // hologram (owner, 12-07).
+            ItemStack model = UiItems.button(s[3], s[1], List.of(), "station");
+            model.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, net.kyori.adventure.key.Key.key("craftov", "station/" + s[0]));
+            spinning.add(world.spawn(base.clone().add(0, 0.5, 0), ItemDisplay.class, d -> {
+                d.setItemStack(model);
+                d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+                d.setTransformation(spin(0));
+                d.setBrightness(LABEL_LIGHT);
                 d.setPersistent(false);
                 d.getPersistentDataContainer().set(Keys.key("station"), PersistentDataType.STRING, s[0]);
-            });
+            }));
             world.spawn(base.clone().add(0, 1.55, 0), TextDisplay.class, d -> {
                 d.text(Text.mm("<heavy><text>" + s[1] + "</heavy>\n<muted>" + s[2]));
                 d.setBillboard(Display.Billboard.CENTER);
@@ -266,24 +295,27 @@ public final class LobbyService implements Listener {
     }
 
     /**
-     * Over the weapon rack (in the hangar and on every range plot): the M4C's own model lying across
-     * the block, a little in front of its middle. It was a flat sign that turned to face the viewer
-     * and swung into the column behind the rack.
+     * The weapon rack's sign (in the hangar and on every range plot): its own icon standing on the
+     * rack's block, turned once towards the hall's middle. It used to turn with every viewer (a
+     * vertical billboard), floated a block up and swung into the pillar behind it.
      */
     static Location rackGunAt(Location rack) {
-        Location at = rack.clone().add(0, 1.15, 0.15);
-        at.setYaw(0f);
+        Location at = rack.clone().add(0, 1.42, -0.1);
+        // Towards the hall's middle from the hangar's rack (the plots copy the same layout).
+        double dx = 0.5 - RACK_X;
+        double dz = 0.5 - RACK_Z;
+        at.setYaw((float) Math.toDegrees(Math.atan2(-dx, dz)));
         at.setPitch(0f);
         return at;
     }
 
     static void rackGun(CraftovPlugin plugin, ItemDisplay d) {
-        ItemDef def = plugin.registry().get("m4c");
-        d.setItemStack(def != null ? plugin.items().create(def, 1) : UiItems.button("craftov:ui/tab_weapon", "靶场武器架", List.of(), "station"));
+        d.setItemStack(UiItems.button("craftov:ui/tab_weapon", "靶场武器架", List.of(), "station"));
         d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+        d.setBillboard(Display.Billboard.FIXED);
         d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.Quaternionf(),
-                new org.joml.Vector3f(1.6f, 1.6f, 1.6f), new org.joml.Quaternionf()));
-        d.setBrightness(LABEL_LIGHT);
+                new org.joml.Vector3f(0.8f, 0.8f, 0.8f), new org.joml.Quaternionf()));
+        d.setBrightness(new Display.Brightness(15, 15));
         d.setPersistent(false);
     }
 

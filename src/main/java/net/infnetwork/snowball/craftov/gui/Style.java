@@ -14,9 +14,9 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
  * buttons and messages never borrow them.
  * <p>
  * Every MiniMessage string built through {@code Text.mm} understands the tokens as tags:
- * {@code <text> <muted> <dim> <accent> <ok> <danger> <info>}, and {@code <heavy>}, the heavy face for
- * the titles of the world's name labels (#181): the client's {@code <b>} draws the text font twice,
- * 1 GUI px apart, which on a label seen up close is two thin copies with a seam between them. Strings
+ * {@code <text> <muted> <dim> <accent> <ok> <danger> <info>}, and {@code <heavy>} / {@code <face>},
+ * Craftov's rounded heavy and regular faces for titles and world labels. Everything else is in
+ * vanilla's font (owner, 12-07: the rounded face everywhere read badly in chat and tooltips). Strings
  * that BetterHud parses itself (HUD placeholders) cannot use the tags and take {@link #tag} instead.
  */
 public final class Style {
@@ -40,16 +40,16 @@ public final class Style {
 
     /** The labels' heavy face (tools/art/textfont.py, bold.ttf). */
     public static final Key HEAVY_FONT = Key.key("craftov", "bold");
+    /** The labels' regular face (craftov:text), which no longer replaces vanilla's default font. */
+    public static final Key TEXT_FONT = Key.key("craftov", "text");
 
     private static final TagResolver TAGS = TagResolver.resolver(
             color("text", TEXT), color("muted", MUTED), color("dim", DIM), color("accent", ACCENT),
             color("ok", OK), color("danger", DANGER), color("info", INFO),
+            // Craftov's own faces for the places that ask for them (titles, world labels); everything
+            // else, <b> included, is vanilla's font (owner, 12-07).
             TagResolver.resolver("heavy", Tag.styling(style -> style.font(HEAVY_FONT))),
-            // The client draws <b> as the text twice, 1 px apart: the rounded font's thin strokes then
-            // show a gap between the copies and read as a ghost (#181, and in every tooltip title).
-            // Bold everywhere is the font's own heavy face instead; glyphs it lacks fall back to the
-            // regular face through bold.json's reference provider.
-            TagResolver.resolver(java.util.Set.of("b", "bold"), (args, ctx) -> Tag.styling(style -> style.font(HEAVY_FONT))));
+            TagResolver.resolver("face", Tag.styling(style -> style.font(TEXT_FONT))));
 
     private Style() {
     }

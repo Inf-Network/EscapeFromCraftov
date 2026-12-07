@@ -42,14 +42,14 @@ public final class PackService {
         boolean changed = false;
         try {
             if (ce) {
-                changed |= extract(CE_PREFIX, new File(plugin.getDataFolder().getParentFile(), "CraftEngine/resources/craftov"));
+                changed |= extract(CE_PREFIX, new File(plugin.getDataFolder().getParentFile(), "CraftEngine/resources/craftov"), true);
             } else {
                 plugin.getLogger().warning("CraftEngine is not installed: Craftov models, textures and sounds will be missing. "
                         + "Install CraftEngine so players download the resource pack automatically.");
             }
             if (bh) {
                 File bhFolder = new File(plugin.getDataFolder().getParentFile(), "BetterHud");
-                changed |= extract(BH_PREFIX, bhFolder);
+                changed |= extract(BH_PREFIX, bhFolder, false);
                 changed |= configureBetterHud(new File(bhFolder, "config.yml"));
                 switchOffSamples(bhFolder);
             }
@@ -61,7 +61,13 @@ public final class PackService {
         }
     }
 
-    private boolean extract(String prefix, File target) throws IOException {
+    /**
+     * Copies the jar's files under {@code prefix} into {@code target} when they changed. With
+     * {@code prune}, files in {@code target} the jar no longer has are deleted (a folder only
+     * Craftov writes): a file dropped from the pack, like the font that replaced vanilla's
+     * default (12-07), would otherwise stay in the pack for good.
+     */
+    private boolean extract(String prefix, File target, boolean prune) throws IOException {
         File jarFile;
         try {
             jarFile = new File(plugin.getClass().getProtectionDomain().getCodeSource().getLocation().toURI());
@@ -103,6 +109,20 @@ public final class PackService {
                 }
             }
             Files.createDirectories(target.toPath());
+            if (prune) {
+                java.util.Set<Path> wanted = new java.util.HashSet<>();
+                for (JarEntry entry : entries) {
+                    wanted.add(target.toPath().resolve(entry.getName().substring(prefix.length())).normalize());
+                }
+                try (var walk = Files.walk(target.toPath())) {
+                    for (Path file : walk.filter(Files::isRegularFile).toList()) {
+                        if (!wanted.contains(file.normalize()) && !file.equals(marker.toPath())) {
+                            Files.delete(file);
+                            plugin.getLogger().info("Removed " + target.toPath().relativize(file) + " (no longer in the pack)");
+                        }
+                    }
+                }
+            }
             Files.writeString(marker.toPath(), hash, StandardCharsets.UTF_8);
             plugin.getLogger().info("Installed " + entries.size() + " files into " + target);
             return true;

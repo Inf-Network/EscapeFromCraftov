@@ -86,6 +86,12 @@ public final class CraftovCommand implements TabExecutor {
             case "mod" -> {
                 if (player != null) plugin.menus().openGunsmith(player);
             }
+            case "ui" -> {
+                // A dialog menu's button (gui/DialogMenu): not listed, nothing to type by hand.
+                if (player != null && args.length > 1) {
+                    plugin.menus().dialogClick(player, args[1]);
+                }
+            }
             case "guide" -> {
                 // /cv guide: the new-player briefing again; /cv guide start|skip answers it (what the
                 // briefing's own buttons run, and what bots use).

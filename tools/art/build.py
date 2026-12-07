@@ -32,6 +32,7 @@ import gunsamples  # noqa: E402
 import guiview  # noqa: E402
 import flashlight  # noqa: E402
 import relics  # noqa: E402
+import stations  # noqa: E402
 import panel  # noqa: E402
 import hands  # noqa: E402
 import oggenc  # noqa: E402
@@ -433,6 +434,10 @@ def build_items(item_defs):
     write_json(os.path.join(CV, 'models', 'item', 'gun_part', 'shell.json'), models.shell_model())
     save(models.palette_texture(models.BOX_PALETTE), os.path.join(CV, 'textures', 'item', 'box_palette.png'))
     save(relics.palette_texture(), os.path.join(CV, 'textures', 'item', 'relic_palette.png'))
+    save(stations.palette_texture(), os.path.join(CV, 'textures', 'item', 'station_palette.png'))
+    for sid in stations.MODELS:
+        write_json(os.path.join(CV, 'models', 'item', 'station', sid + '.json'), stations.model(sid))
+        write_json(os.path.join(CV, 'items', 'station', sid + '.json'), {'model': model_ref('craftov:item/station/' + sid)})
 
 
 def knife_model(texture):

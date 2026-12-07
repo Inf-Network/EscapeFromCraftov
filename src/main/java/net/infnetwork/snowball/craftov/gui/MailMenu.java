@@ -52,7 +52,7 @@ final class MailMenu extends Menu {
             button(slot, icon(mail), e -> click(mail, e));
         }
         if (letters.isEmpty()) {
-            set(22, UiItems.button("craftov:ui/icon_mail", "<muted>没有系统邮件", List.of("<muted>补偿、奖励等系统邮件会出现在这里")));
+            set(22, UiItems.button("craftov:ui/icon_mail", "<muted>没有系统邮件", List.of("<muted>暂无邮件")));
         }
         fillRow(5, UiItems.filler());
         tabButton(45, UiItems.button("craftov:ui/arrow_left", "<white>上一页", List.of("<muted>" + (page + 1) + "/" + pages)), e -> {
@@ -66,7 +66,7 @@ final class MailMenu extends Menu {
         button(46, UiItems.button("craftov:ui/icon_stash", "<white>返回仓库", List.of()), e -> plugin.menus().openStash(viewer));
         int waiting = MailService.unclaimed(p);
         button(48, UiItems.button("craftov:ui/icon_fill", "<white>全部领取 <accent>" + waiting,
-                List.of("<muted>依次领取所有未读邮件的附件")), e -> {
+                List.of("<muted>领取全部附件")), e -> {
             claimAll();
             redraw();
         });
@@ -81,7 +81,7 @@ final class MailMenu extends Menu {
             claimItems(p);
             redraw();
         });
-        button(50, UiItems.button("craftov:ui/icon_cancel", "<white>删除已读邮件", List.of("<muted>未领取附件的邮件不会删除")), e -> {
+        button(50, UiItems.button("craftov:ui/icon_cancel", "<white>删除已读邮件", List.of("<muted>有附件的不会删除")), e -> {
             int removed = 0;
             for (Profile.Mail mail : new ArrayList<>(plugin.profiles().get(viewer).mail)) {
                 if (mail.claimed && plugin.mail().delete(viewer, mail.id)) {

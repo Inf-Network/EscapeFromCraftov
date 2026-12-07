@@ -175,7 +175,7 @@ public final class CarryListener implements Listener {
         if (slot < CarryService.FEET && ItemFactory.hasContents(cursor)
                 && (event.getAction().name().startsWith("PLACE") || event.getAction() == InventoryAction.SWAP_WITH_CURSOR)) {
             event.setCancelled(true);
-            Notify.error(player, "装有物品的胸挂/背包不能放进携行格，请直接装备或放进箱子");
+            Notify.error(player, "装着东西的胸挂/背包不能放进携行格");
             return;
         }
         if (ownScreen && event.isShiftClick() && slot < CarryService.FEET) {
@@ -302,7 +302,7 @@ public final class CarryListener implements Listener {
         for (int i = 0; i < cap; i++) {
             ItemStack cell = inv.getItem(start + i);
             if (cell != null && !cell.isEmpty() && !ItemFactory.isUi(cell)) {
-                Notify.error(player, "里面还有物品，请用鼠标直接拿起再放进箱子或丢弃");
+                Notify.error(player, "里面还有物品");
                 return;
             }
         }
@@ -312,7 +312,7 @@ public final class CarryListener implements Listener {
             if (left != null) {
                 // A rig or backpack fits only into a backpack cell: the backpack itself never does.
                 carry.equip(player, left);
-                Notify.error(player, slot == CarryService.FEET ? "背包只能穿着，或用鼠标拿起放进仓库或箱子" : "背包里没有空位");
+                Notify.error(player, slot == CarryService.FEET ? "背包只能穿着或放进箱子" : "背包里没有空位");
             }
         }
     }

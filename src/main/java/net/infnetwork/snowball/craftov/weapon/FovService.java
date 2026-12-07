@@ -239,18 +239,16 @@ public final class FovService implements Listener {
             return "<danger>FOV 特效为 0，瞄准镜无法放大。";
         }
         if (effects < 0.995 && !compensates()) {
-            return "<danger>FOV 特效 " + Math.round(effects * 100) + "%：瞄准镜倍率会变小（本服不按 FOV 特效补偿）。";
+            return "<danger>FOV 特效 " + Math.round(effects * 100) + "%：瞄准镜倍率会变小（不补偿）。";
         }
         return null;
     }
 
     /** What FOV Effects does to the sights and how to tell the server, with a button to confirm 100%. */
     public String tip() {
-        return "<accent>开镜提示：<text>瞄准镜放大靠原版的 <white>选项 → 辅助功能 → FOV 特效</white>，请保持 <white>100%</white>（默认值）。"
-                + "调低了倍率会变小，0% 时完全不放大。"
-                + (compensates()
-                ? "改过视野或 FOV 特效的话，用 <white>/cv fov <视野> <FOV特效%></white> 告诉服务器，倍率会自动补回来。 "
-                : "改过视野的话，用 <white>/cv fov <视野></white> 告诉服务器，倍率按视野换算。 ")
+        return "<accent>开镜提示：<text>保持 <white>选项 → 辅助功能 → FOV 特效 100%</white>。"
+                + (compensates() ? "改过的话用 <white>/cv fov <视野> <FOV特效%></white> 告诉服务器。 "
+                : "改过视野的话用 <white>/cv fov <视野></white> 告诉服务器。 ")
                 + "<click:run_command:'/cv fov ok'><hover:show_text:'<muted>确认 FOV 特效是 100%'><ok>[已是 100%]</hover></click>";
     }
 

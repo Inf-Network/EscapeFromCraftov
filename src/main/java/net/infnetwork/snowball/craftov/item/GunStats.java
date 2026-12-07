@@ -21,7 +21,7 @@ public final class GunStats {
     /** Segments in a full bar. */
     public static final int SEGMENTS = 10;
     /** The line under the bars: what they mean, in a sentence. */
-    public static final String HINT = "<dim>条越长越好 · 腰射看精准，开镜看开镜 · 度数越小越准，移动、跳跃会变大";
+    public static final String HINT = "<dim>条越长越好 · 度数越小越准";
 
     private static final String FILL = Style.ACCENT;
     private static final String GAIN = Style.OK;

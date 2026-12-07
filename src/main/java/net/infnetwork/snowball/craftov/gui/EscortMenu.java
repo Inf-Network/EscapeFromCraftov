@@ -50,16 +50,16 @@ final class EscortMenu extends Menu {
             });
         }
         if (slot == 0) {
-            set(13, UiItems.button("craftov:ui/icon_escort", "<muted>暂时没有护航委托", List.of("<muted>发布委托，让高手护送你撤离")));
+            set(13, UiItems.button("craftov:ui/icon_escort", "<muted>暂时没有护航委托", List.of("<muted>发布委托找人护送")));
         }
         fillRow(3, UiItems.filler());
         set(36, UiItems.button("craftov:ui/icon_help", "<white>护航规则", List.of(
-                "<muted>委托人托管赏金，护航者加入其小队一同出击。",
-                "<muted>委托人成功撤离：护航者平分全部赏金。",
+                "<muted>委托人托管赏金，护航者入队同行",
+                "<muted>委托人撤离：护航者平分赏金",
                 "<muted>委托人阵亡：护航者获得 30%，其余退回。",
-                "<muted>每人同时只能参与一份委托，委托人取消自己的才能接别的。",
-                "<muted>出发前离开委托人小队即放弃；委托人出发后要等这局结束。",
-                "<muted>只有和委托人同队出发的护航者参与分账。")));
+                "<muted>每人同时只能参与一份委托",
+                "<muted>出发前离开委托人小队即放弃",
+                "<muted>只有和委托人同队出发才分账")));
         int s = 38;
         for (long reward : REWARDS) {
             button(s++, UiItems.button("craftov:ui/icon_value", "<accent>发布委托 ◈" + Text.money(reward), List.of("<muted>赏金立即托管")), e -> {

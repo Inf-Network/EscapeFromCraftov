@@ -92,8 +92,8 @@ final class SkinMenu extends Menu {
         knifeButton(def, profile, carried);
         // 点券 shop and balance.
         button(7, UiItems.button("craftov:ui/icon_points_shop", "<text><b>点券商店", skins.shopOpen()
-                ? List.of("<muted>没有的皮肤点它下方的锁购买", "<muted>点券是服务器的全局货币，块币不能兑换")
-                : List.of("<danger>点券商店暂未开放", "<muted>点券是服务器的全局货币，块币不能兑换")), e -> {
+                ? List.of("<muted>点锁购买", "<muted>点券不能用块币兑换")
+                : List.of("<danger>点券商店暂未开放", "<muted>点券不能用块币兑换")), e -> {
             if (skins.shopOpen()) {
                 flash("<muted>点皮肤下方的锁购买", null);
             } else {
@@ -101,7 +101,7 @@ final class SkinMenu extends Menu {
             }
         });
         long points = plugin.points().balance(viewer.getUniqueId());
-        List<String> balance = new ArrayList<>(List.of("<muted>服务器的全局货币，块币不能兑换"));
+        List<String> balance = new ArrayList<>(List.of("<muted>不能用块币兑换"));
         if (skins.ownAll()) {
             balance.add("<ok>点券商店开放前，所有皮肤都已解锁");
         }
@@ -109,9 +109,9 @@ final class SkinMenu extends Menu {
         // Bottom bar.
         backButton(45, () -> plugin.menus().openMain(viewer));
         set(49, UiItems.button("craftov:ui/icon_help", "<text><b>关于外观", List.of(
-                "<muted>刀和皮肤都不是物品，记在你的档案里：不进仓库、交易行、安全箱，阵亡也不会丢",
-                "<muted>快捷栏第 3 格永远是你选的刀：右上角按钮换刀（行动中不能换），没解锁的刀在这里或商人处解锁",
-                "<muted>皮肤只改变刀的样子：第一、第三人称、检视动作；每种刀各选一套，换刀、阵亡、重新登录都保留",
+                "<muted>刀和皮肤记在档案里，阵亡不丢",
+                "<muted>快捷栏第 3 格是你选的刀",
+                "<muted>皮肤只改外观和检视动作",
                 "<muted>左键卡片装备 · 右键卡片或点眼睛预览检视")));
         closeButton(53);
     }
@@ -133,10 +133,10 @@ final class SkinMenu extends Menu {
         long price = plugin.knives().price(def);
         boolean confirming = def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil;
         ItemStack button = owned
-                ? UiItems.button(model, "<ok><b>使用这把刀 " + def.coloredName(), List.of(stats, "<muted>点击换到快捷栏第 3 格（行动中不能换）"))
+                ? UiItems.button(model, "<ok><b>使用这把刀 " + def.coloredName(), List.of(stats, "<muted>点击换上（行动中不能换）"))
                 : UiItems.button("craftov:ui/locked", "<muted>未解锁 " + def.coloredName() + " <accent>◈" + Text.money(price),
-                List.of(stats, confirming ? "<accent>再点一次确认解锁（不能退）" : "<muted>点两次用块币解锁（也可以在商人的武器页解锁）",
-                        "<muted>解锁后永久拥有，不是物品，阵亡不丢"));
+                List.of(stats, confirming ? "<accent>再点一次确认解锁（不能退）" : "<muted>点两次解锁",
+                        "<muted>永久拥有"));
         button(6, button, e -> {
             if (!owned && !(def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil)) {
                 confirmKnife = def.id();
@@ -195,8 +195,8 @@ final class SkinMenu extends Menu {
         }
         button(36 + column, state, e -> choose(skin, owned, wearing));
         button(37 + column, UiItems.button("craftov:ui/icon_inspect", "<text><b>预览检视", List.of(
-                "<muted>关闭界面，在第一人称看一遍" + Text.escape(name) + "的检视动作",
-                "<muted>看完回到这里；切换快捷栏或冲刺会提前结束")), e -> preview(skin));
+                "<muted>第一人称预览" + Text.escape(name) + "的检视动作",
+                "<muted>切换快捷栏或冲刺会结束预览")), e -> preview(skin));
     }
 
     /** A skin's line of lore for the tooltip, a full stop never on a line of its own. */

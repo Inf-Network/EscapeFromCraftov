@@ -153,8 +153,7 @@ public final class RangeService implements Listener {
         player.setGameMode(GameMode.ADVENTURE);
         hideOthers(player);
         plugin.tutorial().done(player, TutorialService.Step.RANGE);
-        Text.send(player, "<accent>已进入个人靶场。<muted>右键武器架领取武器，子弹无限；身上是靶场专用的胸挂和背包，"
-                + "武器架上的配件都装得下。离开时所有靶场物品自动清空，身上原有的装备会原样归还。");
+        Text.send(player, "<accent>已进入靶场。<muted>右键武器架领枪，子弹无限；离开时原装备归还。");
     }
 
     /**

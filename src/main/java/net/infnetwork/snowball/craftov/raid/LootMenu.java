@@ -165,7 +165,7 @@ public final class LootMenu extends Menu {
         drawGear();
         drawSecure();
         button(TAKE_ALL, UiItems.button("craftov:ui/info_take_all", "<text>全部拾取",
-                List.of("<muted>把已搜出的物品依次放进合适的位置", "<dim>放不下的留在箱子里")), e -> takeAll());
+                List.of()), e -> takeAll());
         button(TIDY, plugin.carryInfo().tidy(), e -> {
             plugin.carry().tidy(viewer);
             resend();
@@ -227,8 +227,8 @@ public final class LootMenu extends Menu {
             }
             set(SECURE[i], stack);
         }
-        List<String> lore = new ArrayList<>(List.of("<muted>阵亡不掉落", "<muted>箱子里的物品 Shift+左键 直接放进来",
-                "<muted>物品按大小占格，弹药每格 30 发", "<dim>枪械、护甲、胸挂与背包放不进"));
+        List<String> lore = new ArrayList<>(List.of("<muted>阵亡不掉落", "<muted>Shift+左键 放入",
+                "<muted>弹药每格 30 发", "<dim>不能放武器和装备"));
         if (used > cap) {
             lore.add("<danger>已超出容量：取出物品降到 " + cap + " 格以内才能再放入");
         }
@@ -238,7 +238,7 @@ public final class LootMenu extends Menu {
     private ItemStack searching() {
         double speed = plugin.operators().searchMultiplier(viewer);
         return UiItems.button("craftov:ui/search_active", "<accent>搜索中… <white>" + String.format("%.1f", container.secondsLeft(speed)) + "s",
-                List.of("<muted>品质越高搜索越久，保持界面打开以继续"), "search");
+                List.of("<muted>保持界面打开以继续搜索"), "search");
     }
 
     /** Opening a container plays loot.open (RaidManager), not the menu sound. */

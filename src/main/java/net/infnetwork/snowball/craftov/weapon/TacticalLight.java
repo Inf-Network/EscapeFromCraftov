@@ -77,7 +77,7 @@ public final class TacticalLight implements Listener {
     public void cycle(Player player) {
         WeaponService.GunState state = plugin.weapons().state(player);
         if (state == null || state.light() == null) {
-            Notify.hint(player, "这把枪没有装战术手电 <dim>(改枪台 · 战术位)");
+            Notify.hint(player, "这把枪没有战术手电");
             return;
         }
         Mode next = switch (mode(player)) {

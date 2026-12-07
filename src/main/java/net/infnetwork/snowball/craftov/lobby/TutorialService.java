@@ -50,17 +50,17 @@ public final class TutorialService {
      */
     public enum Step {
         TERMINAL(0, "打开战术终端", "右键第 9 格的战术终端",
-                "选中快捷栏第 9 格的<white>战术终端</white>（按 <white><key:key.hotbar.9></white>），右键打开大厅菜单"),
+                "按 <white><key:key.hotbar.9></white> 选中<white>战术终端</white>，右键打开"),
         RANGE(1, "进入靶场", "去靶场武器架试枪",
-                "到大厅东侧的<white>靶场武器架</white>，右键进入个人靶场试枪（罗盘和悬浮箭头指向它）"),
+                "去大厅东侧的<white>靶场武器架</white>，右键进入"),
         FOV(5, "检查 FOV 特效", "FOV 特效调到 100%",
-                "按 <white>Esc → 选项 → 辅助功能</white>，确认 <white>FOV 特效</white> 是 100%（瞄准镜靠它放大），再输入 <white>/cv fov ok</white>"),
+                "<white>Esc → 选项 → 辅助功能</white>，FOV 特效调到 100%，再输入 <white>/cv fov ok</white>"),
         GUNSMITH(2, "装一个配件", "靶场武器架领瞄准镜试装",
-                "进入靶场，在武器架领一把枪和一个瞄准镜，再点武器架里的<white>改枪台</white>装上"),
+                "在靶场领枪和瞄准镜，到<white>改枪台</white>装上"),
         DEPLOY(3, "出发", "去「开始行动」选图出发",
-                "右键大厅的<white>开始行动</white>（或终端里的大按钮），选一张地图出发"),
+                "右键<white>开始行动</white>，选图出发"),
         EXTRACT(4, "活着撤离", "开始行动，活着撤离",
-                "开始行动，搜刮物资后找到<white>撤离点</white>，活着撤离");
+                "搜刮物资，找到<white>撤离点</white>，活着撤离");
 
         private final int bit;
         /** Short name: the menu checklist and "next step" lines. */
@@ -241,8 +241,7 @@ public final class TutorialService {
         profile.money += bonus;
         plugin.profiles().markDirty(player.getUniqueId());
         UiSound.REWARD.play(player);
-        Text.send(player, "<ok><b>新手指引完成！</b> <accent>奖励 ◈" + Text.money(bonus)
-                + " <muted>· 之后可以试试每日任务、藏身处和排位赛。");
+        Text.send(player, "<ok><b>新手指引完成！</b> <accent>奖励 ◈" + Text.money(bonus));
     }
 
     /** The player turned the guide's pointers off (the briefing's skip) or back on (its start button). */
@@ -294,10 +293,10 @@ public final class TutorialService {
     /** The hint for a step where the player is now. */
     public String hint(Player player, Step step) {
         if (step == Step.GUNSMITH && plugin.range().isIn(player)) {
-            return "在<white>武器架</white>领一把枪和一个瞄准镜，再点武器架里的<white>改枪台</white>装上";
+            return "在<white>武器架</white>领枪和瞄准镜，到<white>改枪台</white>装上";
         }
         if (step == Step.EXTRACT && plugin.raids().raidOf(player) != null) {
-            return "找到<white>撤离点</white>（罗盘上的绿色 ◆，左上角有方向和距离），站进去等倒计时结束";
+            return "找到<white>撤离点</white>（罗盘上的绿色 ◆），站进去等倒计时";
         }
         return step.hint;
     }

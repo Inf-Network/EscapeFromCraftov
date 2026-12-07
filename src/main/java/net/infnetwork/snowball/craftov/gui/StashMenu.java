@@ -231,7 +231,7 @@ final class StashMenu extends Menu {
         for (Sort s : Sort.values()) {
             sortLore.add((s == sort ? "<accent>▶ " : "<dim>  ") + s.label);
         }
-        sortLore.add("<muted>点击切换排序 · 只改变显示顺序");
+        sortLore.add("<muted>点击切换排序");
         tabButton(46, UiItems.button("craftov:ui/icon_sort", "<text>排序：<accent>" + sort.label, sortLore), e -> {
             sort = Sort.values()[(sort.ordinal() + 1) % Sort.values().length];
             page = 0;
@@ -239,7 +239,7 @@ final class StashMenu extends Menu {
         });
         ItemStack select = UiItems.button("craftov:ui/info_select", (selecting ? "<accent>多选：开" : "<text>多选：关")
                 + (selected.isEmpty() ? "" : " <muted>· 已选 <white>" + selected.size()),
-                List.of("<muted>开启后左键点物品即可选中", "<muted>任何时候 Shift+点击 也能选中", "<muted>右键清空已选"));
+                List.of("<muted>左键点物品选中", "<muted>Shift+点击 也能选", "<muted>右键清空已选"));
         if (selecting) {
             select.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
         }
@@ -255,8 +255,8 @@ final class StashMenu extends Menu {
         drawSell();
         button(49, UiItems.button("craftov:ui/icon_stash", "<text>仓库 " + p.stashUsed() + "/" + p.stashCapacity,
                 List.of("<muted>块币 <accent>◈" + Text.money(p.money), "<muted>仓库总价值 <white>◈" + Text.money(total),
-                        "<muted>点击下方背包物品存入，Shift 存入同类全部",
-                        "<muted>点击右侧装备区存入身上的装备")), e -> { });
+                        "<muted>点击存入 · Shift 存入同类",
+                        "<muted>点右侧装备区存装备")), e -> { });
         int letters = MailService.unclaimed(p);
         List<String> mailLore = new ArrayList<>(List.of("<muted>系统邮件 <white>" + letters + "</white> 封未读",
                 "<muted>物品邮箱 <white>" + p.mailbox.size() + "</white> 件"));
@@ -289,7 +289,7 @@ final class StashMenu extends Menu {
                 ? UiItems.button("craftov:ui/info_sell_confirm", "<danger><b>再点一次确认出售",
                 List.of("<text>" + selected.size() + " 件 <muted>· 商人出价 <accent>◈" + Text.money(price), "<dim>" + Math.round(confirmTicks() / 20.0) + " 秒内不点则取消"))
                 : UiItems.button("craftov:ui/icon_sell", selected.isEmpty() ? "<muted>出售所选" : "<text>出售所选 <white>" + selected.size() + " 件",
-                List.of(selected.isEmpty() ? "<muted>Shift+点击物品选中，或先开启多选" : "<muted>商人出价 <accent>◈" + Text.money(price),
+                List.of(selected.isEmpty() ? "<muted>Shift+点击 选中" : "<muted>商人出价 <accent>◈" + Text.money(price),
                         "<dim>需要点两次才会成交"));
         if (armed) {
             sell.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
@@ -435,7 +435,7 @@ final class StashMenu extends Menu {
                 : display.getData(DataComponentTypes.LORE).lines());
         lore.add(Component.empty());
         if (invSlot == CarryService.MELEE_SLOT) {
-            lore.add(Text.mm("<muted>刀不是物品，不进仓库：快捷栏第 3 格永远是你选的刀"));
+            lore.add(Text.mm("<muted>刀不进仓库"));
             lore.add(Text.mm("<ok>点击 换刀 <muted>（打开「外观」）"));
         } else {
             int inside = invSlot == CarryService.LEGS || invSlot == CarryService.FEET ? packedCount(invSlot) : 0;

@@ -176,8 +176,7 @@ public final class TraderService {
         long maxAssets = freeKitMaxAssets();
         if (assets > maxAssets) {
             // Short enough for the action bar; what counts as assets is on the button itself.
-            Notify.error(player, "总资产约 ◈" + Text.money(assets) + "，超过 ◈" + Text.money(maxAssets)
-                    + "<muted>，可以从仓库取出装备或到商人处购买");
+            Notify.error(player, "总资产约 ◈" + Text.money(assets) + "，超过 ◈" + Text.money(maxAssets));
             return;
         }
         long last = profile.stat("free_kit_at");

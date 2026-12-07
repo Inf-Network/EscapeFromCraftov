@@ -75,7 +75,7 @@ final class HideoutMenu extends Menu {
         if (f.id().equals("intel")) {
             long pending = hideout.intelPending(profile);
             button(slot, UiItems.button("craftov:ui/icon_value", "<accent><b>情报收益 ◈" + Text.money(pending),
-                    List.of(level == 0 ? "<muted>建造情报中心后开始产出" : "<ok>点击领取")), e -> {
+                    List.of(level == 0 ? "<muted>建造情报中心后产出" : "<ok>点击领取")), e -> {
                 long got = hideout.claimIntel(viewer);
                 if (got > 0) {
                     viewer.playSound(viewer.getLocation(), "craftov:ui.sell", SoundCategory.MASTER, 0.8f, 1f);

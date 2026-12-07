@@ -73,7 +73,7 @@ final class PresetMenu extends Menu {
                 });
             } else {
                 button(slot, UiItems.button("craftov:ui/icon_upgrade", "<muted>空方案 " + (i + 1),
-                        List.of("<muted>点击把当前身上的配装保存为方案")), e -> {
+                        List.of("<muted>保存当前配装")), e -> {
                     p.presets.add(capture("方案 " + (p.presets.size() + 1)));
                     plugin.profiles().markDirty(viewer.getUniqueId());
                     Notify.ok(viewer, "已保存当前配装。");
@@ -82,8 +82,7 @@ final class PresetMenu extends Menu {
             }
         }
         set(22, UiItems.button("craftov:ui/icon_help", "<white>说明", List.of(
-                "<muted>一键配装会把身上的物品先存回仓库，", "<muted>再按方案从仓库取出或向商人购买。",
-                "<muted>商人不出售的物品（金色/红色）只能从仓库取。")));
+                "<muted>先从仓库取，缺的向商人买")));
     }
 
     private Profile.Preset capture(String name) {

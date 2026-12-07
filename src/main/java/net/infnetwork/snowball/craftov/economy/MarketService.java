@@ -189,7 +189,7 @@ public final class MarketService implements Listener {
     /** Tells the player the market is shut and returns true, or returns false when it is open. */
     public boolean refuseIfClosed(Player player) {
         if (closed) {
-            Notify.error(player, "交易行数据读取失败，暂停开放，请联系管理员。");
+            Notify.error(player, "交易行暂停开放（数据读取失败）");
         }
         return closed;
     }
@@ -487,7 +487,7 @@ public final class MarketService implements Listener {
         if (profile.level < minBuyLevel()) {
             long virtual = virtualPrice(record);
             // Allowed (the seller may reach the level while it is listed), but said plainly.
-            Text.send(player, "<accent>账号等级 " + minBuyLevel() + " 前，其他玩家不能购买你的商品，只有系统买家会收购"
+            Text.send(player, "<accent>账号等级 " + minBuyLevel() + " 前只有系统买家收购"
                     + (listing.price > virtual ? "，而这个售价高于系统收购价 ◈" + Text.money(virtual) + "：升到 " + minBuyLevel()
                     + " 级前不会卖出，可以下架后重新定价。" : "。"));
         }
@@ -504,11 +504,11 @@ public final class MarketService implements Listener {
             return false;
         }
         if (listing.seller.equals(player.getUniqueId())) {
-            Notify.error(player, "不能购买自己的商品，可在“我的上架”中下架。");
+            Notify.error(player, "不能买自己的商品");
             return false;
         }
         if (!tradeable(listing.item)) {
-            Notify.error(player, "这件物品已经不能在交易行买卖，会退回卖家。");
+            Notify.error(player, "该物品已不能交易，退回卖家");
             return false;
         }
         Profile buyer = plugin.profiles().get(player);
@@ -526,7 +526,7 @@ public final class MarketService implements Listener {
             return false;
         }
         if (!plugin.profiles().canEdit(listing.seller)) {
-            Notify.error(player, "卖家的档案暂时无法读取，这件商品暂停出售。");
+            Notify.error(player, "卖家档案读取失败，暂停出售");
             return false;
         }
         addTradeGain(buyer, bargain(listing));
@@ -580,7 +580,7 @@ public final class MarketService implements Listener {
             return null;
         }
         if (sameIp && sharesAddress(player, buyer, seller)) {
-            return "你和卖家从同一网络地址登录过，不能购买对方的商品。";
+            return "你和卖家从同一网络地址登录过，不能购买";
         }
         if (incomeCap > 0 && incomeToday(seller) + payout(listing) > incomeCap) {
             return "卖家今天从其他玩家处的交易行收入已达上限（◈" + Text.money(incomeCap) + "），明天再来吧。";

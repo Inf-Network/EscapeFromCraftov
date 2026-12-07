@@ -79,7 +79,7 @@ final class PriceMenu extends Menu {
         if (virtual > 0) {
             button(20, UiItems.button("craftov:ui/icon_value", "<white>系统收购价",
                     List.of("<muted>系统买家最多出 ◈" + Text.money(virtual) + "（物品价值的 "
-                            + Math.round(plugin.market().virtualMaxValue() * 100) + "%）", "<muted>定得越低卖得越快")),
+                            + Math.round(plugin.market().virtualMaxValue() * 100) + "%）", "<muted>越低越快")),
                     e -> setPrice(virtual));
         } else {
             set(20, UiItems.button("craftov:ui/icon_value", "<muted>系统收购价",
@@ -88,7 +88,7 @@ final class PriceMenu extends Menu {
         button(21, UiItems.button("craftov:ui/icon_value", "<white>参考价 ×0.9", List.of()), e -> setPrice(Math.round(reference * 0.9)));
         button(22, UiItems.button("craftov:ui/icon_value", "<white>参考价", List.of()), e -> setPrice(reference));
         button(23, UiItems.button("craftov:ui/icon_value", "<white>参考价 ×1.2", List.of()), e -> setPrice(Math.round(reference * 1.2)));
-        button(26, UiItems.button("craftov:ui/icon_start", "<ok><b>确认上架", List.of("<muted>物品将从仓库移至交易行")), e -> {
+        button(26, UiItems.button("craftov:ui/icon_start", "<ok><b>确认上架", List.of("<muted>从仓库上架")), e -> {
             if (plugin.market().list(viewer, stashIndex, price)) {
                 back.reopen();
             } else {

@@ -1630,8 +1630,8 @@ public final class WeaponService implements Listener {
         if (ammoTypesCarried(player, state.gun, !state.test).isEmpty()) {
             return none + " <muted>· 去商人买或在物资箱里找";
         }
-        return none + (state.test ? " <muted>· 试验场武器只能用试验场弹药（军械库的子弹）"
-                : " <muted>· 身上的是试验场弹药，只能装进军械库的枪");
+        return none + (state.test ? " <muted>· 试验场武器只能用试验场弹药"
+                : " <muted>· 试验场弹药只能装进军械库的枪");
     }
 
     /** Reserve shown (and never used up) on the shooting range. */
@@ -2110,7 +2110,7 @@ public final class WeaponService implements Listener {
             return null;
         }
         if (plugin.lobby().isLobby(player.getWorld())) {
-            return "<muted>大厅里不能开火，请到靶场入口进入个人靶场";
+            return "<muted>大厅里不能开火，去靶场试枪";
         }
         if (plugin.downed().isReviving(player)) {
             return "<muted>救援时不能开火";

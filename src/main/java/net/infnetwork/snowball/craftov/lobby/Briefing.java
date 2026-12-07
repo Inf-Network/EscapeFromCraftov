@@ -63,6 +63,7 @@ final class Briefing {
                         + " · <text>" + TITLES[page]))
                 .externalTitle(Text.mm("新手简报"))
                 .canCloseWithEscape(true)
+                .pause(false) // a dialog that stays open after a click must not pause the game
                 .afterAction(DialogBase.DialogAfterAction.NONE)
                 .body(body)
                 .build();

@@ -213,7 +213,7 @@ public final class LobbyService implements Listener {
             // hologram (owner, 12-07).
             ItemStack model = UiItems.button(s[3], s[1], List.of(), "station");
             model.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, net.kyori.adventure.key.Key.key("craftov", "station/" + s[0]));
-            spinning.add(world.spawn(base.clone().add(0, 0.3, 0), ItemDisplay.class, d -> {
+            spinning.add(world.spawn(base.clone().add(0, 0.6, 0), ItemDisplay.class, d -> { // clear of the stand: the display draws the model lower than its middle
                 d.setItemStack(model);
                 d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
                 d.setTransformation(spin(0));
@@ -299,7 +299,7 @@ public final class LobbyService implements Listener {
      * (tools/art/stations.py "range") standing on the rack's block, turned towards the hall's middle.
      */
     static Location rackGunAt(Location rack) {
-        Location at = rack.clone().add(0, 1.3, -0.1);
+        Location at = rack.clone().add(0, 1.6, -0.1);
         double dx = 0.5 - RACK_X;
         double dz = 0.5 - RACK_Z;
         at.setYaw((float) Math.toDegrees(Math.atan2(-dx, dz)));

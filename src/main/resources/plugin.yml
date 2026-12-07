@@ -5,6 +5,8 @@ api-version: '1.21.11'
 author: Snowball_233
 description: Extraction shooter game mode - search, fight, extract.
 softdepend: [CraftEngine, BetterHud]
+# Before TrChat, so a raid's chat goes to the squad before TrChat sends it to everyone (raid/RaidChat).
+loadbefore: [TrChat]
 commands:
   craftov:
     description: Craftov main command

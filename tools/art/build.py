@@ -32,6 +32,7 @@ import gunsamples  # noqa: E402
 import guiview  # noqa: E402
 import flashlight  # noqa: E402
 import relics  # noqa: E402
+import panel  # noqa: E402
 import hands  # noqa: E402
 import oggenc  # noqa: E402
 import palette  # noqa: E402
@@ -824,6 +825,7 @@ def build_screens():
     # The titles' text: the game's font, which is the rounded text font (build_fonts).
     providers.append({'type': 'reference', 'id': 'minecraft:default'})
     write_json(os.path.join(CV, 'font', 'ui.json'), {'providers': providers})
+    panel.build(CV, os.path.join(ROOT, 'src', 'main', 'resources'), save, write_json)
     write_json(os.path.join(RES, 'ui', 'screens.json'), meta)
     # The labels' font (#192): the text font cut to their characters with whole-pixel advances, one
     # font per row (label_font_id), each moving it down from the title's line to its row.

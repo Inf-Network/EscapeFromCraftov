@@ -1,0 +1,686 @@
+{
+ "providers": [
+  {
+   "type": "space",
+   "advances": {
+    "": 1,
+    "": 2,
+    "": 4,
+    "": 8,
+    "": 16,
+    "": 32,
+    "": 64,
+    "": 128,
+    "": 256,
+    "": 512,
+    "": -1
+   }
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_0.png",
+   "height": 180,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_1.png",
+   "height": 180,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_deploy_normal_0.png",
+   "height": 52,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_deploy_normal_1.png",
+   "height": 52,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_deploy_next_0.png",
+   "height": 52,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_deploy_next_1.png",
+   "height": 52,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_deploy_dim_0.png",
+   "height": 52,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_deploy_dim_1.png",
+   "height": 52,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_stash_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_stash_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_stash_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_trader_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_trader_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_trader_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_market_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_market_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_market_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_secure_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_secure_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_secure_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_range_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_range_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_range_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_gunsmith_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_gunsmith_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_gunsmith_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_preset_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_preset_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_preset_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_operator_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_operator_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_operator_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_tasks_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_tasks_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_tasks_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_season_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_season_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_season_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_rank_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_rank_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_rank_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_collection_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_collection_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_collection_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_hideout_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_hideout_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_hideout_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_escort_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_escort_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_escort_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_bounty_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_bounty_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_bounty_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_skins_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_skins_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_skins_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_party_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_party_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_party_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_repair_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_repair_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_repair_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_freekit_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_freekit_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_freekit_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_help_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_help_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_help_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_briefing_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_briefing_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_briefing_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_catalog_normal.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_catalog_next.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/terminal_catalog_dim.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  }
+ ]
+}

@@ -620,7 +620,10 @@ public final class LobbyService implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        event.joinMessage(Text.mm("<muted>+ " + Text.escape(player.getName())));
+        // The network's JoinMessage plugin, where installed, says it the same way on every server.
+        if (Bukkit.getPluginManager().getPlugin("JoinMessage") == null) {
+            event.joinMessage(Text.mm("<muted>+ " + Text.escape(player.getName())));
+        }
         Profile profile = plugin.profiles().get(player);
         if (!profile.receivedStarter) {
             giveStarter(player, profile);
@@ -670,7 +673,9 @@ public final class LobbyService implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
-        event.quitMessage(Text.mm("<muted>- " + Text.escape(player.getName())));
+        if (Bukkit.getPluginManager().getPlugin("JoinMessage") == null) {
+            event.quitMessage(Text.mm("<muted>- " + Text.escape(player.getName())));
+        }
         if (plugin.raids().raidOf(player) == null && isLobby(player.getWorld())
                 && player.getGameMode() != GameMode.CREATIVE && player.getGameMode() != GameMode.SPECTATOR) {
             captureLoadout(player);

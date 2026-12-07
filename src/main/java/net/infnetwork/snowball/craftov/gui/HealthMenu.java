@@ -74,9 +74,9 @@ final class HealthMenu extends Menu {
                 "<danger>大出血 <muted>掉血很快，用止血敷料或军用医疗箱",
                 "<accent>腿部骨折 <muted>移动变慢、无法冲刺、跳不高",
                 "<accent>手臂骨折 <muted>射击扩散和后坐力变大、换弹变慢",
-                "<muted>夹板治疗一处骨折，手术包每次处理伤得最重的一个部位",
-                "<muted>急救包、医疗箱、手术包每处理一处伤口都消耗治疗量",
-                "<muted>止痛药暂时屏蔽骨折影响，但不会治好它")));
+                "<muted>夹板治骨折，手术包治最重的部位",
+                "<muted>急救包、医疗箱处理伤口也消耗治疗量",
+                "<muted>止痛药只压住骨折，不治好")));
 
         List<Integer> meds = new ArrayList<>();
         PlayerInventory inv = viewer.getInventory();

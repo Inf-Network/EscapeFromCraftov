@@ -139,7 +139,7 @@ final class GunsmithMenu extends Menu {
         }
         if (col == 0) {
             set(49, UiItems.button("craftov:ui/icon_help", "<muted>身上没有配件", List.of(
-                    "<muted>瞄准镜和配件可以在商人「配件」页购买，", "<muted>也会出现在武器箱和保险箱里")));
+                    "<muted>商人「配件」页有售")));
         }
     }
 

@@ -71,13 +71,13 @@ final class SecureMenu extends Menu {
             if (stack == null) {
                 // An id items.yml no longer has: it cannot be built, but it can be moved to the mailbox.
                 stack = UiItems.button("craftov:ui/collection_unknown", "<muted>未知物品 <white>" + Text.escape(record.id),
-                        List.of("<muted>物品表里暂时没有这件物品", "<muted>点击移入仓库邮箱，恢复后可从仓库取回"));
+                        List.of("<muted>物品表里暂时没有这件物品", "<muted>点击移入仓库邮箱"));
             }
             button(slot, stack, e -> take(index));
         }
         fillRow(1, UiItems.filler());
-        List<String> lore = new java.util.ArrayList<>(List.of("<muted>点击下方物品放入，点击上方物品取出",
-                "<muted>物品按大小占格，大件一件占好几格", "<muted>弹药每格 30 发", "<muted>武器、护甲、胸挂与背包无法放入"));
+        List<String> lore = new java.util.ArrayList<>(List.of("<muted>点击下方放入 · 点击上方取出",
+                "<muted>按大小占格", "<muted>弹药每格 30 发", "<muted>不能放武器和装备"));
         if (used > cap) {
             lore.add("<danger>已超出容量：取出物品降到 " + cap + " 格以内才能再放入");
         }

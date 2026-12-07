@@ -74,7 +74,7 @@ final class TraderMenu extends Menu {
         for (TraderService.Tab t : TraderService.Tab.values()) {
             boolean selected = t == tab;
             tabButton(slot++, UiItems.button("craftov:ui/tab_" + t.name().toLowerCase(), (selected ? "<accent>▶ " : "<white>") + t.label,
-                    List.of("<muted>块币 ◈" + Text.money(p.money), "<muted>潜行点击下方背包物品可直接出售")), e -> {
+                    List.of("<muted>块币 ◈" + Text.money(p.money), "<muted>潜行点击背包物品直接出售")), e -> {
                 tab = t;
                 redraw();
             });
@@ -96,9 +96,9 @@ final class TraderMenu extends Menu {
             ItemStack display = plugin.items().create(def, 1);
             List<Component> lore = new ArrayList<>(display.getData(DataComponentTypes.LORE).lines());
             lore.add(Component.empty());
-            lore.add(Text.mm("<muted>刀不是物品：解锁后永久拥有，记在档案里，不进仓库、不能出售"));
+            lore.add(Text.mm("<muted>解锁后永久拥有"));
             boolean confirming = def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil;
-            lore.add(Text.mm(owned ? "<ok>已解锁 <muted>· 在「外观」里或点快捷栏第 3 格换刀"
+            lore.add(Text.mm(owned ? "<ok>已解锁 <muted>· 在「外观」换刀"
                     : confirming ? "<accent>再点一次确认解锁 ◈" + Text.money(price) + " <muted>（不能退）"
                     : "<ok>左键 解锁 <accent>◈" + Text.money(price) + " <muted>· 点两次确认"));
             display.setData(DataComponentTypes.LORE, ItemLore.lore(lore));
@@ -138,16 +138,15 @@ final class TraderMenu extends Menu {
             plugin.traders().upgradeStash(viewer);
             redraw();
         });
-        button(14, UiItems.button("craftov:ui/icon_repair", "<white><b>维修全部护甲", List.of("<muted>修复身上与背包内护甲的耐久")), e -> {
+        button(14, UiItems.button("craftov:ui/icon_repair", "<white><b>维修全部护甲", List.of("<muted>修满护甲耐久")), e -> {
             plugin.traders().repairAll(viewer);
             redraw();
         });
-        button(16, UiItems.button("craftov:ui/icon_ammo", "<white><b>补充弹药", List.of("<muted>为身上每把枪补足 3 个弹匣", "<muted>（使用当前装填的弹种）")), e -> {
+        button(16, UiItems.button("craftov:ui/icon_ammo", "<white><b>补充弹药", List.of("<muted>每把枪补足 3 个弹匣")), e -> {
             refill();
             redraw();
         });
-        button(22, UiItems.button("craftov:ui/icon_sell", "<accent><b>一键出售物资", List.of("<muted>出售背包内所有“物资”类物品",
-                "<muted>（不包括收藏品、装备、武器、医疗品）")), e -> {
+        button(22, UiItems.button("craftov:ui/icon_sell", "<accent><b>一键出售物资", List.of("<muted>卖掉背包里的物资")), e -> {
             sellValuables();
             redraw();
         });
@@ -226,7 +225,7 @@ final class TraderMenu extends Menu {
             return;
         }
         if (plugin.registry().get(record.id) == null) {
-            Notify.error(viewer, "物品表里暂时没有这件物品，不能出售");
+            Notify.error(viewer, "暂不能出售");
             return;
         }
         long price = plugin.traders().sellPrice(record);

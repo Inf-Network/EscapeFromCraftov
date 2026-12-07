@@ -30,7 +30,7 @@ final class BountyMenu extends Menu {
         UUID champion = plugin.bounties().champion();
         set(4, UiItems.button("craftov:ui/icon_bounty", "<danger><b>悬赏榜", List.of(
                 "<muted>点击玩家头像，花 ◈" + Text.money(plugin.bounties().step()) + " 追加悬赏",
-                "<muted>在行动中击杀被悬赏的玩家即可领取全部赏金",
+                "<muted>行动中击杀悬赏目标，领取赏金",
                 "<muted>排位第一的玩家自带 ◈" + Text.money(plugin.bounties().houseBounty()) + " 系统悬赏，",
                 // Ranked is chosen per squad at the queue, not per raid (#11): what counts is
                 // whether that player went in for ranked, whatever the other squads chose.

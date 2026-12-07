@@ -28,7 +28,7 @@ final class CollectionMenu extends Menu {
                 set(slot++, plugin.items().create(def, 1));
             } else {
                 set(slot++, UiItems.button("craftov:ui/collection_unknown", "<dim>??? <muted>(" + def.rarity().displayName() + ")",
-                        List.of("<muted>在行动中找到并成功撤离以收录")));
+                        List.of("<muted>撤离后收录")));
             }
         }
         fillRow(3, UiItems.filler());

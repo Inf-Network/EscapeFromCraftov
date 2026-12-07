@@ -111,12 +111,11 @@ public final class UiItems {
 
     public static ItemStack lobbyMenu() {
         return button("craftov:ui/terminal", "<accent>战术终端</accent> <muted>(右键)",
-                List.of("<muted>开始行动、仓库、商人、交易行、干员……", "<muted>也可以输入 <white>/cv</white> 打开"), LOBBY_MENU);
+                List.of(), LOBBY_MENU);
     }
 
     public static ItemStack raidTerminal() {
         return button("craftov:ui/terminal", "<accent>战术终端</accent> <muted>(右键)",
-                List.of("<muted>安全箱 · 撤离点 · 小队 · 技能",
-                        "<muted>潜行+F 释放干员技能"), RAID_TERMINAL);
+                List.of(), RAID_TERMINAL);
     }
 }

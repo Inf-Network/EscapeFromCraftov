@@ -112,7 +112,7 @@ final class TerminalMenu {
 
     private void confirmSurrender() {
         new DialogMenu(viewer, "<danger>放弃行动？")
-                .text("<text>放弃视为阵亡：除安全箱和近战刀外，身上的东西全部留在遗体里。")
+                .text("<text>视为阵亡，只保留安全箱和刀。")
                 .button("<danger><b>确认放弃", null, 120, () -> plugin.raids().surrender(viewer))
                 .exit("<muted>‹ 返回终端", this::open)
                 .open();

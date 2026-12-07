@@ -237,7 +237,7 @@ public final class CarryInfo implements Listener {
         if (rp != null) {
             lore.add(insured > 0 ? "<info>已投保 " + insured + " 件 <muted>· 阵亡后可能理赔" : "<dim>本局没有投保的物品");
         } else {
-            lore.add("<dim>出发时可在部署界面投保");
+            lore.add("<dim>出发时可投保");
         }
         return UiItems.button("craftov:ui/icon_value", "<text>携带价值 <accent>◈" + Text.money(carried), lore, "info");
     }
@@ -262,6 +262,6 @@ public final class CarryInfo implements Listener {
     /** Tidy: one click merges stacks and sorts the rig and backpack. */
     public ItemStack tidy() {
         return UiItems.button("craftov:ui/info_tidy", "<text>一键整理",
-                List.of("<muted>合并同类堆叠，按类别整理胸挂与背包", "<muted>弹药、医疗品优先放进胸挂", "<dim>快捷栏保持不动"), "info");
+                List.of("<muted>合并整理", "<muted>弹药医疗品优先进胸挂", "<dim>快捷栏保持不动"), "info");
     }
 }

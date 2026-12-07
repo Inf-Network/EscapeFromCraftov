@@ -52,7 +52,7 @@ final class MarketMenu extends Menu {
             });
         }
         button(53, UiItems.button("craftov:ui/icon_mail", (view == View.MINE ? "<accent>▶ " : "<white>") + "我的上架",
-                List.of("<muted>在仓库切换到“上架”模式即可寄售", "<muted>块币 ◈" + Text.money(plugin.profiles().get(viewer).money))), e -> {
+                List.of("<muted>在仓库切到“上架”模式寄售", "<muted>块币 ◈" + Text.money(plugin.profiles().get(viewer).money))), e -> {
             view = View.MINE;
             redraw();
         });
@@ -85,7 +85,7 @@ final class MarketMenu extends Menu {
             });
         }
         if (slot == 0) {
-            set(22, UiItems.button("craftov:ui/icon_market", "<muted>暂时没有在售物品", List.of("<muted>去仓库切换“上架”模式，成为第一个卖家吧")));
+            set(22, UiItems.button("craftov:ui/icon_market", "<muted>暂时没有在售物品", List.of("<muted>暂无商品")));
         }
     }
 

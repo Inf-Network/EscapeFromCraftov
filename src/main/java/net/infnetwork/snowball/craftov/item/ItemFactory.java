@@ -851,7 +851,7 @@ public final class ItemFactory {
             } else if (builtIn != null) {
                 lore.add(Text.mm("<muted>瞄准镜 <white>自带 " + builtIn.optic().magnificationLabel() + " 倍"));
             } else if (!"none".equals(gun.mount())) {
-                lore.add(Text.mm("<muted>瞄准镜 <white>机械瞄具 <dim>(可在改枪台安装瞄准镜)"));
+                lore.add(Text.mm("<muted>瞄准镜 <white>机械瞄具 <dim>"));
             }
             for (Map.Entry<String, String> fitted : attachments(stack).entrySet()) {
                 ItemDef part = registry.get(fitted.getValue());
@@ -940,9 +940,9 @@ public final class ItemFactory {
             lore.add(Text.mm("<accent>免费补给 · 商人按 ◈0 回收，不能上架交易行"));
         }
         if (isRange(stack)) {
-            lore.add(Text.mm("<accent>靶场专用 · 不能带出靶场，离开时自动收回"));
+            lore.add(Text.mm("<accent>靶场专用 · 离开时收回"));
         } else if (isTest(stack)) {
-            lore.add(Text.mm("<accent>试验场物资 · 没有价值，不能带出对局，撤离时收回"));
+            lore.add(Text.mm("<accent>试验场物资 · 撤离时收回"));
         } else {
             lore.add(stackable
                     ? Text.mm("<muted>单价 <accent>◈ " + Text.money(unitValue(stack)) + "<muted>/" + unit)

@@ -41,13 +41,13 @@ final class RangeMenu extends Menu {
             ItemDef def = optics.get(i);
             button(18 + i, plugin.items().markRange(plugin.items().create(def, 1)), e -> take(def));
         }
-        button(38, UiItems.button("craftov:ui/icon_gunsmith", "<accent><b>改枪台", List.of("<muted>给靶场武器装上 / 拆下瞄准镜和配件")),
+        button(38, UiItems.button("craftov:ui/icon_gunsmith", "<accent><b>改枪台", List.of("<muted>装卸瞄准镜和配件")),
                 e -> plugin.menus().openGunsmith(viewer));
         button(40, UiItems.button("craftov:ui/icon_help", "<text><b>说明", List.of(
-                "<muted>点击领取，子弹无限（弹匣/999）",
-                "<muted>身上的靶场胸挂和背包装得下这里的全部配件",
-                "<muted>靶场物品不能存进仓库、不能出售",
-                "<muted>离开靶场时全部清空，原装备原样归还")), e -> {
+                "<muted>点击领取，子弹无限",
+                "<muted>全部配件都装得下",
+                "<muted>不能存仓、不能出售",
+                "<muted>离开时清空，原装备归还")), e -> {
         });
         button(42, UiItems.button("craftov:ui/icon_cancel", "<danger><b>归还全部靶场武器", List.of("<muted>胸挂和背包留在身上")), e -> {
             int n = plugin.lobby().stripRangeItems(viewer, true);
@@ -62,12 +62,12 @@ final class RangeMenu extends Menu {
         button(37, UiItems.button(op.icon(), "<" + op.color() + "><b>" + op.skillName(), List.of(
                 cd > 0 ? "<danger>冷却 " + cd + "s" : "<ok>点击释放",
                 "<muted>也可以使用 潜行+F",
-                "<muted>靶场里冷却更短，离开后清零，不影响行动")), e -> {
+                "<muted>靶场冷却更短，离开清零")), e -> {
             viewer.closeInventory();
             plugin.operators().activate(viewer);
         });
         button(44, UiItems.button("craftov:ui/icon_target", "<accent><b>清空标靶记录", List.of(
-                "<muted>两块标靶的命中数、命中率、环数和弹孔")), e -> {
+                "<muted>命中、环数和弹孔")), e -> {
             plugin.range().targets().resetTally(viewer);
             Notify.ok(viewer, "标靶记录已清空");
         });
@@ -75,7 +75,7 @@ final class RangeMenu extends Menu {
 
     private void take(ItemDef def) {
         if (!plugin.lobby().inRange(viewer)) {
-            Notify.error(viewer, "请先从大厅的靶场入口进入个人靶场");
+            Notify.error(viewer, "先从大厅进入靶场");
             return;
         }
         ItemStack stack = plugin.items().markRange(def.isGun() ? plugin.items().sample(def) : plugin.items().create(def, 1));

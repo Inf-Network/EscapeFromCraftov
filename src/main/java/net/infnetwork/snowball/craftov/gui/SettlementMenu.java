@@ -93,7 +93,7 @@ public final class SettlementMenu extends Menu {
             // How many rounds went out standing still, where moving no longer widens the spread (#8).
             report.add("<muted>开火 <white>" + s.shots() + " <muted>发 · 急停射击 <white>" + s.stillShots() + " <muted>发（"
                     + Math.round(100.0 * s.stillShots() / s.shots()) + "%）");
-            report.add("<dim>停稳再开枪不受移动影响");
+            report.add("<dim>停稳再开枪更准");
         }
         set(8, UiItems.button(s.extracted() ? "craftov:ui/report_ok" : "craftov:ui/report_fail",
                 (s.extracted() ? "<ok><b>撤离成功" : "<danger><b>行动失败"), report));
@@ -132,13 +132,13 @@ public final class SettlementMenu extends Menu {
         set(8, UiItems.button(s.extracted() ? "craftov:ui/report_ok" : "craftov:ui/report_fail",
                 s.extracted() ? "<ok><b>训练完成" : "<danger><b>训练中断", List.of(
                         "<muted>" + Text.escape(s.outcome()),
-                        "<muted>训练不计战绩：带进去的装备和安全箱已原样归还，",
+                        "<muted>训练不计战绩，装备已归还，",
                         "<muted>训练里拿到的枪、弹药和药品已收回。")));
         stat(9, "icon_mode", "用时", "<white>" + Text.duration(s.seconds()));
         stat(10, "icon_deploy", "开火", "<white>" + s.shots() + " <muted>发 · 急停射击 <white>" + s.stillShots() + " <muted>发");
         set(11, UiItems.button("craftov:ui/icon_help", "<accent>接下来", List.of(
-                "<muted>真正的行动里：身上的装备就是出发装备，",
-                "<muted>阵亡会丢掉安全箱以外的一切，撤离才能带回物资。")));
+                "<muted>正式行动里阵亡会丢掉安全箱以外的一切，",
+                "<muted>撤离才能带回物资。")));
         TrainingService.Lesson[] lessons = TrainingService.Lesson.values();
         for (int i = 0; i < lessons.length && i < LESSON_SLOTS.length; i++) {
             boolean done = i < s.lessons().size() && s.lessons().get(i);
@@ -151,7 +151,7 @@ public final class SettlementMenu extends Menu {
         button(45, UiItems.button("craftov:ui/arrow_left", "<text><b>返回大厅", List.of("<muted>关闭结算")), e -> viewer.closeInventory());
         button(49, UiItems.button("craftov:ui/icon_stash", "<text><b>打开仓库", List.of("<muted>配好装备再出发")),
                 e -> plugin.menus().openStash(viewer));
-        bigButton(AGAIN, "<accent><b>开始行动", List.of("<muted>打开部署界面，选一张地图出发"), e -> plugin.menus().openDeploy(viewer));
+        bigButton(AGAIN, "<accent><b>开始行动", List.of("<muted>选图出发"), e -> plugin.menus().openDeploy(viewer));
     }
 
     private void stat(int slot, String icon, String label, String value) {

@@ -119,8 +119,11 @@ public final class TacticalLight implements Listener {
             Location eye = player.getEyeLocation();
             Vector dir = eye.getDirection();
             showFx(player, eye, dir, on, mode == Mode.STROBE);
-            Block spot = on ? spotBlock(eye, dir) : null;
+            Block spot = on ? spotBlock(player, eye, dir) : null;
             Block glow = on ? airAt(eye.clone().add(dir.clone().multiply(1.2))) : null;
+            if (glow != null && plugin.triggers().isCell(player, glow)) {
+                glow = null;
+            }
             move(spots, player.getUniqueId(), spot, 15);
             move(glows, player.getUniqueId(), glow, 9);
             if (mode == Mode.STROBE && now % 4 == 0) {
@@ -129,16 +132,21 @@ public final class TacticalLight implements Listener {
         }
     }
 
-    /** The air block just in front of where the beam lands. */
-    private static @Nullable Block spotBlock(Location eye, Vector dir) {
+    /**
+     * The air block just in front of where the beam lands. Not one of the holder's capture cells: facing
+     * a wall from a few blocks away, the block right in front of it is where the trigger's cell sits,
+     * and the light block sent there was hidden by the cell, so a light aimed straight at a wall did not
+     * light it (only glancing aims did).
+     */
+    private @Nullable Block spotBlock(Player player, Location eye, Vector dir) {
         RayTraceResult hit = eye.getWorld().rayTraceBlocks(eye, dir, RANGE, FluidCollisionMode.NEVER, true);
         if (hit == null) {
             return null;
         }
         Vector at = hit.getHitPosition();
-        for (double back : new double[]{0.45, 1.1, 1.8}) {
+        for (double back : new double[]{0.45, 1.1, 1.8, 2.5}) {
             Block block = airAt(at.clone().subtract(dir.clone().multiply(back)).toLocation(eye.getWorld()));
-            if (block != null) {
+            if (block != null && !plugin.triggers().isCell(player, block)) {
                 return block;
             }
         }

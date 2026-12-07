@@ -197,6 +197,15 @@ public final class TriggerService implements Listener {
         return c != null && c.held;
     }
 
+    /**
+     * True if this block is one of the player's capture cells: the client shows the cell there, so a
+     * fake block sent to the same spot (the tactical light's light block) would never show up.
+     */
+    public boolean isCell(Player player, org.bukkit.block.Block block) {
+        Capture c = captures.get(player.getUniqueId());
+        return c != null && block.getWorld() == c.world && c.cells.contains(key(block.getX(), block.getY(), block.getZ()));
+    }
+
     /** True while capture cells are out for this player: a right-click may land on one instead of what is behind it. */
     public boolean capturing(Player player) {
         Capture c = captures.get(player.getUniqueId());

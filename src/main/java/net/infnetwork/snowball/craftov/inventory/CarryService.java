@@ -225,18 +225,18 @@ public final class CarryService {
     }
 
     /**
-     * {@link #route} for what the player wears now. Loot stays out of the held slot, except a gun
-     * when that slot is an empty gun key: nothing in hand turns into it, and with the other gun key
-     * taken and no backpack cell free, a gun just dropped from the hand could otherwise not be
-     * picked up again until the player switched slots (#180). It is tried last there.
+     * {@link #route} for what the player wears now. Loot stays out of the held slot unless that slot
+     * is empty, where it is tried last.
      */
     public List<Integer> route(Player player, @Nullable ItemStack stack, boolean looting) {
         int held = player.getInventory().getHeldItemSlot();
         List<Integer> out = route(stack, rigCapacity(player), backpackCapacity(player), looting ? held : -1);
         ItemStack inHand = player.getInventory().getItem(held);
-        ItemDef def = items.defOf(stack);
-        if (looting && GUN_KEYS.contains(held) && (inHand == null || inHand.isEmpty())
-                && def != null && def.category() == Category.WEAPON) {
+        // An empty held slot is tried last for anything that may go there: nothing in hand turns into
+        // the loot, and a medkit with every other quick slot full could otherwise not be taken while
+        // the player held the free one (#180 for guns; the same for meds and ammo).
+        if (looting && (inHand == null || inHand.isEmpty())
+                && route(stack, rigCapacity(player), backpackCapacity(player), -1).contains(held)) {
             out = new ArrayList<>(out);
             out.add(held);
         }

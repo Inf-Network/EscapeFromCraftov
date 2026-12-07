@@ -30,7 +30,7 @@ final class LobbyBuilder {
     static final int HX = 27;
     static final int HZ = 23;
     /** What this build is: LobbyService rebuilds a lobby world whose marker names an older one. */
-    static final int VERSION = 2;
+    static final int VERSION = 3;
     /** Half the side of the box swept before building: the old hangar (±22, 11 high) and the new. */
     static final int SWEEP = 34;
     /** The vault: its springing on the side walls and its crown over the middle. */
@@ -340,7 +340,9 @@ final class LobbyBuilder {
             for (int x = wall - side * 4; x != wall; x += side) {
                 b.set(x, deck + 1, -16, "iron_bars");
             }
-            // The stair up from the south, against the wall.
+            // The stair up from the south, against the wall. Its two bottom steps are open on the hall
+            // side (the south wall closes the end): the railing used to wall them in, so nobody could
+            // step on. The top step is a stair too, flush with the deck, not a block-high ledge.
             for (int i = 0; i <= 5; i++) {
                 int zs = 22 - i;
                 for (int x : new int[]{wall - side, wall - side * 2}) {
@@ -349,10 +351,14 @@ final class LobbyBuilder {
                         b.fill(x, Y + 1, zs, x, Y + i, zs, "polished_andesite");
                     }
                 }
-                b.set(wall - side * 3, Y + 2 + i, zs, "iron_bars");
-                b.fill(wall - side * 3, Y + 1, zs, wall - side * 3, Y + 1 + i, zs, "polished_andesite");
+                if (i >= 2) {
+                    b.set(wall - side * 3, Y + 2 + i, zs, "iron_bars");
+                    b.fill(wall - side * 3, Y + 1, zs, wall - side * 3, Y + 1 + i, zs, "polished_andesite");
+                } else {
+                    b.fill(wall - side * 3, Y + 1, zs, wall - side * 3, Y + 3, zs, "air");
+                }
             }
-            b.fill(wall - side, deck, 17, wall - side * 3, deck, 17, "polished_andesite_slab[type=top]");
+            b.set(wall - side * 3, deck, 17, "polished_andesite_slab[type=top]");
             // Crates and a lookout's chair up there.
             for (int z = -14; z <= 14; z += 7) {
                 b.set(wall - side, deck + 1, z, "barrel[facing=up]");
@@ -447,9 +453,10 @@ final class LobbyBuilder {
                 b.set(x, Y + 4, z, "spruce_slab[type=bottom]");
             }
         }
-        // A pallet with wrapped crates.
-        b.fill(-12, Y + 1, -15, -10, Y + 1, -14, "spruce_slab[type=bottom]");
-        b.fill(-12, Y + 2, -15, -11, Y + 2, -14, "white_wool");
+        // A pallet with wrapped crates, the crates on the floor beside it (wool on a bottom slab hung
+        // half a block in the air).
+        b.fill(-10, Y + 1, -15, -10, Y + 1, -14, "spruce_slab[type=bottom]");
+        b.fill(-12, Y + 1, -15, -11, Y + 1, -14, "white_wool");
     }
 
     private static void trader(Builder b) {

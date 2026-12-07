@@ -156,78 +156,56 @@ final class MainMenu extends Menu {
         boolean deployNext = next == TutorialService.Step.DEPLOY || next == TutorialService.Step.EXTRACT;
         boolean rangeNext = next == TutorialService.Step.RANGE || next == TutorialService.Step.GUNSMITH;
         long value = plugin.carry().gearValue(viewer);
-        put(tiles, menu, "deploy", deployNext ? "next" : "normal", "<accent><b>开始行动</b>\n<muted>选择地图、难度、单排或三排"
-                + (plugin.training().offered(viewer) ? "\n<muted>新手可以先选「训练行动」：单人，不计战绩" : "")
-                + (deployNext ? "\n" + NEXT : ""), () -> plugin.menus().openDeploy(viewer));
-        put(tiles, menu, "stash", "normal", "<white><b>仓库</b>\n<muted>存取物资、整理配装\n<muted>已用 " + p.stashUsed() + "/" + p.stashCapacity,
-                () -> plugin.menus().openStash(viewer));
-        put(tiles, menu, "trader", "normal", "<white><b>商人</b>\n<muted>购买武器、弹药、护甲、医疗品\n<muted>维修护甲 · 升级安全箱",
-                () -> plugin.menus().openTrader(viewer));
-        put(tiles, menu, "market", "normal", "<white><b>交易行</b>\n<muted>寄售物资给其他玩家\n<muted>定价合理时系统买家也会收购",
-                () -> plugin.menus().openMarket(viewer));
-        put(tiles, menu, "secure", "normal", "<white><b>安全箱</b>\n<muted>放入的物品阵亡也不会丢失\n<muted>容量 " + plugin.traders().secureSlots(p) + " 格",
-                () -> plugin.menus().openSecure(viewer));
-        put(tiles, menu, "range", rangeNext ? "next" : "normal", "<white><b>靶场</b>\n<muted>借用任意武器试射，离开时归还\n<muted>身上的装备会先替你保管"
-                + (rangeNext ? "\n" + NEXT : ""), () -> plugin.menus().openStation(viewer, "range_rack"));
-        put(tiles, menu, "gunsmith", "normal", "<white><b>改枪台</b>\n<muted>给身上的枪安装 / 拆下瞄准镜和配件",
-                () -> plugin.menus().openGunsmith(viewer));
-        put(tiles, menu, "preset", "normal", "<white><b>配装方案</b>\n<muted>保存当前配装，下次一键补齐", () -> new PresetMenu(plugin, viewer).open());
-        put(tiles, menu, "operator", "normal", "<white><b>干员</b>\n<muted>当前：" + plugin.operators().of(viewer).name() + "\n<muted>潜行+F 释放技能",
-                () -> new OperatorMenu(plugin, viewer).open());
+        // Hovers say only what the tile cannot: a count, a state, the guide's next step (owner, 12-07:
+        // the long descriptions read like a bot).
+        put(tiles, menu, "deploy", deployNext ? "next" : "normal", deployNext ? NEXT : "", () -> plugin.menus().openDeploy(viewer));
+        put(tiles, menu, "stash", "normal", "<muted>已用 <white>" + p.stashUsed() + "/" + p.stashCapacity, () -> plugin.menus().openStash(viewer));
+        put(tiles, menu, "trader", "normal", "", () -> plugin.menus().openTrader(viewer));
+        put(tiles, menu, "market", "normal", "", () -> plugin.menus().openMarket(viewer));
+        put(tiles, menu, "secure", "normal", "<muted>容量 <white>" + plugin.traders().secureSlots(p) + " 格", () -> plugin.menus().openSecure(viewer));
+        put(tiles, menu, "range", rangeNext ? "next" : "normal", rangeNext ? NEXT : "", () -> plugin.menus().openStation(viewer, "range_rack"));
+        put(tiles, menu, "gunsmith", "normal", "", () -> plugin.menus().openGunsmith(viewer));
+        put(tiles, menu, "preset", "normal", "", () -> new PresetMenu(plugin, viewer).open());
+        put(tiles, menu, "operator", "normal", "<muted>当前 <white>" + plugin.operators().of(viewer).name(), () -> new OperatorMenu(plugin, viewer).open());
         long tasksDone = plugin.tasks().of(p).stream().filter(t -> t.done).count();
-        put(tiles, menu, "tasks", "normal", "<white><b>每日任务</b>\n<muted>今日进度 " + tasksDone + "/" + net.infnetwork.snowball.craftov.task.TaskService.COUNT
-                + "\n<muted>每天 04:00 刷新", () -> new TaskMenu(plugin, viewer, false).open());
-        put(tiles, menu, "season", "normal", "<white><b>赛季通行证</b>\n<muted>行动经验解锁 40 级奖励\n<muted>块币 · 药品 · 配件 · 每 10 级一把枪",
-                () -> new SeasonMenu(plugin, viewer).open());
-        put(tiles, menu, "rank", "normal", "<white><b>排位 · 战绩</b>\n<muted>" + plugin.ranks().tierName(p.rankPoints) + " " + p.rankPoints + " 分"
-                + "\n<muted>撤离 " + p.stat("extracts") + " / 出击 " + p.stat("raids") + " · 击败干员 " + p.stat("kills"),
-                () -> new RankMenu(plugin, viewer).open());
-        put(tiles, menu, "collection", "normal", "<white><b>收藏室</b>\n<muted>完成度 " + plugin.collection().percent(p) + "%",
-                () -> new CollectionMenu(plugin, viewer).open());
-        put(tiles, menu, "hideout", "normal", "<white><b>藏身处</b>\n<muted>发电机 · 工作台 · 医疗站 · 情报中心\n<muted>制作弹药药品，挂机产出块币",
-                () -> new HideoutMenu(plugin, viewer).open());
-        put(tiles, menu, "escort", "normal", "<white><b>护航大厅</b>\n<muted>发布或接取护航委托", () -> new EscortMenu(plugin, viewer).open());
-        put(tiles, menu, "bounty", "normal", "<white><b>悬赏榜</b>\n<muted>给其他玩家的人头挂上赏金\n<muted>在行动中击杀被悬赏者领取全部赏金",
-                () -> new BountyMenu(plugin, viewer).open());
-        put(tiles, menu, "skins", "normal", "<white><b>外观</b>\n<muted>换刀、刀具皮肤：记在档案里，不是物品\n<muted>点券 <info>" + pointsLine(),
-                () -> plugin.menus().openSkins(viewer, null));
-        put(tiles, menu, "party", "normal", "<white><b>小队</b>\n<muted>/cv party invite <玩家> 邀请\n<muted>/cv party leave 离队",
-                () -> Text.send(viewer, "<muted>邀请队友：<white>/cv party invite <玩家名></white>，离队：<white>/cv party leave"));
-        put(tiles, menu, "repair", "normal", "<white><b>一键维修</b>\n<muted>维修身上所有护甲", () -> {
+        put(tiles, menu, "tasks", "normal", "<muted>今日 <white>" + tasksDone + "/" + net.infnetwork.snowball.craftov.task.TaskService.COUNT,
+                () -> new TaskMenu(plugin, viewer, false).open());
+        put(tiles, menu, "season", "normal", "", () -> new SeasonMenu(plugin, viewer).open());
+        put(tiles, menu, "rank", "normal", "<white>" + plugin.ranks().tierName(p.rankPoints) + " <accent>" + p.rankPoints, () -> new RankMenu(plugin, viewer).open());
+        put(tiles, menu, "collection", "normal", "<muted>完成 <white>" + plugin.collection().percent(p) + "%", () -> new CollectionMenu(plugin, viewer).open());
+        put(tiles, menu, "hideout", "normal", "", () -> new HideoutMenu(plugin, viewer).open());
+        put(tiles, menu, "escort", "normal", "", () -> new EscortMenu(plugin, viewer).open());
+        put(tiles, menu, "bounty", "normal", "", () -> new BountyMenu(plugin, viewer).open());
+        put(tiles, menu, "skins", "normal", "<muted>点券 <info>" + pointsLine(), () -> plugin.menus().openSkins(viewer, null));
+        put(tiles, menu, "party", "normal", "<white>/cv party invite <玩家>", () -> Text.send(viewer, "<muted>邀请：<white>/cv party invite <玩家名></white>  离队：<white>/cv party leave"));
+        put(tiles, menu, "repair", "normal", "", () -> {
             plugin.traders().repairAll(viewer);
             dialog();
         });
-        put(tiles, menu, "freekit", "normal", "<white><b>免费补给</b>\n<muted>战备值低于 ◈" + Text.money(plugin.getConfig().getLong("free-kit.max-value", 15000))
-                + "\n<muted>且总资产不超过 ◈" + Text.money(plugin.traders().freeKitMaxAssets()) + " 时可领取\n<muted>冷却 "
-                + plugin.getConfig().getInt("free-kit.cooldown-minutes", 20) + " 分钟 · 当前战备值 ◈" + Text.money(value), () -> {
-            plugin.traders().claimFreeKit(viewer);
-            dialog();
-        });
-        put(tiles, menu, "help", "normal", "<white><b>操作说明</b>\n<muted>按键说明（新手简报第 3 页）", () -> plugin.tutorial().openBriefing(viewer, 2));
-        StringBuilder guide = new StringBuilder("<white><b>新手简报</b>");
+        put(tiles, menu, "freekit", "normal", "<muted>战备值低于 ◈" + Text.money(plugin.getConfig().getLong("free-kit.max-value", 15000)) + " 时可领",
+                () -> {
+                    plugin.traders().claimFreeKit(viewer);
+                    dialog();
+                });
+        put(tiles, menu, "help", "normal", "", () -> plugin.tutorial().openBriefing(viewer, 2));
+        StringBuilder guide = new StringBuilder();
         if (plugin.tutorial().active(p)) {
-            guide.append("\n<accent>新手指引 ").append(TutorialService.doneCount(p)).append("/").append(TutorialService.Step.values().length);
+            guide.append("<accent>新手指引 ").append(TutorialService.doneCount(p)).append("/").append(TutorialService.Step.values().length);
             for (TutorialService.Step step : TutorialService.Step.values()) {
                 guide.append(TutorialService.isDone(p, step) ? "\n<ok>✔ <muted>" + step.title
                         : step == next ? "\n<accent>▶ <text>" + step.title : "\n<dim>○ " + step.title);
             }
-            if (next != null && !p.guideMuted) {
-                guide.append("\n<muted>下一步：").append(plugin.tutorial().hint(viewer, next));
-            }
-        } else {
-            guide.append("\n<muted>重看游戏目标、规则和操作");
         }
         put(tiles, menu, "briefing", "normal", guide.toString(), () -> plugin.tutorial().openBriefing(viewer));
         boolean catalog = plugin.canUseCatalog(viewer);
-        put(tiles, menu, "catalog", catalog ? "normal" : "dim", catalog ? "<white><b>测试军械库</b>\n<muted>免费领取任意物品（测试模式）"
-                : "<dim>测试军械库\n<dim>只在测试模式开放", catalog ? () -> plugin.menus().openCatalog(viewer) : null);
+        put(tiles, menu, "catalog", catalog ? "normal" : "dim", catalog ? "" : "<dim>只在测试模式开放", catalog ? () -> plugin.menus().openCatalog(viewer) : null);
         menu.component(layout.render(tiles), layout.width() + 60); // room to spare: a line as wide as the widget wraps
         menu.open();
     }
 
     private static void put(java.util.Map<String, PanelLayout.Tile> tiles, DialogMenu menu, String id, String variant, String hover,
                             @Nullable Runnable action) {
-        tiles.put(id, new PanelLayout.Tile(variant, action == null ? null : menu.click(action), Text.mm(hover)));
+        tiles.put(id, new PanelLayout.Tile(variant, action == null ? null : menu.click(action), hover.isEmpty() ? null : Text.mm(hover)));
     }
 
     /** The viewer's 点券 balance (the server's premium currency, #106), or a dash when it cannot be read. */

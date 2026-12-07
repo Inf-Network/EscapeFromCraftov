@@ -65,8 +65,7 @@ def _card(cid, x, adv, line, lines, title, icon=None, rows=(), text_x=8):
 
 
 TERMINAL = (
-    [{'id': 'deploy', 'label': '开始行动', 'icon': 'icon_deploy', 'x': PAD, 'adv': 150, 'line': 1, 'lines': 6, 'kind': 'hero',
-      'sub': '选择地图 · 难度 · 出发'}]
+    [{'id': 'deploy', 'label': '开始行动', 'icon': 'icon_deploy', 'x': PAD, 'adv': 150, 'line': 1, 'lines': 6, 'kind': 'hero'}]
     + [{'id': t, 'label': l, 'icon': i, 'x': PAD + 154 + c * 116, 'adv': 112, 'line': 1 + r * 3, 'lines': 3}
        for (t, l, i, c, r) in (('stash', '仓库', 'icon_stash', 0, 0), ('trader', '商人', 'icon_trader', 1, 0),
                                ('market', '交易行', 'icon_market', 0, 1), ('secure', '安全箱', 'icon_secure', 1, 1))]
@@ -85,7 +84,7 @@ OPERATOR = (
                 ('recon', '听潮', 'op_recon', 92), ('engineer', '铁砧', 'op_engineer', 94)], kind='big')
     + [_card('info', PAD, CONTENT, 10, 4, '技能', 'icon_operator', rows=(1, 2), text_x=30)]
 )
-for _spec, _sub in zip(OPERATOR, ('突击 · 掠步', '支援 · 急救脉冲', '侦察 · 声纹扫描', '工程 · 部署掩体')):
+for _spec, _sub in zip(OPERATOR, ('突击', '支援', '侦察', '工程')):
     _spec['sub'] = _sub
 
 DEPLOY = (
@@ -97,12 +96,9 @@ DEPLOY = (
                    ('fill', '自动补位', 'icon_fill', 73), ('insure', '装备保险', 'icon_secure', 74)])
     + [_card('info', PAD, 230, 13, 5, '出发前', 'icon_value', rows=(1, 2, 3), text_x=8),
        {'id': 'start', 'label': '开始匹配', 'icon': 'icon_deploy', 'x': PAD + 234, 'adv': 148, 'line': 13, 'lines': 5,
-        'kind': 'hero', 'sub': '确认配装与弹药', 'variants': ('normal', 'cancel', 'dim'),
-        'alt': {'cancel': {'label': '取消匹配', 'sub': '正在匹配', 'icon': 'icon_cancel'}}}]
+        'kind': 'hero', 'variants': ('normal', 'cancel', 'dim'),
+        'alt': {'cancel': {'label': '取消匹配', 'icon': 'icon_cancel'}}}]
 )
-DEPLOY[0]['sub'] = '推荐新手 · 单人'
-for _spec, _sub in zip(DEPLOY[1:4], ('港口 · 常规', '高难 · 机密起', '测试图')):
-    _spec['sub'] = _sub
 
 TASKS = [t for i in range(3) for t in (
     dict(_card('task%d' % i, PAD, 318, 1 + i * 4, 4, '任务 %d' % (i + 1), 'icon_tasks', rows=(1, 2), text_x=30),
@@ -199,10 +195,13 @@ def tile(spec, variant):
         icon = _icon(spec['icon'], 64)
         img.alpha_composite(icon, (w - 64 - 12, (h - 64) // 2 - 4))
         size = 34 if spec['adv'] > 149 else 28
-        d.text((16, h // 2 - size - 4), label, font=_bold(label, size), fill=tone)
-        d.text((18, h // 2 + 10), spec.get('sub', ''), font=_font(FONT_TEXT, 16), fill=MUTED)
+        if spec.get('sub'):
+            d.text((16, h // 2 - size - 4), label, font=_bold(label, size), fill=tone)
+            d.text((18, h // 2 + 10), spec['sub'], font=_font(FONT_TEXT, 16), fill=MUTED)
+        else:
+            d.text((16, (h - size) // 2 - 6), label, font=_bold(label, size), fill=tone)
     elif kind == 'big':
-        isz, top = (64, 12) if h >= 150 else (40, 6)
+        isz, top = (64, 12) if h >= 150 else (48, 12)
         img.alpha_composite(_icon(spec['icon'], isz), ((w - isz) // 2, top))
         f = _bold(label, 22 if len(label) <= 4 else 18)
         _centered(d, w, top + isz + 4, label, f, TEXT if variant != 'next' else ACCENT)

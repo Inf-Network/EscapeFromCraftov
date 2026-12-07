@@ -35,8 +35,7 @@ final class OperatorMenu {
             boolean on = def.id().equals(current.id());
             tiles.put(def.id(), menu.tile(on ? "next" : "normal", "<" + def.color() + "><b>" + def.name() + "</b> <muted>" + def.role()
                     + "\n<muted>技能 <" + def.color() + ">" + def.skillName() + " <muted>· 冷却 " + def.cooldownSeconds() + " 秒\n<text>"
-                    + String.join("\n<text>", def.description()) + "\n" + (on ? (range ? "<ok>正在试用" : "<ok>当前干员")
-                    : (range ? "<accent>点击试用（只在靶场有效）" : "<accent>点击选择")), () -> {
+                    + String.join("\n<text>", def.description()) , () -> {
                 plugin.operators().select(viewer, def.id());
                 open();
             }));

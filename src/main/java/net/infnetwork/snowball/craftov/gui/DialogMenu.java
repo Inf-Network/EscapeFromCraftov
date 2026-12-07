@@ -68,7 +68,7 @@ final class DialogMenu {
 
     /** A panel tile: its glyph variant, what it shows on hover, and what a click on it does (null: nothing). */
     PanelLayout.Tile tile(String variant, String hover, @Nullable Runnable action) {
-        return new PanelLayout.Tile(variant, action == null ? null : click(action), Text.mm(hover));
+        return new PanelLayout.Tile(variant, action == null ? null : click(action), hover.isEmpty() ? null : Text.mm(hover));
     }
 
     /** A drawn panel as the body (PanelLayout), with room to spare: a line as wide as the widget wraps. */

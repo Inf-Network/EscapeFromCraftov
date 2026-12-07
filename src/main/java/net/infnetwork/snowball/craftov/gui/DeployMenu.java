@@ -285,9 +285,8 @@ final class DeployMenu extends Menu {
         Map<String, PanelLayout.Tile> tiles = new HashMap<>();
         boolean training = plugin.training().offered(viewer);
         tiles.put("training", menu.tile(training ? "normal" : "dim", training
-                ? "<accent><b>训练行动</b> <muted>· 推荐新手\n<muted>单人，约 3 分钟，不用带装备\n<muted>搜箱子、开镜打靶、换弹、处理伤势、拉闸撤离\n"
-                + "<muted>装备先替你保管，结束后原样归还；不计战绩\n<accent>点击直接开始"
-                : "<dim>训练行动只对新手开放", training ? () -> {
+                ? "<muted>单人 · 约 3 分钟 · 不计战绩"
+                : "<dim>只对新手开放", training ? () -> {
             String why = plugin.training().start(viewer);
             if (why != null) {
                 net.infnetwork.snowball.craftov.util.Notify.error(viewer, why);
@@ -297,7 +296,7 @@ final class DeployMenu extends Menu {
         for (String id : PANEL_MAPS) {
             MapDef def = playable.stream().filter(d -> d.id().equals(id)).findFirst().orElse(null);
             if (def == null) {
-                tiles.put(id, menu.tile("dim", "<dim>这张地图现在不开放", null));
+                tiles.put(id, menu.tile("dim", "<dim>未开放", null));
                 continue;
             }
             tiles.put(id, menu.tile(def.id().equals(map) ? "next" : plugin.editor().underMaintenance(def) ? "dim" : "normal",
@@ -308,58 +307,53 @@ final class DeployMenu extends Menu {
         }
         for (Tier t : plugin.tiers().values()) {
             if (chosen != null && !chosen.allows(t.id())) {
-                tiles.put(t.id(), menu.tile("dim", "<dim>" + t.tag() + " <dim>这张地图不开放这个难度", null));
+                tiles.put(t.id(), menu.tile("dim", "<dim>这张地图不开放", null));
                 continue;
             }
             boolean ok = value >= t.minValue();
             tiles.put(t.id(), menu.tile(t.id().equals(tier) ? "next" : "normal", t.tag()
-                    + "\n<muted>战备要求 " + (ok ? "<ok>" : "<danger>") + "◈" + Text.money(t.minValue())
-                    + "\n<muted>物资品质 <white>" + "★".repeat(t.lootShift() + 1) + "<dim>" + "★".repeat(2 - t.lootShift())
-                    + "\n<muted>敌兵强度 <white>" + Math.round(t.aiAccuracy() * 100) + "%" + (t.boss() ? " <danger>· 首领出没" : "")
-                    + (t.entryFee() > 0 ? "\n<muted>入场费 ◈" + Text.money(t.entryFee()) : ""), () -> {
+                    + " <muted>战备 " + (ok ? "<ok>" : "<danger>") + "◈" + Text.money(t.minValue())
+                    + " <muted>· 物资 <white>" + "★".repeat(t.lootShift() + 1) + "<dim>" + "★".repeat(2 - t.lootShift())
+                    + (t.boss() ? " <danger>· 首领" : "")
+                    + (t.entryFee() > 0 ? " <muted>· 入场 ◈" + Text.money(t.entryFee()) : ""), () -> {
                 tier = t.id();
                 dialog();
             }));
         }
         tiles.put("solo", menu.tile(mode == RaidMode.SOLO ? "next" : "normal",
-                "<white>单人行动\n<muted>独自潜入，致命伤直接阵亡\n<muted>带着自救注射器时会倒地，可自己救起", () -> {
+                "<muted>致命伤直接阵亡", () -> {
                     mode = RaidMode.SOLO;
                     dialog();
                 }));
         tiles.put("trio", menu.tile(mode == RaidMode.TRIO ? "next" : "normal",
-                "<white>三人小队\n<muted>可倒地并由队友救援\n<muted>开启自动补位时，不足 3 人会与其他玩家组队", () -> {
+                "<muted>倒地可由队友救援", () -> {
                     mode = RaidMode.TRIO;
                     dialog();
                 }));
-        tiles.put("ranked", menu.tile(ranked ? "next" : "normal", "<white>排位赛 " + (ranked ? "<ok>开" : "<muted>关")
-                + "\n<muted>撤离按净收益加减排位分（亏损最多扣 20）\n<muted>击败干员加分，阵亡扣分；只影响排位分，不影响匹配\n<muted>需要 Lv."
-                + plugin.getConfig().getInt("rank.min-level", 3), () -> {
+        tiles.put("ranked", menu.tile(ranked ? "next" : "normal", "<muted>需要 Lv." + plugin.getConfig().getInt("rank.min-level", 3), () -> {
             ranked = !ranked;
             dialog();
         }));
-        tiles.put("fill", menu.tile(fill ? "next" : "normal", "<white>自动补位 " + (fill ? "<ok>开" : "<muted>关")
-                + "\n<muted>三人模式下与其他玩家组成小队", () -> {
+        tiles.put("fill", menu.tile(fill ? "next" : "normal", "", () -> {
             fill = !fill;
             dialog();
         }));
         var profile = plugin.profiles().get(viewer);
         var insurance = plugin.insurance();
         long fee = insurance.quote(viewer);
-        tiles.put("insure", menu.tile(profile.autoInsure ? "next" : "normal", "<white>装备保险 " + (profile.autoInsure ? "<ok>开" : "<muted>关")
-                + "\n<muted>出发时为枪械、护甲、胸挂和背包投保\n<muted>费用为装备价值的 " + percent(insurance.rate()) + "，本次约 <accent>◈"
-                + Text.money(fee) + "\n<muted>阵亡后没被别人带出的投保装备，每件有 " + percent(1 - insurance.lossChance())
-                + " 的机会退回邮箱", () -> {
+        tiles.put("insure", menu.tile(profile.autoInsure ? "next" : "normal", "<muted>本次约 <accent>◈" + Text.money(fee)
+                + " <muted>· 找回率 " + percent(1 - insurance.lossChance()), () -> {
             profile.autoInsure = !profile.autoInsure;
             plugin.profiles().markDirty(viewer.getUniqueId());
             dialog();
         }));
         if (queued != null) {
-            tiles.put("start", menu.tile("cancel", "<danger>取消匹配\n<muted>正在匹配 " + Text.escape(queued.map()) + " · " + queued.tier(), () -> {
+            tiles.put("start", menu.tile("cancel", "", () -> {
                 plugin.match().cancelQueue(viewer.getUniqueId(), "");
                 dialog();
             }));
         } else {
-            tiles.put("start", menu.tile(playable.isEmpty() ? "dim" : "normal", "<accent>开始匹配\n<muted>出发前请确认配装与弹药", () -> {
+            tiles.put("start", menu.tile(playable.isEmpty() ? "dim" : "normal", "", () -> {
                 LAST.put(viewer.getUniqueId(), new String[]{map, tier, mode.name(), Boolean.toString(ranked)});
                 if (!plugin.match().enqueue(viewer, map, tier, mode, ranked, fill)) {
                     dialog();
@@ -395,13 +389,9 @@ final class DeployMenu extends Menu {
 
     private String mapHover(MapDef def) {
         int waiting = plugin.match().queuedCount(def.id(), tier);
-        boolean maintenance = plugin.editor().underMaintenance(def);
-        return "<white><b>" + Text.escape(def.name()) + "</b>" + (maintenance ? " <danger>维护中" : "")
-                + "\n<muted>" + Text.escape(def.description())
-                + "\n<muted>时长 " + def.raidSeconds() / 60 + " 分钟 · 撤离点 " + def.extracts().size() + " · 物资点 " + def.containers().size()
-                + "\n<muted>每局最多 " + plugin.match().capacity(def) + " 支小队" + (waiting > 0 ? " · <accent>当前难度匹配中 " + waiting + " 人" : "")
-                + (def.test() ? "\n<accent>测试图 · 只对测试模式和管理员开放" : "")
-                + (!def.tiers().isEmpty() ? "\n<accent>高难度地图 · 只开放 " + plugin.tierNames(def) : "");
+        return (plugin.editor().underMaintenance(def) ? "<danger>维护中 " : "") + "<muted>" + def.raidSeconds() / 60 + " 分钟 · 撤离点 "
+                + def.extracts().size() + (waiting > 0 ? " · <accent>匹配中 " + waiting + " 人" : "")
+                + (!def.tiers().isEmpty() ? " <muted>· 只开放 " + plugin.tierNames(def) : "");
     }
 
     private static String percent(double share) {

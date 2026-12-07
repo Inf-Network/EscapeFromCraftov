@@ -31,6 +31,7 @@ import gunaudio  # noqa: E402
 import gunsamples  # noqa: E402
 import guiview  # noqa: E402
 import flashlight  # noqa: E402
+import relics  # noqa: E402
 import hands  # noqa: E402
 import oggenc  # noqa: E402
 import palette  # noqa: E402
@@ -409,6 +410,8 @@ def build_items(item_defs):
             # Melee weapons are held like a sword; everything else like a flat item.
             if spec.get('category') == 'MELEE':
                 write_json(os.path.join(CV, 'models', 'item', item_id + '.json'), knife_model('craftov:item/' + item_id))
+            elif item_id in relics.MODELS:
+                write_json(os.path.join(CV, 'models', 'item', item_id + '.json'), relics.model(item_id))
             else:
                 write_json(os.path.join(CV, 'models', 'item', item_id + '.json'), generated('craftov:item/' + item_id))
         save(icon, os.path.join(CV, 'textures', 'item', item_id + '.png'))
@@ -428,6 +431,7 @@ def build_items(item_defs):
     save(hands.texture(), os.path.join(CV, 'textures', 'item', 'hands.png'))
     write_json(os.path.join(CV, 'models', 'item', 'gun_part', 'shell.json'), models.shell_model())
     save(models.palette_texture(models.BOX_PALETTE), os.path.join(CV, 'textures', 'item', 'box_palette.png'))
+    save(relics.palette_texture(), os.path.join(CV, 'textures', 'item', 'relic_palette.png'))
 
 
 def knife_model(texture):

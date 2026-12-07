@@ -40,6 +40,30 @@ def box(a, b, color, rot=None):
     return e
 
 
+def separate(elements, step=0.05):
+    """Pushes apart faces that would z-fight: where a later box has a face in the same plane and
+    facing the same way as an earlier one, overlapping it, the later face moves out by step (and
+    again, until it is alone). Boxes turned by a rotation are left as they are."""
+    def overlap(a, b, axis):
+        return all(min(a['to'][k], b['to'][k]) - max(a['from'][k], b['from'][k]) > 1e-6 for k in range(3) if k != axis)
+
+    for i, e in enumerate(elements):
+        if 'rotation' in e:
+            continue
+        for axis in range(3):
+            for side, sign in (('from', -1), ('to', 1)):
+                moved = True
+                while moved:
+                    moved = False
+                    for other in elements[:i]:
+                        if 'rotation' in other:
+                            continue
+                        if abs(other[side][axis] - e[side][axis]) < 1e-6 and overlap(e, other, axis):
+                            e[side][axis] = round(e[side][axis] + sign * step, 4)
+                            moved = True
+    return elements
+
+
 def crown():
     out = []
     # The band: a square ring with a wider dark rim at its foot, red velvet cap inside.
@@ -151,4 +175,4 @@ DISPLAY = {
 
 def model(item_id):
     return {'textures': {'p': 'craftov:item/relic_palette', 'particle': 'craftov:item/relic_palette'},
-            'display': DISPLAY, 'elements': MODELS[item_id]()}
+            'display': DISPLAY, 'elements': separate(MODELS[item_id]())}

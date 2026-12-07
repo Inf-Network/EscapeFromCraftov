@@ -71,7 +71,7 @@ final class SkinMenu extends Menu {
             } else if (plugin.knives().owns(profile, k.id())) {
                 lore.add("<ok>已拥有 <muted>· 右上角按钮换上它");
             } else {
-                lore.add("<dim>未解锁 <muted>· ◈" + Text.money(plugin.knives().price(k)));
+                lore.add("<dim>未解锁 <muted>· " + plugin.knives().priceText(k));
             }
             lore.add(k.id().equals(knife) ? "<accent>正在查看" : "<muted>点击查看它的皮肤");
             // The tab shows the knife as the player wears it.
@@ -102,9 +102,6 @@ final class SkinMenu extends Menu {
         });
         long points = plugin.points().balance(viewer.getUniqueId());
         List<String> balance = new ArrayList<>(List.of("<muted>不能用块币兑换"));
-        if (skins.ownAll()) {
-            balance.add("<ok>点券商店开放前，所有皮肤都已解锁");
-        }
         set(8, UiItems.button("craftov:ui/icon_points", "<info><b>点券 " + (points < 0 ? "—" : Text.money(points)), balance));
         // Bottom bar.
         backButton(45, () -> plugin.menus().openMain(viewer));
@@ -134,7 +131,7 @@ final class SkinMenu extends Menu {
         boolean confirming = def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil;
         ItemStack button = owned
                 ? UiItems.button(model, "<ok><b>使用这把刀 " + def.coloredName(), List.of(stats, "<muted>点击换上（行动中不能换）"))
-                : UiItems.button("craftov:ui/locked", "<muted>未解锁 " + def.coloredName() + " <accent>◈" + Text.money(price),
+                : UiItems.button("craftov:ui/locked", "<muted>未解锁 " + def.coloredName() + " " + plugin.knives().priceText(def),
                 List.of(stats, confirming ? "<accent>再点一次确认解锁（不能退）" : "<muted>点两次解锁",
                         "<muted>永久拥有"));
         button(6, button, e -> {
@@ -142,7 +139,7 @@ final class SkinMenu extends Menu {
                 confirmKnife = def.id();
                 confirmUntil = System.currentTimeMillis() + net.infnetwork.snowball.craftov.weapon.KnifeService.CONFIRM_MILLIS;
                 redraw();
-                flash("<accent>再点一次确认解锁 ◈" + Text.money(price) + "（5 秒内）", null);
+                flash("<accent>再点一次确认解锁 " + plugin.knives().priceText(def) + "（5 秒内）", null);
                 return;
             }
             if (!owned) {
@@ -169,7 +166,7 @@ final class SkinMenu extends Menu {
             lore.add("<muted>" + Text.escape(def.name()) + "本来的样子");
         } else {
             lore.addAll(wrap(skin.lore()));
-            lore.add("<muted>价格 <info>点券 " + Text.money(skins.price(skin)));
+            lore.add("<muted>价格 " + skins.priceText(skin));
         }
         lore.add(wearing ? "<accent>正在使用" : owned ? "<ok>已拥有" : "<dim>未拥有");
         lore.add("<muted>左键" + (wearing ? "（已装备）" : owned ? "装备" : "购买") + " · 右键预览检视");
@@ -190,8 +187,10 @@ final class SkinMenu extends Menu {
         } else if (owned) {
             state = UiItems.button("craftov:ui/skin_off", "<text><b>装备", List.of("<muted>点击换上" + Text.escape(name)));
         } else {
-            state = UiItems.button("craftov:ui/locked", "<muted>未拥有 · <info>点券 " + Text.money(skins.price(skin)),
-                    List.of(skins.shopOpen() ? "<muted>点击用点券购买" : "<danger>点券商店暂未开放"));
+            boolean forCoins = skins.coins(skin) > 0;
+            state = UiItems.button("craftov:ui/locked", "<muted>未拥有 · " + skins.priceText(skin),
+                    List.of(!plugin.knives().owns(profile, def.id()) ? "<danger>先解锁这把刀"
+                            : forCoins ? "<muted>点击用块币购买" : skins.shopOpen() ? "<muted>点击用点券购买" : "<danger>点券商店暂未开放"));
         }
         button(36 + column, state, e -> choose(skin, owned, wearing));
         button(37 + column, UiItems.button("craftov:ui/icon_inspect", "<text><b>预览检视", List.of(
@@ -209,13 +208,26 @@ final class SkinMenu extends Menu {
         return lines;
     }
 
+    /** The coin skin whose buy was clicked once, and when that click runs out. */
+    private String confirmSkin = "";
+    private long confirmSkinUntil;
+
     private void choose(@Nullable SkinDef skin, boolean owned, boolean wearing) {
         if (wearing) {
             flash("<muted>已经在使用", null);
             return;
         }
         boolean bought = false;
+        if (!owned && plugin.skins().coins(skin) > 0
+                && !(skin.id().equals(confirmSkin) && System.currentTimeMillis() < confirmSkinUntil)) {
+            // A coin skin costs tens of millions: a second click within 5 seconds buys it.
+            confirmSkin = skin.id();
+            confirmSkinUntil = System.currentTimeMillis() + net.infnetwork.snowball.craftov.weapon.KnifeService.CONFIRM_MILLIS;
+            flash("<accent>再点一次确认购买 " + plugin.skins().priceText(skin) + " <muted>（5 秒内）", null);
+            return;
+        }
         if (!owned) {
+            confirmSkin = "";
             String error = plugin.skins().buy(viewer, skin);
             if (error != null) {
                 flash("<danger>" + Text.escape(error), false);

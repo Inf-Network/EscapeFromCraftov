@@ -98,7 +98,10 @@ final class ConfigMigration {
             new Change(7, "stamina.regen", List.of(0.4), 0.6),
             new Change(7, "stamina.regen-sneaking", List.of(0.5), 0.75),
             new Change(7, "stamina.regen-delay-ticks", List.of(15), 10),
-            new Change(7, "stamina.recover-at", List.of(30), 25));
+            new Change(7, "stamina.recover-at", List.of(30), 25),
+            // Revision 8 (owner, 12-07): only the starter knife is everyone's; skins are bought.
+            new Change(8, "knives.own-all", List.of(true), false),
+            new Change(8, "skins.own-all", List.of(true), false));
 
     private static final String REVISION_KEY = "config-revision";
     private static final Pattern REVISION = Pattern.compile("(?m)^" + REVISION_KEY + ":[ \\t]*(\\d+)");

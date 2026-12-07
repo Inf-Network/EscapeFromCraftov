@@ -76,6 +76,16 @@ public final class MenuService {
         return null;
     }
 
+    /**
+     * Players who asked for the chest terminal and deploy screen ({@code /cv menu chest}, {@code /cv
+     * deploy chest}): the bots, which read chest windows and cannot see dialogs. Until a restart.
+     */
+    private final java.util.Set<java.util.UUID> chests = new java.util.HashSet<>();
+
+    public void useChests(Player player) {
+        chests.add(player.getUniqueId());
+    }
+
     /** {@code /cv ui <token>}: a button on a dialog menu (DialogMenu). */
     public void dialogClick(Player player, String token) {
         DialogMenu.click(player, token);
@@ -90,7 +100,11 @@ public final class MenuService {
         if (lobbyOnly(player)) {
             // First, so the menu's guide checklist and the shine on the next step's button count it.
             plugin.tutorial().done(player, net.infnetwork.snowball.craftov.lobby.TutorialService.Step.TERMINAL);
-            new MainMenu(plugin, player).open();
+            if (chests.contains(player.getUniqueId())) {
+                new MainMenu(plugin, player).open();
+            } else {
+                new MainMenu(plugin, player).dialog();
+            }
         }
     }
 
@@ -128,7 +142,11 @@ public final class MenuService {
 
     public void openDeploy(Player player) {
         if (lobbyOnly(player)) {
-            new DeployMenu(plugin, player).open();
+            if (chests.contains(player.getUniqueId())) {
+                new DeployMenu(plugin, player).open();
+            } else {
+                new DeployMenu(plugin, player).dialog();
+            }
         }
     }
 

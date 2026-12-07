@@ -8,7 +8,7 @@ stand on y = 0 and turn about their middle.
 from PIL import Image
 
 from px import rgb
-from relics import box
+from relics import box, separate
 
 PALETTE = [
     rgb('#2E3236'), rgb('#4A5056'), rgb('#8A9198'), rgb('#1E1F22'),
@@ -133,11 +133,26 @@ def rank():
     return out
 
 
+def range_rack():
+    """The range: a round target on a stand, a rifle propped on a rest in front of it."""
+    out = [box((3, 0, 4), (13, 0.8, 12), STEEL_D),
+           box((7.4, 0.8, 4.6), (8.6, 7, 5.6), WOOD),
+           box((3.5, 6, 4.4), (12.5, 15, 5.2), WHITE), box((4.5, 7, 5.2), (11.5, 14, 5.4), RED),
+           box((5.5, 8, 5.4), (10.5, 13, 5.6), WHITE), box((6.5, 9, 5.6), (9.5, 12, 5.8), RED),
+           box((7.4, 9.9, 5.8), (8.6, 11.1, 6), BLACK)]
+    # The rifle across the front, on a rest: stock, receiver with a magazine, barrel, a scope.
+    out += [box((7, 0.8, 9.4), (9, 3, 10.6), STEEL), box((2, 3, 9.6), (5, 4.6, 10.4), WOOD),
+            box((5, 3.2, 9.6), (10, 4.8, 10.4), BLACK), box((7, 1.6, 9.7), (8.2, 3.2, 10.3), STEEL_D),
+            box((10, 3.7, 9.8), (14.8, 4.3, 10.2), STEEL_D), box((6, 4.8, 9.7), (9.4, 5.6, 10.3), STEEL),
+            box((14.2, 3.5, 9.7), (15, 4.5, 10.3), BLACK)]
+    return out
+
+
 MODELS = {'deploy': deploy, 'stash': stash, 'trader': trader, 'market': market, 'operator': operator,
-          'escort': escort, 'collection': collection, 'rank': rank}
+          'escort': escort, 'collection': collection, 'rank': rank, 'range': range_rack}
 
 
 def model(sid):
     return {'textures': {'p': 'craftov:item/station_palette', 'particle': 'craftov:item/station_palette'},
             'display': {'fixed': {'rotation': [0, 0, 0], 'translation': [0, 0, 0], 'scale': [1, 1, 1]}},
-            'elements': MODELS[sid]()}
+            'elements': separate(MODELS[sid]())}

@@ -20,7 +20,7 @@ import java.util.Locale;
 public final class CraftovCommand implements TabExecutor {
 
     private static final List<String> PLAYER_SUBS = List.of("menu", "deploy", "stash", "mail", "trader", "market", "secure", "party",
-            "leave", "help", "mod", "guide", "training", "fov", "skins");
+            "leave", "help", "mod", "guide", "training", "fov", "skins", "operator", "rank", "tasks");
     private static final List<String> ADMIN_SUBS = List.of("give", "money", "hud", "close", "raids", "end", "reload", "lobby", "tp", "editor", "injure", "event",
             "feed", "marketaudit", "ai", "lagcomp", "luck", "points", "slide");
 
@@ -85,6 +85,10 @@ public final class CraftovCommand implements TabExecutor {
             }
             case "mod" -> {
                 if (player != null) plugin.menus().openGunsmith(player);
+            }
+            case "operator", "rank", "tasks" -> {
+                // The dialog menus straight from chat, as from their lobby stations.
+                if (player != null) plugin.menus().openStation(player, sub);
             }
             case "ui" -> {
                 // A dialog menu's button (gui/DialogMenu): not listed, nothing to type by hand.

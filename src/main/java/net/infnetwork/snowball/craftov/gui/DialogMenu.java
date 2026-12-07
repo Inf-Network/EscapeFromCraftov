@@ -98,6 +98,7 @@ final class DialogMenu {
         }
         DialogBase base = DialogBase.builder(Text.mm(title))
                 .canCloseWithEscape(true)
+                .pause(false) // required with NONE: a dialog that stays open may not pause the game
                 .afterAction(DialogBase.DialogAfterAction.NONE)
                 .body(body)
                 .build();

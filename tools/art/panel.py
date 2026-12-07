@@ -8,7 +8,7 @@ the normal font. The text widget draws 9 GUI px per line, so the layout works in
   line 0      the backdrop glyph alone; its top at the line's top, it reaches down over every line
   line k      for each tile or card whose first line is k: its glyph (it reaches down over its rows);
               for each one that only covers line k: a space as wide with its click, or, on a card's
-              text row, the live text (Java measures it with ui/fontwidth.json) and a space after it
+              text row, the live text in vanilla's font (Java measures it with ui/fontwidth.json) and a space after it
   everywhere  spaces in the gaps, so that every line is exactly as wide as the backdrop (the widget
               centres each line by itself)
 
@@ -292,17 +292,12 @@ class _Glyphs:
 
 
 def font_widths():
-    """The normal text font's advances in GUI px (textfont.py: size 9, oversample 6) for every
-    character that is not 9 px wide, so Java can measure live text."""
-    f = TTFont(FONT_TEXT)
-    upm = f['head'].unitsPerEm
-    hm = f['hmtx'].metrics
-    out = {}
-    for cp, g in f.getBestCmap().items():
-        w = round(round(hm[g][0] * 54 / upm) / 6, 4)
-        if w != 9.0:
-            out[chr(cp)] = w
-    return {'default': 9.0, 'widths': out}
+    """Vanilla's text widths in GUI px (tools/art/vanilla_widths.json, read off the 1.21.11 client's
+    bitmap fonts), so Java can measure live text; hanzi and the rest come from unifont, 9 px."""
+    import json
+    with open(os.path.join(HERE, 'vanilla_widths.json'), encoding='utf-8') as f:
+        table = json.load(f)['widths']
+    return {'default': 9.0, 'widths': {c: float(w) for c, w in table.items() if w != 9}}
 
 
 def _segments(spec, k):

@@ -873,12 +873,18 @@ def build_fonts():
     with open(os.path.join(textfont.FONTS, 'OFL.txt'), encoding='utf-8') as f:
         licence = f.read()
     write_text(os.path.join(CV, 'font', 'text.license.txt'), licence + '\n' + source)
-    write_json(os.path.join(MC, 'font', 'default.json'), {'providers': [textfont.provider()]})
+    # The rounded face is craftov:text, used where Craftov asks for it (panels, big titles); chat,
+    # tooltips and everything else keep vanilla's font (owner, 12-07).
+    write_json(os.path.join(CV, 'font', 'text.json'), {'providers': [textfont.provider(),
+                                                                     {'type': 'reference', 'id': 'minecraft:default'}]})
+    stale_default = os.path.join(MC, 'font', 'default.json')
+    if os.path.exists(stale_default):
+        os.remove(stale_default)
     # craftov:bold (Style's <heavy>): the world labels' titles in the 700W face, and anything it lacks
     # in the text font. The client's bold doubled the 500W strokes 1 GUI px apart into two copies (#181).
     shutil.copyfile(textfont.BOLD_OUT, os.path.join(CV, 'font', 'bold.ttf'))
     write_json(os.path.join(CV, 'font', 'bold.json'), {'providers': [textfont.provider('craftov:bold.ttf'),
-                                                                     {'type': 'reference', 'id': 'minecraft:default'}]})
+                                                                     {'type': 'reference', 'id': 'craftov:text'}]})
     # A character the plugin prints that the subset lacks is drawn by vanilla's fonts. The face lacks
     # a few (textfont.lacking()); anything else is new text since the last bake.
     from fontTools.ttLib import TTFont

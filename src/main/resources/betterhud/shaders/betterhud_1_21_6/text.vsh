@@ -106,17 +106,6 @@ void main() {
 
         }
     } else {
-        // Craftov (#218): text in the GUI (chat, menus, titles) is drawn in the smooth 江城圆体, and
-        // vanilla's drop shadow, a copy a quarter as bright one GUI pixel down and right, read there as
-        // every letter doubled. A shadow is told by its colour (every channel at most a quarter: no
-        // readable text is that dark; pure black, whose shadow is black too, is left alone): it goes half
-        // a pixel closer and lighter, so it shades the letter instead of repeating it.
-        float darkest = max(Color.r, max(Color.g, Color.b));
-        if (ProjMat[3].x == -1 && darkest <= 0.252 && darkest > 0.004) {
-            pos.x -= 0.5;
-            pos.y -= 0.5;
-            vertexColor.a *= 0.45;
-        }
 //HideExp        vec3 exp = vec3(128.0, 255.0, 32.0);
 //HideExp        if (ProjMat[3].x == -1 && range(pos.y, ui.y - 60, ui.y - 20) && range(pos.x, ui.x / 2 - 60, ui.x / 2 + 60) && (range(color, exp / 256, exp / 254) || color == vec3(0))) {
 //HideExp            vertexColor = vec4(0);

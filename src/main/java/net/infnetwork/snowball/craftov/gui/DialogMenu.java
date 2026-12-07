@@ -128,7 +128,7 @@ final class DialogMenu {
         if (exit == null) {
             exit("<muted>关闭", () -> { });
         }
-        DialogBase base = DialogBase.builder(Text.mm(title))
+        DialogBase base = DialogBase.builder(Text.mm("<heavy>" + title)) // titles in Craftov's own heavy face
                 .canCloseWithEscape(true)
                 .pause(false) // required with NONE: a dialog that stays open may not pause the game
                 .afterAction(DialogBase.DialogAfterAction.NONE)

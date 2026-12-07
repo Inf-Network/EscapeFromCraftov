@@ -12,8 +12,11 @@ import org.bukkit.event.Listener;
  * Chat in a raid reaches the squad only (owner, 12-07): a plain message from anyone in a raid world
  * is taken away before the chat plugin (TrChat, which Craftov loads before) or vanilla can show it to
  * everyone, and goes to the sender's squad, marked 小队, so nobody calls out a position to the
- * enemy. Commands are not chat: staff channels (/ac, /sc ...) and the network's /shout work as
- * before. Decided off the main thread by the world's name, sent on the main thread.
+ * enemy. The other way round, the lobby's chat does not reach anyone in a raid either: only the
+ * squad, staff channels and the network's /shout and /msg do. Commands are not chat, so /ac, /sc,
+ * /shout and /msg work as before. TrChat sends a channel's messages itself rather than to the
+ * event's recipients, so its Normal channel needs the same filter as a Send event script (see README, 消息与音效).
+ * Decided off the main thread by the world's name, sent on the main thread.
  */
 public final class RaidChat implements Listener {
 
@@ -31,6 +34,7 @@ public final class RaidChat implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onLegacyChat(org.bukkit.event.player.AsyncPlayerChatEvent event) {
         if (!inRaidWorld(event.getPlayer())) {
+            event.getRecipients().removeIf(RaidChat::inRaidWorld);
             return;
         }
         event.setCancelled(true);
@@ -41,6 +45,7 @@ public final class RaidChat implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onChat(io.papermc.paper.event.player.AsyncChatEvent event) {
         if (!inRaidWorld(event.getPlayer())) {
+            event.viewers().removeIf(viewer -> viewer instanceof Player p && inRaidWorld(p));
             return;
         }
         // Already sent to the squad by the legacy event when that one fired (it fires first).

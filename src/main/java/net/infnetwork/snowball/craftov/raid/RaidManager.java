@@ -325,7 +325,7 @@ public final class RaidManager implements Listener {
             plugin.getLogger().warning("Raid launch on " + map.id() + " called off: the map copy took longer than "
                     + timeout / 20 + " s");
             for (Player player : launch.online()) {
-                Text.send(player, "<danger>未能出发：行动地图准备超时，已取消本次匹配。<muted>装备和块币都没有动，可以重新匹配。");
+                Text.send(player, "<danger>未能出发：地图准备超时。<muted>装备和块币未动。");
             }
         }, timeout);
         plugin.worlds().copyRaidTemplate(map).thenAccept(folder -> {
@@ -387,7 +387,7 @@ public final class RaidManager implements Listener {
         }
         for (Player player : launch.online()) {
             if (raidOf(player) == null) {
-                Text.send(player, "<danger>未能出发：创建行动地图失败，请联系管理员。<muted>装备和块币都没有动，可以重新匹配。");
+                Text.send(player, "<danger>未能出发：地图创建失败。<muted>装备和块币未动。");
             }
         }
     }
@@ -934,8 +934,8 @@ public final class RaidManager implements Listener {
                     rp.extractTicks = 0;
                     player.playSound(player.getLocation(), "craftov:extract.start", SoundCategory.MASTER, 0.9f, 1f);
                     if (inside.def.type() == ExtractType.PAID) {
-                        Text.send(player, "<accent>付费撤离：<white>撤离完成时自动从账户扣除 ◈" + Text.money(inside.def.cost())
-                                + "</white> <muted>(当前余额 ◈" + Text.money(plugin.profiles().get(player).money) + "，离开区域即取消)");
+                        Text.send(player, "<accent>付费撤离：<white>撤离时扣除 ◈" + Text.money(inside.def.cost())
+                                + "</white> <muted>(余额 ◈" + Text.money(plugin.profiles().get(player).money) + ")");
                     }
                 }
                 rp.extractTicks += 5;
@@ -1144,7 +1144,7 @@ public final class RaidManager implements Listener {
             }
             if (remaining <= 60 && !raid.warned1) {
                 raid.warned1 = true;
-                announce(raid, raid.training() ? "<accent>训练剩余 60 秒 <muted>· 时间到了训练结束，装备照样归还"
+                announce(raid, raid.training() ? "<accent>训练剩余 60 秒"
                         : "<danger>行动剩余 60 秒 · 超时未撤离将视为失踪", net.infnetwork.snowball.craftov.gui.UiSound.WARNING);
             }
             if (remaining > 0 && remaining <= 10) {
@@ -1320,7 +1320,7 @@ public final class RaidManager implements Listener {
         UiFont.blackout(player, 6, 16, 10);
         if (handed > 0) {
             Text.send(player, "<muted>其他玩家带进本局的装备 <accent>◈" + Text.money(handed)
-                    + " <muted>归你所有，但不计入净收益（排位分、经验和任务）。");
+                    + " <muted>归你，不计入净收益。");
         }
         // Inventory stays as the new lobby loadout.
         plugin.lobby().enterLobbyKeepInventory(player);
@@ -2821,7 +2821,7 @@ public final class RaidManager implements Listener {
     private record Voided(long refund, long earned, List<String> gone, boolean record, boolean training, boolean left) {
         String summary() {
             if (training) {
-                return "<muted>训练里拿到的东西已收回，带进去的装备和安全箱已原样归还。";
+                return "<muted>训练结束，装备和安全箱已归还。";
             }
             String letter = left ? "。" : "，详见仓库邮箱里的邮件。";
             if (!record) {
@@ -3310,7 +3310,7 @@ public final class RaidManager implements Listener {
             rp.state = RaidPlayer.State.DEPLOYING;
             player.setGameMode(GameMode.SPECTATOR);
             plugin.match().teamFor(raid, rp, player);
-            Text.send(player, "<ok>已重新连接到行动，正在随小队前往渗透点。");
+            Text.send(player, "<ok>已重新连接，正随小队入场。");
             return true;
         }
         rp.state = RaidPlayer.State.ALIVE;

@@ -75,7 +75,7 @@ public final class RaidEvents {
             }
             if (raid.night) {
                 for (Player player : raid.online()) {
-                    plugin.hud().alert(player, "<text>夜间行动 <muted>· 敌兵视野变短，开着手电会更早暴露", 160, null);
+                    plugin.hud().alert(player, "<text>夜间行动 <muted>· 开手电更易暴露", 160, null);
                 }
             }
         }, 20L * 14);

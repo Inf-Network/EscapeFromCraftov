@@ -195,7 +195,7 @@ public final class DroneService implements Listener {
             world.playSound(eye, "craftov:extract.beep", SoundCategory.HOSTILE, 2f, 1.6f);
             if (last == null || now - last > 20L * 20) {
                 drone.spotted.put(player.getUniqueId(), now);
-                Notify.info(player, "<danger>⚠ 你被侦察无人机发现了！<muted>附近的敌兵正赶过来");
+                Notify.info(player, "<danger>⚠ 被无人机发现！<muted>敌兵正在赶来");
                 player.playSound(player.getLocation(), "craftov:ai.spotted", SoundCategory.MASTER, 1f, 1.2f);
             }
             return;

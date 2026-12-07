@@ -290,8 +290,7 @@ public final class TrainingService {
     void landed(Player player) {
         player.showTitle(Title.title(Text.mm("<accent><b>训练行动"), Text.mm("<muted>跟着左上角的目标一步步来"),
                 Title.Times.times(Duration.ofMillis(100), Duration.ofMillis(2200), Duration.ofMillis(500))));
-        Text.send(player, "<accent><b>训练行动</b> <muted>· 单人 · 不计战绩。你的装备已替你保管，结束时原样归还；"
-                + "这里的枪、弹药和药品都是借的，结束时收回。左上角的目标和罗盘上的琥珀色 ◆ 告诉你下一步去哪。");
+        Text.send(player, "<accent><b>训练行动</b> <muted>· 单人 · 不计战绩 · 跟着左上角的目标走");
     }
 
     /**
@@ -395,14 +394,14 @@ public final class TrainingService {
     /** The action-bar hint for a lesson, with the player's own keys. */
     private String hint(Player player, Session session, Lesson lesson) {
         return switch (lesson) {
-            case LOOT -> "右键物资箱搜索，物品出现后点击拿走：弹药、绷带和夹板都要拿";
+            case LOOT -> "右键物资箱搜索，点击拿走弹药、绷带和夹板";
             case AIM -> "按住 <white><key:key.use></white> 开镜，<white><key:key.attack></white> 开火：三个靶子各打中一次";
             case RELOAD -> "按 <white><key:key.drop></white> 换弹（弹药要在身上）";
             case HEAL -> !session.trapped ? "穿过东边的走廊"
                     : plugin.health().hasInjury(player, Injury.LIGHT_BLEED) || plugin.health().hasInjury(player, Injury.HEAVY_BLEED)
                     ? "先止血：选中绷带，按住 <white><key:key.use></white> 直到用完"
                     : "再固定骨折：选中夹板，按住 <white><key:key.use></white> 直到用完";
-            case LEVER -> session.leverMissed ? "再右键一次电闸，然后站在绿色撤离点里等倒计时结束" : "到撤离区右键电闸";
+            case LEVER -> session.leverMissed ? "再拉一次电闸，站进绿色撤离点等倒计时" : "到撤离区右键电闸";
             case EXTRACT -> "站进绿色撤离点，倒计时结束就撤离";
         };
     }
@@ -434,7 +433,7 @@ public final class TrainingService {
             if (session.looted && session.hits.size() >= TrainingGroundGenerator.TARGETS.length && session.reloaded
                     && !gateOpen(session.raid, TrainingGroundGenerator.GATE_RANGE)) {
                 open(session.raid, TrainingGroundGenerator.GATE_RANGE);
-                Notify.ok(player, "靶场这一课完成 <muted>· 东边的门开了：穿过走廊");
+                Notify.ok(player, "靶场完成 <muted>· 东门已开");
             }
             if (gateOpen(session.raid, TrainingGroundGenerator.GATE_RANGE) && !session.trapped
                     && player.getX() >= TrainingGroundGenerator.TRAP_X && player.getX() < TrainingGroundGenerator.GATE_HEAL) {
@@ -459,7 +458,7 @@ public final class TrainingService {
                     // Said at once, as what became of the countdown: a hint would wait behind the
                     // extract's reminder, which comes due as the countdown ends. The lever's own hint
                     // follows on the usual beat.
-                    Notify.info(player, "<accent>倒计时结束时你不在撤离点 <muted>· 撤离点又关了：再拉一次电闸");
+                    Notify.info(player, "<accent>你不在撤离点 <muted>· 再拉一次电闸");
                     session.hinted = Lesson.LEVER;
                     session.hintAt = now + 20L * 10;
                 }

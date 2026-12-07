@@ -149,7 +149,7 @@ public final class MailService {
     public void remind(Player player) {
         int count = unclaimed(plugin.profiles().get(player));
         if (count > 0) {
-            Text.send(player, "<accent>你有 " + count + " 封未读邮件，<muted>打开仓库 → 邮箱查看（也可以输入 <white>/cv mail</white>）。");
+            Text.send(player, "<accent>你有 " + count + " 封未读邮件 <muted>（仓库 → 邮箱）");
         }
     }
 }

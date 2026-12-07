@@ -341,7 +341,7 @@ public final class LuckService {
         luck.deployed = deployed;
         rp.luck.boosted = luck.boostRaids > 0;
         if (rp.luck.boosted && notifyBoost()) {
-            plugin.raids().brief(player, "<accent>补偿局：<muted>本局你搜出金色和红色物品的概率提高（含本局还剩 "
+            plugin.raids().brief(player, "<accent>补偿局：<muted>金色和红色物品概率提高（还剩 "
                     + luck.boostRaids + " 局）。");
         }
     }
@@ -368,7 +368,7 @@ public final class LuckService {
                 + " x the threshold, last raid " + raid.id + " " + raid.tier.id() + "): loss compensation for the next " + raids + " raids");
         Player player = Bukkit.getPlayer(profile.uuid);
         if (player != null && notifyBoost()) {
-            Text.send(player, "<accent>补偿局：<muted>接下来 " + raids + " 局你搜出金色和红色物品的概率提高。");
+            Text.send(player, "<accent>补偿局：<muted>接下来 " + raids + " 局金色和红色物品概率提高。");
         }
     }
 

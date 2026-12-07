@@ -665,7 +665,7 @@ public final class CarryService {
         String amount = record.amount > 1 ? " <muted>×" + record.amount : "";
         Text.send(player, def == null
                 ? "<accent>物品表里暂时没有 <white>" + Text.escape(record.id) + "</white>" + amount
-                        + "<accent>，已存入仓库邮箱，恢复后可以从仓库取回。"
+                        + "<accent>，已存入仓库邮箱"
                 : "<muted>身上放不下，" + def.coloredName() + amount + " <muted>已放进<accent>仓库邮箱<muted>。");
     }
 

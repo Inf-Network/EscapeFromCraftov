@@ -137,8 +137,7 @@ public final class InsuranceService {
                 count++;
             }
         }
-        plugin.raids().brief(player, "<ok>已为 " + count + " 件装备投保 <muted>(◈" + Text.money(fee) + ")。阵亡后没被别人带出的，对局结束时每件有 "
-                + Math.round((1 - lossChance()) * 100) + "% 的机会找回" + (returnMinutes() > 0 ? "，" + returnMinutes() + " 分钟后退回邮箱。" : "，退回邮箱。"));
+        plugin.raids().brief(player, "<ok>已为 " + count + " 件装备投保 <muted>(◈" + Text.money(fee) + "，找回率 " + Math.round((1 - lossChance()) * 100) + "%)");
         return fee;
     }
 
@@ -254,7 +253,7 @@ public final class InsuranceService {
                         : "<white>" + records.size() + " 件装备 <muted>" + (minutes <= 0 ? "已退回仓库邮箱" : minutes + " 分钟后退回仓库邮箱");
                 Text.send(player, "<ok>保险理赔：" + back
                         + (lost.isEmpty() || records.isEmpty() ? "" : "，<danger>" + lost.size() + " 件没能找回")
-                        + "<muted>（按出发时的样子：局内装上的配件、多装的子弹和包里的物品不在理赔范围）");
+                        + "<muted>（按出发时的配置理赔）");
             }
         });
         return returned;

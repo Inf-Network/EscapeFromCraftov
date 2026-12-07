@@ -186,7 +186,7 @@ public final class EscortService {
         }
         c.escorts.add(escort.getUniqueId());
         c.state = State.ACCEPTED;
-        Text.send(escort, "<ok>已接取 " + Text.escape(c.clientName) + " 的护航委托。保护老板安全撤离即可获得 ◈" + Text.money(c.reward));
+        Text.send(escort, "<ok>已接取 " + Text.escape(c.clientName) + " 的护航委托，老板撤离即得 ◈" + Text.money(c.reward));
         Text.send(client, "<ok>" + Text.escape(escort.getName()) + " 接取了你的护航委托！");
     }
 

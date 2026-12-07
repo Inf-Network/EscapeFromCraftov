@@ -388,7 +388,7 @@ public final class TutorialService {
             // done anywhere and the gunsmith is right here, so only the lobby's steps send them out.
             return switch (step) {
                 case FOV -> new Objective(step.objective, null);
-                case GUNSMITH -> new Objective("领枪和瞄准镜，改枪台装上", plugin.range().rack(player));
+                case GUNSMITH -> new Objective("领瞄准镜，改枪台装上", plugin.range().rack(player));
                 default -> new Objective("右键第 9 格离开靶场", null);
             };
         }

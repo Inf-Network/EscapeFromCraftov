@@ -88,7 +88,14 @@ public final class HudData {
     public String ammoType(Player p) {
         WeaponService.GunState s = gun(p);
         ItemDef def = s == null ? null : plugin.registry().get(s.ammoType());
-        return def == null ? "" : def.name();
+        if (def == null) {
+            return "";
+        }
+        // The gun names its calibre already: a name too wide for the panel ("5.56x45 M855A1") keeps
+        // only the round ("M855A1") instead of losing its end to "…".
+        String name = def.name();
+        int space = name.indexOf(' ');
+        return space > 0 && HudFont.width(name) > HudFont.budget("craftov_ammo_type", Integer.MAX_VALUE) ? name.substring(space + 1) : name;
     }
 
     public int reloadPercent(Player p) {

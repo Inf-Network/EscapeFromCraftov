@@ -5,7 +5,7 @@
 //
 //   const c = require('./common')
 //   const bot = await c.make('Tst' + c.tag)
-//   c.check('the terminal opens', !!await c.openWith(bot, () => bot.chat('/cv')))
+//   c.check('the terminal opens', !!await c.openWith(bot, () => bot.chat('/cv menu chest')))
 //   await c.finish()                     // quits the bots, exits with the number of failures
 const fs = require('fs')
 const path = require('path')

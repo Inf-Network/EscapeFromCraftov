@@ -218,9 +218,9 @@ async function rangePhase () {
   if (pack) rangeIds.add(id(pack))
   check('otherwise only the starter knife is held on the range', Object.entries(inside).every(([k, v]) => v.startsWith('knife_starter') || k === '7' || k === '8'), show(inside))
 
-  for (const cmd of ['/cv stash', '/cv trader', '/cv secure', '/cv market', '/cv deploy']) await refusedOnRange(cmd)
+  for (const cmd of ['/cv stash', '/cv trader', '/cv secure', '/cv market', '/cv deploy chest']) await refusedOnRange(cmd)
 
-  let menu = await openWindow(() => bot.chat('/cv'))
+  let menu = await openWindow(() => bot.chat('/cv menu chest'))
   check('/cv opens the weapon rack on the range', !!menu && title(menu).includes('靶场武器架'), menu ? title(menu) : 'no window')
   if (menu) {
     // Every gun and attachment on the rack, once each: the loaner rig and backpack hold them all.
@@ -254,7 +254,7 @@ async function rangePhase () {
     check('the loaners in it stay where they were', bot.inventory.items().filter(isRange).length === loaners.length, `${bot.inventory.items().filter(isRange).length} loaners`)
 
     // No room for one more gun now: a button refused five times says why once (#161).
-    menu = await openWindow(() => bot.chat('/cv'))
+    menu = await openWindow(() => bot.chat('/cv menu chest'))
     if (menu) {
       const before = chat.length
       for (let i = 0; i < 30 && !chat.slice(before).some(m => m.includes('放不下')); i++) { await bot.clickWindow(0, 0, 0); await sleep(150) }
@@ -509,7 +509,7 @@ async function bullseye () {
   const m2 = t2.match(/命中 (\d+)\/(\d+)/)
   check('a round just beside the board counts as a miss', m2 && Number(m2[1]) === hits && Number(m2[2]) === counted + (rounds - from2) && /脱靶/.test(t2), t2)
   // The rack's reset button.
-  const menu = await openWindow(() => bot.chat('/cv'))
+  const menu = await openWindow(() => bot.chat('/cv menu chest'))
   if (menu) { await bot.clickWindow(44, 0, 0); await sleep(600); bot.closeWindow(menu); await sleep(600) }
   const t3 = tally()
   const left = await countIn(near('item_display', cx, cy, face, 0.9, ',nbt={item:{components:{"minecraft:item_model":"craftov:fx/hole"}}}'))
@@ -638,7 +638,7 @@ async function skill () {
 }
 /** Tries an operator through the rack's 试用干员 button: slot 10, 12, 14, 16 = vanguard, medic, recon, engineer. */
 async function tryOperator (slot) {
-  const rack = await openWindow(() => bot.chat('/cv'))
+  const rack = await openWindow(() => bot.chat('/cv menu chest'))
   if (!rack) return 'no rack'
   const ops = await openWindow(() => bot.clickWindow(36, 0, 0))
   if (!ops) { bot.closeWindow(rack); return 'no operator menu' }
@@ -685,7 +685,7 @@ async function operatorPhase () {
   await sleep(2500)
   const lobbySpeed = await speedOf()
   check('leaving the range drops the sprint at once', (await dimension()).includes('craftov_lobby') && lobbySpeed <= base * 1.01, `${lobbySpeed} (was ${base} before the sprint)`)
-  const main = await openWindow(() => bot.chat('/cv'))
+  const main = await openWindow(() => bot.chat('/cv menu chest'))
   const opButton = main && main.slots[14]
   const lore = opButton ? JSON.stringify(opButton.components || '') : ''
   if (main) { bot.closeWindow(main); await sleep(400) }

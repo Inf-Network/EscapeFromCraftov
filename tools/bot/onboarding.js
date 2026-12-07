@@ -136,7 +136,7 @@ function json (item) {
 
 async function deploy () {
   const bot = await join('ObD')
-  const w = await nextWindow(bot, () => bot.chat('/cv deploy'))
+  const w = await nextWindow(bot, () => bot.chat('/cv deploy chest'))
   check('the deploy menu opens', !!w)
   if (w) {
     const maps = []
@@ -166,7 +166,7 @@ async function objective () {
   const bot = await join('ObO')
   let o = await objectiveOf(bot.username)
   check('the first objective is the terminal', o.includes('战术终端'), o)
-  const w = await nextWindow(bot, () => bot.chat('/cv'))
+  const w = await nextWindow(bot, () => bot.chat('/cv menu chest'))
   check('the terminal opens', !!w)
   await sleep(600)
   o = await objectiveOf(bot.username)
@@ -254,7 +254,7 @@ async function dialog () {
 async function skip () {
   const bot = await join('ObS')
   const name = bot.username
-  const w = await nextWindow(bot, () => bot.chat('/cv'))
+  const w = await nextWindow(bot, () => bot.chat('/cv menu chest'))
   if (w) bot.closeWindow(w)
   await sleep(500)
   const before = await money(name)

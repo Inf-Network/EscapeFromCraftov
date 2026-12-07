@@ -131,7 +131,7 @@ async function carryOnly (bot, ...ids) {
 
 /** 战备值 as the deploy screen's value button says it. */
 async function deployValue (bot) {
-  const w = await openWith(bot, () => bot.chat('/cv deploy'))
+  const w = await openWith(bot, () => bot.chat('/cv deploy chest'))
   if (!w) return { value: NaN, text: '(deploy screen did not open)' }
   const text = title(w.slots[42])
   bot.closeWindow(w)
@@ -141,7 +141,7 @@ async function deployValue (bot) {
 
 /** 当前战备值 as the main menu's profile button (bottom bar, slot 49) says it. */
 async function menuValue (bot) {
-  const w = await openWith(bot, () => bot.chat('/cv menu'))
+  const w = await openWith(bot, () => bot.chat('/cv menu chest'))
   if (!w) return { value: NaN, text: '(main menu did not open)' }
   const line = lore(w.slots[49]).find(l => l.includes('战备值')) || ''
   bot.closeWindow(w)
@@ -151,7 +151,7 @@ async function menuValue (bot) {
 
 /** Clicks the main menu's free kit button (slot 30) and returns what the bot is told. */
 async function claimFreeKit (bot) {
-  const w = await openWith(bot, () => bot.chat('/cv menu'))
+  const w = await openWith(bot, () => bot.chat('/cv menu chest'))
   if (!w) return '(main menu did not open)'
   const from = bot.chatLog.length
   await bot.clickWindow(30, 0, 0)

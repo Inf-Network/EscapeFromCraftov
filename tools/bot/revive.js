@@ -797,7 +797,7 @@ async function secure () {
     B._client.off('show_dialog', on)
     return got || ''
   }
-  let d = await dialogText(() => B.chat('/cv'))
+  let d = await dialogText(() => B.chat('/cv menu chest'))
   check('downed, /cv opens the tactical terminal (a dialog), not the container', d.includes('战术终端') && !B.currentWindow, d.slice(0, 80))
   check('the terminal says the secure container cannot be used while down', d.includes('倒地时无法使用'), d.slice(0, 200))
   w = await opened(B, () => B.chat('/cv items'))

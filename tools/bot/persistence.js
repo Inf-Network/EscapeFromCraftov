@@ -251,7 +251,7 @@ const lore = item => (comp(item, 'lore') || []).map(txt)
 const money = s => { const m = String(s).match(/◈([\d,]+)/); return m ? Number(m[1].replace(/,/g, '')) : NaN }
 const balance = async name => money(await rcon(`cv money ${name} 0`))
 async function escortMenu (bot) {
-  const main = await openWith(bot, () => bot.chat('/cv'))
+  const main = await openWith(bot, () => bot.chat('/cv menu chest'))
   if (!main) throw new Error('main menu did not open')
   const menu = await openWith(bot, () => bot.clickWindow(16, 0, 0))
   if (!menu) throw new Error('escort menu did not open')

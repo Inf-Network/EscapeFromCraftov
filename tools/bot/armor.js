@@ -260,7 +260,7 @@ async function pickEngineer (bot) {
     bot.once('windowOpen', w => { clearTimeout(timer); resolve(w) })
   })
   let next = open()
-  bot.chat('/cv menu')
+  bot.chat('/cv menu chest')
   const main = await next
   if (!main) return false
   next = open()

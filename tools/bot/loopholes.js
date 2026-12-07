@@ -203,7 +203,7 @@ async function kit () {
   const k = await make('Kit')
   await cmd(`clear ${k.username}`)
   await sleep(1500)
-  let w = await openWith(k, () => k.chat('/cv'))
+  let w = await openWith(k, () => k.chat('/cv menu chest'))
   let mark = k.msgs.length
   await k.clickWindow(30, 0, 0)
   check('kit: new account without gear (about ◈180,000 left) can claim the free kit', !!await heard(k, /已领取免费补给/, mark))
@@ -251,7 +251,7 @@ async function kit () {
   r.closeWindow(w)
   await cmd(`clear ${r.username}`)
   await sleep(1500)
-  w = await openWith(r, () => r.chat('/cv'))
+  w = await openWith(r, () => r.chat('/cv menu chest'))
   mark = r.msgs.length
   await r.clickWindow(30, 0, 0)
   const refused = await heard(r, /总资产|已领取免费补给/, mark)
@@ -308,13 +308,13 @@ async function escort () {
   const c2 = await make('Boss2')
   const e = await make('Guard')
   for (const client of [c, c2]) {
-    await openWith(client, () => client.chat('/cv'))
+    await openWith(client, () => client.chat('/cv menu chest'))
     const menu = await openWith(client, () => client.clickWindow(16, 0, 0))
     await client.clickWindow(38, 0, 0) // post a ◈20,000 contract
     await sleep(500)
     client.closeWindow(menu)
   }
-  await openWith(e, () => e.chat('/cv'))
+  await openWith(e, () => e.chat('/cv menu chest'))
   let list = await openWith(e, () => e.clickWindow(16, 0, 0))
   let mark = e.msgs.length
   await e.clickWindow(slotOf(list, c.username), 0, 0)
@@ -328,7 +328,7 @@ async function escort () {
   mark = e.msgs.length
   c.chat(`/cv party kick ${e.username}`)
   check('escort: a kicked escort is told the contract is gone', !!await heard(e, /护航委托已放弃/, mark))
-  await openWith(e, () => e.chat('/cv'))
+  await openWith(e, () => e.chat('/cv menu chest'))
   list = await openWith(e, () => e.clickWindow(16, 0, 0))
   const lore = json(list.slots[slotOf(list, c.username)])
   check('escort: the slot opens again in the lobby', lore.includes('护航 0/2') && lore.includes('等待护航'))
@@ -349,7 +349,7 @@ async function escort () {
   await extract(e)
   await sleep(1500)
   // With nobody on it the contract never went into the raid: it is still open, reward in escrow.
-  await openWith(e, () => e.chat('/cv'))
+  await openWith(e, () => e.chat('/cv menu chest'))
   list = await openWith(e, () => e.clickWindow(16, 0, 0))
   const still = json(list.slots[slotOf(list, c.username)])
   check('escort: the contract stays open for the client, reward still in escrow', still.includes('等待护航') && cAfter === cBefore && !cPaid.others.length,
@@ -364,7 +364,7 @@ async function escort () {
   check('escort: an escort in the client\'s squad is paid', (await money(e.username)) - ePaid === 20000)
   await extract(e)
   // Clean up the second contract.
-  await openWith(c2, () => c2.chat('/cv'))
+  await openWith(c2, () => c2.chat('/cv menu chest'))
   const menu = await openWith(c2, () => c2.clickWindow(16, 0, 0))
   const own = slotOf(menu, c2.username)
   if (own >= 0) await c2.clickWindow(own, 0, 0)
@@ -388,7 +388,7 @@ async function overfull () {
   o = await joinAs(name)
   await cmd(`clear ${name}`)
   await sleep(1500)
-  const w = await openWith(o, () => o.chat('/cv'))
+  const w = await openWith(o, () => o.chat('/cv menu chest'))
   const mark = o.msgs.length
   await o.clickWindow(30, 0, 0)
   const line = await heard(o, /已领取免费补给|仓库空间不足|不能领取|总资产/, mark)
@@ -400,7 +400,7 @@ async function overfull () {
 /** Insured backpack packed with loot and left in a box comes home empty. */
 async function insurance () {
   const p = await make('Ins')
-  let w = await openWith(p, () => p.chat('/cv deploy'))
+  let w = await openWith(p, () => p.chat('/cv deploy chest'))
   await p.clickWindow(34, 0, 0) // auto insurance on
   await sleep(400)
   p.closeWindow(w)
@@ -435,7 +435,7 @@ async function insurance () {
 /** An insured gun reloaded with looted rounds in the raid comes home with only what it was insured with. */
 async function insgun () {
   const p = await make('InsG')
-  let w = await openWith(p, () => p.chat('/cv deploy'))
+  let w = await openWith(p, () => p.chat('/cv deploy chest'))
   await p.clickWindow(34, 0, 0) // auto insurance on
   await sleep(400)
   p.closeWindow(w)
@@ -546,13 +546,13 @@ async function escortraid () {
   const c = await make('Lead')
   const e1 = await make('EscA')
   const e2 = await make('EscB')
-  await openWith(c, () => c.chat('/cv'))
+  await openWith(c, () => c.chat('/cv menu chest'))
   const posted = await openWith(c, () => c.clickWindow(16, 0, 0))
   await c.clickWindow(38, 0, 0) // post a ◈20,000 contract
   await sleep(500)
   c.closeWindow(posted)
   for (const e of [e1, e2]) {
-    await openWith(e, () => e.chat('/cv'))
+    await openWith(e, () => e.chat('/cv menu chest'))
     const list = await openWith(e, () => e.clickWindow(16, 0, 0))
     const mark = e.msgs.length
     await e.clickWindow(slotOf(list, c.username), 0, 0)

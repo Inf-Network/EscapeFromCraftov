@@ -89,7 +89,7 @@ function loreText (item) {
 /** Opens the escort hall from the terminal (slot 16), closing whatever screen was open. */
 async function hall (bot) {
   if (bot.currentWindow) { bot.closeWindow(bot.currentWindow); await sleep(400) }
-  const main = await nextWindow(bot, () => bot.chat('/cv'))
+  const main = await nextWindow(bot, () => bot.chat('/cv menu chest'))
   if (!main) return null
   const w = await nextWindow(bot, () => bot.clickWindow(16, 0, 0))
   await sleep(300)

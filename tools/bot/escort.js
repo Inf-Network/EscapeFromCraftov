@@ -102,7 +102,7 @@ async function extract (bot) {
 
   // 1. The client posts.
   const before = await money(c.username)
-  await openWith(c, () => c.chat('/cv'))
+  await openWith(c, () => c.chat('/cv menu chest'))
   const hall = await openWith(c, () => c.clickWindow(16, 0, 0))
   if (hall) {
     await c.clickWindow(38, 0, 0)
@@ -115,7 +115,7 @@ async function extract (bot) {
     String(profile(c.username).escortEscrow))
 
   // 2. The escort accepts.
-  await openWith(e, () => e.chat('/cv'))
+  await openWith(e, () => e.chat('/cv menu chest'))
   const list = await openWith(e, () => e.clickWindow(16, 0, 0))
   let mark = e.msgs.length
   const slot = list ? list.slots.findIndex((s, i) => i < 27 && s && JSON.stringify(s.components || '').includes(c.username)) : -1

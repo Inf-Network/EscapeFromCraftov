@@ -317,7 +317,7 @@ async function insurance () {
   const bot = await spawnBot('EcI')
   const name = bot.username
   await rcon('op ' + name)
-  const menu = await openWith(bot, () => bot.chat('/cv deploy'))
+  const menu = await openWith(bot, () => bot.chat('/cv deploy chest'))
   if (!menu) throw new Error('deploy screen did not open')
   await click(bot, 34, 600)
   const insureLore = lore(menu.slots[34]).join(' ')

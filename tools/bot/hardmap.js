@@ -58,7 +58,7 @@ async function main () {
   c.check('normal: nothing was queued', !(await c.heard(bot, /开始匹配/, mark, 1500)))
 
   // menu
-  const deploy = await c.openWith(bot, () => bot.chat('/cv deploy'))
+  const deploy = await c.openWith(bot, () => bot.chat('/cv deploy chest'))
   c.check('menu: the deploy screen opens', !!deploy, deploy && title(deploy))
   if (deploy) {
     const card = deploy.slots.findIndex((s, i) => i < 18 && /赤渊地热站/.test(itemName(s)))

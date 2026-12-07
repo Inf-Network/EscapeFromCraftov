@@ -321,13 +321,13 @@ const scenarios = {
       bot.once('windowOpen', w => { clearTimeout(t); resolve(w) })
       fn()
     })
-    let menu = await openWith(C, () => C.chat('/cv'))
+    let menu = await openWith(C, () => C.chat('/cv menu chest'))
     if (!menu) return ['FAIL', 'client: no main menu']
     menu = await openWith(C, () => C.clickWindow(16, 0, 0))
     if (!menu) return ['FAIL', 'client: no escort hall']
     await C.clickWindow(38, 0, 0); await sleep(600)
     C.closeWindow(menu)
-    menu = await openWith(G, () => G.chat('/cv'))
+    menu = await openWith(G, () => G.chat('/cv menu chest'))
     menu = menu && await openWith(G, () => G.clickWindow(16, 0, 0))
     if (!menu) return ['FAIL', 'escort: no escort hall']
     await G.clickWindow(0, 0, 0); await sleep(800)
@@ -354,7 +354,7 @@ const scenarios = {
     const C2 = await make(client.name)
     await sleep(2500)
     if (C2.chatLog.some(m => m.includes('护航委托因服务器中断已撤销'))) problems.push('refunded again on rejoin')
-    menu = await openWith(C2, () => C2.chat('/cv'))
+    menu = await openWith(C2, () => C2.chat('/cv menu chest'))
     menu = menu && await openWith(C2, () => C2.clickWindow(16, 0, 0))
     if (menu) { await C2.clickWindow(38, 0, 0); await sleep(600) }
     const reposted = C2.chatLog.some(m => m.includes('护航委托已发布'))

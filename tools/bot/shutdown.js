@@ -416,7 +416,7 @@ async function setup () {
   // Boss and guard: an escort contract, then a trio raid together; the guard is downed in it.
   const c = bots.boss
   expect.bossMoney = await balance(NAMES.boss)
-  await openWindow(c, () => c.chat('/cv'))
+  await openWindow(c, () => c.chat('/cv menu chest'))
   const hall = await openWindow(c, () => c.clickWindow(16, 0, 0))
   if (hall) {
     await c.clickWindow(38, 0, 0)
@@ -426,7 +426,7 @@ async function setup () {
   const posted = await balance(NAMES.boss)
   check('boss posts an escort contract (reward held)', posted < expect.bossMoney, `${expect.bossMoney} -> ${posted}`)
   const e = bots.guard
-  await openWindow(e, () => e.chat('/cv'))
+  await openWindow(e, () => e.chat('/cv menu chest'))
   const list = await openWindow(e, () => e.clickWindow(16, 0, 0))
   if (list) { await e.clickWindow(0, 0, 0); await sleep(800); e.closeWindow(list) }
   check('guard accepts the contract', e.chatLog.some(m => m.includes('已接取') && m.includes(NAMES.boss)))
@@ -809,7 +809,7 @@ async function crash () {
   if (serverPids() === null) return log('SKIP --crash needs /proc to find the server process')
   const c = bots.boss
   const was = await balance(NAMES.boss)
-  await openWindow(c, () => c.chat('/cv'))
+  await openWindow(c, () => c.chat('/cv menu chest'))
   const hall = await openWindow(c, () => c.clickWindow(16, 0, 0))
   if (hall) { await c.clickWindow(38, 0, 0); await sleep(600); c.closeWindow(hall) }
   const held = await balance(NAMES.boss)
@@ -839,10 +839,10 @@ async function crashEscort () {
   await sleep(3000)
   const reward = 20000 // first button in the escort hall
   const share = Math.round(reward * 0.3) // escort.failure-share, all of it to the one escort
-  await openWindow(c, () => c.chat('/cv'))
+  await openWindow(c, () => c.chat('/cv menu chest'))
   const hall = await openWindow(c, () => c.clickWindow(16, 0, 0))
   if (hall) { await c.clickWindow(38, 0, 0); await sleep(600); c.closeWindow(hall) }
-  await openWindow(e, () => e.chat('/cv'))
+  await openWindow(e, () => e.chat('/cv menu chest'))
   const list = await openWindow(e, () => e.clickWindow(16, 0, 0))
   if (list) { await e.clickWindow(0, 0, 0); await sleep(800); e.closeWindow(list) }
   check('escort crash: escort accepts the contract', e.chatLog.some(m => m.includes('已接取') && m.includes(NAMES.boss)))

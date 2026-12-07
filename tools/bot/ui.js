@@ -95,7 +95,7 @@ const loreOf = item => JSON.stringify((item && item.components) || [])
 
 async function menu () {
   const a = await join('UiM')
-  const w = await nextWindow(a, () => a.chat('/cv'))
+  const w = await nextWindow(a, () => a.chat('/cv menu chest'))
   const title = a.screens[a.screens.length - 1] || ''
   check('the terminal title uses the craftov:ui font', title.includes('craftov:ui'), title.slice(0, 160))
   check('the terminal title carries a screen background glyph (U+E1xx)', /[-]|\\ue1[0-9a-f]{2}/i.test(title), title.slice(0, 160))
@@ -110,7 +110,7 @@ async function menu () {
   await sleep(500)
   // A rich account is refused the free kit: the refusal comes into the button, with the error sound.
   await rcon(`cv money ${a.username} 5000000`)
-  const w2 = await nextWindow(a, () => a.chat('/cv'))
+  const w2 = await nextWindow(a, () => a.chat('/cv menu chest'))
   if (w2) {
     const mark = a.sounds.length
     await a.clickWindow(30, 0, 0)
@@ -149,7 +149,7 @@ async function tooltips () {
     const comps = loreOf(item)
     check(`${id} (${rarity}) has tooltip_style craftov:rarity_${rarity}`, comps.includes('rarity_' + rarity), comps.slice(0, 80))
   }
-  const w = await nextWindow(a, () => a.chat('/cv'))
+  const w = await nextWindow(a, () => a.chat('/cv menu chest'))
   const button = w && w.slots[11]
   check('a menu button has tooltip_style craftov:ui', loreOf(button).includes('craftov:ui"') || loreOf(button).includes('"craftov:ui'), loreOf(button).slice(0, 120))
   if (w) a.closeWindow(w)

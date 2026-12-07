@@ -691,7 +691,7 @@ async function preset () {
     p.money = 0 // everything comes from the stash
   })
   await settle(bot)
-  const menu = await openWith(bot, () => bot.chat('/cv'))
+  const menu = await openWith(bot, () => bot.chat('/cv menu chest'))
   const presets = await openWith(bot, () => bot.clickWindow(21, 0, 0))
   if (!presets) return check('preset: the preset screen opens', false)
   await bot.clickWindow(10, 0, 0) // apply it

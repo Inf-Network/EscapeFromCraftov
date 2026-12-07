@@ -44,6 +44,10 @@ public final class CraftovCommand implements TabExecutor {
         switch (sub) {
             case "menu" -> {
                 if (player != null) {
+                    // "/cv menu chest": the chest screens instead of dialogs from now on (the bots).
+                    if (args.length > 1 && args[1].equalsIgnoreCase("chest")) {
+                        plugin.menus().useChests(player);
+                    }
                     if (plugin.raids().raidOf(player) != null) {
                         plugin.menus().openTerminal(player);
                     } else {
@@ -52,7 +56,12 @@ public final class CraftovCommand implements TabExecutor {
                 }
             }
             case "deploy" -> {
-                if (player != null) plugin.menus().openDeploy(player);
+                if (player != null) {
+                    if (args.length > 1 && args[1].equalsIgnoreCase("chest")) {
+                        plugin.menus().useChests(player);
+                    }
+                    plugin.menus().openDeploy(player);
+                }
             }
             case "stash" -> {
                 if (player != null) plugin.menus().openStash(player);

@@ -139,7 +139,7 @@ const guideLines = (bot, from = 0) => bot.chatLog.slice(from).filter(m => m.incl
 async function balance (bot) { return money(await rcon(`cv money ${bot.username} 0`)) }
 
 async function openTerminal (bot) {
-  const w = await openWith(bot, () => bot.chat('/cv menu'))
+  const w = await openWith(bot, () => bot.chat('/cv menu chest'))
   if (w) { bot.closeWindow(w); await sleep(300) }
   return !!w
 }

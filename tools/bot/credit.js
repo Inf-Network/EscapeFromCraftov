@@ -269,7 +269,7 @@ function nextWindow (bot, action) {
 /** `payer`, in the lobby, puts a bounty on `target`: main menu, 悬赏榜 (slot 25), the target's head. */
 async function placeBounty (payer, target) {
   await rcon(`cv money ${payer.username} 20000`)
-  const main = await nextWindow(payer, () => payer.chat('/cv menu'))
+  const main = await nextWindow(payer, () => payer.chat('/cv menu chest'))
   if (!main) return false
   const board = await nextWindow(payer, () => payer.clickWindow(25, 0, 0))
   if (!board) return false

@@ -261,6 +261,134 @@ final class DeployMenu extends Menu {
         }
     }
 
+    /**
+     * The deploy screen as a dialog (the default for players since 12-07; the chest above stays for
+     * {@code /cv deploy chest} and the bots). The same choices: every map and difficulty written out
+     * with what it means, a button for each, mode, ranked, fill and insurance as toggles, then start
+     * (or cancel while queued). Each button changes the choice and shows the dialog again.
+     */
+    void dialog() {
+        long value = plugin.carry().gearValue(viewer);
+        map = validMap(map);
+        tier = validTier(tier);
+        MapDef chosen = plugin.maps().get(map);
+        Tier chosenTier = plugin.tiers().get(tier);
+        QueueEntry queued = plugin.match().queued(viewer.getUniqueId());
+        DialogMenu menu = new DialogMenu(viewer, queued != null ? "<accent>部署行动 <muted>· 匹配中"
+                : "<accent>部署行动" + (chosen == null ? "" : " <muted>· <white>" + Text.escape(chosen.name()))
+                + (chosenTier == null ? "" : " <muted>· " + chosenTier.tag()));
+        if (queued != null) {
+            menu.text("<accent>正在匹配 " + Text.escape(queued.map()) + " · " + queued.tier() + "<muted>，人齐后自动出发。");
+            menu.button("<danger><b>取消匹配", null, 160, () -> {
+                plugin.match().cancelQueue(viewer.getUniqueId(), "");
+                dialog();
+            });
+            menu.exit("<muted>‹ 返回终端", () -> plugin.menus().openMain(viewer));
+            menu.columns(1).open();
+            return;
+        }
+        boolean training = plugin.training().offered(viewer);
+        if (training) {
+            menu.row("craftov:ui/icon_start", "<accent><b>训练行动</b> <muted>· 推荐新手\n<muted>单人，约 3 分钟，不用带装备："
+                    + "搜箱子、开镜打靶、换弹、处理伤势、拉闸撤离。装备先替你保管，结束后原样归还；不计战绩。");
+        }
+        for (MapDef def : playable()) {
+            boolean selected = def.id().equals(map);
+            int waiting = plugin.match().queuedCount(def.id(), tier);
+            boolean maintenance = plugin.editor().underMaintenance(def);
+            menu.row(MAP_ICONS.contains(def.id()) ? "craftov:ui/map_" + def.id() : "craftov:ui/icon_map",
+                    (selected ? "<accent>▶ <b>" : "<white><b>") + Text.escape(def.name()) + "</b>"
+                            + (maintenance ? " <danger>维护中" : "") + (def.test() ? " <accent>测试图" : "")
+                            + (!def.tiers().isEmpty() ? " <accent>只开放 " + plugin.tierNames(def) : "")
+                            + "\n<muted>" + Text.escape(def.description())
+                            + "\n<muted>" + def.raidSeconds() / 60 + " 分钟 · 撤离点 " + def.extracts().size() + " · 物资点 "
+                            + def.containers().size() + " · 最多 " + plugin.match().capacity(def) + " 支小队"
+                            + (waiting > 0 ? " · <accent>匹配中 " + waiting + " 人" : ""));
+        }
+        StringBuilder tiers = new StringBuilder("<white><b>难度</b>");
+        for (Tier t : plugin.tiers().values()) {
+            if (chosen != null && !chosen.allows(t.id())) {
+                continue;
+            }
+            boolean ok = value >= t.minValue();
+            tiers.append("\n").append(t.id().equals(tier) ? "<accent>▶ " : "").append(t.tag()).append(" <muted>战备 ")
+                    .append(ok ? "<ok>" : "<danger>").append("◈").append(Text.money(t.minValue()))
+                    .append(" <muted>· 物资 <white>").append("★".repeat(t.lootShift() + 1)).append("<dim>").append("★".repeat(2 - t.lootShift()))
+                    .append(" <muted>· 敌兵 <white>").append(Math.round(t.aiAccuracy() * 100)).append("%")
+                    .append(t.boss() ? " <danger>首领" : "")
+                    .append(t.entryFee() > 0 ? " <muted>· 入场费 ◈" + Text.money(t.entryFee()) : "");
+        }
+        menu.text(tiers.toString(), 340);
+        var profile = plugin.profiles().get(viewer);
+        long fee = plugin.insurance().quote(viewer);
+        Party party = plugin.match().partyOf(viewer.getUniqueId());
+        StringBuilder squad = new StringBuilder();
+        if (party != null) {
+            for (UUID uuid : party.members) {
+                squad.append(squad.isEmpty() ? "" : "、").append(uuid.equals(party.leader) ? "★" : "").append(Text.escape(party.name(uuid)));
+            }
+        }
+        menu.text("<muted>战备值 <accent>◈" + Text.money(value) + " <muted>（近战武器不计入）"
+                + (party != null ? " · 小队 <white>" + squad : "")
+                + "\n<muted>保险：为枪械、护甲、胸挂和背包投保，本次约 <accent>◈" + Text.money(fee)
+                + " <muted>，阵亡后没被带出的投保装备有 " + percent(1 - plugin.insurance().lossChance()) + " 的机会退回邮箱", 340);
+        if (training) {
+            menu.button("<accent><b>开始训练行动", "直接开始，单人，不计战绩", 100, () -> {
+                String why = plugin.training().start(viewer);
+                if (why != null) {
+                    net.infnetwork.snowball.craftov.util.Notify.error(viewer, why);
+                }
+            });
+        }
+        for (MapDef def : playable()) {
+            boolean selected = def.id().equals(map);
+            menu.button(selected ? "<accent>✔ " + Text.escape(def.name()) : "<white>" + Text.escape(def.name()),
+                    plugin.editor().underMaintenance(def) ? "维护中，暂时不能匹配" : "选择这张地图", 100, () -> {
+                        map = def.id();
+                        dialog();
+                    });
+        }
+        for (Tier t : plugin.tiers().values()) {
+            if (chosen != null && !chosen.allows(t.id())) {
+                continue;
+            }
+            menu.button((t.id().equals(tier) ? "<accent>✔ " : "") + t.tag(), "选择这个难度", 100, () -> {
+                tier = t.id();
+                dialog();
+            });
+        }
+        menu.button(mode == RaidMode.SOLO ? "<accent>✔ 单人行动" : "<white>单人行动", "独自潜入，致命伤直接阵亡（带自救注射器时会倒地）", 100, () -> {
+            mode = RaidMode.SOLO;
+            dialog();
+        });
+        menu.button(mode == RaidMode.TRIO ? "<accent>✔ 三人小队" : "<white>三人小队", "可倒地并由队友救援", 100, () -> {
+            mode = RaidMode.TRIO;
+            dialog();
+        });
+        menu.button(ranked ? "<accent>● 排位赛" : "<muted>○ 排位赛", "按净收益加减排位分，只影响排位分，不影响匹配；需要 Lv."
+                + plugin.getConfig().getInt("rank.min-level", 3), 100, () -> {
+            ranked = !ranked;
+            dialog();
+        });
+        menu.button(fill ? "<ok>● 自动补位" : "<muted>○ 自动补位", "三人模式下不足 3 人时与其他玩家组队", 100, () -> {
+            fill = !fill;
+            dialog();
+        });
+        menu.button(profile.autoInsure ? "<ok>● 装备保险" : "<muted>○ 装备保险", "出发时自动投保，本次约 ◈" + Text.money(fee), 100, () -> {
+            profile.autoInsure = !profile.autoInsure;
+            plugin.profiles().markDirty(viewer.getUniqueId());
+            dialog();
+        });
+        menu.button("<accent><b>开始匹配", "出发前请确认配装与弹药", 100, () -> {
+            LAST.put(viewer.getUniqueId(), new String[]{map, tier, mode.name(), Boolean.toString(ranked)});
+            if (!plugin.match().enqueue(viewer, map, tier, mode, ranked, fill)) {
+                dialog();
+            }
+        });
+        menu.exit("<muted>‹ 返回终端", () -> plugin.menus().openMain(viewer));
+        menu.columns(4).open();
+    }
+
     private static String percent(double share) {
         return Math.round(share * 100) + "%";
     }

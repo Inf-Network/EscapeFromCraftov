@@ -252,7 +252,7 @@ async function useMed (bot, id, ms, known) {
 }
 
 async function deployTraining (bot) {
-  const w = await nextWindow(bot, () => bot.chat('/cv deploy'))
+  const w = await nextWindow(bot, () => bot.chat('/cv deploy chest'))
   check('the deploy screen opens', !!w)
   if (!w) return false
   const first = JSON.stringify(w.slots[10] && (w.slots[10].components || w.slots[10].nbt) || {})

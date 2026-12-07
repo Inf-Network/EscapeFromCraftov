@@ -136,6 +136,82 @@ final class MainMenu extends Menu {
         closeButton(53);
     }
 
+    /**
+     * The terminal as a dialog (the default for players since 12-07; the chest above stays for
+     * {@code /cv menu chest} and the bots): the profile and the guide's checklist written out, then
+     * one button per station, grouped as on the chest screen. The guide's next step is marked.
+     */
+    void dialog() {
+        Profile p = plugin.profiles().get(viewer);
+        TutorialService.Step next = plugin.tutorial().guided(p) ? TutorialService.current(p) : null;
+        DialogMenu menu = new DialogMenu(viewer, "<accent>战术终端");
+        menu.row("craftov:ui/icon_profile", "<white><b>" + Text.escape(viewer.getName()) + "</b> <muted>Lv." + p.level
+                + " · " + plugin.ranks().tierName(p.rankPoints) + " " + p.rankPoints + " 分"
+                + "\n<muted>块币 <accent>◈" + Text.money(p.money) + " <muted>· 点券 <info>" + pointsLine()
+                + " <muted>· 战备值 <white>◈" + Text.money(plugin.carry().gearValue(viewer))
+                + "\n<muted>撤离 <white>" + p.stat("extracts") + " <muted>/ 出击 <white>" + p.stat("raids")
+                + " <muted>· 击败干员 <white>" + p.stat("kills") + " <muted>· 仓库 " + p.stashUsed() + "/" + p.stashCapacity);
+        if (plugin.tutorial().active(p)) {
+            StringBuilder guide = new StringBuilder("<accent><b>新手指引 " + TutorialService.doneCount(p) + "/"
+                    + TutorialService.Step.values().length + "</b> <muted>顺序随意，做完奖励 <accent>◈"
+                    + Text.money(plugin.getConfig().getLong("tutorial.reward", 20_000)));
+            for (TutorialService.Step step : TutorialService.Step.values()) {
+                guide.append(TutorialService.isDone(p, step) ? "\n<ok>✔ <muted>" + step.title
+                        : step == next ? "\n<accent>▶ <text>" + step.title : "\n<dim>○ " + step.title);
+            }
+            if (next != null && !p.guideMuted) {
+                guide.append("\n<muted>下一步：").append(plugin.tutorial().hint(viewer, next));
+            }
+            menu.row("craftov:ui/icon_tasks", guide.toString());
+        }
+        boolean deployNext = next == TutorialService.Step.DEPLOY || next == TutorialService.Step.EXTRACT;
+        boolean rangeNext = next == TutorialService.Step.RANGE || next == TutorialService.Step.GUNSMITH;
+        // Operations.
+        menu.button(deployNext ? "<accent><b>▶ 开始行动" : "<accent><b>开始行动", "选择地图、难度、单排或三排出发"
+                + (plugin.training().offered(viewer) ? "；新手可以先选「训练行动」" : ""), 100, () -> plugin.menus().openDeploy(viewer));
+        menu.button(rangeNext ? "<accent>▶ 靶场" : "<text>靶场", "借用任意武器试射，离开时归还；身上的装备会先替你保管", 100,
+                () -> plugin.menus().openStation(viewer, "range_rack"));
+        menu.button("<text>每日任务", "今日进度 " + plugin.tasks().of(p).stream().filter(t -> t.done).count() + "/"
+                + net.infnetwork.snowball.craftov.task.TaskService.COUNT, 100, () -> new TaskMenu(plugin, viewer, false).open());
+        menu.button("<text>干员", "当前：" + plugin.operators().of(viewer).name() + "；潜行+F 释放技能", 100,
+                () -> new OperatorMenu(plugin, viewer).open());
+        // Preparation.
+        menu.button("<text>仓库", "存取物资、整理配装 · 已用 " + p.stashUsed() + "/" + p.stashCapacity, 100, () -> plugin.menus().openStash(viewer));
+        menu.button("<text>商人", "购买武器、弹药、护甲、医疗品；维修护甲、升级安全箱", 100, () -> plugin.menus().openTrader(viewer));
+        menu.button("<text>交易行", "寄售物资给其他玩家", 100, () -> plugin.menus().openMarket(viewer));
+        menu.button("<text>安全箱", "阵亡也不会丢失 · 容量 " + plugin.traders().secureSlots(p) + " 格", 100, () -> plugin.menus().openSecure(viewer));
+        menu.button("<text>配装方案", "保存当前配装，下次一键补齐", 100, () -> new PresetMenu(plugin, viewer).open());
+        menu.button("<text>改枪台", "给身上的枪安装 / 拆下瞄准镜和配件", 100, () -> plugin.menus().openGunsmith(viewer));
+        menu.button("<text>一键维修", "维修身上所有护甲", 100, () -> {
+            plugin.traders().repairAll(viewer);
+            dialog();
+        });
+        menu.button("<text>免费补给", "战备值低于 ◈" + Text.money(plugin.getConfig().getLong("free-kit.max-value", 15000))
+                + " 且总资产不超过 ◈" + Text.money(plugin.traders().freeKitMaxAssets()) + " 时可领，冷却 "
+                + plugin.getConfig().getInt("free-kit.cooldown-minutes", 20) + " 分钟", 100, () -> {
+            plugin.traders().claimFreeKit(viewer);
+            dialog();
+        });
+        // Progress and social.
+        menu.button("<text>藏身处", "制作弹药药品，挂机产出块币", 100, () -> new HideoutMenu(plugin, viewer).open());
+        menu.button("<text>收藏室", "完成度 " + plugin.collection().percent(p) + "%", 100, () -> new CollectionMenu(plugin, viewer).open());
+        menu.button("<text>赛季通行证", "行动经验解锁 40 级奖励", 100, () -> new SeasonMenu(plugin, viewer).open());
+        menu.button("<text>排位 · 战绩", "排行榜与最近行动报告", 100, () -> new RankMenu(plugin, viewer).open());
+        menu.button("<text>护航大厅", "发布或接取护航委托", 100, () -> new EscortMenu(plugin, viewer).open());
+        menu.button("<text>悬赏榜", "给其他玩家的人头挂上赏金", 100, () -> new BountyMenu(plugin, viewer).open());
+        menu.button("<text>外观", "换刀、刀具皮肤 · 点券 " + pointsLine(), 100, () -> plugin.menus().openSkins(viewer, null));
+        menu.button("<text>小队", "/cv party invite <玩家> 邀请，/cv party leave 离队", 100,
+                () -> Text.send(viewer, "<muted>邀请队友：<white>/cv party invite <玩家名></white>，离队：<white>/cv party leave"));
+        menu.button("<text>操作说明", "按键说明和新手简报", 100, () -> plugin.tutorial().openBriefing(viewer, 2));
+        if (plugin.tutorial().active(p)) {
+            menu.button("<accent>新手简报", "重看新手简报", 100, () -> plugin.tutorial().openBriefing(viewer));
+        }
+        if (plugin.canUseCatalog(viewer)) {
+            menu.button("<text>测试军械库", "免费领取任意物品（测试模式）", 100, () -> plugin.menus().openCatalog(viewer));
+        }
+        menu.columns(4).open();
+    }
+
     /** The viewer's 点券 balance (the server's premium currency, #106), or a dash when it cannot be read. */
     private String pointsLine() {
         long points = plugin.points().balance(viewer.getUniqueId());

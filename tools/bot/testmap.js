@@ -237,7 +237,7 @@ const scenarios = {
   async gate () {
     await testMode(false)
     const a = await make()
-    const menu = await openWindow(a, () => a.chat('/cv deploy'))
+    const menu = await openWindow(a, () => a.chat('/cv deploy chest'))
     if (!menu) return [false, { error: 'deploy screen did not open' }]
     const maps = mapButtons(menu).map(([, n]) => n)
     const selected = selectedMap(menu)
@@ -261,7 +261,7 @@ const scenarios = {
   async last () {
     await testMode(true)
     const a = await make()
-    let menu = await openWindow(a, () => a.chat('/cv deploy'))
+    let menu = await openWindow(a, () => a.chat('/cv deploy chest'))
     if (!menu) return [false, { error: 'deploy screen did not open' }]
     const proving = mapButtons(menu).find(([, n]) => n.includes('试验场'))
     const firstPick = selectedMap(menu)
@@ -275,12 +275,12 @@ const scenarios = {
     const queued = saw(a, '开始匹配')
     a.chat('/cv leave')
     await sleep(800)
-    menu = await openWindow(a, () => a.chat('/cv deploy'))
+    menu = await openWindow(a, () => a.chat('/cv deploy chest'))
     const remembered = menu ? selectedMap(menu) : ''
     if (menu) a.closeWindow(menu)
     await testMode(false)
     await sleep(500)
-    menu = await openWindow(a, () => a.chat('/cv deploy'))
+    menu = await openWindow(a, () => a.chat('/cv deploy chest'))
     const after = menu ? mapButtons(menu).map(([, n]) => n) : []
     const afterPick = menu ? selectedMap(menu) : ''
     if (menu) a.closeWindow(menu)
@@ -570,7 +570,7 @@ const scenarios = {
     ]
     fs.writeFileSync(profileFile(a), JSON.stringify(p, null, 2))
     a = await make(name)
-    const menu = await openWindow(a, () => a.chat('/cv menu'))
+    const menu = await openWindow(a, () => a.chat('/cv menu chest'))
     if (menu) a.closeWindow(menu)
     await sleep(500)
     a.quit()
@@ -636,7 +636,7 @@ const scenarios = {
     await testMode(true)
     const a = await make()
     await waitFor(() => fs.existsSync(profileFile(a)), 15000)
-    const menu = await openWindow(a, () => a.chat('/cv deploy'))
+    const menu = await openWindow(a, () => a.chat('/cv deploy chest'))
     if (!menu) return [false, { error: 'deploy screen did not open' }]
     await a.clickWindow(34, 0, 0) // auto insurance on
     await sleep(400)

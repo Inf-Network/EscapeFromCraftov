@@ -235,7 +235,7 @@ async function scenario (name, botRef) {
   check('/cv points: a new player has 点券 0', await pointsOf(name) === 0, await rcon(`cv points ${name}`))
   await rcon(`cv points ${name} 500`)
   check('/cv points <player> 500 sets it', await pointsOf(name) === 500, await rcon(`cv points ${name}`))
-  let w = await openWith(bot, () => bot.chat('/cv menu'))
+  let w = await openWith(bot, () => bot.chat('/cv menu chest'))
   const card = w ? lore(w.slots[49]).find(l => l.includes('点券')) || '' : '(main menu did not open)'
   check('the lobby terminal profile card says 点券 500', /点券 500/.test(card), card)
   const appearance = w ? title(w.slots[26]) : ''

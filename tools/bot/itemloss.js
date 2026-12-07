@@ -529,7 +529,7 @@ async function preset () {
   for (let s = 18; s < 36; s++) loadout[s] = rec('medkit_s', { dura: 120 })
   await prepare(name, p => { p.loadout = loadout; p.presets = []; p.stash = [] })
   let bot = await make(name)
-  let menu = await openWindow(bot, () => bot.chat('/cv'))
+  let menu = await openWindow(bot, () => bot.chat('/cv menu chest'))
   const presets = await openWindow(bot, () => bot.clickWindow(21, 0, 0))
   await bot.clickWindow(10, 0, 0) // save the current loadout
   await sleep(600)
@@ -544,7 +544,7 @@ async function preset () {
   p0.presets[0].slots['5'] = 'gone_item' // an id items.yml does not have
   writeProfile(name, p0)
   bot = await make(name)
-  menu = await openWindow(bot, () => bot.chat('/cv'))
+  menu = await openWindow(bot, () => bot.chat('/cv menu chest'))
   const again = await openWindow(bot, () => bot.clickWindow(21, 0, 0))
   await bot.clickWindow(10, 0, 0) // load it
   await sleep(800)
@@ -574,7 +574,7 @@ async function season () {
     p.stash = [rec('medkit_l', { amount: 2 })] // an oversized record saved by an older build
   })
   const bot = await make(name)
-  await openWindow(bot, () => bot.chat('/cv'))
+  await openWindow(bot, () => bot.chat('/cv menu chest'))
   const pass = await openWindow(bot, () => bot.clickWindow(24, 0, 0))
   await bot.clickWindow(20, 0, 0) // tier 12: two military med cases
   await sleep(600)

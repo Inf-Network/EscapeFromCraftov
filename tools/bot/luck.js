@@ -672,7 +672,7 @@ async function insured () {
   await useConfig([[/^( {2}loss-chance:) *[\d.]+/m, '$1 0'], [/^( {2}return-minutes:) *\d+/m, '$1 0']])
   markLog()
   const I = await spawnBot('LkI')
-  const w = await openWith(I, () => I.chat('/cv deploy'))
+  const w = await openWith(I, () => I.chat('/cv deploy chest'))
   if (w) {
     await I.clickWindow(34, 0, 0) // auto insurance on
     await sleep(400)

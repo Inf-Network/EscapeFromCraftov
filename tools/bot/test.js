@@ -70,7 +70,7 @@ async function main () {
   await c.rcon(`op ${name}`)
   c.check('lobby: the bot joins in the lobby', c.inLobby(bot), bot.worldName)
   c.check('lobby: the starter kit has a K47 on key 1', c.itemId(bot.inventory.slots[36]) === 'k47', c.itemId(bot.inventory.slots[36]))
-  let w = await c.openWith(bot, () => bot.chat('/cv'))
+  let w = await c.openWith(bot, () => bot.chat('/cv menu chest'))
   c.check('lobby: /cv opens the terminal', !!w && JSON.stringify(w.title).includes('终端'), w && c.flat(w.title).slice(0, 40))
   if (w) bot.closeWindow(w)
   await c.sleep(400)

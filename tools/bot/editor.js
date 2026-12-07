@@ -150,7 +150,7 @@ function openWith (bot, fn) {
 }
 /** Titles of the map buttons on B's deploy screen. */
 async function deployMaps (bot) {
-  const w = await openWith(bot, () => bot.chat('/cv deploy'))
+  const w = await openWith(bot, () => bot.chat('/cv deploy chest'))
   if (!w) return null
   const titles = []
   for (let i = 10; i <= 16; i++) if (w.slots[i]) titles.push(title(w.slots[i]))

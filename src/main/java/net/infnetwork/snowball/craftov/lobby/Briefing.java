@@ -63,7 +63,7 @@ final class Briefing {
                         + " · <text>" + TITLES[page]))
                 .externalTitle(Text.mm("新手简报"))
                 .canCloseWithEscape(true)
-                .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE)
+                .afterAction(DialogBase.DialogAfterAction.NONE)
                 .body(body)
                 .build();
         return Dialog.create(b -> b.empty().base(base).type(DialogType.multiAction(buttons).columns(buttons.size())

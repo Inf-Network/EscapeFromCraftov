@@ -1,0 +1,509 @@
+{
+ "backdrop": "",
+ "spaces": {
+  "1": "",
+  "2": "",
+  "4": "",
+  "8": "",
+  "16": "",
+  "32": "",
+  "64": "",
+  "128": "",
+  "256": "",
+  "512": ""
+ },
+ "tiles": {
+  "wounds": {
+   "normal": ""
+  },
+  "squad": {
+   "normal": ""
+  },
+  "extracts": {
+   "normal": ""
+  },
+  "health": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "secure": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "gunsmith": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "skill": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "tasks": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "catalog": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "surrender": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  }
+ },
+ "lines": [
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "wounds",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "squad",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "wounds",
+    "w": 8
+   },
+   {
+    "tile": "wounds",
+    "slot": 0,
+    "w": 175
+   },
+   {
+    "tile": "wounds",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "squad",
+    "w": 8
+   },
+   {
+    "tile": "squad",
+    "slot": 0,
+    "w": 175
+   },
+   {
+    "tile": "squad",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "wounds",
+    "w": 8
+   },
+   {
+    "tile": "wounds",
+    "slot": 1,
+    "w": 175
+   },
+   {
+    "tile": "wounds",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "squad",
+    "w": 8
+   },
+   {
+    "tile": "squad",
+    "slot": 1,
+    "w": 175
+   },
+   {
+    "tile": "squad",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "wounds",
+    "w": 8
+   },
+   {
+    "tile": "wounds",
+    "slot": 2,
+    "w": 175
+   },
+   {
+    "tile": "wounds",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "squad",
+    "w": 8
+   },
+   {
+    "tile": "squad",
+    "slot": 2,
+    "w": 175
+   },
+   {
+    "tile": "squad",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "wounds",
+    "w": 189
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "squad",
+    "w": 189
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "extracts",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "extracts",
+    "w": 8
+   },
+   {
+    "tile": "extracts",
+    "slot": 0,
+    "w": 368
+   },
+   {
+    "tile": "extracts",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "extracts",
+    "w": 8
+   },
+   {
+    "tile": "extracts",
+    "slot": 1,
+    "w": 368
+   },
+   {
+    "tile": "extracts",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "extracts",
+    "w": 8
+   },
+   {
+    "tile": "extracts",
+    "slot": 2,
+    "w": 368
+   },
+   {
+    "tile": "extracts",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "extracts",
+    "w": 8
+   },
+   {
+    "tile": "extracts",
+    "slot": 3,
+    "w": 368
+   },
+   {
+    "tile": "extracts",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "extracts",
+    "w": 8
+   },
+   {
+    "tile": "extracts",
+    "slot": 4,
+    "w": 368
+   },
+   {
+    "tile": "extracts",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "extracts",
+    "w": 382
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "health",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "secure",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "gunsmith",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "skill",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tasks",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "catalog",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "surrender",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "health",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "secure",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "gunsmith",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "skill",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tasks",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "catalog",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "surrender",
+    "w": 52
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "health",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "secure",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "gunsmith",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "skill",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tasks",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "catalog",
+    "w": 51
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "surrender",
+    "w": 52
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 395
+   }
+  ]
+ ],
+ "width": 395
+}

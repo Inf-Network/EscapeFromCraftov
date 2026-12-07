@@ -1,27 +1,30 @@
-"""Drawn dialog panels: the lobby terminal as one picture of tiles instead of rows of plain buttons.
+"""Drawn dialog panels: menus as one picture of tiles and cards instead of rows of plain buttons.
 
-A dialog's body text may use any font, and every piece of it can carry a click and a hover. So the
-panel is text in the font craftov:panel: one tall glyph for the backdrop, one glyph per tile (its
-art: label, icon, frame), and invisible spaces. The text widget draws 9 GUI px per line, so the
-layout works in lines:
+A dialog's body text may use any font, and every piece of it can carry a click and a hover. So a
+panel is text: glyphs of the font craftov:panel for the backdrop, the tiles (label, icon, frame)
+and the cards (a frame with a title, for live text), invisible spaces, and the live text itself in
+the normal font. The text widget draws 9 GUI px per line, so the layout works in lines:
 
   line 0      the backdrop glyph alone; its top at the line's top, it reaches down over every line
-  line k      for each tile whose first line is k: its glyph (it reaches down over its rows);
-              for each tile that only covers line k: a space as wide, with the tile's click
+  line k      for each tile or card whose first line is k: its glyph (it reaches down over its rows);
+              for each one that only covers line k: a space as wide with its click, or, on a card's
+              text row, the live text (Java measures it with ui/fontwidth.json) and a space after it
   everywhere  spaces in the gaps, so that every line is exactly as wide as the backdrop (the widget
               centres each line by itself)
 
-A click on any line inside a tile lands on that tile's glyph or one of its spaces, all carrying the
-same click event. Java (gui/PanelLayout) reads the layout this writes (src/main/resources/ui/<id>.json)
-and fills in the clicks and hovers; each tile has three glyphs: normal, next (the new-player guide's
-next step, an amber frame) and dim (locked).
+A click anywhere inside a tile lands on its glyph or one of its spaces, which carry the same click.
+Java (gui/PanelLayout) reads the layouts this writes (src/main/resources/ui/<panel>.json) and fills
+in the clicks, hovers and text. Each tile has a few glyphs: normal, next (selected, or the
+new-player guide's next step: an amber frame), dim (locked), and for some ok (done, green frame)
+or cancel (the start button turned into cancel).
 
-Images are drawn at 2x and the glyph height set in GUI px, so they stay sharp at GUI scale 2 and up.
-A bitmap glyph's advance is its width in GUI px + 1; the art always reaches its right edge.
+Images are drawn at 2x and the glyph height set in GUI px, so they stay sharp at GUI scale 2 and
+up; images wider than 256 px (the font atlas's limit) are split into strips. A bitmap glyph's
+advance is its width in GUI px + 1, so the art always reaches its right edge.
 """
-import json
 import os
 
+from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
 from px import rgb
@@ -29,29 +32,40 @@ from px import rgb
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT_BOLD = os.path.join(HERE, 'fonts', 'jiangcheng', 'bold.ttf')
 FONT_TEXT = os.path.join(HERE, 'fonts', 'jiangcheng', 'text.ttf')
+UI = os.path.join(HERE, '..', '..', 'src', 'main', 'resources', 'pack', 'craftov', 'resourcepack', 'assets', 'craftov',
+                  'textures', 'item', 'ui')
 S = 2  # image px per GUI px
 LINE = 9
 
 BG = rgb('#0D1014'); PANEL = rgb('#151A20'); RAISED = rgb('#1C222A'); EDGE = rgb('#2C333D')
 ACCENT = rgb('#F2B544'); TEXT = rgb('#E9E5DA'); MUTED = rgb('#A4AAB3'); DIM = rgb('#69707A')
+OK = rgb('#7FD1AE'); DANGER = rgb('#E5484D')
 
 PAD = 6
 GAP = 4
 CONTENT = 382
+VARIANTS = ('normal', 'next', 'dim')
 
 
-def _row(line, lines, specs):
+def _row(line, lines, specs, **extra):
     """Tiles side by side over the full content width: specs are (id, label, icon, advance)."""
     out, x = [], PAD
     for tid, label, icon, adv in specs:
-        out.append({'id': tid, 'label': label, 'icon': icon, 'x': x, 'adv': adv, 'line': line, 'lines': lines})
+        out.append(dict({'id': tid, 'label': label, 'icon': icon, 'x': x, 'adv': adv, 'line': line, 'lines': lines}, **extra))
         x += adv + GAP
     assert x - GAP == PAD + CONTENT, (line, x - GAP)
     return out
 
 
+def _card(cid, x, adv, line, lines, title, icon=None, rows=(), text_x=8):
+    """A frame with a title for live text: rows are line offsets (from the card's first line) of
+    its text rows, which run from text_x GUI px in to 6 px short of its right side."""
+    return {'id': cid, 'kind': 'card', 'label': title, 'icon': icon, 'x': x, 'adv': adv, 'line': line, 'lines': lines,
+            'slot': {'dx': text_x, 'w': adv - text_x - 6, 'rows': list(rows)}, 'variants': ('normal',)}
+
+
 TERMINAL = (
-    [{'id': 'deploy', 'label': '开始行动', 'icon': 'icon_deploy', 'x': PAD, 'adv': 150, 'line': 1, 'lines': 6, 'hero': True,
+    [{'id': 'deploy', 'label': '开始行动', 'icon': 'icon_deploy', 'x': PAD, 'adv': 150, 'line': 1, 'lines': 6, 'kind': 'hero',
       'sub': '选择地图 · 难度 · 出发'}]
     + [{'id': t, 'label': l, 'icon': i, 'x': PAD + 154 + c * 116, 'adv': 112, 'line': 1 + r * 3, 'lines': 3}
        for (t, l, i, c, r) in (('stash', '仓库', 'icon_stash', 0, 0), ('trader', '商人', 'icon_trader', 1, 0),
@@ -65,13 +79,70 @@ TERMINAL = (
     + _row(16, 3, [('party', '小队', None, 60), ('repair', '一键维修', None, 60), ('freekit', '免费补给', None, 60),
                    ('help', '操作说明', None, 60), ('briefing', '新手简报', None, 60), ('catalog', '军械库', None, 62)])
 )
-TERMINAL_LINES = 20  # line 0 and line 19 are the backdrop's margins
 
-PANELS = {'terminal': (TERMINAL, TERMINAL_LINES)}
+OPERATOR = (
+    _row(1, 9, [('vanguard', '掠影', 'op_vanguard', 92), ('medic', '白鸮', 'op_medic', 92),
+                ('recon', '听潮', 'op_recon', 92), ('engineer', '铁砧', 'op_engineer', 94)], kind='big')
+    + [_card('info', PAD, CONTENT, 10, 4, '技能', 'icon_operator', rows=(1, 2), text_x=30)]
+)
+for _spec, _sub in zip(OPERATOR, ('突击 · 掠步', '支援 · 急救脉冲', '侦察 · 声纹扫描', '工程 · 部署掩体')):
+    _spec['sub'] = _sub
+
+DEPLOY = (
+    [dict(t, kind='big') for t in _row(1, 6, [('training', '训练行动', 'icon_start', 92), ('rustport', '锈港', 'map_rustport', 92),
+                                              ('chiyuan', '赤渊地热站', 'map_chiyuan', 92), ('proving', '试验场', 'map_proving', 94)])]
+    + _row(7, 3, [('NORMAL', '常规', 'tier_normal', 125), ('CONFIDENTIAL', '机密', 'tier_confidential', 125),
+                  ('SECRET', '绝密', 'tier_secret', 124)])
+    + _row(10, 3, [('solo', '单人行动', 'icon_solo', 73), ('trio', '三人小队', 'icon_party', 73), ('ranked', '排位赛', 'icon_rank', 73),
+                   ('fill', '自动补位', 'icon_fill', 73), ('insure', '装备保险', 'icon_secure', 74)])
+    + [_card('info', PAD, 230, 13, 5, '出发前', 'icon_value', rows=(1, 2, 3), text_x=8),
+       {'id': 'start', 'label': '开始匹配', 'icon': 'icon_deploy', 'x': PAD + 234, 'adv': 148, 'line': 13, 'lines': 5,
+        'kind': 'hero', 'sub': '确认配装与弹药', 'variants': ('normal', 'cancel', 'dim'),
+        'alt': {'cancel': {'label': '取消匹配', 'sub': '正在匹配', 'icon': 'icon_cancel'}}}]
+)
+DEPLOY[0]['sub'] = '推荐新手 · 单人'
+for _spec, _sub in zip(DEPLOY[1:4], ('港口 · 常规', '高难 · 机密起', '测试图')):
+    _spec['sub'] = _sub
+
+TASKS = [t for i in range(3) for t in (
+    dict(_card('task%d' % i, PAD, 318, 1 + i * 4, 4, '任务 %d' % (i + 1), 'icon_tasks', rows=(1, 2), text_x=30),
+         variants=('normal', 'ok')),
+    {'id': 'swap%d' % i, 'label': '更换', 'icon': None, 'x': PAD + 322, 'adv': 60, 'line': 1 + i * 4, 'lines': 4})] + [
+    _card('info', PAD, CONTENT, 13, 3, '说明', None, rows=(1,), text_x=8)]
+
+RANK = [
+    _card('me', PAD, CONTENT, 1, 4, '我的战绩', 'icon_rank', rows=(1, 2), text_x=30),
+    _card('top', PAD, 189, 5, 10, '排位榜', None, rows=range(1, 9), text_x=8),
+    _card('rich', PAD + 193, 189, 5, 10, '收益榜', None, rows=range(1, 9), text_x=8),
+    _card('reports', PAD, CONTENT, 15, 7, '最近行动', None, rows=range(1, 6), text_x=8),
+]
+
+RAID = [
+    _card('wounds', PAD, 189, 1, 5, '伤势', 'body_chest', rows=(1, 2, 3), text_x=8),
+    _card('squad', PAD + 193, 189, 1, 5, '小队', 'icon_party', rows=(1, 2, 3), text_x=8),
+    _card('extracts', PAD, CONTENT, 6, 7, '撤离点', 'icon_map', rows=range(1, 6), text_x=8),
+] + _row(13, 3, [('health', '伤势详情', None, 51), ('secure', '安全箱', None, 51), ('gunsmith', '改枪台', None, 51),
+                 ('skill', '干员技能', None, 51), ('tasks', '每日任务', None, 51), ('catalog', '军械库', None, 51),
+                 ('surrender', '放弃行动', None, 52)])
+RAID[-1]['danger'] = True
+
+PANELS = {'terminal': (TERMINAL, 20), 'operator': (OPERATOR, 15), 'deploy': (DEPLOY, 19), 'tasks': (TASKS, 17),
+          'rank': (RANK, 23), 'raid': (RAID, 17)}
 
 
 def _font(path, px):
     return ImageFont.truetype(path, px)
+
+
+_BOLD_CMAP = None
+
+
+def _bold(text, px):
+    """The heavy face, or the regular one for a label with characters the heavy subset lacks."""
+    global _BOLD_CMAP
+    if _BOLD_CMAP is None:
+        _BOLD_CMAP = set(TTFont(FONT_BOLD).getBestCmap())
+    return _font(FONT_BOLD if all(ord(c) in _BOLD_CMAP for c in text) else FONT_TEXT, px)
 
 
 def _frame(d, w, h, color, width=S):
@@ -79,10 +150,9 @@ def _frame(d, w, h, color, width=S):
 
 
 def _brackets(d, w, h, color, arm):
-    t = S
     for x0, y0, dx, dy in ((0, 0, 1, 1), (w - 1, 0, -1, 1), (0, h - 1, 1, -1), (w - 1, h - 1, -1, -1)):
-        d.line([(x0, y0), (x0 + dx * arm, y0)], fill=color, width=t)
-        d.line([(x0, y0), (x0, y0 + dy * arm)], fill=color, width=t)
+        d.line([(x0, y0), (x0 + dx * arm, y0)], fill=color, width=S)
+        d.line([(x0, y0), (x0, y0 + dy * arm)], fill=color, width=S)
 
 
 def _gradient(img, top, bottom):
@@ -94,46 +164,72 @@ def _gradient(img, top, bottom):
 
 
 def _icon(name, px):
-    path = os.path.join(HERE, '..', '..', 'src', 'main', 'resources', 'pack', 'craftov', 'resourcepack', 'assets', 'craftov',
-                        'textures', 'item', 'ui', name + '.png')
-    icon = Image.open(path).convert('RGBA')
-    return icon.resize((px, px), Image.NEAREST)
+    return Image.open(os.path.join(UI, name + '.png')).convert('RGBA').resize((px, px), Image.NEAREST)
 
 
-def tile(spec, variant, ui_icons=None):
+def _centered(d, w, y, text, font, fill):
+    d.text(((w - d.textlength(text, font=font)) / 2, y), text, font=font, fill=fill)
+
+
+def tile(spec, variant):
+    spec = dict(spec, **spec.get('alt', {}).get(variant, {}))
+    kind = spec.get('kind', 'tile')
     w = (spec['adv'] - 1) * S
     h = (spec['lines'] * LINE - 2) * S
     img = Image.new('RGBA', (w, h))
-    hero = spec.get('hero')
+    hero = kind == 'hero'
+    danger = variant == 'cancel' or spec.get('danger')
     if hero:
-        _gradient(img, rgb('#2A2112'), rgb('#141108'))
+        _gradient(img, rgb('#3A1416') if danger else rgb('#2A2112'), rgb('#160A0A') if danger else rgb('#141108'))
+    elif kind == 'card':
+        _gradient(img, PANEL, rgb('#11151A'))
     else:
         _gradient(img, RAISED, PANEL)
     d = ImageDraw.Draw(img)
+    tone = DANGER if danger else ACCENT
     if hero:
-        # Hazard stripes along the foot, Craftov's deploy motif.
         for x in range(-h, w, 14):
-            d.polygon([(x, h - 10), (x + 7, h - 10), (x + 17, h), (x + 10, h)], fill=(242, 181, 68, 60))
-    edge = ACCENT if (variant == 'next' or hero) else EDGE
-    _frame(d, w, h, edge, S * (2 if variant == 'next' else 1))
-    _brackets(d, w, h, ACCENT if variant != 'dim' else DIM, 8 if not hero else 14)
+            d.polygon([(x, h - 10), (x + 7, h - 10), (x + 17, h), (x + 10, h)], fill=tone[:3] + (60,))
+    edge = {'next': ACCENT, 'ok': OK, 'cancel': DANGER}.get(variant, tone if hero else EDGE)
+    _frame(d, w, h, edge, S * (2 if variant in ('next', 'ok') else 1))
+    if kind != 'card':
+        _brackets(d, w, h, DIM if variant == 'dim' else (OK if variant == 'ok' else tone), 14 if hero else 8)
     label = spec['label']
     if hero:
         icon = _icon(spec['icon'], 64)
-        img.alpha_composite(icon, (w - 64 - 14, (h - 64) // 2 - 6))
-        f = _font(FONT_BOLD, 34)
-        d.text((16, 22), label, font=f, fill=ACCENT)
-        d.text((18, 70), spec.get('sub', ''), font=_font(FONT_TEXT, 16), fill=MUTED)
+        img.alpha_composite(icon, (w - 64 - 12, (h - 64) // 2 - 4))
+        size = 34 if spec['adv'] > 149 else 28
+        d.text((16, h // 2 - size - 4), label, font=_bold(label, size), fill=tone)
+        d.text((18, h // 2 + 10), spec.get('sub', ''), font=_font(FONT_TEXT, 16), fill=MUTED)
+    elif kind == 'big':
+        isz, top = (64, 12) if h >= 150 else (40, 6)
+        img.alpha_composite(_icon(spec['icon'], isz), ((w - isz) // 2, top))
+        f = _bold(label, 22 if len(label) <= 4 else 18)
+        _centered(d, w, top + isz + 4, label, f, TEXT if variant != 'next' else ACCENT)
+        if spec.get('sub'):
+            _centered(d, w, top + isz + 32, spec['sub'], _font(FONT_TEXT, 15), MUTED)
+        if variant == 'next':
+            d.polygon([(w - 2, 2), (w - 34, 2), (w - 2, 34)], fill=ACCENT)
+    elif kind == 'card':
+        x = 10
+        if spec.get('icon') and spec['slot']['dx'] >= 30:  # the icon only where the text starts right of it
+            img.alpha_composite(_icon(spec['icon'], 32), (10, 8))
+            x = 50
+        # The title stays inside the card's first 8 GUI px: its text rows start one line down.
+        if spec['slot']['dx'] >= 30:
+            d.text((x, 0), label, font=_bold(label, 13), fill=OK if variant == 'ok' else ACCENT)
+        else:
+            d.text((x, 0), label, font=_bold(label, 13), fill=ACCENT)
+            d.line([(x + d.textlength(label, font=_bold(label, 13)) + 6, 8), (w - 10, 8)], fill=EDGE, width=1)
     elif spec['icon']:
-        icon = _icon(spec['icon'], 32)
-        img.alpha_composite(icon, (8, (h - 32) // 2))
-        f = _font(FONT_BOLD, 20)
+        isz = 32
+        img.alpha_composite(_icon(spec['icon'], isz), (8, (h - isz) // 2))
+        f = _bold(label, 20 if len(label) <= 4 else 17)
         tw = d.textlength(label, font=f)
-        d.text((48 + (w - 48 - 8 - tw) / 2, (h - 22) / 2 - 2), label, font=f, fill=TEXT)
+        d.text((48 + (w - 48 - 8 - tw) / 2, (h - 22) / 2 - 2), label, font=f, fill=ACCENT if variant == 'next' else TEXT)
     else:
-        f = _font(FONT_BOLD, 18)
-        tw = d.textlength(label, font=f)
-        d.text(((w - tw) / 2, (h - 20) / 2 - 2), label, font=f, fill=TEXT)
+        f = _bold(label, 18 if w > 110 else 16)
+        _centered(d, w, (h - 20) / 2 - 2, label, f, DANGER if danger else TEXT)
     if variant == 'dim':
         px = img.load()
         for y in range(h):
@@ -141,8 +237,7 @@ def tile(spec, variant, ui_icons=None):
                 r, g, b, a = px[x, y]
                 v = int((r * 0.3 + g * 0.59 + b * 0.11) * 0.45)
                 px[x, y] = (v, v, v + 4, a)
-    # The art must reach the right edge, or the glyph's advance comes out short.
-    for y in range(h):
+    for y in range(h):  # the art must reach the right edge, or the glyph's advance comes out short
         if img.getpixel((w - 1, y))[3] == 0:
             img.putpixel((w - 1, y), (*EDGE[:3], 255))
     return img
@@ -162,12 +257,12 @@ def backdrop(lines):
     return img
 
 
-MAX = 256  # the largest glyph image the font atlas takes
+MAX = 256  # the widest glyph image the font atlas takes
 
 
 class _Glyphs:
-    """Font providers for images, each split into strips at most MAX px wide (narrower strips join
-    up through a -1 space, since every strip's advance is its width + 1)."""
+    """Font providers for images, each split into strips at most MAX px wide (the strips join up
+    through a -1 space, since every strip's advance is its width + 1)."""
 
     def __init__(self, cv, save, code):
         self.cv, self.save, self.code = cv, save, code
@@ -196,32 +291,62 @@ class _Glyphs:
         return self.back.join(out)
 
 
+def font_widths():
+    """The normal text font's advances in GUI px (textfont.py: size 9, oversample 6) for every
+    character that is not 9 px wide, so Java can measure live text."""
+    f = TTFont(FONT_TEXT)
+    upm = f['head'].unitsPerEm
+    hm = f['hmtx'].metrics
+    out = {}
+    for cp, g in f.getBestCmap().items():
+        w = round(round(hm[g][0] * 54 / upm) / 6, 4)
+        if w != 9.0:
+            out[chr(cp)] = w
+    return {'default': 9.0, 'widths': out}
+
+
+def _segments(spec, k):
+    """The pieces of a tile or card on line k (not its first)."""
+    slot = spec.get('slot')
+    off = k - spec['line']
+    if slot and off in slot['rows']:
+        rest = spec['adv'] - slot['dx'] - slot['w']
+        return [{'tile': spec['id'], 'w': slot['dx']},
+                {'tile': spec['id'], 'slot': slot['rows'].index(off), 'w': slot['w']},
+                {'tile': spec['id'], 'w': rest}]
+    return [{'tile': spec['id'], 'w': spec['adv']}]
+
+
 def build(cv, resources, save, write_json, first=0xE300):
-    """Writes the glyph images, the font craftov:panel and each panel's layout for Java."""
+    """Writes the glyph images, the font craftov:panel, each panel's layout and the text widths."""
     glyphs = _Glyphs(cv, save, first)
     spaces = {}
     for bit in range(10):
         spaces[str(1 << bit)] = glyphs.next_char()
     advances = {c: int(n) for n, c in spaces.items()}
     advances[glyphs.back] = -1
+    width = PAD + CONTENT + PAD + 1
     for pid, (tiles, lines) in PANELS.items():
         bg = glyphs.add(pid, backdrop(lines), lines * LINE, 1)
         tile_chars = {}
         for spec in tiles:
-            tile_chars[spec['id']] = {v: glyphs.add('%s_%s_%s' % (pid, spec['id'], v), tile(spec, v), spec['lines'] * LINE - 2, S)
-                                      for v in ('normal', 'next', 'dim')}
-        width = PAD + CONTENT + PAD + 1
+            tile_chars[spec['id']] = {v: glyphs.add(('%s_%s_%s' % (pid, spec['id'], v)).lower(), tile(spec, v), spec['lines'] * LINE - 2, S)
+                                      for v in spec.get('variants', VARIANTS)}
         layout_lines = []
         for k in range(1, lines):
             segs, x = [], 0
             for spec in sorted((t for t in tiles if t['line'] <= k < t['line'] + t['lines']), key=lambda t: t['x']):
                 if spec['x'] > x:
                     segs.append({'pad': spec['x'] - x})
-                segs.append({'tile': spec['id'], 'glyph': k == spec['line'], 'w': spec['adv']})
+                if k == spec['line']:
+                    segs.append({'tile': spec['id'], 'glyph': True})
+                else:
+                    segs.extend(_segments(spec, k))
                 x = spec['x'] + spec['adv']
             if width > x:
                 segs.append({'pad': width - x})
             layout_lines.append(segs)
         write_json(os.path.join(resources, 'ui', pid + '.json'),
                    {'backdrop': bg, 'spaces': spaces, 'tiles': tile_chars, 'lines': layout_lines, 'width': width})
+    write_json(os.path.join(resources, 'ui', 'fontwidth.json'), font_widths())
     write_json(os.path.join(cv, 'font', 'panel.json'), {'providers': [{'type': 'space', 'advances': advances}] + glyphs.providers})

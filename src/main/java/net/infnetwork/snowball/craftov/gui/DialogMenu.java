@@ -53,6 +53,19 @@ final class DialogMenu {
         return this;
     }
 
+    /** A body of ready-made text (a drawn panel, PanelLayout), {@code width} GUI px wide. */
+    DialogMenu component(net.kyori.adventure.text.Component text, int width) {
+        body.add(DialogBody.plainMessage(text, Math.min(1024, width)));
+        return this;
+    }
+
+    /** A click that runs {@code action}, for text in the body (a panel's tiles). */
+    ClickEvent click(Runnable action) {
+        String token = Long.toString(ThreadLocalRandom.current().nextLong() & Long.MAX_VALUE, 36);
+        actions.put(token, action);
+        return ClickEvent.runCommand("/cv ui " + token);
+    }
+
     DialogMenu text(String mm) {
         return text(mm, 300);
     }

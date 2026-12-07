@@ -34,6 +34,8 @@ final class DeployMenu extends Menu {
 
     /** Last choice per player (map, tier, mode, ranked), until the server restarts. */
     private static final Map<UUID, String[]> LAST = new HashMap<>();
+    /** Built-in maps with their own card picture (craftov:ui/map_<id>); the rest show icon_map. */
+    private static final java.util.Set<String> MAP_ICONS = java.util.Set.of("rustport", "chiyuan", "proving", "training");
 
     private final CraftovPlugin plugin;
     private String map;
@@ -139,8 +141,12 @@ final class DeployMenu extends Menu {
                 mapLore.add("<danger>维护中 · 地图正在编辑，暂时不能匹配");
             }
             mapLore.add(selected ? "<ok>已选择" : "<muted>点击选择");
-            button(slot++, UiItems.button("craftov:ui/icon_map", (selected ? "<accent>▶ " : "<white>") + "<b>" + Text.escape(def.name())
-                            + (maintenance ? " <danger>[维护中]" : ""), mapLore),
+            ItemStack mapCard = UiItems.button(MAP_ICONS.contains(def.id()) ? "craftov:ui/map_" + def.id() : "craftov:ui/icon_map",
+                    (selected ? "<accent>▶ " : "<white>") + "<b>" + Text.escape(def.name()) + (maintenance ? " <danger>[维护中]" : ""), mapLore);
+            if (selected) {
+                mapCard.setData(io.papermc.paper.datacomponent.DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
+            }
+            button(slot++, mapCard,
                     e -> {
                         map = def.id();
                         redraw();
@@ -171,7 +177,11 @@ final class DeployMenu extends Menu {
                 lore.add("<muted>入场费 ◈" + Text.money(t.entryFee()));
             }
             lore.add(selected ? "<ok>已选择" : "<muted>点击选择");
-            button(tierSlots[i++], UiItems.button("craftov:ui/tier_" + t.id().toLowerCase(), (selected ? "▶ " : "") + t.tag(), lore), e -> {
+            ItemStack tierCard = UiItems.button("craftov:ui/tier_" + t.id().toLowerCase(), (selected ? "▶ " : "") + t.tag(), lore);
+            if (selected) {
+                tierCard.setData(io.papermc.paper.datacomponent.DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
+            }
+            button(tierSlots[i++], tierCard, e -> {
                 tier = t.id();
                 redraw();
             });
@@ -231,7 +241,10 @@ final class DeployMenu extends Menu {
         backButton(36, () -> plugin.menus().openMain(viewer));
         // The start button spans 39-41 on the screen; 40 is the slot players and bots have always used.
         // While queued the screen shows the cancel button in its place.
-        restyle(queued != null ? "deploy_queued" : "deploy", Text.mm(queued != null ? "部署行动 <muted>· 匹配中" : "部署行动"));
+        Tier chosenTier = plugin.tiers().get(tier);
+        String choice = (chosen == null ? "" : " <muted>· <white>" + Text.escape(chosen.name()))
+                + (chosenTier == null ? "" : " <muted>· " + chosenTier.tag());
+        restyle(queued != null ? "deploy_queued" : "deploy", Text.mm(queued != null ? "部署行动 <muted>· 匹配中" : "部署行动" + choice));
         if (queued != null) {
             bigButton(START, "<danger><b>取消匹配", List.of("<muted>正在匹配 " + queued.map() + " · " + queued.tier()),
                     e -> {

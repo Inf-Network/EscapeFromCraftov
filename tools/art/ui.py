@@ -86,6 +86,21 @@ UI = {
     'icon_map': lambda: icon(lambda c: (c.poly([(5, 8), (12, 6), (20, 9), (27, 7), (27, 24), (20, 26), (12, 23), (5, 25)], rgb('#C9B27E')),
                                        c.line([(12, 6), (12, 23)], shade(rgb('#C9B27E'), 0.7)), c.line([(20, 9), (20, 26)], shade(rgb('#C9B27E'), 0.7)),
                                        c.ellipse(14, 12, 18, 16, R))),
+    # One picture per built-in map for the deploy menu (DeployMenu.MAP_ICONS); other maps use icon_map.
+    'map_rustport': lambda: icon(lambda c: (c.rect(4, 24, 27, 27, rgb('#2D5A73')),                       # water
+                                           c.box(6, 17, 13, 23, rgb('#B5562E')), c.box(14, 19, 21, 23, rgb('#3E7A8C')),
+                                           c.box(9, 12, 16, 16, rgb('#C9A24A')),                         # containers
+                                           c.rect(23, 6, 24, 23, G), c.rect(13, 6, 27, 7, G),            # crane
+                                           c.line([(16, 7), (16, 10)], W))),
+    'map_chiyuan': lambda: icon(lambda c: (c.poly([(4, 27), (11, 15), (16, 20), (21, 12), (28, 27)], rgb('#4A2A26')),
+                                          c.poly([(13, 27), (16, 22), (19, 27)], rgb('#FF6A3D')),         # lava seam
+                                          c.box(20, 7, 24, 18, G), c.rect(19, 6, 25, 7, W),               # tower
+                                          c.ellipse(17, 2, 23, 6, shade(W, 0.8)), c.ellipse(21, 1, 27, 5, shade(W, 0.6)))),
+    'map_proving': lambda: icon(lambda c: (c.ellipse(5, 5, 26, 26, W), c.ellipse(8, 8, 23, 23, R),
+                                          c.ellipse(11, 11, 20, 20, W), c.ellipse(14, 14, 17, 17, R))),
+    'map_training': lambda: icon(lambda c: (c.rect(6, 25, 26, 26, G), c.box(9, 10, 13, 25, rgb('#C9A24A')),
+                                           c.box(19, 10, 23, 25, rgb('#C9A24A')), c.rect(9, 15, 23, 16, W),
+                                           c.ellipse(13, 4, 19, 10, GR))),
     'icon_value': lambda: icon(lambda c: (c.poly([(16, 5), (26, 16), (16, 27), (6, 16)], Y), c.poly([(16, 10), (21, 16), (16, 22), (11, 16)], shade(Y, 0.7)))),
     'icon_start': lambda: icon(lambda c: c.poly([(11, 7), (24, 16), (11, 25)], GR)),
     'icon_cancel': lambda: icon(lambda c: (c.line([(9, 9), (23, 23)], R, 3), c.line([(23, 9), (9, 23)], R, 3))),

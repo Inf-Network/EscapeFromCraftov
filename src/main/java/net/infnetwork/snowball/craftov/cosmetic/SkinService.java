@@ -104,7 +104,7 @@ public final class SkinService implements Listener {
                     continue;
                 }
                 skins.put(id, new SkinDef(id, s.getString("knife", ""), s.getString("name", id), s.getString("lore", ""),
-                        Math.max(0, s.getLong("price", 0))));
+                        Math.max(0, s.getLong("price", 0)), Math.max(0, s.getLong("coins", 0))));
             }
         } catch (java.io.IOException ex) {
             plugin.getLogger().warning("Could not read skins.yml: " + ex.getMessage());
@@ -148,8 +148,19 @@ public final class SkinService implements Listener {
         return Math.max(0, plugin.getConfig().getLong("skins.prices." + skin.id(), skin.price()));
     }
 
+    /** What the skin costs in 块币 (skins.coin-prices.&lt;id&gt;, else skins.yml coins), 0 when it is sold for 点券. */
+    public long coins(SkinDef skin) {
+        return Math.max(0, plugin.getConfig().getLong("skins.coin-prices." + skin.id(), skin.coins()));
+    }
+
+    /** The price as the menus show it: 块币 or 点券. */
+    public String priceText(SkinDef skin) {
+        long coins = coins(skin);
+        return coins > 0 ? "<accent>◈" + net.infnetwork.snowball.craftov.util.Text.money(coins) : "<info>点券 " + net.infnetwork.snowball.craftov.util.Text.money(price(skin));
+    }
+
     public boolean ownAll() {
-        return plugin.getConfig().getBoolean("skins.own-all", true);
+        return plugin.getConfig().getBoolean("skins.own-all", false);
     }
 
     public boolean shopOpen() {
@@ -194,11 +205,29 @@ public final class SkinService implements Listener {
         return null;
     }
 
-    /** Buys a skin with 点券, while the shop is open. Null when bought, otherwise why not. */
+    /**
+     * Buys a skin: for 块币 when it has a coin price (the starter knife's, owner 12-07), otherwise for
+     * 点券 while the shop is open. Only for a knife the player has. Null when bought, otherwise why not.
+     */
     public @Nullable String buy(Player player, SkinDef skin) {
         Profile profile = plugin.profiles().get(player);
         if (owns(profile, skin)) {
             return "已经拥有这个皮肤";
+        }
+        if (!plugin.knives().owns(profile, skin.knife())) {
+            return "先解锁这把刀";
+        }
+        long coins = coins(skin);
+        if (coins > 0) {
+            if (profile.money < coins) {
+                return "块币不足，需要 ◈" + net.infnetwork.snowball.craftov.util.Text.money(coins);
+            }
+            profile.money -= coins;
+            profile.skins.add(skin.id());
+            plugin.profiles().markDirty(player.getUniqueId());
+            plugin.profiles().saveNow(player.getUniqueId());
+            plugin.getLogger().info(player.getName() + " bought the knife skin " + skin.id() + " for " + coins + " coins");
+            return null;
         }
         if (!shopOpen()) {
             return "点券商店暂未开放";

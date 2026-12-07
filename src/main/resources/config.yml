@@ -3,7 +3,7 @@
 # Goes up with every plugin update that changes a default. On start-up a server copy with a lower
 # number gets each such key moved to the new default if it still holds an old one; a value someone
 # changed stays, and so do the comments. The log lists what changed. Leave it to the plugin.
-config-revision: 7
+config-revision: 8
 
 # New players receive this once. Loadout keys are inventory slots:
 # 0-7 hotbar, 9-17 chest rig cells, 18-35 backpack cells, 36 backpack, 37 rig, 38 body armor, 39 helmet.
@@ -984,24 +984,28 @@ luck:
 # clicking key 3, outside a raid. Unlocking costs what the trader charges for the knife's value
 # (items.yml value x trader.buy-multiplier) unless prices names it, e.g. knife_karambit: 120000.
 knives:
-  # A knife's forms are looks, like skins (owner, 12-07): never items, never sold for 块币. Until the
-  # 点券 shop opens everyone has every form; own-all: false makes them unlocks, and coin-unlock: true
-  # sells them at the trader for 块币 again (prices below, else the trader's price for their value).
-  own-all: true
+  # A knife's forms are looks, like skins: never items. Everyone has the starter knife; the others
+  # are bought with 点券 at point-prices.<id> (owner, 12-07: price to be set; a knife without one
+  # says it is not priced yet). own-all: true gives everyone every knife; coin-unlock: true sells
+  # them for 块币 at prices.<id> instead (else the trader's price for their value).
+  own-all: false
   coin-unlock: false
+  point-prices: {}
   prices: {}
 
 # Knife skins (#106): looks for a knife that a player owns in their profile, never as an item. The
 # 外观 menu in the lobby terminal (or /cv skins) lists them by knife, equips one and previews its
 # inspect. The catalogue (names, prices) is skins.yml in the jar.
 skins:
-  # Every player owns every skin. On while 点券 (the server's premium currency) is a placeholder.
-  own-all: true
+  # Every player owns every skin (owner, 12-07: off; the starter knife's skins cost 块币, the rest 点券).
+  own-all: false
   # Whether an unowned skin can be bought with 点券. Off: the buy button says the 点券 shop is not open
   # yet. Turn on once the server's global 点券 balance is plugged in (PointsBank).
   shop-open: false
   # Price overrides in 点券, by skin id (skins.yml has the defaults), e.g. karambit_gilded: 1880
   prices: {}
+  # Price overrides in 块币 for the skins sold for those (skins.yml coins), e.g. starter_hazard: 30000000
+  coin-prices: {}
 
 test:
   # Test mode: every player can open the item catalog (/cv items, also in the terminal) to take any item

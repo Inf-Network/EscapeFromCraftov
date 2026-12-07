@@ -86,7 +86,7 @@ public final class KnifeService implements Listener {
      * once the points shop opens. Until then everyone has every form (knives.own-all, as skins.own-all).
      */
     public boolean owns(Profile profile, String id) {
-        return STARTER.equals(id) || profile.knives.contains(id) || plugin.getConfig().getBoolean("knives.own-all", true);
+        return STARTER.equals(id) || profile.knives.contains(id) || plugin.getConfig().getBoolean("knives.own-all", false);
     }
 
     /** The knife the player uses: their choice when they own it, else the starter knife (null only without one in items.yml). */
@@ -108,14 +108,28 @@ public final class KnifeService implements Listener {
         return Math.max(0, plugin.getConfig().getLong("knives.prices." + def.id(), plugin.traders().buyPrice(def)));
     }
 
+    /** What unlocking a knife costs in 点券 (knives.point-prices.&lt;id&gt;), 0 while it has no price yet. */
+    public long pointPrice(ItemDef def) {
+        return Math.max(0, plugin.getConfig().getLong("knives.point-prices." + def.id(), 0));
+    }
+
+    /** The unlock price as the menus show it: 块币, 点券, or not priced yet. */
+    public String priceText(ItemDef def) {
+        if (plugin.getConfig().getBoolean("knives.coin-unlock", false)) {
+            return "<accent>◈" + Text.money(price(def));
+        }
+        long points = pointPrice(def);
+        return points > 0 ? "<info>点券 " + Text.money(points) : "<muted>暂未定价";
+    }
+
     /** How long the first click of an unlock waits for the second (TraderMenu, SkinMenu): it cannot be undone. */
     public static final long CONFIRM_MILLIS = 5000;
 
     /** Unlocks a knife for 块币 at the trader. Null when unlocked, otherwise why not. */
     public @Nullable String unlock(Player player, ItemDef def) {
         if (!plugin.getConfig().getBoolean("knives.coin-unlock", false)) {
-            // A knife's form is a cosmetic: never sold for 块币 (owner, 12-07).
-            return "刀的形态是外观，用点券解锁（点券商店暂未开放）";
+            // Knives other than the starter are bought with 点券 (owner, 12-07), at a price set per knife.
+            return unlockForPoints(player, def);
         }
         if (!def.isMelee()) {
             return "这不是刀";
@@ -133,6 +147,30 @@ public final class KnifeService implements Listener {
         plugin.profiles().markDirty(player.getUniqueId());
         plugin.profiles().saveNow(player.getUniqueId());
         plugin.getLogger().info(player.getName() + " unlocked the knife " + def.id() + " for " + price);
+        player.playSound(player.getLocation(), "craftov:ui.buy", 1f, 1f);
+        return null;
+    }
+
+    private @Nullable String unlockForPoints(Player player, ItemDef def) {
+        if (!def.isMelee()) {
+            return "这不是刀";
+        }
+        Profile profile = plugin.profiles().get(player);
+        if (owns(profile, def.id())) {
+            return "已经拥有" + def.name();
+        }
+        long price = pointPrice(def);
+        if (price <= 0) {
+            return def.name() + "暂未定价";
+        }
+        String error = plugin.points().take(player.getUniqueId(), price, "knife " + def.id());
+        if (error != null) {
+            return error;
+        }
+        profile.knives.add(def.id());
+        plugin.profiles().markDirty(player.getUniqueId());
+        plugin.profiles().saveNow(player.getUniqueId());
+        plugin.getLogger().info(player.getName() + " unlocked the knife " + def.id() + " for " + price + " points");
         player.playSound(player.getLocation(), "craftov:ui.buy", 1f, 1f);
         return null;
     }

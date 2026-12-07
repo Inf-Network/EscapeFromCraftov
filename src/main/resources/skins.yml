@@ -11,22 +11,26 @@
 #   name    two characters: the menu card has room for no more
 #   lore    one line about it
 #   price   in 点券, the server's premium currency; config.yml skins.prices.<id> overrides it
+#   coins   in 块币 instead, for the starter knife's skins (owner, 12-07); skins.coin-prices.<id> overrides it
 skins:
   starter_rustport:
     knife: knife_starter
     name: "锈港"
     lore: "在锈港码头的盐雾里放了一冬，刀身长满锈斑，只有刃口还亮着。"
     price: 600
+    coins: 30000000
   starter_snowline:
     knife: knife_starter
     name: "雪线"
     lore: "从护手到刀尖由冰蓝褪成雪白，像越过雪线的山脊。"
     price: 600
+    coins: 30000000
   starter_hazard:
     knife: knife_starter
     name: "警戒"
     lore: "施工警戒带的黑黄斜纹，隔着半个仓库都看得见。"
     price: 800
+    coins: 30000000
   tactical_obsidian:
     knife: knife_tactical
     name: "黑曜"

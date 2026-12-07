@@ -99,14 +99,14 @@ final class TraderMenu extends Menu {
             lore.add(Text.mm("<muted>解锁后永久拥有"));
             boolean confirming = def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil;
             lore.add(Text.mm(owned ? "<ok>已解锁 <muted>· 在「外观」换刀"
-                    : confirming ? "<accent>再点一次确认解锁 ◈" + Text.money(price) + " <muted>（不能退）"
-                    : "<ok>左键 解锁 <accent>◈" + Text.money(price) + " <muted>· 点两次确认"));
+                    : confirming ? "<accent>再点一次确认解锁 " + plugin.knives().priceText(def) + " <muted>（不能退）"
+                    : "<ok>左键 解锁 " + plugin.knives().priceText(def) + " <muted>· 点两次确认"));
             display.setData(DataComponentTypes.LORE, ItemLore.lore(lore));
             button(slot++, display, e -> {
                 if (!owned && !(def.id().equals(confirmKnife) && System.currentTimeMillis() < confirmUntil)) {
                     confirmKnife = def.id();
                     confirmUntil = System.currentTimeMillis() + net.infnetwork.snowball.craftov.weapon.KnifeService.CONFIRM_MILLIS;
-                    Notify.info(viewer, "<accent>再点一次确认解锁 " + def.coloredName() + " <accent>◈" + Text.money(price)
+                    Notify.info(viewer, "<accent>再点一次确认解锁 " + def.coloredName() + " " + plugin.knives().priceText(def)
                             + " <muted>（5 秒内，解锁后不能退）");
                     redraw();
                     return;
@@ -116,7 +116,7 @@ final class TraderMenu extends Menu {
                 if (error != null) {
                     Notify.error(viewer, error);
                 } else {
-                    Notify.ok(viewer, "已解锁 " + def.coloredName() + " <muted>-◈" + Text.money(price) + " · 在「外观」里换刀");
+                    Notify.ok(viewer, "已解锁 " + def.coloredName() + " <muted>· 在「外观」里换刀");
                 }
                 redraw();
             });

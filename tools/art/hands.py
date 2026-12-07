@@ -26,22 +26,92 @@ PALM = 11
 TEXTURE = 'craftov:item/hands'
 
 
+# Where each colour's pattern sits in the 64x64 texture, in model UV units (4 px each). The sleeves
+# are long boxes whose faces run along u, so their fabric is a strip as wide as the texture; the glove
+# parts get a square each.
+_UV = {SLEEVE: [0, 0, 16, 4], SLEEVE_DARK: [0, 4, 16, 8], GLOVE: [0, 8, 4, 12], KNUCKLE: [4, 8, 8, 12],
+       CUFF: [8, 8, 12, 12], SEAM: [12, 8, 16, 12], PALM: [0, 12, 4, 16], SLEEVE_LIGHT: [4, 12, 8, 16],
+       SLEEVE_DEEP: [8, 12, 12, 16]}
+
+
 def texture():
-    """The 16x16 palette texture the hands are painted from (4x4 cells)."""
-    from PIL import Image
-    img = Image.new('RGBA', (16, 16))
-    for i, c in enumerate(PALETTE):
-        col = tuple(int(c[k:k + 2], 16) for k in (1, 3, 5)) + (255,)
-        x, y = (i % 4) * 4, (i // 4) * 4
-        for dx in range(4):
-            for dy in range(4):
-                img.putpixel((x + dx, y + dy), col)
-    return img
+    """The 64x64 texture the hands are painted from: olive camouflage fabric with folds and a weave
+    for the sleeves, coyote leather with stitching for the gloves, padded knuckles, a ribbed cuff and
+    a gripped palm (owner, 12-07: flat colours looked bare). Seeded, so it is the same every build."""
+    from PIL import Image, ImageDraw
+    rng = np.random.default_rng(1207)
+
+    def hexc(c):
+        return np.array([int(c[k:k + 2], 16) for k in (1, 3, 5)], float)
+
+    img = np.zeros((64, 64, 3))
+
+    def fabric(y0, base, blotch_cols, folds):
+        h = 16
+        region = np.tile(hexc(base), (h, 64, 1))
+        # Camouflage blotches: soft ellipses in two greens, then a weave of fine noise.
+        for _ in range(14):
+            cx, cy = rng.uniform(0, 64), rng.uniform(0, h)
+            rx, ry = rng.uniform(4, 10), rng.uniform(2, 5)
+            col = hexc(blotch_cols[rng.integers(len(blotch_cols))])
+            yy, xx = np.mgrid[0:h, 0:64]
+            for dx in (-64, 0, 64):
+                mask = ((xx - cx - dx) / rx) ** 2 + ((yy - cy) / ry) ** 2 < 1
+                region[mask] = col
+        weave = ((np.arange(64)[None, :] + np.arange(h)[:, None]) % 2) * 6 - 3
+        region += weave[:, :, None] + rng.normal(0, 3, (h, 64, 1))
+        # Folds across the sleeve: a dark crease with a lighter edge after it.
+        for fx in folds:
+            region[:, fx] *= 0.72
+            region[:, (fx + 1) % 64] *= 1.12
+        # A seam along one edge.
+        region[h - 2] *= 0.8
+        img[y0:y0 + h] = region
+
+    fabric(0, PALETTE[SLEEVE], [PALETTE[SLEEVE_DARK], PALETTE[SLEEVE_LIGHT], PALETTE[SLEEVE_DEEP]], (9, 23, 38, 52))
+    fabric(16, PALETTE[SLEEVE_DARK], [PALETTE[SLEEVE_DEEP], PALETTE[SLEEVE]], (14, 31, 47))
+
+    def square(x0, y0, base):
+        region = np.tile(hexc(base), (16, 16, 1)) + rng.normal(0, 4, (16, 16, 1))
+        img[y0:y0 + 16, x0:x0 + 16] = region
+        return region
+
+    # Glove: leather grain, a stitched seam down the middle and round the edge.
+    g = square(0, 32, PALETTE[GLOVE])
+    g[:, 7:9] *= 0.82
+    g[[0, 15], :] *= 0.85
+    g[:, [0, 15]] *= 0.85
+    for y in range(1, 15, 3):
+        g[y, 7] = hexc('#8C7558')
+    img[32:48, 0:16] = g
+    # Knuckles: four raised pads with dark seams between them and light top edges.
+    k = square(16, 32, PALETTE[KNUCKLE])
+    for x in (4, 8, 12):
+        k[:, x] *= 0.6
+    for x in (0, 4, 8, 12):
+        k[2, x + 1:x + 4] = hexc('#7A6750')
+    k[[0, 15], :] *= 0.75
+    img[32:48, 16:32] = k
+    # Cuff: ribbed dark elastic with a velcro tab.
+    c = square(32, 32, PALETTE[CUFF])
+    c[:, ::2] *= 1.25
+    c[5:11, 10:15] = hexc('#1C1D20')
+    img[32:48, 32:48] = c
+    square(48, 32, PALETTE[SEAM])
+    # Palm: darker leather with a dotted grip.
+    pm = square(0, 48, PALETTE[PALM])
+    pm[1::3, 1::3] = hexc('#3A3026')
+    img[48:64, 0:16] = pm
+    square(16, 48, PALETTE[SLEEVE_LIGHT])
+    square(32, 48, PALETTE[SLEEVE_DEEP])
+    square(48, 48, PALETTE[GLOVE])
+    out = np.clip(img, 0, 255).astype(np.uint8)
+    rgba = np.dstack([out, np.full((64, 64), 255, np.uint8)])
+    return Image.fromarray(rgba, 'RGBA')
 
 
 def _uv(i):
-    x, y = (i % 4) * 4, (i // 4) * 4
-    return [x + 1, y + 1, x + 3, y + 3]
+    return list(_UV.get(i, _UV[GLOVE]))
 
 
 def _rz(a):

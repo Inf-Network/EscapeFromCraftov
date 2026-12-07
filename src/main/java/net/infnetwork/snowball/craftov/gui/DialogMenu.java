@@ -66,6 +66,25 @@ final class DialogMenu {
         return ClickEvent.runCommand("/cv ui " + token);
     }
 
+    /** A panel tile: its glyph variant, what it shows on hover, and what a click on it does (null: nothing). */
+    PanelLayout.Tile tile(String variant, String hover, @Nullable Runnable action) {
+        return new PanelLayout.Tile(variant, action == null ? null : click(action), Text.mm(hover));
+    }
+
+    /** A drawn panel as the body (PanelLayout), with room to spare: a line as wide as the widget wraps. */
+    DialogMenu panel(PanelLayout layout, java.util.Map<String, PanelLayout.Tile> tiles,
+                     java.util.Map<String, List<net.kyori.adventure.text.Component>> slots) {
+        return component(layout.render(tiles, slots), layout.width() + 60);
+    }
+
+    static List<net.kyori.adventure.text.Component> rows(String... mm) {
+        List<net.kyori.adventure.text.Component> out = new ArrayList<>();
+        for (String line : mm) {
+            out.add(Text.mm(line));
+        }
+        return out;
+    }
+
     DialogMenu text(String mm) {
         return text(mm, 300);
     }

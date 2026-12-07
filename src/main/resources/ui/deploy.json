@@ -1,0 +1,611 @@
+{
+ "backdrop": "",
+ "spaces": {
+  "1": "",
+  "2": "",
+  "4": "",
+  "8": "",
+  "16": "",
+  "32": "",
+  "64": "",
+  "128": "",
+  "256": "",
+  "512": ""
+ },
+ "tiles": {
+  "training": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "rustport": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "chiyuan": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "proving": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "NORMAL": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "CONFIDENTIAL": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "SECRET": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "solo": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "trio": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "ranked": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "fill": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "insure": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "info": {
+   "normal": ""
+  },
+  "start": {
+   "normal": "",
+   "cancel": "",
+   "dim": ""
+  }
+ },
+ "lines": [
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "training",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "rustport",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "chiyuan",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "proving",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "training",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "rustport",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "chiyuan",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "proving",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "training",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "rustport",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "chiyuan",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "proving",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "training",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "rustport",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "chiyuan",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "proving",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "training",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "rustport",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "chiyuan",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "proving",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "training",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "rustport",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "chiyuan",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "proving",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "NORMAL",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "CONFIDENTIAL",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "SECRET",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "NORMAL",
+    "w": 125
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "CONFIDENTIAL",
+    "w": 125
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "SECRET",
+    "w": 124
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "NORMAL",
+    "w": 125
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "CONFIDENTIAL",
+    "w": 125
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "SECRET",
+    "w": 124
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "solo",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "trio",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "ranked",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "fill",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "insure",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "solo",
+    "w": 73
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "trio",
+    "w": 73
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "ranked",
+    "w": 73
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "fill",
+    "w": 73
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "insure",
+    "w": 74
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "solo",
+    "w": 73
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "trio",
+    "w": 73
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "ranked",
+    "w": 73
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "fill",
+    "w": 73
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "insure",
+    "w": 74
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "start",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 8
+   },
+   {
+    "tile": "info",
+    "slot": 0,
+    "w": 216
+   },
+   {
+    "tile": "info",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "start",
+    "w": 148
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 8
+   },
+   {
+    "tile": "info",
+    "slot": 1,
+    "w": 216
+   },
+   {
+    "tile": "info",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "start",
+    "w": 148
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 8
+   },
+   {
+    "tile": "info",
+    "slot": 2,
+    "w": 216
+   },
+   {
+    "tile": "info",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "start",
+    "w": 148
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 230
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "start",
+    "w": 148
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 395
+   }
+  ]
+ ],
+ "width": 395
+}

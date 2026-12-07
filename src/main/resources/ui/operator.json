@@ -1,0 +1,411 @@
+{
+ "backdrop": "",
+ "spaces": {
+  "1": "",
+  "2": "",
+  "4": "",
+  "8": "",
+  "16": "",
+  "32": "",
+  "64": "",
+  "128": "",
+  "256": "",
+  "512": ""
+ },
+ "tiles": {
+  "vanguard": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "medic": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "recon": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "engineer": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "info": {
+   "normal": ""
+  }
+ },
+ "lines": [
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "vanguard",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "medic",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "recon",
+    "w": 92
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "engineer",
+    "w": 94
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 30
+   },
+   {
+    "tile": "info",
+    "slot": 0,
+    "w": 346
+   },
+   {
+    "tile": "info",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 30
+   },
+   {
+    "tile": "info",
+    "slot": 1,
+    "w": 346
+   },
+   {
+    "tile": "info",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 382
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 395
+   }
+  ]
+ ],
+ "width": 395
+}

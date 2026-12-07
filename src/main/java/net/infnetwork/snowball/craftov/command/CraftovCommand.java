@@ -245,7 +245,7 @@ public final class CraftovCommand implements TabExecutor {
     private void admin(CommandSender sender, String sub, String[] args) {
         switch (sub) {
             case "give" -> {
-                String usage = "<muted>用法：/cv give <玩家> <物品ID> [数量] [瞄准镜]";
+                String usage = "<muted>用法：/cv give <玩家> <物品ID> [数量] [瞄准镜或配件]";
                 int amount = args.length > 3 ? positiveInt(args[3]) : 1;
                 if (args.length < 3 || amount <= 0) {
                     Text.send(sender, usage);
@@ -261,6 +261,8 @@ public final class CraftovCommand implements TabExecutor {
                 ItemDef optic = args.length > 4 && def.isGun() ? plugin.registry().get(args[4]) : null;
                 if (optic != null && optic.optic() != null && def.gun().accepts(optic.optic())) {
                     stack = plugin.items().withOptic(stack, optic.id()); // /cv give <玩家> <枪> 1 <瞄准镜>
+                } else if (optic != null && optic.attach() != null) {
+                    stack = plugin.items().withAttachment(stack, optic.attach().slot(), optic.id()); // or <配件>
                 }
                 plugin.carry().giveOrWear(target, stack, true, false);
                 // The stack is capped at the item's stack size: say what was handed out.
@@ -303,6 +305,16 @@ public final class CraftovCommand implements TabExecutor {
                 }
                 plugin.health().addInjury(target, part, injury, source == null ? null : source.getUniqueId());
                 Text.send(sender, "<ok>" + target.getName() + " " + part.displayName() + " " + injury.displayName());
+            }
+            case "light" -> {
+                // /cv light <player>: what a middle click does with a gun in hand (tools/shots torchlight).
+                Player target = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : null;
+                if (target == null) {
+                    Text.send(sender, "<danger>玩家不存在。");
+                    return;
+                }
+                plugin.lights().cycle(target);
+                Text.send(sender, "<ok>" + target.getName() + " 战术手电 " + plugin.lights().mode(target));
             }
             case "feed" -> {
                 // /cv feed <player>: the kill feed lines the player's HUD holds, oldest first (tests read it).

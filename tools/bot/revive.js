@@ -786,40 +786,28 @@ async function secure () {
   check('downed, the bleed-out bar says the secure container cannot be used', barsSince(B, since).some(b => b.includes('倒地时无法使用安全箱')), said())
   await tryGold()
   if (B.currentWindow) B.closeWindow(B.currentWindow)
-  w = await opened(B, () => B.chat('/cv'))
-  check('downed, /cv opens the tactical terminal, not the container', !!w && titleOf(w).includes('战术终端') && !titleOf(w).includes('安全箱'), titleOf(w).slice(0, 80))
-  if (w) {
-    check('the terminal\'s secure container button shows its own locked picture', uiModel(w.slots[10]) === 'craftov:ui/icon_secure_locked', uiModel(w.slots[10]))
-    check('the gunsmith, the skill (vanguard) and the test armory are locked too, each with its own picture',
-      uiModel(w.slots[20]) === 'craftov:ui/icon_gunsmith_locked' && uiModel(w.slots[16]) === 'craftov:ui/op_vanguard_locked' &&
-      uiModel(w.slots[26]) === 'craftov:ui/icon_catalog_locked', [uiModel(w.slots[20]), uiModel(w.slots[16]), uiModel(w.slots[26])])
-    since = Date.now()
-    const inner = await opened(B, () => B.clickWindow(10, 0, 0))
-    check('clicking the locked button opens no secure container', !inner || !titleOf(inner).includes('安全箱'), titleOf(inner).slice(0, 80))
-    check('and says why', barsSince(B, since).some(b => b.includes('倒地时无法使用安全箱')), said())
-    await tryGold()
-    if (B.currentWindow) B.closeWindow(B.currentWindow)
-    await sleep(500)
-    w = await opened(B, () => B.chat('/cv'))
-    since = Date.now()
-    const armory = w ? await opened(B, () => B.clickWindow(26, 0, 0)) : null
-    await sleep(500)
-    check('clicking the locked test armory opens no armory (it hands out injectors)', !!w && !titleOf(B.currentWindow).includes('测试军械库'),
-      titleOf(armory).slice(0, 80))
-    check('and the bleed-out bar says why', barsSince(B, since).some(b => b.includes('倒地时无法使用测试军械库')), barsSince(B, since).slice(-1))
-    if (B.currentWindow) B.closeWindow(B.currentWindow)
-    await sleep(500)
+  // The in-raid terminal is a dialog (gui/TerminalMenu): its show_dialog packet names it and says
+  // the container is unusable while down; the container's own refusal is checked through /cv secure above.
+  const dialogText = async (act) => {
+    let got = null
+    const on = p => { got = JSON.stringify(p) }
+    B._client.on('show_dialog', on)
+    act()
+    await waitFor(() => got !== null, 3000)
+    B._client.off('show_dialog', on)
+    return got || ''
   }
+  let d = await dialogText(() => B.chat('/cv'))
+  check('downed, /cv opens the tactical terminal (a dialog), not the container', d.includes('战术终端') && !B.currentWindow, d.slice(0, 80))
+  check('the terminal says the secure container cannot be used while down', d.includes('倒地时无法使用'), d.slice(0, 200))
   w = await opened(B, () => B.chat('/cv items'))
   check('downed, /cv items opens no test armory', !w || !titleOf(w).includes('测试军械库'), titleOf(w).slice(0, 80))
   if (B.currentWindow) B.closeWindow(B.currentWindow)
   await sleep(500)
   B.setQuickBarSlot(8)
   await sleep(400)
-  w = await opened(B, () => B.activateItem())
-  check('downed, the terminal item (hotbar slot 9) opens the terminal, not the container', !!w && titleOf(w).includes('战术终端') && !titleOf(w).includes('安全箱'),
-    titleOf(w).slice(0, 80))
-  if (w) B.closeWindow(w)
+  d = await dialogText(() => B.activateItem())
+  check('downed, the terminal item (hotbar slot 9) opens the terminal, not the container', d.includes('战术终端') && !B.currentWindow, d.slice(0, 80))
   await sleep(500)
 
   // 11. Dead: the saved secure container is the one from before the knock-down. Only hostile damage

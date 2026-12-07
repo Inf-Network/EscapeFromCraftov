@@ -30,7 +30,7 @@ final class LobbyBuilder {
     static final int HX = 27;
     static final int HZ = 23;
     /** What this build is: LobbyService rebuilds a lobby world whose marker names an older one. */
-    static final int VERSION = 3;
+    static final int VERSION = 4;
     /** Half the side of the box swept before building: the old hangar (±22, 11 high) and the new. */
     static final int SWEEP = 34;
     /** The vault: its springing on the side walls and its crown over the middle. */
@@ -340,25 +340,37 @@ final class LobbyBuilder {
             for (int x = wall - side * 4; x != wall; x += side) {
                 b.set(x, deck + 1, -16, "iron_bars");
             }
-            // The stair up from the south, against the wall. Its two bottom steps are open on the hall
-            // side (the south wall closes the end): the railing used to wall them in, so nobody could
-            // step on. The top step is a stair too, flush with the deck, not a block-high ledge.
+            // The stair: its foot out in the hall and climbing towards the wall (it used to run along
+            // the wall into the south wall, so its foot was boxed in), two wide at z 20-21, onto a
+            // landing at deck height that joins the gallery's south end. Solid underneath, a rail on
+            // the hall side once it is a step high.
             for (int i = 0; i <= 5; i++) {
-                int zs = 22 - i;
-                for (int x : new int[]{wall - side, wall - side * 2}) {
-                    b.stairs(x, Y + 1 + i, zs, "polished_andesite_stairs", BlockFace.NORTH, false);
+                int x = wall - side * (9 - i);
+                for (int z = 20; z <= 21; z++) {
+                    b.stairs(x, Y + 1 + i, z, "polished_andesite_stairs", side < 0 ? BlockFace.WEST : BlockFace.EAST, false);
                     if (i > 0) {
-                        b.fill(x, Y + 1, zs, x, Y + i, zs, "polished_andesite");
+                        b.fill(x, Y + 1, z, x, Y + i, z, "polished_andesite");
                     }
                 }
-                if (i >= 2) {
-                    b.set(wall - side * 3, Y + 2 + i, zs, "iron_bars");
-                    b.fill(wall - side * 3, Y + 1, zs, wall - side * 3, Y + 1 + i, zs, "polished_andesite");
-                } else {
-                    b.fill(wall - side * 3, Y + 1, zs, wall - side * 3, Y + 3, zs, "air");
+                if (i >= 1) {
+                    b.fill(x, Y + 1, 19, x, Y + i, 19, "polished_andesite");
+                    b.set(x, Y + 1 + i, 19, "iron_bars");
                 }
             }
-            b.set(wall - side * 3, deck, 17, "polished_andesite_slab[type=top]");
+            for (int z = 17; z <= 22; z++) {
+                for (int i = 1; i <= 3; i++) {
+                    if (b.type(wall - side * i, deck, z) != Material.POLISHED_DEEPSLATE) { // the pilasters run through
+                        b.slab(wall - side * i, deck, z, "polished_andesite_slab", Builder.Half.TOP);
+                    }
+                }
+                if (z != 20 && z != 21) {
+                    b.set(wall - side * 4, deck, z, STEEL);
+                    b.set(wall - side * 4, deck + 1, z, "iron_bars");
+                }
+            }
+            for (int y = Y + 1; y < deck; y++) {
+                b.set(wall - side * 3, y, 17, "polished_blackstone_wall");
+            }
             // Crates and a lookout's chair up there.
             for (int z = -14; z <= 14; z += 7) {
                 b.set(wall - side, deck + 1, z, "barrel[facing=up]");
@@ -603,7 +615,7 @@ final class LobbyBuilder {
             b.set(w[0], Y + 1, w[1], "black_concrete");
         }
         // Fuel drums and supply crates in the corners.
-        for (int[] d : new int[][]{{-20, 20}, {-19, 20}, {-20, 19}, {20, 20}, {19, 20}, {20, 19}}) {
+        for (int[] d : new int[][]{{-13, 21}, {-12, 21}, {-13, 20}, {13, 21}, {12, 21}, {13, 20}}) {
             b.set(d[0], Y + 1, d[1], Math.floorMod(d[0] + d[1], 2) == 0 ? "red_terracotta" : "blue_terracotta");
             b.slab(d[0], Y + 2, d[1], "smooth_stone_slab", Builder.Half.BOTTOM);
         }

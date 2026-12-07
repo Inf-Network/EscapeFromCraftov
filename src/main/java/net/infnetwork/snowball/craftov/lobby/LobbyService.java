@@ -218,10 +218,8 @@ public final class LobbyService implements Listener {
         });
         // The entrance to the private range, where its weapon rack stands on every plot.
         Location rack = new Location(world, RACK_X, LobbyBuilder.Y + 1, RACK_Z);
-        world.spawn(rack.clone().add(0, 1.2, 0), ItemDisplay.class, d -> {
-            d.setItemStack(UiItems.button("craftov:ui/tab_weapon", "靶场武器架", List.of(), "station"));
-            d.setBillboard(Display.Billboard.VERTICAL);
-            d.setPersistent(false);
+        world.spawn(rackGunAt(rack), ItemDisplay.class, d -> {
+            rackGun(plugin, d);
             d.getPersistentDataContainer().set(Keys.key("station"), PersistentDataType.STRING, "range_rack");
         });
         world.spawn(rack.clone().add(0, 2.1, 0), TextDisplay.class, d -> {
@@ -251,10 +249,12 @@ public final class LobbyService implements Listener {
         if (world == null) {
             return;
         }
-        String[][] guns = {{"m4c", "-2.5", "2.4"}, {"k47", "-2.5", "3.5"}, {"scr", "4.5", "2.4"}, {"awr", "4.5", "3.5"}};
+        // Clear of the counter's ends and the booth in the middle (z 0-2), and 2.0 large: at 2.8 they
+        // reached past the wall's ends into the woodwork.
+        String[][] guns = {{"m4c", "-1.3", "2.4"}, {"k47", "-1.3", "3.5"}, {"scr", "3.3", "2.4"}, {"awr", "3.3", "3.5"}};
         for (String[] g : guns) {
             decor(g[0], new Location(world, -20.5, LobbyBuilder.Y + Double.parseDouble(g[2]), Double.parseDouble(g[1]), 90f, 0f),
-                    2.8f, Display.Billboard.FIXED);
+                    2.0f, Display.Billboard.FIXED);
         }
         String[] treasures = {"gold_crown", "lion_statue", "star_crystal", "master_chip", "gold_crown", "star_crystal"};
         int i = 0;
@@ -263,6 +263,28 @@ public final class LobbyService implements Listener {
                 decor(treasures[i++], new Location(world, x + 0.5, LobbyBuilder.Y + 3.0, z + 0.5), 0.75f, Display.Billboard.VERTICAL);
             }
         }
+    }
+
+    /**
+     * Over the weapon rack (in the hangar and on every range plot): the M4C's own model lying across
+     * the block, a little in front of its middle. It was a flat sign that turned to face the viewer
+     * and swung into the column behind the rack.
+     */
+    static Location rackGunAt(Location rack) {
+        Location at = rack.clone().add(0, 1.15, 0.15);
+        at.setYaw(0f);
+        at.setPitch(0f);
+        return at;
+    }
+
+    static void rackGun(CraftovPlugin plugin, ItemDisplay d) {
+        ItemDef def = plugin.registry().get("m4c");
+        d.setItemStack(def != null ? plugin.items().create(def, 1) : UiItems.button("craftov:ui/tab_weapon", "靶场武器架", List.of(), "station"));
+        d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+        d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.Quaternionf(),
+                new org.joml.Vector3f(1.6f, 1.6f, 1.6f), new org.joml.Quaternionf()));
+        d.setBrightness(LABEL_LIGHT);
+        d.setPersistent(false);
     }
 
     private void decor(String item, Location at, float scale, Display.Billboard billboard) {

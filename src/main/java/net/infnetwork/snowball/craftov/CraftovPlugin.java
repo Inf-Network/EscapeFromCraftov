@@ -225,7 +225,7 @@ public final class CraftovPlugin extends JavaPlugin {
         adminGuard.start();
 
         // Registration order matters for same-priority handlers: weapons flush before menus move items.
-        register(adminGuard, new net.infnetwork.snowball.craftov.security.VanillaGuardService(), new net.infnetwork.snowball.craftov.raid.RaidChat(this), editor, triggers, weapons, new MenuListener(this), new CarryListener(this, carry), damage, health, stamina, slides, downed,
+        register(adminGuard, new net.infnetwork.snowball.craftov.security.VanillaGuardService(), new net.infnetwork.snowball.craftov.raid.RaidChat(this), new net.infnetwork.snowball.craftov.raid.RaidTabList(this), editor, triggers, weapons, new MenuListener(this), new CarryListener(this, carry), damage, health, stamina, slides, downed,
                 raids, ai, lobby, range, stance, footsteps, lights, replays, drones, new ThrowableService(this),
                 inspect, new SwapKeyService(this), market, profiles, killFeed, fov, skins, knives, carryInfo, squadView);
 

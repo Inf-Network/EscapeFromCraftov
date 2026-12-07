@@ -60,20 +60,16 @@ public final class RaidChat implements Listener {
     private void send(Player sender, String message) {
         String line = "<info>[小队] <white>" + Text.escape(sender.getName()) + "<muted>: <text>" + Text.escape(message);
         Bukkit.getScheduler().runTask(plugin, () -> {
-            RaidPlayer rp = plugin.raids().session(sender);
-            Raid raid = plugin.raids().raidOf(sender);
-            if (rp == null || raid == null) {
+            java.util.Set<java.util.UUID> squad = RaidTabList.squad(plugin, sender);
+            if (squad == null) {
                 Text.send(sender, line);
-                return;
-            }
-            for (RaidPlayer mate : raid.squadOf(rp)) {
-                Player p = Bukkit.getPlayer(mate.uuid);
-                if (p != null) {
-                    Text.send(p, line);
+            } else {
+                for (java.util.UUID id : squad) {
+                    Player p = Bukkit.getPlayer(id);
+                    if (p != null) {
+                        Text.send(p, line);
+                    }
                 }
-            }
-            if (raid.squadOf(rp).stream().noneMatch(m -> m.uuid.equals(sender.getUniqueId()))) {
-                Text.send(sender, line);
             }
             plugin.getLogger().info("[squad chat] " + sender.getName() + ": " + message);
         });

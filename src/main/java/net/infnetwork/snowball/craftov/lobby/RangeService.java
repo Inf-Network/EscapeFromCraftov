@@ -256,11 +256,7 @@ public final class RangeService implements Listener {
         RangeBuilder.build(world, dx);
         List<Entity> spawned = new ArrayList<>();
         Location rack = new Location(world, dx + LobbyService.RACK_X, LobbyBuilder.Y + 1, LobbyService.RACK_Z);
-        spawned.add(world.spawn(rack.clone().add(0, 1.2, 0), ItemDisplay.class, d -> {
-            d.setItemStack(UiItems.button("craftov:ui/tab_weapon", "靶场武器架", List.of(), "station"));
-            d.setBillboard(Display.Billboard.VERTICAL);
-            d.setPersistent(false);
-        }));
+        spawned.add(world.spawn(LobbyService.rackGunAt(rack), ItemDisplay.class, d -> LobbyService.rackGun(plugin, d)));
         spawned.add(world.spawn(rack.clone().add(0, 2.1, 0), TextDisplay.class, d -> {
             d.text(Text.mm("<heavy><text>靶场武器架</heavy>\n<muted>免费试用 · 子弹无限 · 可装瞄准镜"));
             d.setBillboard(Display.Billboard.CENTER);

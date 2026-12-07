@@ -56,6 +56,14 @@ final class PanelLayout {
 
     /** The whole panel; tiles missing from {@code tiles} show normal and do nothing. */
     Component render(Map<String, Tile> tiles) {
+        return render(tiles, Map.of());
+    }
+
+    /**
+     * The whole panel with live text: {@code slots} holds each card's text rows, top down (fewer
+     * rows leave the rest empty; a row too wide for the card is cut with an ellipsis).
+     */
+    Component render(Map<String, Tile> tiles, Map<String, java.util.List<Component>> slots) {
         TextComponent.Builder out = Component.text();
         out.append(glyph(layout.get("backdrop").getAsString()));
         JsonObject chars = layout.getAsJsonObject("tiles");
@@ -69,9 +77,18 @@ final class PanelLayout {
                 }
                 String id = seg.get("tile").getAsString();
                 Tile tile = tiles.getOrDefault(id, new Tile("normal", null, null));
-                Component part = seg.get("glyph").getAsBoolean()
-                        ? glyph(chars.getAsJsonObject(id).get(tile.variant()).getAsString())
-                        : space(seg.get("w").getAsInt());
+                Component part;
+                if (seg.has("glyph")) {
+                    JsonObject variants = chars.getAsJsonObject(id);
+                    JsonElement c = variants.get(tile.variant());
+                    part = glyph((c != null ? c : variants.get("normal")).getAsString());
+                } else if (seg.has("slot")) {
+                    java.util.List<Component> rows = slots.getOrDefault(id, java.util.List.of());
+                    int row = seg.get("slot").getAsInt();
+                    part = fit(row < rows.size() ? rows.get(row) : Component.empty(), seg.get("w").getAsInt());
+                } else {
+                    part = space(seg.get("w").getAsInt());
+                }
                 if (tile.click() != null) {
                     part = part.clickEvent(tile.click());
                 }
@@ -82,6 +99,52 @@ final class PanelLayout {
             }
         }
         return out.build();
+    }
+
+    /** Text in the normal font exactly {@code width} GUI px wide: cut with an ellipsis or padded. */
+    private Component fit(Component text, int width) {
+        String plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(text);
+        double w = width(plain);
+        if (w > width) {
+            StringBuilder cut = new StringBuilder();
+            double used = width("…");
+            for (int i = 0; i < plain.length(); ) {
+                int cp = plain.codePointAt(i);
+                double cw = width(new String(Character.toChars(cp)));
+                if (used + cw > width) {
+                    break;
+                }
+                cut.appendCodePoint(cp);
+                used += cw;
+                i += Character.charCount(cp);
+            }
+            text = Component.text(cut + "…", text.color());
+            w = used;
+        }
+        int pad = (int) Math.round(width - w);
+        return pad > 0 ? Component.text().append(text).append(space(pad)).build() : text;
+    }
+
+    private static @Nullable JsonObject widths;
+
+    /** The width of plain text in the normal font (tools/art/panel.py, ui/fontwidth.json). */
+    private static double width(String text) {
+        if (widths == null) {
+            try (InputStream in = CraftovPlugin.get().getResource("ui/fontwidth.json")) {
+                widths = in == null ? new JsonObject() : JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+            } catch (java.io.IOException ex) {
+                widths = new JsonObject();
+            }
+        }
+        JsonObject table = widths.has("widths") ? widths.getAsJsonObject("widths") : new JsonObject();
+        double sum = 0;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            JsonElement w = table.get(new String(Character.toChars(cp)));
+            sum += w != null ? w.getAsDouble() : 9.0;
+            i += Character.charCount(cp);
+        }
+        return sum;
     }
 
     private Component glyph(String c) {

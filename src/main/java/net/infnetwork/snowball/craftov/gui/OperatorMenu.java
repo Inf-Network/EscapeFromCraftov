@@ -5,11 +5,14 @@ import net.infnetwork.snowball.craftov.operator.OperatorDef;
 import net.infnetwork.snowball.craftov.operator.OperatorService;
 import org.bukkit.entity.Player;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
- * Picks the operator, as a dialog: one row per operator with its role, skill and what the skill
- * does, written out instead of hidden in an icon's tooltip, and a button each. On the private range
- * it picks one to try there only (OperatorService): the title and the buttons say so, and a button
- * leads back to the weapon rack.
+ * Picks the operator, as a drawn panel (tools/art/panel.py "operator"): a card per operator with
+ * its portrait, name, role and skill, the chosen one framed in amber, and under them the chosen
+ * operator's skill and passive written out. On the private range it picks one to try there only
+ * (OperatorService): the title says so and the exit button leads back to the weapon rack.
  */
 final class OperatorMenu {
 
@@ -23,26 +26,26 @@ final class OperatorMenu {
 
     void open() {
         boolean range = plugin.range().isIn(viewer);
-        String current = plugin.operators().of(viewer).id();
-        DialogMenu menu = new DialogMenu(viewer, range ? "<accent>干员 <muted>· 靶场试用" : "<accent>干员");
-        if (range) {
-            menu.text("<muted>试用的干员只在靶场有效，离开靶场后仍是 <white>" + plugin.operators().chosen(viewer).name() + "<muted>。");
-        }
+        OperatorDef current = plugin.operators().of(viewer);
+        DialogMenu menu = new DialogMenu(viewer, range ? "<accent>干员 <muted>· 靶场试用（离开靶场后仍是 <white>"
+                + plugin.operators().chosen(viewer).name() + "<muted>）" : "<accent>干员");
+        PanelLayout layout = PanelLayout.get(plugin, "operator");
+        Map<String, PanelLayout.Tile> tiles = new HashMap<>();
         for (OperatorDef def : OperatorService.OPERATORS.values()) {
-            boolean on = def.id().equals(current);
-            menu.row(def.icon(), (on ? "<accent>▶ " : "") + "<" + def.color() + "><b>" + def.name() + "</b> <muted>" + def.role()
-                    + "\n<muted>技能 <" + def.color() + ">" + def.skillName() + " <muted>· 冷却 " + def.cooldownSeconds() + " 秒"
-                    + "\n<text>" + String.join("", def.description()));
+            boolean on = def.id().equals(current.id());
+            tiles.put(def.id(), menu.tile(on ? "next" : "normal", "<" + def.color() + "><b>" + def.name() + "</b> <muted>" + def.role()
+                    + "\n<muted>技能 <" + def.color() + ">" + def.skillName() + " <muted>· 冷却 " + def.cooldownSeconds() + " 秒\n<text>"
+                    + String.join("\n<text>", def.description()) + "\n" + (on ? (range ? "<ok>正在试用" : "<ok>当前干员")
+                    : (range ? "<accent>点击试用（只在靶场有效）" : "<accent>点击选择")), () -> {
+                plugin.operators().select(viewer, def.id());
+                open();
+            }));
         }
-        for (OperatorDef def : OperatorService.OPERATORS.values()) {
-            boolean on = def.id().equals(current);
-            menu.button(on ? "<ok>✔ " + def.name() : "<" + def.color() + ">" + (range ? "试用 " : "选择 ") + def.name(),
-                    on ? (range ? "正在试用" : "当前干员") : def.skillName(), 100, () -> {
-                        plugin.operators().select(viewer, def.id());
-                        open();
-                    });
-        }
-        menu.columns(OperatorService.OPERATORS.size());
+        String[] lines = current.description().toArray(new String[0]);
+        menu.panel(layout, tiles, Map.of("info", DialogMenu.rows(
+                "<" + current.color() + ">" + current.skillName() + " <muted>· 冷却 " + current.cooldownSeconds() + " 秒 · <text>"
+                        + (lines.length > 0 ? lines[0].replaceFirst("^技能：", "") : ""),
+                "<muted>" + (lines.length > 1 ? lines[1] : ""))));
         if (range) {
             menu.exit("<muted>‹ 返回武器架", () -> new RangeMenu(plugin, viewer).open());
         }

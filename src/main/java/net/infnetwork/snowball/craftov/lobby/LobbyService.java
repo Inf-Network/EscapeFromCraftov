@@ -181,7 +181,7 @@ public final class LobbyService implements Listener {
     private static org.bukkit.util.Transformation spin(int step) {
         return new org.bukkit.util.Transformation(new org.joml.Vector3f(),
                 new org.joml.Quaternionf().rotateY((float) (step * Math.PI * 2 / 3)),
-                new org.joml.Vector3f(1.6f, 1.6f, 1.6f), new org.joml.Quaternionf()); // about 0.8 blocks: an item display draws a model at half size
+                new org.joml.Vector3f(1.1f, 1.1f, 1.1f), new org.joml.Quaternionf()); // 0.55 blocks (a display draws a model at half size): it turns within its own block
     }
 
     private void turnStations() {
@@ -213,7 +213,7 @@ public final class LobbyService implements Listener {
             // hologram (owner, 12-07).
             ItemStack model = UiItems.button(s[3], s[1], List.of(), "station");
             model.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, net.kyori.adventure.key.Key.key("craftov", "station/" + s[0]));
-            spinning.add(world.spawn(base.clone().add(0, 0.5, 0), ItemDisplay.class, d -> {
+            spinning.add(world.spawn(base.clone().add(0, 0.3, 0), ItemDisplay.class, d -> {
                 d.setItemStack(model);
                 d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
                 d.setTransformation(spin(0));
@@ -222,7 +222,7 @@ public final class LobbyService implements Listener {
                 d.getPersistentDataContainer().set(Keys.key("station"), PersistentDataType.STRING, s[0]);
             }));
             world.spawn(base.clone().add(0, 1.55, 0), TextDisplay.class, d -> {
-                d.text(Text.mm("<heavy><text>" + s[1] + "</heavy>\n<muted>" + s[2]));
+                d.text(Text.mm("<heavy><text>" + s[1] + "</heavy>")); // the name only: the station shows what it is
                 d.setBillboard(Display.Billboard.CENTER);
                 d.setBrightness(LABEL_LIGHT);
                 d.setPersistent(false);
@@ -247,12 +247,12 @@ public final class LobbyService implements Listener {
         });
         // The entrance to the private range, where its weapon rack stands on every plot.
         Location rack = new Location(world, RACK_X, LobbyBuilder.Y + 1, RACK_Z);
-        world.spawn(rackGunAt(rack), ItemDisplay.class, d -> {
+        spinning.add(world.spawn(rackGunAt(rack), ItemDisplay.class, d -> {
             rackGun(plugin, d);
             d.getPersistentDataContainer().set(Keys.key("station"), PersistentDataType.STRING, "range_rack");
-        });
+        }));
         world.spawn(rack.clone().add(0, 2.1, 0), TextDisplay.class, d -> {
-            d.text(Text.mm("<heavy><text>靶场入口</heavy>\n<muted>右键进入个人独立靶场\n<dim>免费试枪 · 离开时自动归还原装备"));
+            d.text(Text.mm("<heavy><text>靶场</heavy>"));
             d.setBillboard(Display.Billboard.CENTER);
             d.setBrightness(LABEL_LIGHT);
             d.setPersistent(false);
@@ -295,13 +295,11 @@ public final class LobbyService implements Listener {
     }
 
     /**
-     * The weapon rack's sign (in the hangar and on every range plot): its own icon standing on the
-     * rack's block, turned once towards the hall's middle. It used to turn with every viewer (a
-     * vertical billboard), floated a block up and swung into the pillar behind it.
+     * The weapon rack's sculpture (in the hangar and on every range plot): a target and a rifle
+     * (tools/art/stations.py "range") standing on the rack's block, turned towards the hall's middle.
      */
     static Location rackGunAt(Location rack) {
-        Location at = rack.clone().add(0, 1.42, -0.1);
-        // Towards the hall's middle from the hangar's rack (the plots copy the same layout).
+        Location at = rack.clone().add(0, 1.3, -0.1);
         double dx = 0.5 - RACK_X;
         double dz = 0.5 - RACK_Z;
         at.setYaw((float) Math.toDegrees(Math.atan2(-dx, dz)));
@@ -310,12 +308,12 @@ public final class LobbyService implements Listener {
     }
 
     static void rackGun(CraftovPlugin plugin, ItemDisplay d) {
-        d.setItemStack(UiItems.button("craftov:ui/tab_weapon", "靶场武器架", List.of(), "station"));
+        ItemStack model = UiItems.button("craftov:ui/tab_weapon", "靶场", List.of(), "station");
+        model.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, net.kyori.adventure.key.Key.key("craftov", "station/range"));
+        d.setItemStack(model);
         d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
-        d.setBillboard(Display.Billboard.FIXED);
-        d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.Quaternionf(),
-                new org.joml.Vector3f(0.8f, 0.8f, 0.8f), new org.joml.Quaternionf()));
-        d.setBrightness(new Display.Brightness(15, 15));
+        d.setTransformation(spin(0));
+        d.setBrightness(LABEL_LIGHT);
         d.setPersistent(false);
     }
 

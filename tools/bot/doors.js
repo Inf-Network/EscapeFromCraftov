@@ -7,7 +7,7 @@
 //            extract once open): it stays in the raid and the action bar says the lever comes first
 //            (需要先开启 …), so the drain check below proves the lever opened it.
 //   lever    the bot pulls the radio tower's lever (switch radio): the raid's alert banner says it
-//            was pulled (已被拉下, read with cv hud), and a second pull says it is already on (已经开启).
+//            was pulled (已拉下, read with cv hud), and a second pull says it is already on (已经开启).
 //   drain    standing in the drain extract (西南排水渠, opened by that lever), the bot is taken out
 //            when the lever's countdown (extract.switch-countdown-seconds, 60) ends: back in the lobby.
 //
@@ -73,7 +73,7 @@ async function main () {
   if (lb) await bot.activateBlock(lb)
   // Raid-wide news goes to the HUD's alert banner, which `cv hud` prints for bots.
   let hud = ''
-  const pulled = await c.waitFor(async () => { hud = await c.rcon(`cv hud ${name}`); return hud.includes('已被拉下') }, 3000, 300)
+  const pulled = await c.waitFor(async () => { hud = await c.rcon(`cv hud ${name}`); return hud.includes('已拉下') }, 3000, 300)
   c.check('lever: pulling it is announced', pulled, hud.slice(0, 200))
   mark = bot.msgs.length
   if (lb) await bot.activateBlock(bot.blockAt(lever))

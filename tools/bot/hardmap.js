@@ -156,7 +156,7 @@ async function main () {
   if (lever) await bot.activateBlock(lever)
   await c.sleep(1500)
   const hud = await c.rcon(`cv hud ${name}`)
-  c.check('lever: the raid says the substation lever was pulled', /已被拉下|变电站电闸/.test(hud), hud.split('\n').slice(0, 4).join(' / '))
+  c.check('lever: the raid says the substation lever was pulled', /已拉下|变电站电闸/.test(hud), hud.split('\n').slice(0, 4).join(' / '))
   const before = bot.worldChanges
   await c.rcon(`execute as ${name} at @s run tp @s ${DRAIN}`)
   const out = await c.waitFor(() => bot.worldChanges > before && c.inLobby(bot), 100000)

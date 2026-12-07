@@ -76,6 +76,11 @@ public final class MenuService {
         return null;
     }
 
+    /** {@code /cv ui <token>}: a button on a dialog menu (DialogMenu). */
+    public void dialogClick(Player player, String token) {
+        DialogMenu.click(player, token);
+    }
+
     public void openMain(Player player) {
         if (plugin.range().isIn(player)) {
             // On the range the terminal is the weapon rack, which also leads to the gunsmith.

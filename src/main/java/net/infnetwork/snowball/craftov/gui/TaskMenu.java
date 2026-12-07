@@ -4,65 +4,56 @@ import net.infnetwork.snowball.craftov.CraftovPlugin;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.task.TaskService;
 import net.infnetwork.snowball.craftov.util.Text;
-import org.bukkit.SoundCategory;
 import org.bukkit.entity.Player;
-import org.bukkit.event.inventory.ClickType;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 
-/** Daily contracts: progress, rewards and right-click to swap an unfinished one. */
-final class TaskMenu extends Menu {
-
-    private static final int[] SLOTS = {11, 13, 15};
+/** Daily contracts, as a dialog: progress and rewards written out, a button to swap each unfinished one. */
+final class TaskMenu {
 
     private final CraftovPlugin plugin;
+    private final Player viewer;
     private final boolean fromTerminal;
 
     TaskMenu(CraftovPlugin plugin, Player viewer, boolean fromTerminal) {
-        super(viewer, 3, Text.mm("<text>每日任务"));
         this.plugin = plugin;
+        this.viewer = viewer;
         this.fromTerminal = fromTerminal;
     }
 
-    @Override
-    protected void draw() {
+    void open() {
         Profile profile = plugin.profiles().get(viewer);
         List<Profile.TaskState> tasks = plugin.tasks().of(profile);
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime reset = now.minusHours(4).toLocalDate().plusDays(1).atTime(4, 0);
-        Duration left = Duration.between(now, reset);
+        Duration left = Duration.between(now, now.minusHours(4).toLocalDate().plusDays(1).atTime(4, 0));
         long done = tasks.stream().filter(t -> t.done).count();
-        set(4, UiItems.button("craftov:ui/icon_help", "<text><b>每日任务 <muted>" + done + "/" + tasks.size(), List.of(
-                "<muted>每天 04:00 刷新，完成即发放奖励",
-                "<muted>全部完成额外奖励 <accent>◈" + Text.money(plugin.getConfig().getLong("tasks.all-done-bonus", 20000)),
-                "<muted>距离刷新 " + left.toHours() + " 小时 " + left.toMinutesPart() + " 分")));
-        for (int i = 0; i < tasks.size() && i < SLOTS.length; i++) {
+        DialogMenu menu = new DialogMenu(viewer, "<accent>每日任务 <muted>" + done + "/" + tasks.size());
+        menu.text("<muted>每天 04:00 刷新（还有 " + left.toHours() + " 小时 " + left.toMinutesPart() + " 分），完成即发放奖励；"
+                + "全部完成额外奖励 <accent>◈" + Text.money(plugin.getConfig().getLong("tasks.all-done-bonus", 20000)) + "<muted>。");
+        for (int i = 0; i < tasks.size(); i++) {
             Profile.TaskState task = tasks.get(i);
-            List<String> lore = new ArrayList<>();
-            lore.add((task.done ? "<ok>已完成" : "<accent>进度 " + TaskService.progressText(task)));
-            lore.add("<muted>奖励 <accent>◈" + Text.money(task.reward) + " <muted>· " + task.xp + " 经验");
+            menu.row(task.done ? "craftov:ui/report_ok" : "craftov:ui/icon_tasks",
+                    (task.done ? "<ok><b>✔ " : "<white><b>") + Text.escape(TaskService.describe(task)) + "</b>"
+                            + "\n" + (task.done ? "<ok>已完成" : "<accent>进度 " + TaskService.progressText(task))
+                            + " <muted>· 奖励 <accent>◈" + Text.money(task.reward) + " <muted>· " + task.xp + " 经验");
             if (!task.done) {
-                lore.add("");
-                lore.add("<muted>右键更换任务（◈" + Text.money(plugin.tasks().rerollCost()) + "）");
+                int index = i;
+                menu.button("<muted>更换第 " + (i + 1) + " 个", "花 ◈" + Text.money(plugin.tasks().rerollCost()) + " 换一个新任务", 100, () -> {
+                    plugin.tasks().reroll(viewer, index);
+                    open();
+                });
             }
-            String name = (task.done ? "<ok><b>✔ " : "<text><b>") + Text.escape(TaskService.describe(task));
-            int index = i;
-            button(SLOTS[i], UiItems.button(task.done ? "craftov:ui/report_ok" : "craftov:ui/icon_tasks", name, lore), event -> {
-                if (event.getClick() == ClickType.RIGHT && plugin.tasks().reroll(viewer, index)) {
-                    UiSound.TAB.play(viewer);
-                    redraw();
-                }
-            });
         }
-        button(22, UiItems.button("craftov:ui/arrow_left", "<muted>返回", List.of()), event -> {
+        menu.columns(3);
+        menu.exit("<muted>‹ 返回", () -> {
             if (fromTerminal) {
                 plugin.menus().openTerminal(viewer);
             } else {
                 plugin.menus().openMain(viewer);
             }
         });
+        menu.open();
     }
 }

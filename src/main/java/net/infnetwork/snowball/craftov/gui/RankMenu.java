@@ -7,51 +7,59 @@ import net.infnetwork.snowball.craftov.util.Text;
 import org.bukkit.entity.Player;
 
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
-import java.util.List;
 
-final class RankMenu extends Menu {
+/** Rankings and the player's record, as a dialog: the player's own line, both top tens and the last raids, all as text. */
+final class RankMenu {
 
     private final CraftovPlugin plugin;
+    private final Player viewer;
 
     RankMenu(CraftovPlugin plugin, Player viewer) {
-        super(viewer, 5, Text.mm("<text>排位 · 战绩"));
         this.plugin = plugin;
+        this.viewer = viewer;
     }
 
-    @Override
-    protected void draw() {
+    void open() {
         Profile p = plugin.profiles().get(viewer);
-        set(4, UiItems.button("craftov:ui/icon_rank", "<b>" + plugin.ranks().tierName(p.rankPoints) + " <accent>" + p.rankPoints + " 分",
-                List.of("<muted>撤离 " + p.stat("extracts") + " · 阵亡 " + p.stat("deaths") + " · 出击 " + p.stat("raids"),
-                        "<muted>击败干员 " + p.stat("kills") + " · 击败敌兵 " + p.stat("ai_kills"),
-                        "<muted>累计带出 ◈" + Text.money(p.stat("extracted_value")))));
-        List<String> top = new ArrayList<>();
+        DialogMenu menu = new DialogMenu(viewer, "<accent>排位 <muted>· 战绩");
+        menu.row("craftov:ui/icon_rank", "<white><b>" + plugin.ranks().tierName(p.rankPoints) + "</b> <accent>" + p.rankPoints + " 分"
+                + "\n<muted>撤离 <white>" + p.stat("extracts") + " <muted>· 阵亡 <white>" + p.stat("deaths") + " <muted>· 出击 <white>" + p.stat("raids")
+                + "\n<muted>击败干员 <white>" + p.stat("kills") + " <muted>· 击败敌兵 <white>" + p.stat("ai_kills")
+                + " <muted>· 累计带出 <accent>◈" + Text.money(p.stat("extracted_value")));
+        StringBuilder top = new StringBuilder("<accent><b>排位榜</b>");
         int i = 1;
         for (ProfileService.Summary s : plugin.profiles().leaderboard((a, b) -> Integer.compare(b.rankPoints(), a.rankPoints()), 10)) {
-            top.add("<muted>" + i++ + ". <white>" + Text.escape(s.name()) + " " + plugin.ranks().tierName(s.rankPoints()) + " <accent>" + s.rankPoints());
+            top.append("\n<muted>").append(i++).append(". <white>").append(Text.escape(s.name())).append(" <muted>")
+                    .append(plugin.ranks().tierName(s.rankPoints())).append(" <accent>").append(s.rankPoints());
         }
-        set(13, UiItems.button("craftov:ui/icon_rank", "<accent><b>排位榜 TOP 10", top.isEmpty() ? List.of("<muted>暂无") : top));
-        List<String> rich = new ArrayList<>();
+        StringBuilder rich = new StringBuilder("<accent><b>收益榜</b>");
         i = 1;
         for (ProfileService.Summary s : plugin.profiles().leaderboard((a, b) -> Long.compare(b.extracted(), a.extracted()), 10)) {
-            rich.add("<muted>" + i++ + ". <white>" + Text.escape(s.name()) + " <accent>◈" + Text.moneyShort(s.extracted()));
+            rich.append("\n<muted>").append(i++).append(". <white>").append(Text.escape(s.name()))
+                    .append(" <accent>◈").append(Text.moneyShort(s.extracted()));
         }
-        set(15, UiItems.button("craftov:ui/icon_value", "<accent><b>收益榜 TOP 10", rich.isEmpty() ? List.of("<muted>暂无") : rich));
-        SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm");
-        int slot = 27;
-        for (Profile.RaidReport r : p.reports) {
-            if (slot >= 45) {
-                break;
+        menu.text(top.toString(), 300).text(rich.toString(), 300);
+        if (!p.reports.isEmpty()) {
+            SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm");
+            StringBuilder reports = new StringBuilder("<accent><b>最近行动</b>");
+            int n = 0;
+            for (Profile.RaidReport r : p.reports) {
+                if (n++ >= 8) {
+                    break;
+                }
+                boolean ok = r.outcome != null && r.outcome.startsWith("撤离成功");
+                reports.append("\n").append(ok ? "<ok>" : "<danger>").append(Text.escape(r.outcome == null ? "" : r.outcome))
+                        .append(" <muted>").append(fmt.format(new Date(r.time))).append(" · ").append(Text.escape(r.map)).append(" ")
+                        .append(Text.escape(r.tier)).append(" · ").append(Text.duration(r.seconds)).append(" · 击败 ")
+                        .append(r.kills).append("/").append(r.aiKills).append(" · ")
+                        .append(r.extractedValue > 0 ? "<ok>+◈" + Text.money(r.extractedValue) : "<danger>-◈" + Text.money(r.lostValue));
+                if (r.rankDelta != 0) {
+                    reports.append(" <muted>排位 ").append(r.rankDelta > 0 ? "+" : "").append(r.rankDelta);
+                }
             }
-            boolean ok = r.outcome != null && r.outcome.startsWith("撤离成功");
-            set(slot++, UiItems.button(ok ? "craftov:ui/report_ok" : "craftov:ui/report_fail",
-                    (ok ? "<ok>" : "<danger>") + Text.escape(r.outcome == null ? "" : r.outcome),
-                    List.of("<muted>" + fmt.format(new Date(r.time)) + " · " + Text.escape(r.map) + " " + Text.escape(r.tier),
-                            "<muted>用时 " + Text.duration(r.seconds) + " · 击败 " + r.kills + "/" + r.aiKills,
-                            r.extractedValue > 0 ? "<ok>收益 +◈" + Text.money(r.extractedValue) : "<danger>损失 -◈" + Text.money(r.lostValue),
-                            r.rankDelta != 0 ? "<muted>排位分 " + (r.rankDelta > 0 ? "+" : "") + r.rankDelta : "")));
+            menu.text(reports.toString(), 360);
         }
+        menu.open();
     }
 }

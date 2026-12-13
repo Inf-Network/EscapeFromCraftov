@@ -5,10 +5,11 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
+import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.ToIntFunction;
 
-/** PLAY messages have one raw unsigned byte after the channel identifier, with no length prefix. */
+/** Fixed-width PLAY payloads. The packet already delimits the body, so never prefix an array length. */
 final class InfPayloads {
     private InfPayloads() {}
 
@@ -24,6 +25,36 @@ final class InfPayloads {
         static final StreamCodec<ByteBuf, State> CODEC = singleByte(State::new, State::phase);
 
         @Override public Type<State> type() { return TYPE; }
+    }
+
+    record Challenge(byte[] bytes) implements CustomPacketPayload {
+        static final Type<Challenge> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "challenge"));
+        static final StreamCodec<ByteBuf, Challenge> CODEC = fixed(49, Challenge::new, Challenge::bytes);
+
+        @Override public Type<Challenge> type() { return TYPE; }
+    }
+
+    record Proof(byte[] bytes) implements CustomPacketPayload {
+        static final Type<Proof> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "proof"));
+        static final StreamCodec<ByteBuf, Proof> CODEC = fixed(64, Proof::new, Proof::bytes);
+
+        @Override public Type<Proof> type() { return TYPE; }
+    }
+
+    private static <T> StreamCodec<ByteBuf, T> fixed(int size, Function<byte[], T> decode, Function<T, byte[]> encode) {
+        return StreamCodec.of((buf, value) -> {
+            byte[] bytes = encode.apply(value);
+            if (bytes.length != size) throw new IllegalArgumentException("Invalid payload size");
+            buf.writeBytes(bytes);
+        }, buf -> {
+            if (buf.readableBytes() != size) {
+                buf.skipBytes(buf.readableBytes());
+                return decode.apply(new byte[0]);
+            }
+            byte[] bytes = new byte[size];
+            buf.readBytes(bytes);
+            return decode.apply(bytes);
+        });
     }
 
     private static <T> StreamCodec<ByteBuf, T> singleByte(IntFunction<T> decode, ToIntFunction<T> encode) {

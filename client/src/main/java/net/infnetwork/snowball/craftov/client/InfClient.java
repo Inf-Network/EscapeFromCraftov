@@ -25,6 +25,7 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playS2C().register(Hello.TYPE, Hello.CODEC);
         PayloadTypeRegistry.playC2S().register(Hello.TYPE, Hello.CODEC);
         PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
+        CompetitionClient.install();
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> SESSION.reset());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SESSION.reset());

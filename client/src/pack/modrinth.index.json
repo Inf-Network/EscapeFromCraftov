@@ -3,7 +3,7 @@
   "game": "minecraft",
   "versionId": "${version}",
   "name": "INF · Craftov ${minecraft}",
-  "summary": "INF 客户端 · 服务器同步状态与平滑视野",
+  "summary": "INF 客户端 · 同步状态、平滑视野与自愿比赛登记",
   "dependencies": {
     "minecraft": "${minecraft}",
     "fabric-loader": "${loader}"

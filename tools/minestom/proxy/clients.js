@@ -34,7 +34,7 @@ async function download (bot, packet, { host, port, sha1 }) {
 
 async function regression (env) {
   const { host, port, wait, backend } = env
-  const prefix = 'px' + randomBytes(4).toString('hex')
+  const prefix = env.event?.prefix || 'px' + randomBytes(4).toString('hex')
   const clients = []
   let failure
 
@@ -73,7 +73,14 @@ async function regression (env) {
     bot.hello = []
     bot.states = []
     bot._client.on('custom_payload', ({ channel, data }) => {
-      if (channel === 'craftov:hello') {
+      if (channel === 'craftov:challenge' && env.event) {
+        const { sign } = require('node:crypto')
+        const key = env.event.devices.get(username)
+        assert.equal(data.length, 49)
+        assert.equal(data.subarray(1, 17).toString('hex'), key.uuid.replaceAll('-', ''))
+        const frame = Buffer.concat([Buffer.from('craftov/competition/v1\0'), data])
+        bot._client.write('custom_payload', { channel: 'craftov:proof', data: sign(null, frame, key.privateKey) })
+      } else if (channel === 'craftov:hello') {
         bot.hello.push([...data])
         if (enhanced && data.length === 1 && data[0] === 1) {
           bot._client.write('custom_payload', { channel, data: Buffer.from([1]) })
@@ -90,6 +97,7 @@ async function regression (env) {
       offered = true
       download(bot, packet, env).then(() => { completed = true }, error => { failure = error })
     })
+    if (env.event) await bot.expect('比赛设备验证通过')
     await bot.expect('Craftov 迁移测试')
     await check(() => completed, `${username} pack download`, 20000)
     await check(() => backend.read().includes(`player=${username} status=SUCCESSFULLY_LOADED`),

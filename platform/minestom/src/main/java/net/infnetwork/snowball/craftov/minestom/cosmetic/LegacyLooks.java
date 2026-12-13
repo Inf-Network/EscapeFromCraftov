@@ -2,18 +2,16 @@ package net.infnetwork.snowball.craftov.minestom.cosmetic;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
-import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.profile.Profile;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.UUID;
 
 /** Convert old physical forms on a detached account, after recovery has chosen the surviving gear. */
 public final class LegacyLooks {
     private LegacyLooks() {}
 
-    public static Profile migrate(Profile p, LootCatalog catalog) {
+    public static Profile migrate(Profile p) {
         if (p.activeRaid != null || p.deployment != null) return p;
         var equipped = p.loadout.get(Cargo.KNIFE);
         var found = new ArrayList<ItemRecord>();
@@ -31,26 +29,9 @@ public final class LegacyLooks {
             });
         }
         if (equipped != null && p.knife == null && found.contains(equipped)) p.knife = equipped.id;
-        long refund = 0;
-        for (var item : found) {
-            int copies = item.amount;
-            if (!Looks.STANDARD.owns(p, item.id)) {
-                p.knives.add(item.id);
-                copies--;
-            }
-            if (copies > 0 && !item.isKit()) {
-                refund = Math.addExact(refund, catalog.legacyRefund(item.id, copies));
-            }
-        }
-        if (refund > 0) {
-            var letter = new Profile.Mail();
-            letter.id = UUID.randomUUID().toString();
-            letter.time = System.currentTimeMillis();
-            letter.title = "重复外观补偿";
-            letter.body = "外观已记入档案，重复的同款按商人收购价折成块币。";
-            letter.money = refund;
-            p.mail.add(letter);
-        }
+        // Record genuine legacy ownership even while all looks are available. Duplicate
+        // records collapse into the same unlock and never generate a currency credit.
+        for (var item : found) if (!Looks.STARTER.equals(item.id)) p.knives.add(item.id);
         return p;
     }
 

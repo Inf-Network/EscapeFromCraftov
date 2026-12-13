@@ -19,7 +19,12 @@ final class LegacyLooksTest {
     private final LootCatalog catalog = new LootCatalog();
     private final Profile p = new Profile();
 
-    @Test void nestedLetterAndStashMigrationPaysEachSpareOnlyOnce() {
+    @Test void legacyOwnershipSurvivesTemporaryAccessAndRepeatedMigration() {
+        assertTrue(Looks.STANDARD.ownAll());
+        p.money = 123;
+        p.points = 456;
+        p.knives.add("future_permanent");
+        p.stash.add(new ItemRecord(Looks.STARTER, 1));
         p.loadout.put(2, new ItemRecord("knife_tactical", 1));
         var letter = new Profile.Mail();
         var bag = new ItemRecord("pack_1", 1);
@@ -37,25 +42,30 @@ final class LegacyLooksTest {
         plan.slots.put(2, "knife_karambit");
         plan.amounts.put(2, 1);
         p.presets.add(plan);
-        LegacyLooks.migrate(p, catalog);
-        LegacyLooks.migrate(p, catalog);
-        assertEquals(Set.of("knife_tactical", "knife_machete"), p.knives);
+        LegacyLooks.migrate(p);
+        LegacyLooks.migrate(p);
+        assertEquals(Set.of("knife_tactical", "knife_machete", "future_permanent"), p.knives);
         assertEquals("knife_tactical", p.knife);
         assertTrue(p.secure.isEmpty() && p.stash.isEmpty() && p.mailbox.isEmpty() && p.loadout.isEmpty());
         assertTrue(plan.slots.isEmpty() && plan.amounts.isEmpty());
         assertEquals(List.of(old), bag.contents);
-        assertEquals(2, p.mail.size());
-        assertEquals(33000, p.mail.getLast().money);
-        assertEquals(0, p.money);
+        assertEquals(List.of(letter), p.mail);
+        assertEquals(123, p.money);
+        assertEquals(456, p.points);
+        var restricted = new Looks(Map.of(), false);
+        assertEquals("knife_tactical", restricted.selected(p));
+        assertTrue(restricted.owns(p, "knife_machete"));
+        assertFalse(restricted.owns(p, "knife_karambit"));
     }
 
     @Test void temporaryOwnershipDoesNotPersistAndFormsStayOutsideTheEconomy() {
-        var all = new Looks(Map.of("knives", Map.of("own-all", true), "skins", Map.of("own-all", true)));
+        var all = Looks.STANDARD;
+        var restricted = new Looks(Map.of(), false);
         assertTrue(all.select(p, "knife_karambit").changed());
         assertTrue(all.wear(p, p.knife, "karambit_redtide").changed());
         assertTrue(p.knives.isEmpty() && p.skins.isEmpty());
-        assertEquals(Looks.STARTER, Looks.STANDARD.selected(p));
-        assertNull(Looks.STANDARD.worn(p, p.knife));
+        assertEquals(Looks.STARTER, restricted.selected(p));
+        assertNull(restricted.worn(p, p.knife));
         var form = new ItemRecord(p.knife, 1);
         assertEquals(0, catalog.gearValue(form));
         assertFalse(new MarketRules(catalog).allowed(form));

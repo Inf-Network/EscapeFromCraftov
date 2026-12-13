@@ -19,7 +19,6 @@ final class CosmeticMenu {
     private final Looks looks = Looks.STANDARD;
     private final TerminalMenu terminal;
     private final LootCatalog catalog;
-    private final Trader trader;
     private final Presets plans;
     private final Function<Player, @Nullable Profile> current;
     private final TradeMenu.Submit submit;
@@ -29,8 +28,7 @@ final class CosmeticMenu {
         this.catalog = catalog;
         this.current = current;
         this.submit = submit;
-        trader = new Trader(catalog);
-        plans = new Presets(catalog, trader);
+        plans = new Presets(catalog, new Trader(catalog));
     }
 
     void open(Player player, boolean presets) {
@@ -79,16 +77,18 @@ final class CosmeticMenu {
         Runnable redraw = () -> forms(player, p, form);
         boolean owned = looks.owns(p, form);
         var worn = looks.worn(p, form);
-        page.rows("balance", List.of("点券 " + p.points + " · " + Trader.money(p.money),
-                "当前使用 · " + looks.display(p, catalog).title(), looks.open() ? "点券商店已开放" : "点券商店暂未开放"));
+        String access = looks.ownAll() ? "全部外观已拥有，可自由切换" : looks.open() ? "点券商店已开放" : "点券商店暂未开放";
+        page.rows("balance", List.of("点券 " + p.points, "当前使用 · " + looks.display(p, catalog).title(), access));
         for (String id : looks.forms()) {
-            String state = looks.owns(p, id) ? "已解锁" : looks.price(id, trader);
+            String state = looks.owns(p, id) ? "已解锁" : looks.price(id);
             page.button((form.equals(id) ? "✔ " : "") + catalog.name(id), state, () -> forms(player, p, id));
         }
         if (!owned) {
-            String price = looks.price(form, trader);
-            page.button("解锁外观", price, () -> confirm(player, p, "解锁 · " + catalog.name(form), price,
-                    () -> edit(player, p, draft -> looks.unlock(draft, form, trader), redraw), redraw));
+            String price = looks.price(form);
+            if (looks.open() && looks.points(form) > 0) {
+                page.button("解锁外观", price, () -> confirm(player, p, "解锁 · " + catalog.name(form), price,
+                        () -> edit(player, p, draft -> looks.unlock(draft, form), redraw), redraw));
+            } else page.rows("locked", List.of("未解锁 · " + price));
         } else if (!form.equals(looks.selected(p))) {
             page.button("使用此外观", catalog.name(form), () -> edit(player, p, draft -> looks.select(draft, form), redraw));
         }
@@ -99,8 +99,9 @@ final class CosmeticMenu {
             page.preview(skin.model(), skin.title() + " · " + state, skin.lore());
             page.button(skin.title(), state, () -> {
                 Runnable apply = () -> edit(player, p, draft -> looks.wear(draft, form, skin.id()), redraw);
-                if (owned && !available && skin.coins() > 0) confirm(player, p, "购买 · " + skin.title(), skin.price(), apply, redraw);
-                else apply.run();
+                if (owned && !available && looks.open() && skin.points() > 0) {
+                    confirm(player, p, "购买 · " + skin.title(), skin.price(), apply, redraw);
+                } else apply.run();
             });
         }
         show(player, p, page, () -> terminal.main(player));

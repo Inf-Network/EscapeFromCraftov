@@ -213,11 +213,11 @@ final class TradeTest {
         p.points = 123;
         var presets = new Presets(CATALOG, SHOP);
         var before = new Trade(p, draft -> presets.capture(draft, 0));
-        var purchase = new Trade(p, draft -> Looks.STANDARD.wear(draft, Looks.STARTER, "starter_hazard"));
-        accounts.trade(id, purchase).join();
-        assertThrows(CompletionException.class, () -> accounts.trade(id, purchase).join());
+        var equip = new Trade(p, draft -> Looks.STANDARD.wear(draft, Looks.STARTER, "starter_hazard"));
+        accounts.trade(id, equip).join();
+        assertThrows(CompletionException.class, () -> accounts.trade(id, equip).join());
         assertThrows(CompletionException.class, () -> accounts.trade(id, before).join());
-        assertEquals(0, p.money);
+        assertEquals(30_000_000, p.money);
         assertEquals(123, p.points);
         assertTrue(p.presets.isEmpty());
         var journal = Files.createFile(root.resolve("minestom-data/players/" + id + ".json.unsaved"));
@@ -233,7 +233,8 @@ final class TradeTest {
         assertEquals(123, p.points);
         assertNull(p.knife);
         assertTrue(p.knives.isEmpty() && p.presets.isEmpty());
-        assertTrue(p.skins.contains("starter_hazard"));
+        assertTrue(p.skins.isEmpty());
+        assertEquals("starter_hazard", p.knifeSkins.get(Looks.STARTER));
         Files.delete(journal);
         accounts.trade(id, new Trade(p, draft -> presets.capture(draft, 0))).join();
         close();

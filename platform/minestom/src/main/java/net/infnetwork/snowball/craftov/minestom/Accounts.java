@@ -83,7 +83,7 @@ final class Accounts {
         return store.load(id, name, p -> {
             catalog.starter(p);
             new Cargo(catalog, p, false).saveLobby(p);
-        }).thenApply(profile -> LegacyLooks.migrate(profile, catalog));
+        }).thenApply(LegacyLooks::migrate);
     }
 
     synchronized void attach(Profile profile) {

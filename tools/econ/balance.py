@@ -16,7 +16,7 @@ Sections (each mirrors the Java code it names, and follows the rules of the comm
   medical    what one kit treats and what a treatment costs (HealthService.treat)
   guns       damage per second against price (items.yml)
   load       sprint time, refill time and slowdown by carried weight (StaminaService)
-  hideout    every workbench and med station recipe (HideoutService.FACILITIES): what its product
+  hideout    every workbench and med station recipe (HideoutTable.FACILITIES): what its product
              would cost at the trader against what goes in, and whether selling the product beats
              selling the materials; intel centre income and payback
 
@@ -27,6 +27,7 @@ its money and materials would.
 import argparse
 import math
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,7 +37,7 @@ import ev  # noqa: E402
 RECIPE_MIN, RECIPE_MAX = 1.3, 1.6
 # Entry fee of a tier with a gear requirement: this share of what its median 10-box run carries out.
 FEE_SHARE = 0.05
-HIDEOUT = "src/main/java/net/infnetwork/snowball/craftov/economy/HideoutService.java"
+HIDEOUT = "core/src/main/java/net/infnetwork/snowball/craftov/economy/HideoutTable.java"
 
 
 def money(x):
@@ -236,7 +237,11 @@ class Report:
 
     def hideout(self):
         section("hideout")
-        code = self.source.text(HIDEOUT)
+        try:
+            code = self.source.text(HIDEOUT)
+        except subprocess.CalledProcessError:
+            # --before may refer to a revision from before the table moved into core.
+            code = self.source.text("src/main/java/net/infnetwork/snowball/craftov/economy/HideoutService.java")
         buy = self.cfg("trader.buy-multiplier", 1.15)
         keep = 1 - self.cfg("market.listing-fee", 0.02) - self.cfg("market.sale-tax", 0.05)
         share = self.cfg("market.virtual-max-value", None)

@@ -39,10 +39,13 @@ public final class Trade {
 
     private record State(long money, Map<String, Long> stats, Map<Integer, ItemRecord> loadout,
                          List<ItemRecord> stash, List<Profile.Mail> mail, List<ItemRecord> mailbox,
-                         long taskDay, List<Profile.TaskState> tasks, String season, long seasonXp, Set<Integer> claimed, Choices choices) {
+                         long taskDay, List<Profile.TaskState> tasks, String season, long seasonXp, Set<Integer> claimed,
+                         Map<String, Integer> hideout, Map<String, Profile.Craft> crafts, long intelSince,
+                         long intelRemainder, int stashCapacity, int secureTier, Choices choices) {
         State(Profile p) {
             this(p.money, p.stats, p.loadout, p.stash, p.mail, p.mailbox, p.taskDay, p.tasks,
-                    p.seasonId, p.seasonXp, p.seasonClaimed, new Choices(p));
+                    p.seasonId, p.seasonXp, p.seasonClaimed, p.hideout, p.crafts, p.intelSince,
+                    p.intelRemainder, p.stashCapacity, p.secureTier, new Choices(p));
         }
         void apply(Profile p) {
             p.money = money;
@@ -57,6 +60,12 @@ public final class Trade {
             p.seasonXp = seasonXp;
             p.seasonClaimed = claimed;
             choices.apply(p);
+            p.hideout = hideout;
+            p.crafts = crafts;
+            p.intelSince = intelSince;
+            p.intelRemainder = intelRemainder;
+            p.stashCapacity = stashCapacity;
+            p.secureTier = secureTier;
         }
     }
 
@@ -88,6 +97,12 @@ public final class Trade {
         draft.presets = new ArrayList<>(p.presets);
         draft.stats = new HashMap<>(p.stats);
         draft.stashCapacity = p.stashCapacity;
+        draft.secureTier = p.secureTier;
+        draft.hideout = new HashMap<>(p.hideout);
+        // Jobs are only inserted or removed. Partial material debits replace their stack.
+        draft.crafts = new HashMap<>(p.crafts);
+        draft.intelSince = p.intelSince;
+        draft.intelRemainder = p.intelRemainder;
         draft.escortEscrow = p.escortEscrow;
         // Sales only remove entries. Cargo copies item trees for placement, and letter claims
         // copy their attachments. Read-only balances and limits need no extra inventory clone.
@@ -123,6 +138,9 @@ public final class Trade {
                 || !before.choices.current(p) || before.money != p.money || before.stats != p.stats || before.loadout != p.loadout
                 || before.stash != p.stash || before.mail != p.mail || before.mailbox != p.mailbox
                 || before.tasks != p.tasks || before.taskDay != p.taskDay || before.claimed != p.seasonClaimed
+                || before.hideout != p.hideout || before.crafts != p.crafts || before.intelSince != p.intelSince
+                || before.intelRemainder != p.intelRemainder
+                || before.stashCapacity != p.stashCapacity || before.secureTier != p.secureTier
                 || before.seasonXp != p.seasonXp || !before.season.equals(p.seasonId)) {
             return CompletableFuture.failedFuture(new IllegalStateException("Stale lobby trade"));
         }

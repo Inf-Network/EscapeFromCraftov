@@ -59,6 +59,7 @@ final class CargoMenu {
     private final Map<Player, Integer> selected = new HashMap<>();
     private final Map<String, String> backgrounds = new HashMap<>();
     private @Nullable TradeMenu trades;
+    private @Nullable HideoutMenu hideout;
 
     CargoMenu(LootCatalog catalog, Function<Player, @Nullable Cargo> current, BiConsumer<Player, Cargo> save,
               Predicate<Player> hasPack) {
@@ -87,7 +88,14 @@ final class CargoMenu {
         return result.toString();
     }
 
-    void connect(TradeMenu trades) { this.trades = trades; }
+    void connect(TradeMenu trades, HideoutMenu hideout) {
+        this.trades = trades;
+        this.hideout = hideout;
+    }
+
+    void capacity(Player p) {
+        if (hideout != null) hideout.capacity(p);
+    }
 
     Component background(Player p, String name, Component title) {
         if (!hasPack.test(p) || !backgrounds.containsKey(name)) return title;
@@ -323,6 +331,7 @@ final class CargoMenu {
             }
             setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
             if (!cargo.inRaid()) setItemStack(50, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
+            if (!cargo.inRaid()) setItemStack(52, button("icon_upgrade", "仓库与安全箱扩容 · 查看价格"));
             setItemStack(51, button("icon_secure", "安全箱 · 点击下方物资存入"));
         }
 
@@ -347,6 +356,7 @@ final class CargoMenu {
                 }
                 if (slot == 49) { open(p, View.STASH); return; }
                 if (slot == 50 && !cargo.inRaid()) { open(p, View.MAIL); return; }
+                if (slot == 52 && !cargo.inRaid()) { capacity(p); return; }
                 if (slot == 51) { open(p, View.SECURE); return; }
                 if (view == View.STASH && slot >= 0 && slot < 9) {
                     p.openInventory(new Panel(p, cargo, view, slot, 0));

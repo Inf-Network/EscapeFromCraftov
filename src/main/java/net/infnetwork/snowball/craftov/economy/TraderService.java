@@ -261,20 +261,17 @@ public final class TraderService {
 
     // ------------------------------------------------------------------ services
 
-    public static final int[] SECURE_SLOTS = {0, 3, 5, 7, 9};
-    public static final long[] SECURE_PRICES = {0, 0, 180_000, 650_000, 1_800_000};
-
     public int secureSlots(Profile profile) {
-        return SECURE_SLOTS[Math.max(1, Math.min(4, profile.secureTier))];
+        return Capacity.secureSlots(profile.secureTier);
     }
 
     public boolean upgradeSecure(Player player) {
         Profile profile = plugin.profiles().get(player);
-        if (profile.secureTier >= 4) {
+        if (profile.secureTier >= Capacity.MAX_TIER) {
             Text.send(player, "<muted>安全箱已是最高等级。");
             return false;
         }
-        long price = SECURE_PRICES[profile.secureTier + 1];
+        long price = Capacity.securePrice(profile.secureTier + 1);
         if (profile.money < price) {
             Notify.error(player, "块币不足，需要 ◈" + Text.money(price));
             return false;
@@ -287,12 +284,12 @@ public final class TraderService {
     }
 
     public long stashUpgradePrice(Profile profile) {
-        return 40_000L + (profile.stashCapacity - 120) * 1_500L;
+        return Capacity.stashPrice(profile.stashCapacity);
     }
 
     public boolean upgradeStash(Player player) {
         Profile profile = plugin.profiles().get(player);
-        if (profile.stashCapacity >= 600) {
+        if (profile.stashCapacity >= Capacity.MAX_STASH) {
             Text.send(player, "<muted>仓库已扩容至上限。");
             return false;
         }
@@ -302,7 +299,7 @@ public final class TraderService {
             return false;
         }
         profile.money -= price;
-        profile.stashCapacity += 30;
+        profile.stashCapacity += Capacity.STASH_STEP;
         plugin.profiles().markDirty(player.getUniqueId());
         Notify.ok(player, "仓库扩容至 " + profile.stashCapacity + " 格。");
         return true;

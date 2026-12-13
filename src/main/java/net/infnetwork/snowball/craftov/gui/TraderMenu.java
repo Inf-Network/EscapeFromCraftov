@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.util.Notify;
 import io.papermc.paper.datacomponent.item.ItemLore;
 import net.infnetwork.snowball.craftov.CraftovPlugin;
 import net.infnetwork.snowball.craftov.economy.TraderService;
+import net.infnetwork.snowball.craftov.economy.Capacity;
 import net.infnetwork.snowball.craftov.item.Category;
 import net.infnetwork.snowball.craftov.item.ItemDef;
 import net.infnetwork.snowball.craftov.item.ItemFactory;
@@ -128,7 +129,7 @@ final class TraderMenu extends Menu {
         boolean max = tier >= 4;
         button(10, UiItems.button("craftov:ui/icon_secure", "<info><b>升级安全箱", List.of(
                 "<muted>当前 " + plugin.traders().secureSlots(p) + " 格",
-                max ? "<ok>已满级" : "<muted>升级至 " + TraderService.SECURE_SLOTS[tier + 1] + " 格 · ◈" + Text.money(TraderService.SECURE_PRICES[tier + 1]))),
+                max ? "<ok>已满级" : "<muted>升级至 " + Capacity.secureSlots(tier + 1) + " 格 · ◈" + Text.money(Capacity.securePrice(tier + 1)))),
                 e -> {
                     plugin.traders().upgradeSecure(viewer);
                     redraw();

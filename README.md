@@ -33,9 +33,11 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 中的新�
 
 ## INF 客户端（可选，Minecraft Java 1.21.11）
 
-原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.0.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.0.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
+原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.1.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.1.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
 
 支持 INF 的服务器确认当前阶段后，右上角显示「大厅 / 排队 / 局内 / 撤离中」，按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
+
+比赛服独立部署并使用 `competition/minestom-data` 保存档案。玩家在报名地址使用 `/inf register` 主动登记，用 `/inf key` 查看报名行。管理员把报名账号和公钥写入 `CRAFTOV_TOURNAMENT_ROSTER` 指定的名单。比赛连接需要证明持有登记密钥，验证通过后才能读档和进入游戏。此验证无法证明客户端程序未被修改。详见[比赛设备登记](docs/migration/client-event.md)。
 
 在 PLAY 阶段，客户端收到 `craftov:hello` 单字节 `01` 才在同一通道回送 `01`，随后只按服务端 `craftov:state` 的单字节值显示阶段（`0` 大厅、`1` 排队、`2` 局内、`3` 撤离中）。握手仅用于协商显示功能，比赛资格由服务端独立判定。
 

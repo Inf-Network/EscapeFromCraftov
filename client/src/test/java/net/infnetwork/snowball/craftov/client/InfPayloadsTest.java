@@ -30,6 +30,34 @@ final class InfPayloadsTest {
     }
 
     @Test
+    void competitionMessagesAreRawAndRejectMalformedSizes() {
+        assertEquals("craftov:challenge", InfPayloads.Challenge.TYPE.id().toString());
+        assertEquals("craftov:proof", InfPayloads.Proof.TYPE.id().toString());
+        ByteBuf bytes = Unpooled.buffer();
+        try {
+            byte[] challenge = new byte[49];
+            challenge[48] = 42;
+            bytes.writeBytes(challenge);
+            assertArrayEquals(challenge, InfPayloads.Challenge.CODEC.decode(bytes).bytes());
+            assertFalse(bytes.isReadable());
+            byte[] proof = new byte[64];
+            proof[0] = 11;
+            InfPayloads.Proof.CODEC.encode(bytes, new InfPayloads.Proof(proof));
+            assertEquals(64, bytes.readableBytes());
+            assertArrayEquals(proof, InfPayloads.Proof.CODEC.decode(bytes).bytes());
+            for (int length : new int[]{0, 48, 50, 4096}) {
+                bytes.writeZero(length);
+                assertEquals(0, InfPayloads.Challenge.CODEC.decode(bytes).bytes().length);
+                assertFalse(bytes.isReadable());
+            }
+            assertThrows(IllegalArgumentException.class,
+                    () -> InfPayloads.Proof.CODEC.encode(bytes, new InfPayloads.Proof(new byte[63])));
+        } finally {
+            bytes.release();
+        }
+    }
+
+    @Test
     void wrongLengthsAreConsumedAndIgnored() {
         for (byte[] body : new byte[][] {{}, {1, 0}, {1, 1}, {1, 2, 3}}) {
             ByteBuf bytes = Unpooled.wrappedBuffer(body);

@@ -31,9 +31,9 @@ final class TerminalDialog {
         this.title = Component.text(title, NamedTextColor.GOLD);
     }
 
-    void info(List<Component> lines) {
+    void info(List<Component> lines, String hint, @Nullable Runnable details) {
         info = lines;
-        tiles.put("info", new PanelLayout.Tile("normal", null, null));
+        tile("info", "查看报价", "normal", hint, details);
     }
 
     void tile(String id, String label, String variant, String hint, @Nullable Runnable action) {

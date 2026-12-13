@@ -4,9 +4,7 @@ import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.entity.Player;
-import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,17 +23,11 @@ final class TerminalMenu {
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
 
     enum Tier {
-        NORMAL("常规", 0, 0), CONFIDENTIAL("机密", 60000, 32000), SECRET("绝密", 250000, 43000);
+        NORMAL("常规"), CONFIDENTIAL("机密"), SECRET("绝密");
         final String label;
-        final long minimum, entry;
-        Tier(String label, long minimum, long entry) {
-            this.label = label;
-            this.minimum = minimum;
-            this.entry = entry;
-        }
+        Tier(String label) { this.label = label; }
     }
 
-    record Quote(long gear, long minimum, long entry, long premium, long balance, boolean insured) {}
     record Choice(String map, Tier tier, boolean ranked) {}
 
     TerminalMenu(Game game, Worlds worlds, Predicate<Player> loaded) {
@@ -79,10 +71,10 @@ final class TerminalMenu {
         page.tile("secure", "安全箱", "normal", "", () -> game.command(p, new String[]{"secure"}));
         page.tile("party", "小队", "normal", "组队指令", () -> game.party(p, new String[0]));
         page.tile("help", "操作说明", "normal", "查看指令", () -> game.command(p, new String[]{"help"}));
-        page.tile("trader", "商人", "normal", "", () -> game.terminalFeature(p, "trader"));
-        page.tile("freekit", "免费补给", "normal", "", () -> game.terminalFeature(p, "kit"));
+        page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
+        page.tile("freekit", "免费补给", "normal", "领取一份免费补给", () -> game.command(p, new String[]{"kit"}));
         page.tile("rank", "排位战绩", "normal", "", () -> game.terminalFeature(p, "rank"));
-        page.button("邮件", "", () -> game.terminalFeature(p, "mail"));
+        page.button("邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
         page.button("行动报告", "", () -> game.terminalFeature(p, "report"));
         page.button("暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
         show(p, page, "关闭", () -> {});
@@ -133,13 +125,16 @@ final class TerminalMenu {
         page.tile(members == 1 ? "solo" : "trio", "小队", "next", "当前小队 · " + members + " 人", null);
         page.tile("ranked", choice.ranked ? "取消排位" : "排位赛", choice.ranked ? "next" : "normal", "排位不影响匹配池",
                 queued ? null : () -> deploy(p, new Choice(choice.map, choice.tier, !choice.ranked)));
-        Quote quote = game.terminalQuote(p, choice.tier.name());
-        page.tile("insure", "装备保险", quote == null ? "dim" : quote.insured ? "next" : "normal",
-                quote == null ? "暂未开放" : "保费 ◈" + money(quote.premium), queued || quote == null ? null : () -> {
-                    game.terminalFeature(p, "insurance", quote.insured ? "off" : "on");
+        var quote = game.terminalQuote(p, choice.tier.name());
+        String toggle = quote.insured() ? "关闭自动投保" : "开启自动投保";
+        page.tile("insure", toggle, quote.insured() ? "next" : queued ? "dim" : "normal",
+                (queued ? "匹配中不可更改" : toggle) + " · 预计保费 ◈" + money(quote.premium()), queued ? null : () -> {
+                    // The command updates the profile before queuing the save. Re-read it for this exact map and tier.
+                    game.command(p, new String[]{"insurance", quote.insured() ? "off" : "on"});
                     deploy(p, choice);
                 });
-        page.info(summary(choice, members, quote));
+        page.info(summary(members, quote), quote.summary(), queued ? null
+                : () -> game.command(p, new String[]{"quote", choice.tier.name()}));
         page.tile("start", queued ? "取消匹配" : "开始匹配", queued ? "cancel" : "normal",
                 queued ? "退出当前匹配" : "按当前配装和难度出发", () -> {
                     if (queued) game.command(p, new String[]{"cancel"});
@@ -150,19 +145,17 @@ final class TerminalMenu {
         else show(p, page, "‹ 返回终端", () -> main(p));
     }
 
-    private static List<Component> summary(Choice choice, int members, @Nullable Quote quote) {
-        List<Component> lines = new ArrayList<>();
-        if (quote == null) {
-            lines.add(Component.text("战备门槛 " + money(choice.tier.minimum), NamedTextColor.WHITE));
-            lines.add(Component.text("参考入场费 ◈" + money(choice.tier.entry), NamedTextColor.GOLD));
-            lines.add(Component.text("小队 " + members + " 人 · 测试期间不计分", NamedTextColor.GRAY));
-        } else {
-            lines.add(Component.text("战备 " + money(quote.gear) + " / " + money(quote.minimum),
-                    quote.gear < quote.minimum ? NamedTextColor.RED : NamedTextColor.WHITE));
-            lines.add(Component.text("入场 ◈" + money(quote.entry) + " · 保费 ◈" + money(quote.premium), NamedTextColor.GOLD));
-            lines.add(Component.text("余额 ◈" + money(quote.balance) + " · " + members + " 人", NamedTextColor.WHITE));
-        }
-        return lines;
+    static List<Component> summary(int members, DeploymentPolicy.Quote quote) {
+        boolean shortOnEntry = quote.balance() < quote.entry();
+        boolean shortOnPremium = quote.insured() && quote.charged() < quote.premium();
+        String coverage = !quote.insured() ? "未投保" : shortOnPremium ? "保费不足" : "自动投保";
+        return List.of(
+                Component.text("战备 " + money(quote.gear()) + " / " + money(quote.minimum()),
+                        quote.gear() < quote.minimum() ? NamedTextColor.RED : NamedTextColor.WHITE),
+                Component.text("入场 ◈" + money(quote.entry()) + " · " + coverage
+                        + (quote.insured() && !shortOnPremium ? " ◈" + money(quote.charged()) : ""),
+                        shortOnEntry || shortOnPremium ? NamedTextColor.RED : NamedTextColor.GOLD),
+                Component.text("余额 ◈" + money(quote.balance()) + " · 小队 " + members + " 人", NamedTextColor.WHITE));
     }
 
     private static String money(long value) { return String.format(Locale.ROOT, "%,d", value); }

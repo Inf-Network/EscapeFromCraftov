@@ -316,12 +316,14 @@ final class Game {
     boolean queued(Player p) { return queue.queued(p.getUuid()); }
     int squadSize(Player p) { return parties.group(p.getUuid()).size(); }
 
-    // Integration points for the trader, rank and insurance services.
+    // Reserved for the rank and report commands.
     void terminalFeature(Player p, String... args) {
         p.sendMessage("该功能暂未开放。");
     }
 
-    TerminalMenu.@Nullable Quote terminalQuote(Player p, String tier) { return null; }
+    DeploymentPolicy.Quote terminalQuote(Player p, String tier) {
+        return accounts.quote(p.getUuid(), tier);
+    }
 
     void useTerminal(Player p, Instance source) {
         if (p.getInstance() != source || p.getHeldSlot() != Cargo.TERMINAL) return;

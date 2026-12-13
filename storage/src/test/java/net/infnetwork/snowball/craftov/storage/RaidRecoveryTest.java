@@ -1,0 +1,147 @@
+package net.infnetwork.snowball.craftov.storage;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class RaidRecoveryTest {
+    private final Profile p = new Profile(UUID.randomUUID(), "player");
+
+    @Test
+    void rollbackRestoresTheLedgerAndGearExactlyOnce() {
+        p.money = 4000;
+        p.statInRaid("raids", 7);
+        p.level = 12;
+        p.xp = 240;
+        p.seasonId = "S2";
+        p.seasonXp = 120;
+        p.taskDay = 37;
+        p.tasks.add(new Profile.TaskState());
+        p.luck.pity.put("red", 6);
+        p.luck.jackpots.put("rare", 17);
+        p.luck.quota = 400;
+        p.mailbox.add(new ItemRecord("reward", 1));
+        ItemRecord bag = new ItemRecord("bag", 1);
+        ItemRecord cargo = new ItemRecord("item", 3);
+        cargo.insured = p.uuid + ":test";
+        cargo.insuredAs = new ItemRecord("item", 3);
+        bag.contents = List.of(cargo);
+        p.claims.add(new Profile.Claim(cargo.copy(), 50));
+        p.claims.add(new Profile.Claim(new ItemRecord("old", 1), 48));
+        p.loadout.put(9, bag);
+        p.secure.add(new ItemRecord("key", 1));
+        RaidRecovery.begin(p, "test", "地图", "普通", false, 500, 100);
+        assertEquals(3400, p.money);
+        assertEquals(8, p.stat("raids"));
+        assertNotNull(cargo.insured);
+        cargo.amount = 1;
+        p.loadout.clear();
+        p.secure.getFirst().amount = 5;
+        p.money += 800;
+        p.earnedInRaid(800);
+        p.statInRaid("tasks", 1);
+        p.tasks.getFirst().done = true;
+        p.taskDay++;
+        p.level++;
+        p.xp = 42;
+        p.seasonXp += 18;
+        p.luck.pity.clear();
+        p.luck.jackpots.clear();
+        p.luck.quota -= 50;
+        p.luck.deployed.quotaSpent = 50;
+        p.mailbox.add(new ItemRecord("reward", 1));
+        p.deployment.mailed.add(new ItemRecord("reward", 1));
+
+        assertTrue(RaidRecovery.voidRaid(p, 300));
+        assertFalse(RaidRecovery.voidRaid(p, 300));
+        assertNull(p.deployment);
+        assertNull(p.activeRaid);
+        ItemRecord restored = p.loadout.get(9).contents.getFirst();
+        assertEquals(3, restored.amount);
+        assertNull(restored.insured);
+        assertNull(restored.insuredAs);
+        assertEquals(1, p.secure.getFirst().amount);
+        assertEquals(4000, p.money);
+        assertEquals(Map.of("raids", 7L), p.stats);
+        assertEquals(12, p.level);
+        assertEquals(240, p.xp);
+        assertEquals(120, p.seasonXp);
+        assertEquals(37, p.taskDay);
+        assertFalse(p.tasks.getFirst().done);
+        assertEquals(6, p.luck.pity.get("red"));
+        assertEquals(17, p.luck.jackpots.get("rare"));
+        assertEquals(400, p.luck.quota);
+        assertNull(p.luck.deployed);
+        assertEquals(1, p.mailbox.size());
+        assertEquals(1, p.claims.size());
+        assertEquals("old", p.claims.getFirst().item.id);
+        assertEquals(1, p.mail.size());
+        assertFalse(p.mail.getFirst().claimed);
+        assertEquals(300, p.mail.getFirst().money);
+    }
+
+    @Test
+    void gearAndStackCountsCarriedAwayAreNotDuplicated() {
+        ItemRecord bag = new ItemRecord("bag", 1);
+        ItemRecord gone = new ItemRecord("case", 1);
+        gone.uid = "taken";
+        ItemRecord temporary = new ItemRecord("temporary", 1);
+        temporary.test = true;
+        bag.contents = List.of(gone, temporary, new ItemRecord("stack", 4));
+        p.loadout.put(1, bag);
+        p.loadout.put(3, new ItemRecord("stack", 6));
+        ItemRecord other = new ItemRecord("other", 1);
+        other.ammo = 10;
+        other.ammoType = "stack";
+        p.loadout.put(2, other);
+        p.secure.add(new ItemRecord("stack", 2));
+        RaidRecovery.begin(p, "r1", "m", "t", false, 0, 0);
+        assertEquals(2, p.deployment.loadout.get(1).contents.size());
+        p.deployment.gone.add("taken");
+        p.deployment.goneStacks.put("stack", 15L);
+        RaidRecovery.voidRaid(p, 0);
+        assertTrue(p.loadout.get(1).contents.isEmpty());
+        assertFalse(p.loadout.containsKey(3));
+        assertTrue(p.secure.isEmpty());
+        assertEquals(7, p.loadout.get(2).ammo);
+        assertFalse(p.mail.getFirst().hasAttachments());
+    }
+
+    @Test
+    void noChargesOrLettersForTrainingAndNoChangesAfterSettlement() {
+        p.money = 7;
+        RaidRecovery.begin(p, "t1", "m", "t", true, 50, 30);
+        assertEquals(7, p.money);
+        assertEquals(0, p.stat("raids"));
+        assertTrue(RaidRecovery.voidRaid(p, 5000));
+        assertTrue(p.mail.isEmpty());
+        RaidRecovery.begin(p, "r2", "m", "t", false, 1, 2);
+        p.leaveRaid();
+        assertFalse(RaidRecovery.voidRaid(p, 5000));
+        assertEquals(4, p.money);
+        assertEquals(1, p.stat("raids"));
+        assertTrue(p.mail.isEmpty());
+    }
+
+    @Test
+    void invalidOrRepeatedDebitsAndMismatchesDoNotMutateTheProfile() {
+        p.money = 20;
+        assertThrows(IllegalArgumentException.class, () -> RaidRecovery.begin(p, "r", "", "", false, 20, 1));
+        assertThrows(IllegalArgumentException.class, () -> RaidRecovery.begin(p, "r", "", "", false, -1, 0));
+        assertThrows(ArithmeticException.class, () -> RaidRecovery.begin(p, "r", "", "", false, Long.MAX_VALUE, 1));
+        assertNull(p.activeRaid);
+        RaidRecovery.begin(p, "r", "", "", false, 5, 2);
+        assertThrows(IllegalStateException.class, () -> RaidRecovery.begin(p, "r2", "", "", false, 1, 1));
+        p.activeRaid = "r2";
+        assertThrows(IllegalStateException.class, () -> RaidRecovery.voidRaid(p, 5000));
+        assertEquals(13, p.money);
+        assertTrue(p.mail.isEmpty());
+        assertEquals("r", p.deployment.raid);
+    }
+}

@@ -115,6 +115,26 @@ public final class LootCatalog {
     public String name(String id) { return known(id) ? items.get(id).name : id; }
     public String model(String id) { return known(id) ? items.get(id).model : "minecraft:paper"; }
     public long value(String id) { return known(id) ? items.get(id).value : 0; }
+    /** Paper's deployment value counts worn condition and fitted parts, but no trial items or knives. */
+    public long gearValue(ItemRecord record) {
+        Item item = items.get(record.id);
+        if (item == null || record.isTest() || item.category == Category.MELEE) return 0;
+        double price = item.value;
+        if (item.durability > 0 && record.dura != null) {
+            double fraction = Math.clamp(record.dura / item.durability, 0, 1);
+            price *= item.category == Category.MEDICAL || item.category == Category.KEY
+                    ? Math.max(0.1, fraction) : 0.25 + 0.75 * fraction;
+        }
+        long total = Math.multiplyExact(Math.round(price), Math.max(1, record.amount));
+        if (record.ammo != null && record.ammo > 0 && record.ammoType != null) {
+            total = Math.addExact(total, Math.multiplyExact(value(record.ammoType), record.ammo));
+        }
+        if (record.optic != null) total = Math.addExact(total, value(record.optic));
+        if (record.attach != null) for (String id : record.attach.values()) total = Math.addExact(total, value(id));
+        if (record.contents != null) for (ItemRecord child : record.contents) total = Math.addExact(total, gearValue(child));
+        return total;
+    }
+
     public String quality(String id) { return known(id) ? items.get(id).rarity.name() : "WHITE"; }
     public double durability(String id) { return known(id) ? items.get(id).durability : 0; }
     public int stack(String id) { return known(id) ? items.get(id).stack : 1; }
@@ -224,23 +244,6 @@ public final class LootCatalog {
         ItemRecord reward = items.get(id).create(1, null);
         if (reward.uid == null) reward.uid = UUID.randomUUID().toString();
         return reward;
-    }
-
-    /** Paper values durability, attachments and loaded rounds when measuring a raid's net. */
-    long unitValue(ItemRecord item) {
-        Item def = items.get(item.id);
-        if (def == null || item.isTest()) return 0;
-        double price = def.value;
-        if (def.durability > 0 && item.dura != null) {
-            double fraction = Math.clamp(item.dura / def.durability, 0, 1);
-            price *= def.category == Category.MEDICAL || def.category == Category.KEY
-                    ? Math.max(.1, fraction) : .25 + .75 * fraction;
-        }
-        long result = Math.round(price) * Math.max(1, item.amount);
-        if (item.ammo != null && item.ammo > 0 && item.ammoType != null) result += value(item.ammoType) * item.ammo;
-        if (item.optic != null) result += value(item.optic);
-        if (item.attach != null) for (String id : item.attach.values()) result += value(id);
-        return result;
     }
 
     /** Exact single-item pool. The shared draw may fall back to a lower rarity, pity may not. */

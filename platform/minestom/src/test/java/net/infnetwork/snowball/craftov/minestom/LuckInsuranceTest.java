@@ -69,7 +69,7 @@ final class LuckInsuranceTest {
     @AfterEach void close() { if (accounts != null) accounts.shutdown(); }
 
     private void lose() {
-        accounts.settle(id, "r", null, false, false, bag, luck, 0, 4810).join();
+        accounts.settle(id, "r", null, false, false, bag, null, luck, 0, 4810).join();
     }
 
     @Test void returnedConditionReducesLossBeforeWagesAndNeverAgainOnDelivery() throws IOException {
@@ -80,7 +80,7 @@ final class LuckInsuranceTest {
         assertEquals(2, p.claims.size());
         var pending = p.claims.getLast();
         assertEquals("r", pending.waitingFor);
-        assertEquals(137500, new DeploymentPolicy(ITEMS).gearValue(pending.item));
+        assertEquals(137500, ITEMS.gearValue(pending.item));
         assertEquals(-117700, p.luck.raids.getFirst().net); // -220000 -35200 +137500
         assertTrue(p.luck.raids.getFirst().qualified);
         assertEquals(0, p.luck.boostRaids);
@@ -126,7 +126,7 @@ final class LuckInsuranceTest {
 
     @Test void successfulPaidExitDeductsAllFeesOnceAndCreatesNoClaim() throws IOException {
         deploy(HARD, 0, 150000);
-        accounts.settle(id, "r", PAID, false, false, bag, luck, 0, 4810).join();
+        accounts.settle(id, "r", PAID, false, false, bag, null, luck, 0, 4810).join();
         assertEquals(70800, p.money);
         assertEquals(-79200, p.luck.raids.getFirst().net);
         assertEquals(1, p.claims.size());
@@ -148,7 +148,7 @@ final class LuckInsuranceTest {
         assertEquals(82800, p.money);
         assertArrayEquals(bytes, Files.readAllBytes(path));
         Files.delete(journal);
-        accounts.settle(id, "r", null, false, true, bag, luck, 0, 4810).join();
+        accounts.settle(id, "r", null, false, true, bag, null, luck, 0, 4810).join();
         accounts.closeRaid("r");
         store.flush().join();
         assertEquals(150000, p.money);

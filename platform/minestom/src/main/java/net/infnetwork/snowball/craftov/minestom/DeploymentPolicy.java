@@ -101,7 +101,7 @@ final class DeploymentPolicy {
             int slot = entry.getKey();
             if (slot < 0 || slot > Cargo.HEAD || slot == Cargo.KNIFE || slot == Cargo.TERMINAL) continue;
             ItemRecord item = entry.getValue();
-            long price = gearValue(item);
+            long price = catalog.gearValue(item);
             gear = Math.addExact(gear, price);
             if (insurable(item)) {
                 double rate = rates.getOrDefault(catalog.quality(item.id), baseRate);
@@ -109,27 +109,6 @@ final class DeploymentPolicy {
             }
         }
         return new Quote(gear, gate.minimum, gate.entry, premium, profile.money, profile.autoInsure);
-    }
-
-    long gearValue(ItemRecord item) {
-        if (item.isTest() || !catalog.known(item.id) || catalog.category(item.id) == LootCatalog.Category.MELEE) return 0;
-        double unit = catalog.value(item.id);
-        double durability = catalog.durability(item.id);
-        if (durability > 0 && item.dura != null) {
-            double fraction = Math.clamp(item.dura / durability, 0, 1);
-            unit *= switch (catalog.category(item.id)) {
-                case MEDICAL, KEY -> Math.max(.1, fraction);
-                default -> .25 + .75 * fraction;
-            };
-        }
-        long total = Math.multiplyExact(Math.round(unit), Math.max(1, item.amount));
-        if (item.ammo != null && item.ammo > 0 && item.ammoType != null) {
-            total = Math.addExact(total, Math.multiplyExact(catalog.value(item.ammoType), item.ammo));
-        }
-        if (item.contents != null) for (ItemRecord child : item.contents) total = Math.addExact(total, gearValue(child));
-        if (item.optic != null) total = Math.addExact(total, catalog.value(item.optic));
-        if (item.attach != null) for (String part : item.attach.values()) total = Math.addExact(total, catalog.value(part));
-        return total;
     }
 
     /** Only tag the raid copy. Recovery always restores an unmarked pre-deployment record. */

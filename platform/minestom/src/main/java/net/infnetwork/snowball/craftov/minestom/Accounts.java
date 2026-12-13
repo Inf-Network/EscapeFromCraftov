@@ -4,6 +4,9 @@ import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
+import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
+import net.infnetwork.snowball.craftov.minestom.rank.RankView;
+import net.kyori.adventure.text.Component;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
@@ -156,6 +159,14 @@ final class Accounts {
         if (!closed && p != null && p.deployment != null) p.statInRaid(counter, 1);
     }
 
+    synchronized int level(UUID id) { return profiles.get(id).level; }
+
+    synchronized Component rank(UUID id) { return RankView.account(profiles.get(id)); }
+
+    synchronized Component report(UUID id, int number, boolean settlement) {
+        return RankView.report(profiles.get(id), number, settlement);
+    }
+
     synchronized String summary(UUID id) {
         Profile p = profiles.get(id);
         return "测试档案 · 行动 " + p.stat("raids") + " 次 · 撤离 " + p.stat("extracts") + " 次 · 邮件 " + p.mail.size() + " 封";
@@ -192,11 +203,17 @@ final class Accounts {
     /** Null means the player is no longer eligible and can try again without losing their seat. */
     synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
             boolean packedCursor, boolean cancelled, Cargo bag) {
-        return settle(id, raid, exit, packedCursor, cancelled, bag, null, 0, 0);
+        return settle(id, raid, exit, packedCursor, cancelled, bag, null);
     }
 
     synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
-            boolean packedCursor, boolean cancelled, Cargo bag, @Nullable PersonalLuck personal, int alongside, long tick) {
+            boolean packedCursor, boolean cancelled, Cargo bag, @Nullable RaidProgress result) {
+        return settle(id, raid, exit, packedCursor, cancelled, bag, result, null, 0, 0);
+    }
+
+    synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
+            boolean packedCursor, boolean cancelled, Cargo bag, @Nullable RaidProgress result,
+            @Nullable PersonalLuck personal, int alongside, long tick) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
         if (p == null || !raid.equals(p.activeRaid) || p.deployment == null || !raid.equals(p.deployment.raid)) {
@@ -221,8 +238,21 @@ final class Accounts {
         var oldLuck = p.luck;
         var luckSnapshot = oldLuck.deployed;
         long money = p.money;
+        int level = p.level, points = p.rankPoints, tutorial = p.tutorialMask;
+        long xp = p.xp, seasonXp = p.seasonXp;
+        var season = p.seasonId;
+        var claimed = p.seasonClaimed;
+        var reports = p.reports;
         Runnable restore = () -> {
             p.money = money;
+            p.level = level;
+            p.xp = xp;
+            p.rankPoints = points;
+            p.tutorialMask = tutorial;
+            p.seasonId = season;
+            p.seasonXp = seasonXp;
+            p.seasonClaimed = claimed;
+            p.reports = reports;
             p.loadout = loadout;
             p.secure = secure;
             p.mailbox = mailbox;
@@ -246,7 +276,12 @@ final class Accounts {
                 p.claims = new ArrayList<>(claims);
                 p.claims.addAll(pending);
             }
-            bag.settle(p, exit != null);
+            // Settle the bag once. The report uses its haul, while luck also accounts for fees
+            // and the exact return batch above. All three belong to the same atomic save.
+            var haul = bag.settle(p, exit != null);
+            var progress = result != null ? result : new RaidProgress(deployment.map,
+                    exit == null ? "行动失败" : "撤离成功 · " + exit.name(), false, false, 0);
+            progress.settle(p, deployment, haul, exit != null);
             if (personal != null) {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
                         exit == null ? 0 : exit.fee(), alongside, tick, now, pending);

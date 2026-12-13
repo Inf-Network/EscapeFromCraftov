@@ -70,9 +70,9 @@ final class LuckSettlementTest {
         accounts.score(id, "ai_kills");
         assertSame(p, accounts.load(id, "Ada").join());
         assertEquals(3, session.searches());
-        accounts.settle(id, "r", PAID, false, false, bag, session, 1, 4810).join();
+        accounts.settle(id, "r", PAID, false, false, bag, null, session, 1, 4810).join();
         assertThrows(CompletionException.class,
-                () -> accounts.settle(id, "r", PAID, false, false, bag, session, 1, 4810).join());
+                () -> accounts.settle(id, "r", PAID, false, false, bag, null, session, 1, 4810).join());
         close();
         open();
         assertEquals(2, p.luck.raids.size());
@@ -96,7 +96,7 @@ final class LuckSettlementTest {
         int slot = java.util.stream.IntStream.range(0, Cargo.PACK)
                 .filter(i -> bag.at(i) != null && bag.at(i).id.equals("master_chip")).findFirst().orElseThrow();
         assertTrue(bag.protect(slot));
-        accounts.settle(id, "r", null, false, false, bag, session, 0, 100).join();
+        accounts.settle(id, "r", null, false, false, bag, null, session, 0, 100).join();
         assertEquals("master_chip", p.secure.getFirst().id);
         assertEquals(0, p.luck.quota);
         assertFalse(p.luck.raids.getFirst().red);
@@ -109,7 +109,7 @@ final class LuckSettlementTest {
         p.luck.boostRaids = 2;
         start();
         assertFalse(search().items().isEmpty());
-        accounts.settle(id, "r", null, false, true, bag, session, 0, 5000).join();
+        accounts.settle(id, "r", null, false, true, bag, null, session, 0, 5000).join();
         assertEquals(239, p.luck.pity.get("RED"));
         assertEquals(2, p.luck.boostRaids);
         assertTrue(p.luck.raids.isEmpty());
@@ -131,7 +131,7 @@ final class LuckSettlementTest {
         var bytes = Files.readAllBytes(save);
         var journal = Files.createFile(Path.of(save + ".unsaved"));
         assertThrows(CompletionException.class,
-                () -> accounts.settle(id, "r", null, false, false, bag, session, 0, 99).join());
+                () -> accounts.settle(id, "r", null, false, false, bag, null, session, 0, 99).join());
         assertSame(original, p.luck);
         assertFalse(old.compensated);
         assertEquals(1000, original.jackpots.get("master_chip"));
@@ -140,7 +140,7 @@ final class LuckSettlementTest {
         assertEquals("r", original.deployed.raid);
         assertArrayEquals(bytes, Files.readAllBytes(save));
         Files.delete(journal);
-        accounts.settle(id, "r", null, false, true, bag, session, 0, 100).join();
+        accounts.settle(id, "r", null, false, true, bag, null, session, 0, 100).join();
         assertEquals(1, p.luck.raids.size());
     }
 }

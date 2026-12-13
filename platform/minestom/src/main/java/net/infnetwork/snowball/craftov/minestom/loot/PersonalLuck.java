@@ -199,7 +199,7 @@ public final class PersonalLuck {
                 ItemRecord item = claim.item;
                 if (item.uid == null ? !untaggedReturns.add(item) : !counted.add(item.uid)) continue;
                 // The insurance policy strips packed contents and separates insured children.
-                loss = Math.min(0, loss + Math.max(0, catalog.unitValue(item)));
+                loss = Math.min(0, loss + Math.max(0, catalog.gearValue(item)));
                 if (loss == 0) break;
             }
             return loss;
@@ -207,16 +207,23 @@ public final class PersonalLuck {
 
         void visit(Collection<ItemRecord> records, boolean out) {
             for (ItemRecord item : records) {
-                if (item.isTest()) continue;
-                net += (out ? 1 : -1) * catalog.unitValue(item);
-                if (item.uid != null) (out ? kept : brought).add(item.uid);
-                if (catalog.countsAs(item, Rarity.RED)) {
-                    if (item.uid == null) {
-                        if (untagged.merge(item.id, out ? -1 : 1, Integer::sum) < 0) red = true;
-                    } else if (out && !brought.contains(item.uid)) red = true;
-                }
-                if (item.contents != null) visit(item.contents, out);
+                // The shared rank/insurance appraisal already includes packed contents. Only
+                // identity tracking must recurse here, or nested items would be priced twice.
+                long value = catalog.gearValue(item);
+                net = out ? Math.addExact(net, value) : Math.subtractExact(net, value);
+                track(item, out);
             }
+        }
+
+        private void track(ItemRecord item, boolean out) {
+            if (item.isTest()) return;
+            if (item.uid != null) (out ? kept : brought).add(item.uid);
+            if (catalog.countsAs(item, Rarity.RED)) {
+                if (item.uid == null) {
+                    if (untagged.merge(item.id, out ? -1 : 1, Integer::sum) < 0) red = true;
+                } else if (out && !brought.contains(item.uid)) red = true;
+            }
+            if (item.contents != null) for (var child : item.contents) track(child, out);
         }
     }
 

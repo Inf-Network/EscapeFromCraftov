@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.loot;
 
+import net.infnetwork.snowball.craftov.economy.Capacity;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Category;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -34,7 +35,7 @@ public final class Cargo {
         this.catalog = catalog;
         this.raid = raid;
         stashLimit = p.stashCapacity;
-        secureLimit = 1 + 2 * Math.clamp(p.secureTier, 1, 4);
+        secureLimit = Capacity.secureSlots(p.secureTier);
         unlocked.addAll(p.knives);
         if (!raid) {
             copyHome(p.stash, stash);

@@ -16,7 +16,7 @@ Sections (each mirrors the Java code it names, and follows the rules of the comm
   medical    what one kit treats and what a treatment costs (HealthService.treat)
   guns       damage per second against price (items.yml)
   load       sprint time, refill time and slowdown by carried weight (StaminaService)
-  hideout    every workbench and med station recipe (HideoutService.FACILITIES): what its product
+  hideout    every workbench and med station recipe (HideoutTable.FACILITIES): what its product
              would cost at the trader against what goes in, and whether selling the product beats
              selling the materials; intel centre income and payback
 
@@ -36,7 +36,7 @@ import ev  # noqa: E402
 RECIPE_MIN, RECIPE_MAX = 1.3, 1.6
 # Entry fee of a tier with a gear requirement: this share of what its median 10-box run carries out.
 FEE_SHARE = 0.05
-HIDEOUT = "src/main/java/net/infnetwork/snowball/craftov/economy/HideoutService.java"
+HIDEOUT = "core/src/main/java/net/infnetwork/snowball/craftov/economy/HideoutTable.java"
 
 
 def money(x):

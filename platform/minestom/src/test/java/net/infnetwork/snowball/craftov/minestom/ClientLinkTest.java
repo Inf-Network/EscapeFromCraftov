@@ -1,0 +1,61 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.entity.Player;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.player.GameProfile;
+import net.minestom.server.network.player.PlayerConnection;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.UUID;
+
+import static net.infnetwork.snowball.craftov.minestom.ClientLink.Phase.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class ClientLinkTest {
+    @BeforeAll static void setup() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+    }
+
+    private final Player player = new Player(new PlayerConnection() {
+        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
+    }, new GameProfile(UUID.randomUUID(), "InfHudTest"));
+
+    @Test void requiresSeparateConfirmationAndRenewal() {
+        var link = new ClientLink();
+        link.acknowledge(1, 0);
+        link.update(player, RAID);
+        assertFalse(link.drawsHud(1));
+        link.accept(player);
+        assertFalse(link.drawsHud(2));
+        link.acknowledge(2, 3);
+        assertFalse(link.drawsHud(4));
+        link.acknowledge(1, 5);
+        assertTrue(link.drawsHud(64));
+        link.update(player, EXTRACTING);
+        assertFalse(link.drawsHud(65));
+        link.acknowledge(1, 66);
+        assertTrue(link.drawsHud(67));
+        link.acknowledge(0, 68);
+        assertFalse(link.drawsHud(69));
+    }
+
+    @Test void lobbyAndQueueDoNotConsumeTheRaidLease() {
+        var link = new ClientLink();
+        link.accept(player);
+        link.acknowledge(1, 1);
+        link.update(player, QUEUED);
+        assertFalse(link.drawsHud(1000));
+        link.update(player, RAID);
+        assertTrue(link.drawsHud(5000));
+        link.update(player, LOBBY);
+        assertFalse(link.drawsHud(5010));
+        link.update(player, RAID);
+        assertTrue(link.drawsHud(9000));
+        assertFalse(new ClientLink().drawsHud(9000));
+    }
+}

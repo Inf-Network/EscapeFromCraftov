@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minestom.server.entity.Player;
 
 /** Presentation capability for one connection. It never grants competition or account privileges. */
@@ -11,6 +12,9 @@ final class ClientLink {
     }
 
     private boolean enhanced;
+    private boolean hudEnabled;
+    private boolean retryOnDeploy;
+    private long deadline;
     private Phase phase = Phase.LOBBY;
 
     static boolean supported(byte[] message) {
@@ -25,11 +29,41 @@ final class ClientLink {
         if (enhanced) return;
         enhanced = true;
         send(player);
+        // Keep hello/state v1 intact. Older clients simply ignore this optional offer.
+        player.sendPluginMessage("craftov:hud_offer", new byte[]{HudFrame.VERSION});
+    }
+
+    void acknowledge(int version, long now) {
+        if (!enhanced) return;
+        hudEnabled = version == HudFrame.VERSION;
+        retryOnDeploy = false;
+        deadline = 0;
+        if (hudEnabled && inRaid()) deadline = now + 60;
+    }
+
+    private boolean inRaid() {
+        return phase == Phase.RAID || phase == Phase.EXTRACTING;
+    }
+
+    boolean drawsHud(long now) {
+        if (!hudEnabled || !inRaid()) return false;
+        if (deadline == 0) deadline = now + 60;
+        if (now >= deadline) {
+            hudEnabled = false;
+            retryOnDeploy = true;
+        }
+        return hudEnabled;
     }
 
     void update(Player player, Phase next) {
         if (phase == next) return;
+        boolean entering = !inRaid() && next == Phase.RAID;
         phase = next;
+        if (entering && retryOnDeploy && enhanced) {
+            // Do not leave an entire session in fallback after a single missed renewal.
+            player.sendPluginMessage("craftov:hud_offer", new byte[]{HudFrame.VERSION});
+        }
+        if (!inRaid()) deadline = 0;
         if (enhanced) send(player);
     }
 

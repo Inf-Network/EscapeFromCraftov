@@ -10,6 +10,8 @@ Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定
 
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手物资和基础掉落表。大厅右键快捷栏第 9 格或输入 `/cv` 打开[战术终端](docs/migration/terminal.md)。点击「开始行动」或输入 `/cv deploy` 查看地图、难度和出发报价。队伍发生变化后需重新确认。输入 `/cv stash` 可直达仓库，按 `E` 选择并移动物品。局内右键搜箱，使用 `/cv bag` 查看背包，`/cv secure` 存取安全箱。撤离保留配装和携带物资，试用物资不能带出。放弃或超时只保留安全箱。大厅用 `/cv mailbox` 领取暂存物品。详见[仓库、配装与行动背包](docs/migration/cargo.md)。
 
+大厅从终端「干员」或 `/cv operator` 选择角色。对局中可用潜行加 F、行动终端或 `/cv skill` 触发本局技能，换角和重连不会重置冷却。详见[干员与小队协作](docs/migration/operator.md)。
+
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。
 
 可选的 [Velocity 权限适配器](docs/migration/proxy.md) 读取 LuckPerms 群组和聊天前缀。`/cv identity` 显示群组身份，有 `craftov.admin` 权限时可用 `/cv instances` 查询测试服对局数量。
@@ -47,9 +49,9 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 ## INF 客户端（可选，Minecraft Java 1.21.11）
 
-原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.1.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.1.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
+原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.2.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.2.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
 
-支持 INF 的服务器确认当前阶段后，右上角显示「大厅 / 排队 / 局内 / 撤离中」，按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
+INF 1.2.0 在局内按服务器确认的数据绘制[撤离导航、队伍、生命和体力](docs/migration/inf-ui.md)，进度条会平滑过渡。大厅和排队时右上角显示当前阶段。按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
 
 比赛服独立部署并使用 `competition/minestom-data` 保存档案。玩家在报名地址使用 `/inf register` 主动登记，用 `/inf key` 查看报名行。管理员把报名账号和公钥写入 `CRAFTOV_TOURNAMENT_ROSTER` 指定的名单。比赛连接需要证明持有登记密钥，验证通过后才能读档和进入游戏。此验证无法证明客户端程序未被修改。详见[比赛设备登记](docs/migration/client-event.md)。
 

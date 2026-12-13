@@ -16,6 +16,9 @@ const pack = path.join(input, 'craftov.zip')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const host = '127.0.0.1'
 const port = { proxy: 26170, game: 26172, origin: 26173, bridge: 26174 }
+const identity = process.argv.includes('--identity')
+const permissions = path.join(input, 'LuckPerms-Velocity-5.5.71.jar')
+const adapter = path.join(root, 'platform/velocity/build/libs/craftov-velocity.jar')
 const services = []
 let interrupted = false
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = true })
@@ -35,6 +38,14 @@ function configure (dir, secret) {
   fs.mkdirSync(path.join(plugins, 'bStats'))
   fs.writeFileSync(path.join(plugins, 'bStats/config.txt'), 'enabled=false\n')
   fs.copyFileSync(bridge, path.join(plugins, path.basename(bridge)))
+  if (identity) {
+    for (const plugin of [permissions, adapter]) fs.copyFileSync(plugin, path.join(plugins, path.basename(plugin)))
+    const lp = path.join(plugins, 'luckperms')
+    fs.mkdirSync(lp)
+    fs.writeFileSync(path.join(lp, 'config.yml'), 'storage-method: yaml\nmessaging-service: none\nserver: local-test\n')
+    const cache = path.join(input, 'luckperms-libs')
+    if (fs.existsSync(cache)) fs.cpSync(cache, path.join(lp, 'libs'), { recursive: true })
+  }
   fs.writeFileSync(secret, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
   fs.writeFileSync(path.join(dir, 'velocity.toml'), `config-version = "2.9"
 bind = "${host}:${port.proxy}"
@@ -132,21 +143,30 @@ async function main () {
   const game = path.join(run, 'game')
   const secret = path.join(proxy, 'forwarding.secret')
   fs.mkdirSync(game)
+  const key = path.join(run, 'bridge-key')
+  const channel = identity ? { CRAFTOV_BRIDGE_FILE: key } : {}
+  if (identity) fs.writeFileSync(key, randomBytes(32), { mode: 0o600, flag: 'wx' })
   try {
     configure(proxy, secret)
     const backend = await start(game, 'minestom', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
-      CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret, CRAFTOV_PORT: String(port.game),
+      ...channel, CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret, CRAFTOV_PORT: String(port.game),
       CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin), CRAFTOV_WAIT_SECONDS: '3'
     }, [port.game, port.origin], /Done \(.*Craftov 1.21.11/)
-    const gateway = await start(proxy, 'velocity', ['-jar', velocity], {}, [port.proxy, port.bridge], /Done \(/)
+    const gateway = await start(proxy, 'velocity', ['-jar', velocity], channel, [port.proxy, port.bridge], /Done \(/)
     assert.match(backend.read(), /Velocity mode with modern IP forwarding/)
     assert.match(gateway.read(), /PackBridge active/)
-    await regression({ host, port, sha1, wait, backend })
+    if (identity) {
+      assert.match(gateway.read(), /Loaded plugin craftov-bridge|Loaded plugin Craftov Bridge|craftov-bridge 1\.0\.0/i)
+      gateway.child.stdin.write('lpv group default meta setprefix 10 [Local]\n')
+      await wait(() => gateway.read().includes('[Local]'), 'temporary LuckPerms prefix')
+    }
+    await regression({ host, port, sha1, wait, backend, identity, gateway })
   } finally {
     try {
       for (const service of services.reverse()) await stop(service)
     } finally {
       fs.rmSync(secret, { force: true })
+      fs.rmSync(key, { force: true })
     }
     assert.deepEqual(listeners(), [], 'Listener left after shutdown')
   }

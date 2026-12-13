@@ -16,6 +16,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 对局顶部显示地图、剩余时间、当前可用撤离点的方向和距离，进入撤离区后显示读秒。快捷栏上方显示坐标、队友距离与断线状态。用 `/cv exits` 查看本局撤离点和开关。常驻、限时、付费、拉闸、禁背包、限员六种条件分别按地图配置生效。地面光圈标明状态，站圈倒计时中离开会重置，成功撤离才扣费。详见[撤离与电闸](docs/migration/exits.md)。
 
+排队前可用 `/cv quote SECRET` 查看战备门槛、费用与余额。大厅输入 `/cv insurance on` 或 `/cv insurance off` 设置自动投保。常规免费，机密和绝密按原表收费。详见[入场和保险](docs/migration/insurance.md)。
+
 [启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [大厅性能基线](docs/benchmarks/README.md) · [8 人并发对局、区块回收和复测](docs/benchmarks/raid-272.md)
 
 ## 一键开服（玩家输入 IP 即可游玩）

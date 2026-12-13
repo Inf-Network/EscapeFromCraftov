@@ -94,6 +94,7 @@ data.update(id='guardcheck', spawns=[dict(group=1, x=x, y=65, z=start, yaw=180)]
 
 async function login (suffix) {
   const username = tag + suffix
+  require('./eligible')(cwd, username)
   const bot = mineflayer.createBot({ host, port, username, version: '1.21.11', auth: 'offline', viewDistance: 8, logErrors: false })
   bots.push(bot)
   bot.lines = []

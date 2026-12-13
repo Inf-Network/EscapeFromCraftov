@@ -242,6 +242,8 @@ final class Game {
         } else if (seat == null) {
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
+            int arrived = accounts.deliver(id, cargo);
+            if (arrived > 0) player.sendMessage("保险理赔到账，已将 " + arrived + " 件装备放入暂存箱。");
             equipment.render(player, cargo);
             // Persist the migration of older slot layouts before this loadout can deploy.
             save(player, cargo);
@@ -298,6 +300,7 @@ final class Game {
                 Actions match = actions.get(player.getInstance());
                 if (match == null || !match.selfRevive(player)) player.sendMessage("当前无法自救。");
             }
+            case "quote", "insurance" -> insurance(player, args);
             case "vitals" -> {
                 Actions match = actions.get(player.getInstance());
                 if (match == null) player.sendMessage("请在行动中查看状态。");
@@ -347,6 +350,38 @@ final class Game {
         }
     }
 
+    private void insurance(Player player, String[] args) {
+        UUID id = player.getUuid();
+        if (!inLobby(id) || busy(id)) {
+            player.sendMessage("请在大厅未排队时查看或更改保险。");
+            return;
+        }
+        String option = args.length > 1 ? args[1].toUpperCase(Locale.ROOT) : "NORMAL";
+        if (args.length > 2) {
+            player.sendMessage("/cv insurance [on|off] · /cv quote [难度]");
+        } else if (args[0].equalsIgnoreCase("insurance") && (option.equals("ON") || option.equals("OFF"))) {
+            boolean enabled = option.equals("ON");
+            accounts.autoInsure(id, enabled).whenComplete((unused, error) -> Server.next(() -> {
+                if (online.get(id) != player) return;
+                if (error != null) failure(player, error);
+                else player.sendMessage(enabled ? "自动投保已开启。" : "自动投保已关闭。");
+            }));
+        } else if (TIERS.contains(option)) player.sendMessage(accounts.quote(id, option).summary());
+        else player.sendMessage("/cv insurance [on|off] · /cv quote [NORMAL|CONFIDENTIAL|SECRET]");
+    }
+
+    private boolean eligible(List<UUID> squad, String tier) {
+        for (UUID member : squad) {
+            if (!inLobby(member) || busy(member)) return false;
+            String reason = accounts.quote(member, tier).rejection();
+            if (reason != null) {
+                online.get(squad.getFirst()).sendMessage(online.get(member).getUsername() + " · " + reason);
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void enqueue(Player player, String[] args) {
         UUID id = player.getUuid();
         String map = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "proving";
@@ -361,8 +396,12 @@ final class Game {
             player.sendMessage("只有队长可以排队。");
             return;
         }
-        if (squad.stream().anyMatch(member -> !inLobby(member) || busy(member))
-                || !queue.enqueue(new Pool(map, tier), new Squad(squad, ranked), now)) {
+        if (squad.stream().anyMatch(member -> !inLobby(member) || busy(member))) {
+            player.sendMessage("队员离线、正在匹配或还未回到大厅。");
+            return;
+        }
+        if (!eligible(squad, tier)) return;
+        if (!queue.enqueue(new Pool(map, tier), new Squad(squad, ranked), now)) {
             player.sendMessage("队员离线、正在匹配或还未回到大厅。");
             return;
         }
@@ -455,6 +494,18 @@ final class Game {
                 }
                 raids.values().removeIf(this::closeIfIdle);
             }
+            if (now % 200 == 0) {
+                accounts.retryClaims();
+                for (var entry : lobby.entrySet()) {
+                    Player p = online.get(entry.getKey());
+                    if (p == null || p.getOpenInventory() != null || busy(entry.getKey())) continue;
+                    int count = accounts.deliver(entry.getKey(), entry.getValue());
+                    if (count > 0) {
+                        save(p, entry.getValue());
+                        p.sendMessage("保险理赔到账，已将 " + count + " 件装备放入暂存箱。");
+                    }
+                }
+            }
             if (now % 400 == 0) online.values().forEach(identity::refresh);
             if (refreshTab) {
                 refreshTab = false;
@@ -474,6 +525,7 @@ final class Game {
             if (match != null) match.close();
             worlds.close(raid.world());
             crates.remove(raid.world());
+            accounts.closeRaid(raid.world().getUuid().toString());
             LOG.info("Closed raid {}", raid.number());
             return true;
         } catch (RuntimeException error) {
@@ -485,8 +537,8 @@ final class Game {
     private void launch(Launch launch) {
         String map = launch.pool().map();
         List<Squad> squads = launch.squads().stream().filter(squad -> {
-            if (squad.members().stream().allMatch(this::inLobby)) return true;
-            squad.members().forEach(id -> idle(id, "队员离线，已取消匹配。"));
+            if (eligible(squad.members(), launch.pool().tier())) return true;
+            squad.members().forEach(id -> idle(id, "队员状态或费用条件已变化，已取消匹配。"));
             return false;
         }).toList();
         if (squads.isEmpty()) return;
@@ -503,7 +555,8 @@ final class Game {
                     Seat seat = new Seat(raid, i + 1, spawns.get(i), members, online.get(id).getUsername(), accounts.cargo(id, true));
                     lobby.remove(id);
                     seats.put(id, seat);
-                    accounts.begin(id, raid.world().getUuid().toString(), raid.pool()).whenComplete((ignored, error) -> Server.next(() -> {
+                    var quote = accounts.quote(id, raid.pool().tier());
+                    accounts.begin(id, raid.world().getUuid().toString(), raid.pool(), seat.bag).whenComplete((ignored, error) -> Server.next(() -> {
                         if (stopping || settling.contains(id) || seats.get(id) != seat) return;
                         if (error != null) {
                             LOG.error("Deployment snapshot failed for {}", id, error);
@@ -512,7 +565,15 @@ final class Game {
                         }
                         seat.durable = true;
                         Player current = online.get(id);
-                        if (current != null && current.isOnline()) deploy(current, seat);
+                        if (current != null && current.isOnline()) {
+                            if (quote.entry() > 0 || quote.insured()) {
+                                current.sendMessage("本局入场费 ◈" + quote.entry() + " · 已收保费 ◈" + quote.charged());
+                                if (quote.insured() && quote.charged() < quote.premium()) {
+                                    current.sendMessage("余额不足，本局装备未投保。");
+                                }
+                            }
+                            deploy(current, seat);
+                        }
                     }));
                 }
             }

@@ -32,6 +32,8 @@ final class TerminalDialog {
         this.title = Component.text(title, NamedTextColor.GOLD);
     }
 
+    void lines(List<Component> lines) { info = List.copyOf(lines); }
+
     void roster(String names, boolean changed) {
         roster = Component.text(names, changed ? NamedTextColor.GOLD : NamedTextColor.WHITE);
     }

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -21,7 +22,8 @@ final class TerminalMenu {
     private final Game game;
     private final Worlds worlds;
     private final Predicate<Player> loaded;
-    private final Map<Player, TerminalDialog> visible = new IdentityHashMap<>();
+    private record Page(TerminalDialog dialog, BooleanSupplier valid) {}
+    private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
 
     enum Tier {
@@ -50,15 +52,19 @@ final class TerminalMenu {
     void press(Player p, String token) {
         var page = visible.get(p);
         if (page == null) return;
-        Runnable action = page.action(token);
+        Runnable action = page.dialog().action(token);
         if (action == null) return;
         close(p);
-        if (game.canUseTerminal(p)) action.run();
+        if (page.valid().getAsBoolean()) action.run();
     }
 
     private void show(Player p, TerminalDialog page, String exit, Runnable back) {
+        show(p, page, exit, back, () -> game.canUseTerminal(p));
+    }
+
+    void show(Player p, TerminalDialog page, String exit, Runnable back, BooleanSupplier valid) {
         if (p.getOpenInventory() != null) p.closeInventory();
-        visible.put(p, page);
+        visible.put(p, new Page(page, valid));
         p.showDialog(page.build(exit, back));
     }
 
@@ -75,6 +81,9 @@ final class TerminalMenu {
         page.tile("help", "操作说明", "normal", "查看指令", () -> game.command(p, new String[]{"help"}));
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
         page.tile("freekit", "免费补给", "normal", "领取一份免费补给", () -> game.command(p, new String[]{"kit"}));
+        page.tile("tasks", "每日任务", "normal", "每日 04:00 刷新", () -> game.command(p, new String[]{"tasks"}));
+        page.tile("season", "赛季通行证", "normal", "查看进度和领取奖励", () -> game.command(p, new String[]{"season"}));
+        page.tile("collection", "收藏室", "normal", "查看藏品和里程碑", () -> game.command(p, new String[]{"collection"}));
         page.tile("rank", "排位战绩", "normal", "", () -> game.command(p, new String[]{"rank"}));
         page.button("邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
         page.button("个人战报", "最近一次行动", () -> game.command(p, new String[]{"report"}));

@@ -64,7 +64,7 @@ public final class DailyTasks {
         if (bosses) pool.add(Kind.BOSS_KILL);
     }
 
-    long today() { return LocalDateTime.now(clock).minusHours(4).toLocalDate().toEpochDay(); }
+    public long today() { return LocalDateTime.now(clock).minusHours(4).toLocalDate().toEpochDay(); }
 
     /** Refresh in a new list so the previous profile can be restored on a failed write. */
     public boolean refresh(Profile p) {

@@ -63,6 +63,7 @@ final class Game {
     private final CargoMenu equipment;
     private final TerminalMenu terminal;
     private final TradeMenu trades;
+    private final RewardsMenu rewards;
     private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
@@ -208,6 +209,7 @@ final class Game {
         this.worlds = worlds;
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);
+        rewards = new RewardsMenu(accounts, catalog, terminal, this::editable, this::submitTrade);
         hud = new RaidHud(packs);
         this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
     }
@@ -391,6 +393,7 @@ final class Game {
                 else if (!cancel(id)) player.sendMessage("你已在大厅。");
             }
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
+            case "tasks", "season", "collection" -> rewards.command(player, sub, args);
             case "trader", "kit", "mail" -> trades.command(player, args[0].toLowerCase(Locale.ROOT));
             case "stash", "loadout", "bag", "secure", "mailbox" -> {
                 Cargo cargo = editable(player);
@@ -432,6 +435,7 @@ final class Game {
             case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+                    + "\n/cv tasks 每日任务 · /cv season 赛季通行证 · /cv collection 收藏室"
                     + "\n/cv trader 商人 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
@@ -988,6 +992,7 @@ final class Game {
         Actions match = actions.get(seat.raid.world());
         if (match != null) match.remove(id);
         if (previous != null) {
+            terminal.close(previous);
             hud.clear(previous);
             transfers.cancel(previous);
             menu.close(previous);

@@ -4,7 +4,11 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 
 import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.function.IntConsumer;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -24,6 +28,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class ProfileStore implements AutoCloseable {
     private final ProfileFiles files;
+    private final MarketJournal market;
     private final long compensation;
     private volatile Thread worker;
     private final ExecutorService io = Executors.newSingleThreadExecutor(task -> {
@@ -35,14 +40,20 @@ public final class ProfileStore implements AutoCloseable {
     private final Map<UUID, WeakReference<Profile>> loaded = new HashMap<>();
     private final Map<UUID, IOException> failed = new HashMap<>();
 
-    private ProfileStore(Path root, long compensation) throws IOException {
+    ProfileStore(Path root, long compensation, IntConsumer checkpoint) throws IOException {
         files = new ProfileFiles(root);
+        try {
+            market = new MarketJournal(files, checkpoint);
+        } catch (IOException | RuntimeException error) {
+            files.close();
+            throw error;
+        }
         this.compensation = compensation;
     }
 
     /** Blocking startup. Uses only serverRoot/minestom-data/players, never Paper's data folder. */
     public static ProfileStore open(Path serverRoot, long compensation) throws IOException {
-        return new ProfileStore(serverRoot, compensation);
+        return new ProfileStore(serverRoot, compensation, step -> {});
     }
 
     /**
@@ -117,6 +128,48 @@ public final class ProfileStore implements AutoCloseable {
         });
     }
 
+    public CompletableFuture<MarketBook> market() { return submit(market::read); }
+
+    /**
+     * The caller freezes both participants until the tick accepting the result. Read the latest
+     * durable images on the same FIFO as ordinary saves, including an offline seller's file.
+     * Never create a missing participant or borrow the mutable state of an online player.
+     */
+    public CompletableFuture<MarketBook.Result> exchange(Set<UUID> participants, Map<UUID, Profile> sessions,
+                                                        MarketBook.Order order) {
+        var ids = Set.copyOf(participants);
+        var live = Map.copyOf(sessions);
+        if (ids.isEmpty() || ids.size() > 2 || !ids.containsAll(live.keySet())) {
+            throw new IllegalArgumentException("Invalid market participants");
+        }
+        return submit(() -> {
+            String original = market.current();
+            MarketBook book = original.isEmpty() ? new MarketBook() : MarketBook.decode(original);
+            var before = new LinkedHashMap<UUID, String>();
+            var drafts = new LinkedHashMap<UUID, Profile>();
+            for (UUID id : ids) {
+                if (failed.containsKey(id)) throw new IOException("Unsaved market participant: " + id);
+                var owner = loaded.get(id);
+                if (live.containsKey(id) && (owner == null || !owner.refersTo(live.get(id)))) {
+                    throw new IOException("Superseded market session: " + id);
+                }
+                String json = Files.readString(files.file(id));
+                before.put(id, json);
+                drafts.put(id, ProfileJson.read(id, json));
+            }
+            String reason = order.apply(book, Map.copyOf(drafts));
+            if (reason != null) return new MarketBook.Result(null, Map.of(), reason);
+            book.revision = Math.incrementExact(book.revision);
+            market.commit(original, book, before, drafts);
+            // Fence writes from captured pre-sale objects. A first offline sale must not skip
+            // the first-login crash recovery of an old deployment.
+            for (UUID id : ids) {
+                if (loaded.containsKey(id)) loaded.put(id, new WeakReference<>(drafts.get(id)));
+            }
+            return new MarketBook.Result(book, Map.copyOf(drafts), null);
+        });
+    }
+
     /** Wait for everything already queued and surface any profile still awaiting a successful retry. */
     public CompletableFuture<Void> flush() {
         return submit(() -> {
@@ -126,6 +179,7 @@ public final class ProfileStore implements AutoCloseable {
     }
 
     private void checkWrites() throws IOException {
+        market.check();
         if (failed.isEmpty()) return;
         IOException error = new IOException("Unsaved profiles: " + failed.keySet());
         failed.values().forEach(error::addSuppressed);
@@ -142,6 +196,7 @@ public final class ProfileStore implements AutoCloseable {
         try {
             return CompletableFuture.supplyAsync(() -> {
                 try {
+                    market.check();
                     return task.run();
                 } catch (IOException ex) {
                     throw new CompletionException(ex);

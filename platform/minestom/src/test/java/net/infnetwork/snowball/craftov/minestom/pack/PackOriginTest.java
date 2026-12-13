@@ -9,10 +9,24 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PackOriginTest {
+    @Test void requiresBothNewPanelBackdrops(@TempDir Path temp) throws Exception {
+        Path file = temp.resolve("pack.zip");
+        for (boolean complete : new boolean[]{false, true}) {
+            try (var out = new ZipOutputStream(Files.newOutputStream(file))) {
+                out.putNextEntry(new ZipEntry("assets/craftov/font/panel.json"));
+                out.putNextEntry(new ZipEntry("assets/craftov/textures/font/panel/season_0.png"));
+                if (complete) out.putNextEntry(new ZipEntry("assets/craftov/textures/font/panel/collection_0.png"));
+            }
+            assertEquals(complete, PackOrigin.hasRewardPanels(file));
+        }
+    }
+
     @Test void onlyServesTheSelectedFile(@TempDir Path temp) throws Exception {
         Path zip = Files.writeString(temp.resolve("export.zip"), "fixture");
         try (PackOrigin origin = new PackOrigin(zip, 0); HttpClient client = HttpClient.newHttpClient()) {

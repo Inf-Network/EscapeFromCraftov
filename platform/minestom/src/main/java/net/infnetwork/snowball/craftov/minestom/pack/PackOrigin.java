@@ -10,15 +10,19 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.concurrent.Executors;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 
 /** One verified, immutable ZIP for the local Velocity PackBridge. No directory is exposed. */
 public final class PackOrigin implements AutoCloseable {
     private final HttpServer server;
     private final String url;
     private final String hash;
+    private final boolean rewardPanels;
 
     public PackOrigin(Path file, int port) throws IOException {
         hash = sha1(file);
+        rewardPanels = hasRewardPanels(file);
         String path = "/craftov-" + hash + ".zip";
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 8);
         url = "http://127.0.0.1:" + server.getAddress().getPort() + path;
@@ -44,7 +48,18 @@ public final class PackOrigin implements AutoCloseable {
         server.start();
     }
 
-    public PackService service() { return new PackService(url, hash, "false"); }
+    // An older ZIP can load successfully but lacks the two new panels. Keep the old HUD usable.
+    static boolean hasRewardPanels(Path file) throws IOException {
+        String root = "assets/craftov/textures/font/panel/";
+        try (var zip = new ZipFile(file.toFile())) {
+            return zip.getEntry("assets/craftov/font/panel.json") != null
+                    && zip.getEntry(root + "season_0.png") != null && zip.getEntry(root + "collection_0.png") != null;
+        } catch (ZipException malformed) {
+            return false;
+        }
+    }
+
+    public PackService service() { return new PackService(url, hash, "false", rewardPanels); }
     String url() { return url; }
 
     private static String sha1(Path path) throws IOException {

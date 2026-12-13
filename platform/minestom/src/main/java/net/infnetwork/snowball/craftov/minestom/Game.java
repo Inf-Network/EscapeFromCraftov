@@ -254,7 +254,7 @@ final class Game {
         parties = new Parties(online, this::busy, this::practicing, network::name);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);
-        rewards = new RewardsMenu(accounts, catalog, terminal, packs::loaded, this::editable, this::submitTrade);
+        rewards = new RewardsMenu(accounts, catalog, terminal, packs::rewardPanels, this::editable, this::submitTrade);
         hud = new RaidHud(packs);
         this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
     }

@@ -77,14 +77,26 @@ final class PackServiceTest {
             connection.reply(push.id(), status);
             assertEquals(status, packs.status(player).orElseThrow());
             assertFalse(packs.loaded(player));
+            assertFalse(packs.rewardPanels(player));
             assertSame(LINE, packs.hud(player, LINE));
         }
         connection.reply(push.id(), SUCCESSFULLY_LOADED);
         assertTrue(packs.loaded(player));
+        assertTrue(packs.rewardPanels(player));
         assertEquals(LINE.font(Key.key("craftov:text")), packs.hud(player, LINE));
         packs.quit(player);
         assertTrue(packs.status(player).isEmpty());
         assertSame(LINE, packs.hud(player, LINE));
+    }
+
+    @Test
+    void aLegacyExportKeepsTheHudButUsesPlainRewardPages() {
+        PackService old = new PackService(URL, HASH, "false", false);
+        old.join(player);
+        connection.reply(connection.push().id(), SUCCESSFULLY_LOADED);
+        assertTrue(old.loaded(player));
+        assertFalse(old.rewardPanels(player));
+        assertEquals(LINE.font(Key.key("craftov:text")), old.hud(player, LINE));
     }
 
     @ParameterizedTest

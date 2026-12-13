@@ -40,6 +40,16 @@ final class ProfileJson implements TypeAdapterFactory {
     private ProfileJson() {
     }
 
+    static <T> T document(String json, Class<T> type) throws IOException {
+        try (var in = new ProfileReader(json)) {
+            T result = GSON.fromJson(in, type);
+            if (result == null || in.peek() != JsonToken.END_DOCUMENT) throw new IOException("Invalid market document");
+            return result;
+        } catch (RuntimeException ex) {
+            throw new IOException("Invalid " + type.getSimpleName(), ex);
+        }
+    }
+
     static Profile read(UUID uuid, String json) throws IOException {
         try (var in = new ProfileReader(json)) {
             Profile profile = GSON.fromJson(in, Profile.class);

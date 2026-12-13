@@ -15,6 +15,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.ToLongFunction;
 
 /** Paper trader prices and placement rules. Each operation is evaluated on a lobby draft. */
 public final class Trader {
@@ -43,8 +45,12 @@ public final class Trader {
     public final long maxGear;
     public final long maxAssets;
     private final long cooldown;
+    private final ToLongFunction<UUID> listed;
 
-    public Trader(LootCatalog catalog) {
+    public Trader(LootCatalog catalog) { this(catalog, ignored -> 0); }
+
+    public Trader(LootCatalog catalog, ToLongFunction<UUID> listed) {
+        this.listed = listed;
         this.catalog = catalog;
         try (var input = Trader.class.getResourceAsStream("/content/config.yml")) {
             if (input == null) throw new IllegalStateException("Missing config.yml");
@@ -120,7 +126,8 @@ public final class Trader {
             for (var record : records) total = Math.addExact(total, value(record, false));
         }
         for (var claim : p.claims) total = Math.addExact(total, value(claim.item, false));
-        return total;
+        long escrow = listed.applyAsLong(p.uuid);
+        return escrow == Long.MAX_VALUE ? Long.MAX_VALUE : Math.addExact(total, escrow);
     }
 
     public Result buy(Profile p, String id, boolean right) {
@@ -188,7 +195,9 @@ public final class Trader {
 
     public Result kit(Profile p, long now) {
         if (gear(p) > maxGear) return Result.reject("战备值超过 " + money(maxGear) + "，暂不能领取免费补给");
-        if (assets(p) > maxAssets) return Result.reject("总资产超过 " + money(maxAssets) + "，暂不能领取免费补给");
+        long assets = assets(p);
+        if (assets == Long.MAX_VALUE) return Result.reject("无法核对交易行资产，免费补给暂不可用");
+        if (assets > maxAssets) return Result.reject("总资产超过 " + money(maxAssets) + "，暂不能领取免费补给");
         long wait = remaining(p, now);
         if (wait > 0) return Result.reject("免费补给冷却中，还需 " + Math.ceilDiv(wait, 1000) + " 秒");
         var kit = catalog.freeKit();

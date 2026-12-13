@@ -9,6 +9,7 @@ import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
+import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -171,6 +172,35 @@ final class ExitSettlementTest {
         assertTrue(gate.full());
         assertFalse(settling.contains(id));
         assertTrue(tasks.isEmpty());
+    }
+
+    @Test
+    void failedDeferredDepartureReleasesItsPlaceAndPersonalExitsStillRecheck() {
+        var lever = new ExitLayout.Lever("s", "电闸", new BlockVec(2, 65, 1));
+        var home = new Exit("home", "常驻", Pos.ZERO, 2, Type.ALWAYS, 1, 0, 0, 0, "", 0, 1);
+        var train = new Exit("train", "末班车", Pos.ZERO, 2, Type.SWITCH, 5, 0, 0, 0, "s", 1, 1);
+        var raid = new RaidExits(new ExitLayout(List.of(home, PAID, train), Map.of(lever.block(), lever)), 0, new Random(1));
+        var gate = raid.gates.getLast();
+        var ticks = new ArrayDeque<Runnable>();
+        var settling = new Game.Settlements(ticks::add);
+        var life = new SeatLifecycle();
+        life.reserve();
+        life.reserve();
+        assertFalse(settling.startRaid(id, life, raid.gates.get(1), () -> fail(), error -> fail()));
+        assertFalse(life.waiting());
+        assertFalse(settling.contains(id));
+        assertTrue(settling.startRaid(id, life, gate, () -> {
+            throw new IllegalStateException("snapshot failed");
+        }, error -> assertNotNull(error)));
+        life.confirm(false, () -> fail());
+        assertTrue(ticks.isEmpty());
+        assertTrue(gate.full());
+        life.confirm(false, () -> fail());
+        ticks.remove().run();
+        assertFalse(life.waiting());
+        assertFalse(settling.contains(id));
+        assertEquals(1, gate.remaining());
+        assertTrue(ticks.isEmpty());
     }
 
     @Test

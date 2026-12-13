@@ -9,7 +9,8 @@ const fromBot = createRequire(path.resolve(__dirname, '../bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const port = Number(process.env.PORT || 26144)
 assert([26144, 26142, 26211, 26214].includes(port))
-const practice = port === 26144 || (port === 26214 && !process.argv.includes('--exported'))
+const practice = port === 26144 || (port === 26214 && !process.argv.includes('--exported')) ||
+  (port === 26211 && process.argv.includes('--practice'))
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const root = 'cv' + randomBytes(4).toString('hex')
 const clients = []
@@ -55,7 +56,7 @@ async function login (suffix, enhanced) {
   return bot
 }
 // Mineflayer has no renderer. Exercise the vanilla fallback by using the actual actions sent on the wire.
-async function checkTerminal (a, b) {
+async function checkTerminal (a, b, c) {
   async function page (player, command, title) {
     const before = player.dialogs.length
     player.chat(command)
@@ -65,6 +66,30 @@ async function checkTerminal (a, b) {
     return dialog
   }
   const button = (dialog, label) => dialog.actions.find(x => x.label === label)?.action.command
+  const body = dialog => JSON.stringify(dialog.body)
+  const submit = dialog => button(dialog, '开始匹配')
+  const select = async (player, dialog, label, title = '部署行动') => {
+    const cmd = button(dialog, label)
+    assert(cmd, `missing button ${label}`)
+    return page(player, cmd, title)
+  }
+  const home = player => page(player, '/cv', '战术终端')
+  const open = async (player, label) => {
+    const cmd = button(await home(player), label)
+    assert(cmd, label)
+    player.chat(cmd)
+    await wait(() => player.currentWindow?.inventoryStart === 54, label)
+    const title = JSON.stringify(player.currentWindow.title)
+    assert(title.includes(label), title)
+    player.closeWindow(player.currentWindow)
+    await sleep(120)
+  }
+  await open(b, '商人')
+  await open(b, '邮件')
+  await c.ask(button(await home(c), '免费补给'), '战备值超过')
+  await b.ask(button(await home(b), '排位战绩'), '账号 Lv.3')
+  await b.ask(button(await home(b), '个人战报'), '暂无这场战报')
+  console.log('PASS terminal shop, system mail, starter kit eligibility, rank and report')
   const main = await page(a, '/cv', '战术终端')
   const first = await page(a, button(main, '开始行动'), '部署行动')
   const old = button(first, '开始匹配')
@@ -85,6 +110,52 @@ async function checkTerminal (a, b) {
   await b.ask('/cv queue', '已加入匹配 proving · NORMAL')
   await b.ask('/cv cancel', '已取消匹配')
   console.log('PASS terminal, deployment selection, stale and foreign dialog clicks')
+
+  // Keep the original INF participant's state sequence untouched. B is a separate Lv.3 leader.
+  let preview = await page(b, '/cv deploy', '试验场')
+  preview = await select(b, preview, '开启自动投保')
+  assert(body(preview).includes('自动投保'))
+  await b.ask(button(preview, '查看报价'), '自动投保已开启')
+  preview = await page(b, '/cv deploy', '试验场')
+  preview = await select(b, preview, '✔ 关闭自动投保')
+  assert(body(preview).includes('未投保'))
+  preview = await select(b, preview, '排位赛', '排位')
+  preview = await select(b, preview, '✔ 取消排位')
+  assert(!preview.title.text.includes('排位'))
+  preview = await select(b, preview, '排位赛', '排位')
+  const invite = async member => {
+    await b.ask(`/party invite ${member.username}`, '已发出邀请')
+    await member.ask('/party accept', '已加入小队')
+  }
+  const changed = async previous => {
+    const next = await page(b, submit(previous), '排位')
+    assert(body(next).includes('小队已变化'), body(next))
+    assert.notEqual(submit(next), submit(previous))
+    return next
+  }
+  await invite(c)
+  preview = await changed(preview)
+  assert(body(preview).includes(c.username))
+  await b.ask(submit(preview), '排位赛需要账号等级 3')
+  await c.ask('/cv status', '大厅')
+  preview = await page(b, '/cv deploy', '排位')
+  await c.ask('/party leave', '已离开小队')
+  await invite(a)
+  preview = await changed(preview)
+  assert(body(preview).includes(a.username) && !body(preview).includes(c.username))
+  await a.ask('/party leave', '已离开小队')
+  preview = await changed(preview)
+  assert(!body(preview).includes(a.username))
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await b.ask(submit(preview), '已加入匹配 proving · NORMAL · 排位')
+    const matching = await page(b, '/cv deploy', '匹配中')
+    assert.equal(button(matching, '开启自动投保'), undefined)
+    await b.ask(button(matching, '取消匹配'), '已取消匹配')
+    b.chat(submit(preview))
+    await b.ask('/cv status', '大厅')
+    if (!attempt) preview = await page(b, '/cv deploy', '排位')
+  }
+  console.log('PASS insurance and rank toggles, join, equal-size replacement, departure, low-level block and requeue')
 }
 async function run () {
   // Both members need Lv.3. Seed only brand-new random accounts before their very first login.
@@ -99,7 +170,7 @@ async function run () {
   const b = await login('b', false)
   const c = await login('c', false)
   await wait(() => a.states[0] === 0, 'INF handshake')
-  await checkTerminal(a, b)
+  await checkTerminal(a, b, c)
   await a.ask('/cv competition', '比赛尚未开放')
   await a.ask('/cv queue proving unknown', '无效地图')
   await a.ask(`/party invite ${b.username}`, '已发出邀请')
@@ -147,6 +218,10 @@ async function run () {
       await sleep(500)
       if (map.startsWith('chiyuan')) {
         await late.ask('/cv queue ' + map, '战备值')
+        await late.ask('/cv status', '大厅')
+        // After the rejection, enter a real raid for the final leave and settlement checks.
+        await late.ask('/cv deploy proving NORMAL', '行动 #')
+        await sleep(500)
         continue // The dedicated fee suite enters Chiyuan with an eligible account.
       }
       await late.ask('/cv queue ' + map, '已加入匹配')

@@ -1,0 +1,157 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.trader.Letters;
+import net.infnetwork.snowball.craftov.minestom.trader.Trade;
+import net.infnetwork.snowball.craftov.minestom.trader.Trader;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletionException;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Timeout(10)
+final class TradeTest {
+    private static final LootCatalog CATALOG = new LootCatalog();
+    private static final Trader SHOP = new Trader(CATALOG);
+    private static final Letters LETTERS = new Letters(CATALOG);
+    private final UUID id = UUID.randomUUID();
+    private Accounts accounts;
+    private Profile p;
+    @TempDir Path root;
+
+    @BeforeEach void open() throws IOException {
+        accounts = new Accounts(root, 5000, CATALOG);
+        p = accounts.load(id, "Example").join();
+        accounts.attach(p);
+    }
+
+    @AfterEach void close() { accounts.shutdown(); }
+
+    private Profile.Mail letter(String key, long amount, ItemRecord... items) {
+        var mail = new Profile.Mail();
+        mail.id = key;
+        mail.money = amount;
+        mail.items.addAll(List.of(items));
+        p.mail.add(mail);
+        return mail;
+    }
+
+    @Test void purchaseIsAppliedOnceAndSurvivesReopen() throws Exception {
+        long money = p.money;
+        var first = new Trade(p, actor -> SHOP.buy(actor, "bandage", false));
+        var duplicate = new Trade(p, actor -> SHOP.buy(actor, "bandage", false));
+        assertEquals(money, p.money);
+        assertEquals(2, p.loadout.get(3).amount);
+        var write = accounts.trade(id, first);
+        assertThrows(CompletionException.class, () -> accounts.trade(id, duplicate).join());
+        write.join();
+        assertThrows(CompletionException.class, () -> accounts.trade(id, first).join());
+        close();
+        open();
+        assertEquals(3, p.loadout.get(3).amount);
+        assertEquals(money - 920, p.money);
+        assertThrows(CompletionException.class, () -> accounts.trade(id, duplicate).join());
+    }
+
+    @Test void aLetterNeedsSpaceForAllChildrenAndCreditsOnlyOnce() throws Exception {
+        ItemRecord pack = new ItemRecord("pack_1", 1);
+        pack.contents = List.of(new ItemRecord("screws", 3));
+        var letter = letter("parcel", 1234, pack);
+        letter.extraJson = "{\"extra\":true}";
+        long money = p.money;
+        p.stashCapacity = p.stashUsed() + 1;
+        var failed = new Trade(p, draft -> LETTERS.open(draft, "parcel", false));
+        assertFalse(failed.result().changed());
+        assertFalse(letter.claimed);
+        assertEquals(money, p.money);
+        p.stashCapacity++;
+        var first = new Trade(p, draft -> LETTERS.open(draft, "parcel", false));
+        var again = new Trade(p, draft -> LETTERS.open(draft, "parcel", false));
+        accounts.trade(id, first).join();
+        assertThrows(CompletionException.class, () -> accounts.trade(id, again).join());
+        assertNotSame(p.mail.getFirst().items.getFirst(), p.stash.getLast());
+        close();
+        open();
+        assertEquals(money + 1234, p.money);
+        assertEquals(3, p.stash.getLast().contents.getFirst().amount);
+        assertEquals(p.stashCapacity, p.stashUsed());
+        assertEquals(letter.extraJson, p.mail.getFirst().extraJson);
+        assertFalse(LETTERS.open(p, "parcel", false).changed());
+    }
+
+    @Test void claimAllStopsAtFirstFullLetterAndDeletionLeavesUnreadMail() {
+        long money = p.money;
+        p.stashCapacity = p.stashUsed();
+        letter("plain", 0);
+        letter("paid", 700);
+        letter("full", 123, new ItemRecord("screws", 1));
+        letter("last", 456);
+        assertFalse(LETTERS.open(p, "paid", true).changed());
+        accounts.trade(id, new Trade(p, LETTERS::claimAll)).join();
+        assertEquals(money + 700, p.money);
+        assertEquals(2, Letters.unread(p));
+        accounts.trade(id, new Trade(p, LETTERS::clearRead)).join();
+        assertEquals(List.of("full", "last"), p.mail.stream().map(x -> x.id).toList());
+    }
+
+    @Test void entryRefusesTemporaryOrActiveProfiles() {
+        Profile impostor = new Profile(id, "Example");
+        impostor.money = 5000;
+        var fake = new Trade(impostor, draft -> SHOP.buy(draft, "bandage", false));
+        assertThrows(CompletionException.class, () -> accounts.trade(id, fake).join());
+        var valid = new Trade(p, draft -> SHOP.sell(draft, 3));
+        p.activeRaid = "test";
+        assertNull(accounts.lobbyProfile(id));
+        assertThrows(CompletionException.class, () -> accounts.trade(id, valid).join());
+        p.activeRaid = null;
+    }
+
+    @Test void failedWriteRestoresBalancesContentsAndUnclaimedFlag() throws Exception {
+        var letter = letter("unpaid", 1234, new ItemRecord("screws", 2));
+        accounts.save(id, accounts.cargo(id, false)).join();
+        var trade = new Trade(p, draft -> LETTERS.open(draft, "unpaid", false));
+        var saved = root.resolve("minestom-data/players/" + id + ".json");
+        byte[] original = Files.readAllBytes(saved);
+        var journal = Files.createFile(Path.of(saved + ".unsaved"));
+        long money = p.money;
+        var stash = p.stash;
+        var stats = p.stats;
+        var loadout = p.loadout;
+        assertThrows(CompletionException.class, () -> accounts.trade(id, trade).join());
+        assertEquals(money, p.money);
+        assertSame(stash, p.stash);
+        assertSame(stats, p.stats);
+        assertSame(loadout, p.loadout);
+        assertSame(letter, p.mail.getFirst());
+        assertFalse(letter.claimed);
+        assertArrayEquals(original, Files.readAllBytes(saved));
+        Files.delete(journal);
+        accounts.trade(id, new Trade(p, draft -> LETTERS.open(draft, "unpaid", false))).join();
+        assertEquals(money + 1234, p.money);
+    }
+
+    @Test void badAttachmentsAndOverflowCannotPayOut() {
+        var bad = new ItemRecord("screws", 1);
+        bad.test = true;
+        var pack = new ItemRecord("pack_1", 1);
+        pack.contents = List.of(bad);
+        letter("trial", 1, pack);
+        assertFalse(LETTERS.open(p, "trial", false).changed());
+        letter("overflow", Long.MAX_VALUE);
+        assertThrows(ArithmeticException.class, () -> new Trade(p, draft -> LETTERS.open(draft, "overflow", false)));
+        assertEquals(2, Letters.unread(p));
+        assertEquals(150_000, p.money);
+    }
+}

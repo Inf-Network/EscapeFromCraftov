@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -61,6 +62,17 @@ final class Accounts {
         Profile p = profiles.get(id);
         cargo.saveLobby(p);
         return store.save(p);
+    }
+
+    synchronized @Nullable Profile lobbyProfile(UUID id) {
+        Profile p = profiles.get(id);
+        return closed || p == null || p.activeRaid != null || p.deployment != null ? null : p;
+    }
+
+    synchronized CompletableFuture<Void> trade(UUID id, Trade trade) {
+        Profile p = lobbyProfile(id);
+        if (p == null) return CompletableFuture.failedFuture(new IllegalStateException("No active lobby profile"));
+        return trade.commit(p, store, this);
     }
 
     synchronized void release(UUID id) { profiles.remove(id); }

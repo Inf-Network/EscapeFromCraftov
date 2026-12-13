@@ -5,6 +5,7 @@ import net.minestom.server.coordinate.Pos;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Lever;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
+import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -23,7 +24,7 @@ import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
 record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
-               ExitLayout exits, List<Worlds.CratePoint> crates) {
+               ExitLayout exits, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds) {
     Pos exit() { return exits.primary().center(); }
     double radius() { return exits.primary().radius(); }
     int holdSeconds() { return exits.primary().seconds(); }
@@ -63,6 +64,10 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
             groups.putIfAbsent(integer(spawn, "group", 1), position(spawn));
         }
         if (groups.isEmpty()) throw new IllegalArgumentException("No spawns");
+        MapBounds bounds = MapBounds.read(data.get("bounds"));
+        if (bounds != null && !groups.values().stream().allMatch(bounds::contains)) {
+            throw new IllegalArgumentException("Spawn outside map bounds");
+        }
         var tiers = new LinkedHashSet<String>();
         for (Object raw : (List<?>) data.getOrDefault("tiers", List.of())) {
             if (raw instanceof String tier && !tier.isBlank()) tiers.add(tier.strip().toUpperCase(Locale.ROOT));
@@ -90,7 +95,7 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
                 integer(row, "opens", 0), integer(row, "closes", 0), text(row, "switch", ""),
                 integer(row, "capacity", 0), number(row.getOrDefault("chance", 1)))).toList();
         return new RaidMap(template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
-                new ExitLayout(points, levers), crates);
+                new ExitLayout(points, levers), crates, bounds);
     }
 
     private static String text(Map<String, Object> row, String key, String fallback) {
@@ -123,6 +128,6 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
                 Set.of(), 1800, 3000, new ExitLayout(List.of(new Exit("home", "常驻撤离点", center, 2, Type.ALWAYS,
                         3, 0, 0, 0, "", 0, 1)), Map.of()), List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
-                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)));
+                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)), null);
     }
 }

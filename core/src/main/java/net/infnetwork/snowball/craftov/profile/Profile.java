@@ -281,6 +281,8 @@ public final class Profile extends ProfileRecord {
     public static final class Claim extends ProfileRecord {
         public ItemRecord item;
         public long readyAt;
+        /** While the originating instance is live its remaining gear cannot yet be returned. */
+        public @Nullable String waitingFor;
 
         public Claim() {
         }

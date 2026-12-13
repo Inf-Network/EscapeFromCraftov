@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
+import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -17,9 +18,13 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadLocalRandom;
 
 /** One mutable profile per connected or reconnectable player. The store owns ordered disk access. */
 final class Accounts {
@@ -28,6 +33,11 @@ final class Accounts {
     private final ProfileStore store;
     private final long compensation;
     private final LootCatalog catalog;
+    private final DeploymentPolicy policy;
+    private final Map<String, Set<UUID>> insured = new HashMap<>();
+    private record PendingReturn(UUID owner, String raid) {}
+    private final Map<PendingReturn, Long> deadlines = new HashMap<>();
+    private final Set<PendingReturn> submitting = new HashSet<>();
     private boolean closed;
 
     Accounts(Path root, long compensation, LootCatalog catalog) throws IOException {
@@ -35,6 +45,11 @@ final class Accounts {
     }
 
     Accounts(ProfileStore store, long compensation, LootCatalog catalog) {
+        this(store, compensation, catalog, new DeploymentPolicy(catalog));
+    }
+
+    Accounts(ProfileStore store, long compensation, LootCatalog catalog, DeploymentPolicy policy) {
+        this.policy = policy;
         this.catalog = catalog;
         this.compensation = compensation;
         this.store = store;
@@ -50,7 +65,15 @@ final class Accounts {
     }
 
     synchronized void attach(Profile profile) {
-        if (!closed) profiles.put(profile.uuid, profile);
+        if (!closed) {
+            // An earlier disk read may have completed just before its raid closed.
+            for (var entry : deadlines.entrySet()) {
+                if (entry.getKey().owner().equals(profile.uuid)) {
+                    policy.closed(profile, entry.getKey().raid(), entry.getValue());
+                }
+            }
+            profiles.put(profile.uuid, profile);
+        }
     }
 
     synchronized Cargo cargo(UUID id, boolean raid) {
@@ -64,7 +87,69 @@ final class Accounts {
         return store.save(p);
     }
 
+    synchronized @Nullable Profile lobbyProfile(UUID id) {
+        Profile p = profiles.get(id);
+        return closed || p == null || p.activeRaid != null || p.deployment != null ? null : p;
+    }
+
+    synchronized CompletableFuture<Void> trade(UUID id, Trade trade) {
+        Profile p = lobbyProfile(id);
+        if (p == null) return CompletableFuture.failedFuture(new IllegalStateException("No active lobby profile"));
+        return trade.commit(p, store, this);
+    }
+
     synchronized void release(UUID id) { profiles.remove(id); }
+
+    synchronized DeploymentPolicy.Quote quote(UUID id, String tier) {
+        return policy.quote(profiles.get(id), tier);
+    }
+
+    synchronized CompletableFuture<Void> autoInsure(UUID id, boolean enabled) {
+        Profile owner = profiles.get(id);
+        if (closed || owner == null || owner.deployment != null) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Not in lobby"));
+        }
+        owner.autoInsure = enabled;
+        return store.save(owner);
+    }
+
+    synchronized int deliver(UUID id, Cargo lobby) {
+        Profile p = profiles.get(id);
+        if (closed || p == null || p.deployment != null || p.claims.isEmpty() || lobby.inRaid()) return 0;
+        if (deadlines.keySet().stream().anyMatch(k -> k.owner().equals(id))) return 0;
+        int from = p.mailbox.size();
+        int count = policy.deliver(p, System.currentTimeMillis(), insured.keySet());
+        for (int i = from; i < p.mailbox.size(); i++) lobby.arrival(p.mailbox.get(i));
+        return count;
+    }
+
+    synchronized void closeRaid(String raid) {
+        Set<UUID> owners = insured.remove(raid);
+        if (owners == null) return;
+        long now = System.currentTimeMillis();
+        for (UUID id : owners) {
+            Profile owner = profiles.get(id);
+            if (owner != null) policy.closed(owner, raid, now);
+            PendingReturn key = new PendingReturn(id, raid);
+            deadlines.put(key, now);
+            submitDeadline(key);
+        }
+    }
+
+    private void submitDeadline(PendingReturn key) {
+        if (!submitting.add(key)) return;
+        store.closeClaims(key.owner(), key.raid(), policy.deadline(deadlines.get(key))).whenComplete((ignored, error) -> {
+            synchronized (Accounts.this) {
+                submitting.remove(key);
+                if (error == null) deadlines.remove(key);
+                else LOG.error("Deferring insurance deadline for {}", key.owner(), error);
+            }
+        });
+    }
+
+    synchronized void retryClaims() {
+        if (!closed) for (PendingReturn key : Set.copyOf(deadlines.keySet())) submitDeadline(key);
+    }
 
     synchronized void score(UUID id, String counter) {
         Profile p = profiles.get(id);
@@ -85,10 +170,16 @@ final class Accounts {
     }
 
     synchronized CompletableFuture<Void> begin(UUID id, String raid, Pool pool) {
+        return begin(id, raid, pool, cargo(id, true));
+    }
+
+    synchronized CompletableFuture<Void> begin(UUID id, String raid, Pool pool, Cargo bag) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
-        // The test host has no equipment economy yet. Do not charge for a partial match.
-        RaidRecovery.begin(p, raid, pool.map(), pool.tier(), false, 0, 0);
+        var cost = policy.quote(p, pool.tier());
+        if (cost.rejection() != null) throw new IllegalStateException(cost.rejection());
+        RaidRecovery.begin(p, raid, pool.map(), pool.tier(), false, cost.entry(), cost.charged());
+        if (cost.charged() > 0) policy.insure(bag, id, raid);
         return store.save(p);
     }
 
@@ -125,6 +216,7 @@ final class Accounts {
         var secure = p.secure;
         var mailbox = p.mailbox;
         var stats = p.stats;
+        var claims = p.claims;
         var deployment = p.deployment;
         var oldLuck = p.luck;
         var luckSnapshot = oldLuck.deployed;
@@ -135,6 +227,7 @@ final class Accounts {
             p.secure = secure;
             p.mailbox = mailbox;
             p.stats = stats;
+            p.claims = claims;
             p.deployment = deployment;
             p.activeRaid = raid;
             p.luck = oldLuck;
@@ -143,14 +236,26 @@ final class Accounts {
         try {
             p.mailbox = new ArrayList<>(mailbox);
             p.stats = new HashMap<>(stats);
+            long now = System.currentTimeMillis();
             if (exit != null) p.money -= exit.fee();
+            // Roll once. Only the new returns offset this loss, never previously pending claims.
+            List<Profile.Claim> pending = exit == null && deployment.premium > 0
+                    ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current()) : List.of();
+            boolean returns = !pending.isEmpty();
+            if (returns) {
+                p.claims = new ArrayList<>(claims);
+                p.claims.addAll(pending);
+            }
             bag.settle(p, exit != null);
             if (personal != null) {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
-                        exit == null ? 0 : exit.fee(), alongside, tick, System.currentTimeMillis());
+                        exit == null ? 0 : exit.fee(), alongside, tick, now, pending);
             }
             return store.save(p).whenComplete((ignored, error) -> {
-                if (error != null) synchronized (Accounts.this) { restore.run(); }
+                synchronized (Accounts.this) {
+                    if (error != null) restore.run();
+                    else if (returns && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
+                }
             });
         } catch (RuntimeException error) {
             restore.run();
@@ -162,7 +267,9 @@ final class Accounts {
     // submitting the last snapshots. A crash or write failure leaves recovery markers on disk.
     private synchronized boolean stopAccepting() {
         if (closed) return false;
+        retryClaims();
         closed = true;
+        for (String raid : Set.copyOf(insured.keySet())) closeRaid(raid);
         for (Profile p : profiles.values()) {
             try {
                 if (RaidRecovery.voidRaid(p, compensation)) store.save(p);

@@ -1,0 +1,146 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.trader.Trade;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.Player;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+import net.minestom.server.network.ConnectionState;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.player.GameProfile;
+import net.minestom.server.network.player.PlayerConnection;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static net.minestom.server.network.packet.client.play.ClientClickWindowPacket.ClickType.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** A submitted order deliberately remains in flight until the test ends. */
+final class TradeMenuTest {
+    private static final LootCatalog CATALOG = new LootCatalog();
+    private static final Map<Player, Profile> active = new HashMap<>();
+    private static final Map<Player, List<Trade>> pending = new HashMap<>();
+    private static final CargoMenu cargo = new CargoMenu(CATALOG, p -> null, (p, c) -> fail(), p -> true);
+    private static final TradeMenu menu = new TradeMenu(CATALOG, cargo, active::get,
+            (player, trade, redraw) -> pending.get(player).add(trade));
+
+    @BeforeAll static void init() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+        cargo.install();
+        menu.install();
+    }
+
+    private final PlayerConnection connection = new PlayerConnection() {
+        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
+    };
+    private final Player player = new Player(connection, new GameProfile(UUID.randomUUID(), "TradeTest"));
+    private final Profile profile = new Profile(player.getUuid(), "TradeTest");
+    private final List<Trade> orders = new ArrayList<>();
+
+    TradeMenuTest() {
+        connection.setPlayer(player);
+        connection.setClientState(ConnectionState.PLAY);
+        connection.setServerState(ConnectionState.PLAY);
+        CATALOG.starter(profile);
+        var equipment = new Cargo(CATALOG, profile, false);
+        equipment.saveLobby(profile);
+        cargo.render(player, equipment);
+        active.put(player, profile);
+        pending.put(player, orders);
+    }
+
+    @Test void oneOrderPerWindowEvenWhenTheSaveIsDelayed() {
+        menu.command(player, "trader");
+        int previous = window();
+        send(previous, 50, PICKUP);
+        tick();
+        assertEquals("craftov:bandage", player.getOpenInventory().getItemStack(0).get(DataComponents.ITEM_MODEL));
+        send(previous, 0, PICKUP);
+        tick();
+        assertTrue(orders.isEmpty());
+        send(window(), 0, PICKUP);
+        send(window(), 0, PICKUP);
+        tick();
+        send(window(), 0, PICKUP);
+        tick();
+        assertEquals(1, orders.size());
+        assertEquals(150_000, profile.money);
+        assertEquals(2, profile.loadout.get(3).amount);
+        assertTrue(player.getInventory().getCursorItem().isAir());
+    }
+
+    @Test void noOrderAfterCloseOrReplacementOrLostLobbyAccess() {
+        menu.command(player, "trader");
+        send(window(), 84, QUICK_MOVE);
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientCloseWindowPacket(window()), connection);
+        tick();
+        menu.command(player, "trader");
+        send(window(), 84, QUICK_MOVE);
+        menu.command(player, "mail");
+        tick();
+        menu.command(player, "trader");
+        send(window(), 84, QUICK_MOVE);
+        active.remove(player);
+        tick();
+        assertTrue(orders.isEmpty());
+    }
+
+    @Test void predictedClicksAreRejectedAndOnlyShiftOnTheLowerInventorySells() {
+        menu.command(player, "trader");
+        for (var type : List.of(SWAP, THROW, PICKUP_ALL, QUICK_MOVE)) send(window(), 0, type);
+        send(window(), 84, PICKUP);
+        tick();
+        player.getInventory().setCursorItem(ItemStack.of(Material.APPLE));
+        send(window(), 84, QUICK_MOVE);
+        tick();
+        assertTrue(orders.isEmpty());
+        player.getInventory().setCursorItem(ItemStack.AIR);
+        send(window(), 84, QUICK_MOVE);
+        send(window(), 84, QUICK_MOVE);
+        tick();
+        assertEquals(1, orders.size());
+        assertTrue(orders.getFirst().result().message().contains("◈880"));
+    }
+
+    @Test void newestFirstMailPagesRetainTheSelectedId() {
+        for (int i = 0; i < 46; i++) {
+            var mail = new Profile.Mail();
+            mail.id = "m" + i;
+            mail.title = "编号" + i;
+            mail.money = 5;
+            profile.mail.add(mail);
+        }
+        menu.command(player, "mail");
+        int previous = window();
+        send(previous, 53, PICKUP);
+        tick();
+        send(previous, 0, PICKUP);
+        send(window(), 0, PICKUP);
+        send(window(), 0, PICKUP);
+        tick();
+        assertEquals(1, orders.size());
+        assertTrue(orders.getFirst().result().message().contains("「编号0」"));
+    }
+
+    private int window() { return player.getOpenInventory().getWindowId(); }
+    private void tick() { MinecraftServer.getSchedulerManager().processTick(); }
+    private void send(int page, int slot, ClientClickWindowPacket.ClickType type) {
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                page, 0, (short) slot, (byte) 0, type, Map.of(), ItemStack.Hash.AIR), connection);
+    }
+}

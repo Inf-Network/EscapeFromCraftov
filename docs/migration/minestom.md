@@ -33,10 +33,10 @@ PORT=26142 node tools/minestom/smoke.js
 
 ## 本批范围
 
-- `/party invite 玩家`、`/party accept`、`/party leave`、`/party kick 玩家`。队长排队，队伍最多三人。`/cv queue proving NORMAL`、`/cv queue rustport NORMAL`、`/cv queue chiyuan SECRET`。赤渊只开机密与绝密。末尾加 `ranked` 报名排位，默认全队满 3 级。普通与排位同池，`/cv rank`、`/cv report` 查看[个人段位与战报](rank.md)。
+- `/party invite 玩家`、`/party accept`、`/party leave`、`/party kick 玩家`。队长排队，队伍最多三人。`/cv` 打开终端，`/cv deploy` 选择地图与难度。也可使用 `/cv queue proving NORMAL`、`/cv queue rustport NORMAL`、`/cv queue chiyuan SECRET`。赤渊只开机密与绝密。末尾加 `ranked` 报名排位，默认全队满 3 级。普通与排位同池，`/cv rank`、`/cv report` 查看[个人段位与战报](rank.md)。
 - `/cv cancel` 撤销整队报名。地图和难度分池，达到出生组与最大队数的较小值时开局，也可等倒计时。开局名单冻结。`/cv status` 查看常驻撤离点，站入范围并等待读秒，离开重置。`/cv exits` 查看[全部开放条件](exits.md)。`/cv leave` 放弃。断线后保留席位，超时回大厅。
 - 环境变量 `CRAFTOV_MAX_SQUADS`、`CRAFTOV_WAIT_SECONDS`、`CRAFTOV_RECONNECT_SECONDS` 默认分别为 4、30、120。`CRAFTOV_CONTENT` 默认 `content`。本地内置包源读取 `CRAFTOV_PACK_FILE`，只监听 `127.0.0.1` 的 `CRAFTOV_PACK_PORT`，默认 21211。也可使用[外置包源](../../tools/minestom/pack.md)。
-- `/cv stash` 与 `/cv bag` 支持[配装和物资整理](cargo.md)，箱子使用原地图的交互位置、外观和基础掉落表。新建档案一次性发新手物资，带出时清除试用物品，仓库溢出转到暂存箱。[对局生命与移动、基础交互、敌方实体](encounters.md)已接入。个人运气、完整敌方行为、经济、完整 HUD、回放和完整结算仍在 Paper。测试服不会向正式服发放奖励，不开放比赛。客户端握手仅启用表现功能。
+- `/cv stash` 与 `/cv bag` 支持[配装和物资整理](cargo.md)，箱子使用原地图的交互位置、外观和基础掉落表。新建档案一次性发新手物资，带出时清除试用物品，仓库溢出转到暂存箱。[对局生命与移动、基础交互、敌方实体](encounters.md)已接入。[个人运气](luck.md)、[商人和邮件](trader.md)、[战绩与报告](rank.md)、[入场和保险](insurance.md)已接入[战术终端及部署流程](terminal.md)。原版客户端可进入普通测试服，比赛服使用[单独的报名名单和数据](client-event.md)。测试服不会向正式服发放奖励。部分玩法和外部插件适配仍在开发。
 
 ## 第三方兼容
 

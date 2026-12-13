@@ -239,6 +239,27 @@ async function letters () {
   await twice(50, '已删除 2 封', '系统邮件 · 未读 1')
   assert.deepEqual(profile().mail.map(m => m.id), ['blocked'])
   console.log('PASS plain mail, nested parcel, full stash rejection, read-only replay after restart')
+
+  // Give the unknown items plenty of room so only catalog validation can reject them.
+  await stop()
+  const missing = { id: 'retired_reward', amount: 2, futureField: { opaque: true } }
+  seed({ stash: [], stashCapacity: 120, mail: [
+    letter('nested', 1000, [{ id: 'pack_1', amount: 1, contents: [{ id: 'rig_1', amount: 1, contents: [missing] }] }]),
+    letter('unknown', 500, [{ id: 'bandage', amount: 1 }, missing])
+  ] })
+  await start()
+  const invalid = profile()
+  await open('mail', '系统邮件 · 未读 2')
+  for (const slot of [0, 1, 48]) {
+    const mark = bot.lines.length
+    await bot.clickWindow(slot, 0, 0)
+    await message('邮件附件异常', mark)
+    assert.deepEqual(profile(), invalid, 'unknown attachment changed the original profile')
+  }
+  await stop()
+  await start()
+  assert.deepEqual(profile(), invalid, 'unknown attachments must survive a restart')
+  console.log('PASS unknown and nested unknown rewards rejected without consuming either letter')
 }
 
 async function supplies () {

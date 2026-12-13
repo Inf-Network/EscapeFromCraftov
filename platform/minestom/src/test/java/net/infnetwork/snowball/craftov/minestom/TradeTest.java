@@ -142,6 +142,57 @@ final class TradeTest {
         assertEquals(money + 1234, p.money);
     }
 
+    @Test void unknownAttachmentRejectsTheWholeLetterWithoutChangingTheOriginal() {
+        var first = new ItemRecord("bandage", 2);
+        var unknown = new ItemRecord("retired_reward", 1);
+        var mail = letter("retired", 700, first, unknown);
+        long balance = p.money;
+        var stash = List.copyOf(p.stash);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertFalse(LETTERS.open(p, mail.id, false).changed());
+            assertFalse(mail.claimed);
+            assertSame(mail, p.mail.getFirst());
+            assertEquals(700, mail.money);
+            assertEquals(List.of(first, unknown), mail.items);
+            assertEquals(2, first.amount);
+            assertEquals(balance, p.money);
+            assertEquals(stash, p.stash);
+        }
+    }
+
+    @Test void unknownNestedAttachmentStopsBatchAndRemainsIntactAfterRestart() throws Exception {
+        var unknown = new ItemRecord("retired_nested_reward", 3);
+        unknown.extraJson = "{\"future\":true}";
+        var rig = new ItemRecord("rig_1", 1);
+        rig.contents = List.of(new ItemRecord("screws", 1), unknown);
+        var pack = new ItemRecord("pack_1", 1);
+        pack.contents = List.of(rig);
+        var mail = letter("nested", 1234, pack);
+        letter("later", 500);
+        accounts.save(id, accounts.cargo(id, false)).join();
+        long balance = p.money;
+        int used = p.stashUsed();
+        var file = root.resolve("minestom-data/players/" + id + ".json");
+        byte[] original = Files.readAllBytes(file);
+        var claim = new Trade(p, LETTERS::claimAll);
+        assertFalse(claim.result().changed());
+        assertThrows(CompletionException.class, () -> accounts.trade(id, claim).join());
+        assertSame(mail, p.mail.getFirst());
+        assertSame(unknown, mail.items.getFirst().contents.getFirst().contents.getLast());
+        assertArrayEquals(original, Files.readAllBytes(file));
+        close();
+        open();
+        assertEquals(2, Letters.unread(p));
+        assertEquals(balance, p.money);
+        assertEquals(used, p.stashUsed());
+        var saved = p.mail.getFirst();
+        assertEquals(1234, saved.money);
+        var child = saved.items.getFirst().contents.getFirst().contents.getLast();
+        assertEquals("retired_nested_reward", child.id);
+        assertEquals(3, child.amount);
+        assertEquals(unknown.extraJson, child.extraJson);
+    }
+
     @Test void badAttachmentsAndOverflowCannotPayOut() {
         var bad = new ItemRecord("screws", 1);
         bad.test = true;

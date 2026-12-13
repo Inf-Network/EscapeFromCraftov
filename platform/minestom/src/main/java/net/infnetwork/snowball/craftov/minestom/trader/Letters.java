@@ -60,7 +60,7 @@ public final class Letters {
 
     private boolean valid(ItemRecord item) {
         return item != null && item.id != null && !item.id.isBlank() && item.amount > 0 && !item.isTest()
-                && catalog.category(item.id) != LootCatalog.Category.MELEE
+                && catalog.known(item.id) && catalog.category(item.id) != LootCatalog.Category.MELEE
                 && (item.contents == null || item.contents.stream().allMatch(this::valid));
     }
 

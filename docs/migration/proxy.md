@@ -52,3 +52,18 @@ node tools/minestom/proxy/run.js
 **验证边界**　Mineflayer 实际下载并核对包内容，随后模拟客户端发送接受、已下载和加载成功回执。原版与 INF 的验证覆盖网络协议，未启动图形客户端，也未验证 Fabric 模组渲染、贴图重载、正版登录或真实群组插件组合。此基线尚无档案功能，未测试持久化。
 
 再次与 `f40bf965` 集成后，原版与 INF 协议各一个测试账号同局不同队，均已完成撤离和回城。测试覆盖代理转发、客户端包下载和 INF 状态更新，未接入线上身份、权限或经济服务。
+
+## LuckPerms 群组身份
+
+`platform/velocity` 是可选代理插件，使用 JDK 25，依赖代理自己的 LuckPerms。在隔离环境启动时，代理和 Minestom 分别用 `CRAFTOV_BRIDGE_FILE` 指向同一份专用的 32 字节随机文件，限制文件权限为 600，不使用 Velocity 转发密钥。两端均用 `CRAFTOV_BRIDGE_BACKEND` 指定代理里注册的后端名，默认 `craftov-test`。将 `platform/velocity/build/libs/craftov-velocity.jar` 装入该代理的插件目录。正式网络需要在代理维护窗口安装插件，单独启动测试后端不会改变代理插件。
+
+后端只接收正在等待的账号和请求对应的身份快照。每 20 秒更新，30 秒无响应时回到普通权限。`/cv identity` 查询权限组，`/cv instances` 只对有 `craftov.admin` 的玩家显示在线数、活动局数与保留席位。聊天使用纯文本群组前缀，不解释其中的点击事件。
+
+```bash
+./gradlew :platform:velocity:jar :platform:minestom:installDist
+# 额外在 build/proxy/input/ 放一个干净的 LuckPerms-Velocity-5.5.71.jar
+node tools/minestom/proxy/run.js --identity
+node tools/minestom/proxy/run.js
+```
+
+2026-12-14 两种配置均验证成功。启用时，两个独立测试用户都显示测试组前缀，只给其中一人添加的权限在刷新后生效。未安装时两人保持普通权限。两轮均通过资源包转发、组队分局、撤离和回城检查。权限测试使用临时文件存储，不连接群组数据库。其余第三方插件的验收范围见[兼容清单](minestom.md)。

@@ -32,6 +32,28 @@ final class ProfileStoreTest {
     }
 
     @Test
+    void closingAnOldClaimNeverWritesUncommittedActivity() throws Exception {
+        try (var store = open()) {
+            var profile = store.load(id, "Test").join();
+            var claim = new Profile.Claim(new ItemRecord("pack_1", 1), 1);
+            claim.waitingFor = "old";
+            profile.claims.add(claim);
+            profile.money = 80000;
+            RaidRecovery.begin(profile, "current", "rustport", "NORMAL", false, 1000, 0);
+            store.save(profile).join();
+            // Simulate the mutable object between applying a new result and committing its file.
+            profile.leaveRaid();
+            profile.money += 90000;
+            store.closeClaims(id, "old", 45678).join();
+            var stored = ProfileJson.read(id, Files.readString(path()));
+            assertEquals(79000, stored.money);
+            assertEquals("current", stored.activeRaid);
+            assertNull(stored.claims.getFirst().waitingFor);
+            assertEquals(45678, stored.claims.getFirst().readyAt);
+        }
+    }
+
+    @Test
     void initialGrantOnlyRunsForMissingFiles() throws Exception {
         try (ProfileStore store = open()) {
             Files.writeString(path(), """

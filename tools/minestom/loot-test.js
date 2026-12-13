@@ -1,7 +1,7 @@
-// node tools/minestom/loot-test.js after :platform:minestom:installDist.
+// node tools/minestom/loot-test.js after :platform:minestom:installDist. Requires Python 3 and PyYAML.
 // Use the bundled proving ground and a fresh account. Only Minestom writes the profile.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { execFileSync, spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -12,7 +12,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26182
+const port = Number(process.env.PORT || 26182)
+assert([26182, 26214].includes(port))
 const username = 'loot' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -55,7 +56,7 @@ async function start () {
     })
   }
   // A port collision must fail before the bot attempts to connect.
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26182 maps=/m.test(current.stdout), 'own server', 45000)
+  await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   bot = session
   session.lines = []
@@ -111,13 +112,36 @@ function text (n) {
   return text(n.text) + text(n['']) + text(n.extra)
 }
 
-// Several keys have distinct IDs but share an icon. Resolve those aliases from the item table.
-const definitions = fs.readFileSync(path.join(root, 'src/main/resources/items.yml'), 'utf8')
-const aliases = new Map([...definitions.matchAll(/^  (\w+): .*?model: "([^"]+)"/gm)].map(([, id, model]) => [id, model]))
-const icons = records => records.map(({ id, amount }) => ({ model: aliases.get(id) || `craftov:${id}`, amount }))
+// Check the loot UI's catalog prices separately from the value of the saved instances.
+const definitions = JSON.parse(execFileSync('python3', ['-B', '-c',
+  'import json, sys, yaml; json.dump(yaml.safe_load(sys.stdin)["items"], sys.stdout)'
+], { input: fs.readFileSync(path.join(root, 'src/main/resources/items.yml')), encoding: 'utf8' }))
+const icons = records => records.map(({ id, amount }) => ({ model: definitions[id].model || `craftov:${id}`, amount }))
 const withoutPrices = items => items.map(({ model, amount }) => ({ model, amount }))
 
-const capacities = new Map([...definitions.matchAll(/^  ((?:pack|rig)_\w+): .*?slots: (\d+)/gm)].map(([, id, n]) => [id, Number(n)]))
+// This scenario leaves the secure container and mailbox untouched. Reprice the two loadouts
+// independently so identical mistakes in the report and lifetime statistic cannot pass.
+function loadoutValue (saved, actual) {
+  const price = id => definitions[id].value ?? 100
+  function value (item) {
+    const def = definitions[item.id]
+    let unit = price(item.id)
+    if (!actual) return unit * item.amount
+    const max = def.durability ?? def.med?.pool
+    if (max > 0 && item.dura != null) {
+      const fraction = Math.max(0, Math.min(1, item.dura / max))
+      unit *= ['MEDICAL', 'KEY'].includes(def.category) ? Math.max(0.1, fraction) : 0.25 + 0.75 * fraction
+    }
+    let total = Math.round(unit) * item.amount
+    if (item.ammoType && item.ammo > 0) total += price(item.ammoType) * item.ammo
+    if (item.optic) total += price(item.optic)
+    for (const id of Object.values(item.attach ?? {})) total += price(id)
+    for (const child of item.contents ?? []) total += value(child)
+    return total
+  }
+  return Object.values(saved.loadout).reduce((sum, item) => sum + value(item), 0)
+}
+
 const model = item => item?.componentMap.get('item_model')?.data
 const stashCell = i => 9 + Math.floor(i / 6) * 9 + i % 6
 
@@ -184,8 +208,8 @@ async function editStash (saved, slot, changed) {
 async function bag (before) {
   const window = await open('bag')
   const slots = window.slots.slice(0, 40)
-  const rig = capacities.get(before.loadout[37].id)
-  const pack = capacities.get(before.loadout[36].id)
+  const rig = definitions[before.loadout[37].id].slots
+  const pack = definitions[before.loadout[36].id].slots
   const capacity = 7 + rig + pack
   const records = []
   let used = 0
@@ -310,11 +334,27 @@ async function raid (before, bringHome) {
     if (success) await extract()
     else await command('leave', '已放弃本次行动')
     const saved = profile()
-    unchanged(saved, before)
+    // A valuable random roll can cross several levels. Only the exact level rewards may change cash.
+    let xp = before.xp + saved.reports[0].xp
+    let level = before.level
+    let reward = 0
+    while (level < 60 && xp >= Math.round(800 * level ** 1.25)) {
+      xp -= Math.round(800 * level ** 1.25)
+      reward += 5000 * ++level
+    }
+    assert.equal(saved.level, level)
+    assert.equal(saved.xp, xp)
+    assert.equal(saved.reports[0].levelReward ?? 0, reward)
+    unchanged(saved, { ...before, money: before.money + reward })
     assert.equal(saved.stats.raids, active.stats.raids)
     assert.equal(saved.stats.extracts ?? 0, (before.stats.extracts ?? 0) + Number(success))
     assert.equal(saved.stats.deaths ?? 0, (before.stats.deaths ?? 0) + Number(!success))
-    const value = success ? real.reduce((total, item) => total + item.amount * item.price, 0) : 0
+    const listed = real.reduce((total, item) => total + item.amount * item.price, 0)
+    if (success) assert.equal(loadoutValue(saved, false) - loadoutValue(before, false), listed)
+    const profit = success ? loadoutValue(saved, true) - loadoutValue(before, true) : null
+    const value = Math.max(0, profit ?? 0)
+    assert.equal(saved.reports[0].profit ?? null, profit)
+    assert.equal(saved.reports[0].extractedValue, value)
     assert.equal(saved.stats.extracted_value ?? 0, (before.stats.extracted_value ?? 0) + value)
     assert(!JSON.stringify(saved).includes('"test":true'), 'trial item persisted')
     assert.deepEqual(counts(icons(Object.values(saved.loadout))), success ? counts([...original, ...real]) : {})

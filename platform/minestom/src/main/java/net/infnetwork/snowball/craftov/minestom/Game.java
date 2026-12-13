@@ -10,6 +10,8 @@ import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import java.util.Collection;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
+import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
+import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -154,6 +156,9 @@ final class Game {
     private static final class Seat {
         final Raid raid;
         final int squad;
+        final boolean ranked;
+        final long started;
+        boolean missing;
         final List<UUID> members;
         final String name;
         Pos resume;
@@ -163,11 +168,13 @@ final class Game {
         @Nullable Award award;
         final Cargo bag;
 
-        Seat(Raid raid, int squad, Pos spawn, List<UUID> members, String name, Cargo bag) {
+        Seat(Raid raid, int squad, Pos spawn, Squad signup, String name, Cargo bag, long now) {
             this.bag = bag;
             this.raid = raid;
             this.squad = squad;
-            this.members = members;
+            this.members = signup.members();
+            this.ranked = signup.ranked();
+            this.started = now;
             this.name = name;
             this.resume = spawn;
         }
@@ -343,6 +350,17 @@ final class Game {
             case "identity" -> player.sendMessage(identity.status(player));
             case "instances" -> player.sendMessage(identity.admin(player) ? summary() : "没有查看对局统计的权限。");
             case "profile" -> player.sendMessage(accounts.summary(id));
+            case "rank", "report" -> {
+                if (settling.contains(id)) {
+                    player.sendMessage("战报正在保存，请稍后查看。");
+                } else if (args[0].equalsIgnoreCase("rank")) {
+                    player.sendMessage(accounts.rank(id));
+                } else {
+                    int index = args.length == 1 ? 1 : args.length == 2 && args[1].matches("[0-9]{1,2}")
+                            ? Integer.parseInt(args[1]) : 0;
+                    player.sendMessage(accounts.report(id, index, false));
+                }
+            }
             case "exits", "extracts" -> {
                 Seat seat = seats.get(id);
                 if (seat == null || player.getInstance() != seat.raid.world() || settling.contains(id)) {
@@ -360,7 +378,8 @@ final class Game {
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
                     + "\n/cv trader 商人 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
-                    + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队");
+                    + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
+                    + "\n/cv rank 查看等级与段位 · /cv report [序号] 查看个人战报");
         }
     }
 
@@ -432,6 +451,15 @@ final class Game {
             player.sendMessage("队员离线、正在匹配或还未回到大厅。");
             return;
         }
+        if (ranked) {
+            int required = RankRules.INSTANCE.minLevel();
+            for (UUID member : squad) {
+                if (accounts.level(member) < required) {
+                    player.sendMessage("排位赛需要账号等级 " + required + "，" + online.get(member).getUsername() + " 尚未达到。");
+                    return;
+                }
+            }
+        }
         if (!eligible(squad, tier)) return;
         if (!queue.enqueue(new Pool(map, tier), new Squad(squad, ranked), now)) {
             player.sendMessage("队员离线、正在匹配或还未回到大厅。");
@@ -441,7 +469,7 @@ final class Game {
             Player mate = online.get(member);
             equipment.close(mate);
             links.get(mate).update(mate, Phase.QUEUED);
-            mate.sendMessage("已加入匹配 " + map + " · " + tier + " · 测试期间不计分");
+            mate.sendMessage("已加入匹配 " + map + " · " + tier + (ranked ? " · 排位" : " · 普通"));
         }
     }
 
@@ -584,7 +612,8 @@ final class Game {
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
-                    Seat seat = new Seat(raid, i + 1, spawns.get(i), members, online.get(id).getUsername(), accounts.cargo(id, true));
+                    Seat seat = new Seat(raid, i + 1, spawns.get(i), squads.get(i), online.get(id).getUsername(),
+                            accounts.cargo(id, true), now);
                     lobby.remove(id);
                     seats.put(id, seat);
                     var quote = accounts.quote(id, raid.pool().tier());
@@ -728,7 +757,8 @@ final class Game {
         if (settling.contains(id) || seat.life.waiting()) return;
         Raid raid = seat.raid;
         if (now >= raid.end() || seat.life.expired(now)) {
-            finish(id, "行动超时。");
+            seat.missing = seat.life.expired(now) || !online.containsKey(id);
+            finish(id, seat.missing ? "失踪（断线超时）" : "行动超时。");
             return;
         }
         Player player = online.get(id);
@@ -849,13 +879,16 @@ final class Game {
             return;
         }
         Player previous = online.get(id);
+        String outcome = gate == null ? message : "撤离成功 · " + gate.exit.name();
+        var progress = new RaidProgress(worlds.name(seat.raid.pool().map()), outcome, seat.ranked, seat.missing,
+                (int) ((now - seat.started) / 20));
         boolean started;
         try {
             started = settling.start(id, gate, () -> accounts.settle(id, seat.raid.world().getUuid().toString(),
-                    gate == null ? null : gate.exit, previous != null && packedCursor(previous), cancelled, seat.bag),
-                    error -> settled(id, seat, gate, message, error));
+                    gate == null ? null : gate.exit, previous != null && packedCursor(previous), cancelled, seat.bag, progress),
+                    error -> settled(id, seat, gate, message, cancelled, error));
         } catch (RuntimeException error) {
-            settled(id, seat, gate, message, error);
+            settled(id, seat, gate, message, cancelled, error);
             return;
         }
         if (!started) {
@@ -877,7 +910,7 @@ final class Game {
         }
     }
 
-    private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, @Nullable Throwable error) {
+    private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
         Award award = seat.award;
         if (award != null && seats.get(award.id()) == award.seat()) {
@@ -895,7 +928,7 @@ final class Game {
         } else if (error != null) {
             failure(current, error);
         } else {
-            home(id, current, message);
+            home(id, current, message, cancelled ? null : accounts.report(id, 1, true));
             if (gate != null) current.playSound(Sound.sound(Key.key("craftov:extract.success"), Sound.Source.MASTER, 1f, 1f));
         }
         resumeLogin(id, error);
@@ -910,18 +943,23 @@ final class Game {
         if (error != null) LOG.error("Settlement failed for {}", id, error);
     }
 
-    private void home(UUID id, Player player, String message) {
+    private void home(UUID id, Player player, String message, @Nullable Component report) {
         transfers.cancel(player);
         refreshTab = true;
         if (player.isRemoved() || !player.isOnline()) return;
         Cargo cargo = accounts.cargo(id, false);
         lobby.put(id, cargo);
         equipment.render(player, cargo);
-        if (player.getInstance() == worlds.lobby()) {
+        Runnable arrived = () -> {
+            if (online.get(id) != player) return;
             idle(id, message);
+            if (report != null) player.sendMessage(report);
+        };
+        if (player.getInstance() == worlds.lobby()) {
+            arrived.run();
             return;
         }
-        transfers.go(player, worlds.lobby(), worlds.home(), () -> idle(id, message), error -> {
+        transfers.go(player, worlds.lobby(), worlds.home(), arrived, error -> {
             LOG.error("Lobby transfer failed", error);
             player.kick(Component.text("大厅加载失败，请重新连接。"));
         });

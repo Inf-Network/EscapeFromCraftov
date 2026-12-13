@@ -210,14 +210,16 @@ async function run () {
   await stop(true)
   assert.deepEqual(JSON.parse(fs.readFileSync(file('a'))), saved)
   console.log('PASS stash, secure and merchant expansion controls and durable debit after forced exit')
-  // Advance only this stopped fixture's absolute timestamps instead of waiting a day.
+  // Simulate a previous rounded-up claim and more than a day offline on the stopped fixture.
   saved.crafts.medstation.endsAt = Date.now() - 1000
   saved.intelSince = Date.now() - 25 * 3600000
+  saved.intelRemainder = -1600000
   fs.writeFileSync(file('a'), JSON.stringify(saved))
   await start()
   bot = await login('a')
   await twice(bot, button(await facility(bot, '情报中心'), '领取情报收益'), '领取情报收益 ◈24,000')
   assert.equal(bot.profile().money, 1737500)
+  assert.equal(bot.profile().intelRemainder, -1600000)
   const collect = button(await facility(bot, '医疗站'), '领取成品')
   const previous = fs.readFileSync(file('a'))
   const marker = file('a') + '.unsaved'
@@ -244,6 +246,7 @@ async function run () {
   assert.deepEqual(final.seasonClaimed, [3])
   assert.deepEqual(final.future, { keep: 1 })
   assert.equal(final.money, 1737500)
+  assert.equal(final.intelRemainder, -1600000)
   assert.equal(final.stashCapacity, 150)
   assert.equal(final.secureTier, 2)
   await bot.ask('queue proving', '已加入匹配')

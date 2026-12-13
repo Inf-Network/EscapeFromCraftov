@@ -118,12 +118,16 @@ public final class HideoutService {
         if (!affordable(player, cost)) {
             return "材料或块币不足";
         }
-        pay(player, cost);
-        if (facility.id().equals("intel") && level == 0) {
-            profile.intelSince = System.currentTimeMillis();
-        } else if (facility.id().equals("intel")) {
-            claimIntel(player); // bank what the old level earned before the rate changes
+        // Affordability was checked without pending earnings. Check the credit before consuming
+        // any materials as this profile is live, unlike the standalone server's private draft.
+        if (facility.id().equals("intel")) {
+            try {
+                IntelIncome.upgrade(profile, rates(), System.currentTimeMillis());
+            } catch (ArithmeticException overflow) {
+                return "情报收益超出余额范围";
+            }
         }
+        pay(player, cost);
         profile.hideout.put(facility.id(), level + 1);
         plugin.profiles().markDirty(player.getUniqueId());
         return null;
@@ -176,39 +180,22 @@ public final class HideoutService {
         }
     }
 
-    /** Money the intel centre has earned since it was last emptied (capped at a day). */
+    private List<Long> rates() {
+        return plugin.getConfig().getLongList("hideout.intel-income");
+    }
+
     public long intelPending(Profile profile) {
-        int level = level(profile, "intel");
-        if (level <= 0 || profile.intelSince <= 0) {
-            return 0;
-        }
-        double hours = Math.min(24, (System.currentTimeMillis() - profile.intelSince) / 3_600_000.0);
-        return Math.round(income(level) * hours);
+        return IntelIncome.pending(profile, rates(), System.currentTimeMillis());
     }
 
     public long intelRate(Profile profile) {
-        return income(level(profile, "intel"));
-    }
-
-    /**
-     * Intel centre income per hour at {@code level} (hideout.intel-income, level 0 first). At most
-     * a day's worth adds up: 96,000 at level 3, about two thirds of a median 常规 raid in
-     * tools/econ/ev.py, as the old 240,000 a day was of the old one (three fifths).
-     */
-    private long income(int level) {
-        List<Long> rates = plugin.getConfig().getLongList("hideout.intel-income");
-        if (rates.isEmpty()) {
-            rates = INCOME;
-        }
-        return rates.get(Math.max(0, Math.min(level, rates.size() - 1)));
+        return IntelIncome.rate(profile, rates());
     }
 
     public long claimIntel(Player player) {
         Profile profile = plugin.profiles().get(player);
-        long amount = intelPending(profile);
-        profile.money += amount;
-        profile.intelSince = System.currentTimeMillis();
-        plugin.profiles().markDirty(player.getUniqueId());
+        long amount = IntelIncome.claim(profile, rates(), System.currentTimeMillis());
+        if (amount > 0) plugin.profiles().markDirty(player.getUniqueId());
         return amount;
     }
 }

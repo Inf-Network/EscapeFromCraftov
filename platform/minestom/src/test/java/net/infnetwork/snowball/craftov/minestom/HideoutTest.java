@@ -77,6 +77,15 @@ final class HideoutTest {
         }
     }
 
+    @Test void frequentIntelClaimsPayExactlyAsMuchAsOneClaim() {
+        p.hideout.put("intel", 1);
+        p.intelSince = NOW;
+        long single = RULES.pending(p, NOW + 18_000);
+        assertEquals(5, single);
+        for (int i = 1; i <= 9; i++) RULES.claim(p, NOW + i * 2_000L);
+        assertEquals(single, p.money);
+    }
+
     @Test void intelIsCappedAndBankedAtThePreviousRateAfterPaying() {
         p.hideout.put("generator", 3);
         p.hideout.put("intel", 1);
@@ -97,6 +106,57 @@ final class HideoutTest {
         assertTrue(RULES.claim(p, later + 3_600_000).changed());
         assertEquals(3500, p.money);
         assertFalse(RULES.claim(p, later + 3_600_000).changed());
+    }
+
+    @Test void upgradeCarriesOldRateFractionsEvenWhenNoWholeCoinWasPaid() {
+        p.money = 80_000;
+        p.hideout.put("generator", 2);
+        p.hideout.put("intel", 1);
+        p.stash.add(new ItemRecord("laptop", 1));
+        p.stash.add(new ItemRecord("sat_phone", 1));
+        p.intelSince = NOW;
+        assertTrue(RULES.upgrade(p, facility("intel"), NOW + 1000).changed());
+        assertEquals(0, p.money);
+        assertEquals(1_000_000, p.intelRemainder);
+        assertFalse(RULES.claim(p, NOW + 1399).changed());
+        assertTrue(RULES.claim(p, NOW + 1400).changed());
+        assertEquals(1, p.money);
+        assertEquals(-1_800_000, p.intelRemainder);
+    }
+
+    @Test void intelDebtSurvivesRestartAndFailedCreditRollsBack(@TempDir Path root) throws IOException {
+        var accounts = new Accounts(root, 0, CATALOG);
+        try {
+            var owner = accounts.load(id, "Builder").join();
+            accounts.attach(owner);
+            owner.money = 0;
+            owner.hideout.put("intel", 1);
+            owner.intelSince = NOW;
+            accounts.trade(id, new Trade(owner, d -> RULES.claim(d, NOW + 2000))).join();
+            assertEquals(1, owner.money);
+            assertEquals(-1_600_000, owner.intelRemainder);
+        } finally { accounts.shutdown(); }
+        var reopened = new Accounts(root, 0, CATALOG);
+        try {
+            var owner = reopened.load(id, "Builder").join();
+            reopened.attach(owner);
+            assertEquals(-1_600_000, owner.intelRemainder);
+            assertFalse(new Trade(owner, d -> RULES.claim(d, NOW + 4000)).result().changed());
+            var stale = new Trade(owner, d -> RULES.claim(d, NOW + 6000));
+            owner.intelRemainder++;
+            assertThrows(CompletionException.class, () -> reopened.trade(id, stale).join());
+            owner.intelRemainder--;
+            var file = root.resolve("minestom-data/players/" + id + ".json");
+            byte[] before = Files.readAllBytes(file);
+            Files.createFile(Path.of(file + ".unsaved"));
+            var credit = new Trade(owner, d -> RULES.claim(d, NOW + 6000));
+            assertTrue(credit.result().changed());
+            assertThrows(CompletionException.class, () -> reopened.trade(id, credit).join());
+            assertEquals(1, owner.money);
+            assertEquals(NOW + 2000, owner.intelSince);
+            assertEquals(-1_600_000, owner.intelRemainder);
+            assertArrayEquals(before, Files.readAllBytes(file));
+        } finally { reopened.shutdown(); }
     }
 
     @Test void capacityPricesAndLimitsReachTheLiveCargo() {

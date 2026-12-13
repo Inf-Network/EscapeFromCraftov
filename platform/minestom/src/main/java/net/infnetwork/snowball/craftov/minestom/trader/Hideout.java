@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom.trader;
 
 import net.infnetwork.snowball.craftov.economy.Capacity;
 import net.infnetwork.snowball.craftov.economy.HideoutTable;
+import net.infnetwork.snowball.craftov.economy.IntelIncome;
 import net.infnetwork.snowball.craftov.economy.HideoutTable.Cost;
 import net.infnetwork.snowball.craftov.economy.HideoutTable.Facility;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
@@ -77,18 +78,13 @@ public final class Hideout {
         return true;
     }
 
-    public long rate(Profile p) { return rates.get(Math.clamp(level(p, "intel"), 0, rates.size() - 1)); }
+    public long rate(Profile p) { return IntelIncome.rate(p, rates); }
 
-    public long pending(Profile p, long now) {
-        if (level(p, "intel") <= 0 || p.intelSince <= 0 || p.intelSince >= now) return 0;
-        return Math.round(rate(p) * Math.min(24, (now - p.intelSince) / 3_600_000.0));
-    }
+    public long pending(Profile p, long now) { return IntelIncome.pending(p, rates, now); }
 
     public Result claim(Profile p, long now) {
-        long amount = pending(p, now);
+        long amount = IntelIncome.claim(p, rates, now);
         if (amount <= 0) return Result.reject("暂无可领取的情报收益。");
-        p.money = Math.addExact(p.money, amount);
-        p.intelSince = now;
         return Result.ok("领取情报收益 " + money(amount));
     }
 
@@ -99,13 +95,8 @@ public final class Hideout {
             return Result.reject("需要发电机 Lv." + (current + 1));
         }
         if (!pay(p, f.upgrades().get(current))) return Result.reject("材料或块币不足。");
-        long income = 0;
-        if (f.id().equals("intel")) {
-            // The pending balance cannot finance the upgrade. Bank it at the old rate.
-            income = pending(p, now);
-            p.money = Math.addExact(p.money, income);
-            p.intelSince = current == 0 ? now : Math.max(p.intelSince, now);
-        }
+        // The pending balance cannot finance the upgrade. Bank it at the old rate.
+        long income = f.id().equals("intel") ? IntelIncome.upgrade(p, rates, now) : 0;
         p.hideout.put(f.id(), current + 1);
         return Result.ok(f.name() + " 升级到 Lv." + (current + 1) + (income > 0 ? " · 结清情报收益 " + money(income) : ""));
     }

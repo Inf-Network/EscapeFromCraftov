@@ -22,10 +22,11 @@ public final class Trade {
                          List<ItemRecord> stash, List<Profile.Mail> mail, List<ItemRecord> mailbox,
                          long taskDay, List<Profile.TaskState> tasks, String season, long seasonXp, Set<Integer> claimed,
                          Map<String, Integer> hideout, Map<String, Profile.Craft> crafts, long intelSince,
-                         int stashCapacity, int secureTier) {
+                         long intelRemainder, int stashCapacity, int secureTier) {
         State(Profile p) {
             this(p.money, p.stats, p.loadout, p.stash, p.mail, p.mailbox, p.taskDay, p.tasks,
-                    p.seasonId, p.seasonXp, p.seasonClaimed, p.hideout, p.crafts, p.intelSince, p.stashCapacity, p.secureTier);
+                    p.seasonId, p.seasonXp, p.seasonClaimed, p.hideout, p.crafts, p.intelSince,
+                    p.intelRemainder, p.stashCapacity, p.secureTier);
         }
         void apply(Profile p) {
             p.money = money;
@@ -42,6 +43,7 @@ public final class Trade {
             p.hideout = hideout;
             p.crafts = crafts;
             p.intelSince = intelSince;
+            p.intelRemainder = intelRemainder;
             p.stashCapacity = stashCapacity;
             p.secureTier = secureTier;
         }
@@ -73,6 +75,7 @@ public final class Trade {
         // Jobs are only inserted or removed. Partial material debits replace their stack.
         draft.crafts = new HashMap<>(p.crafts);
         draft.intelSince = p.intelSince;
+        draft.intelRemainder = p.intelRemainder;
         draft.escortEscrow = p.escortEscrow;
         // Sales only remove entries. Cargo copies item trees for placement, and letter claims
         // copy their attachments. Read-only balances and limits need no extra inventory clone.
@@ -109,6 +112,7 @@ public final class Trade {
                 || before.stash != p.stash || before.mail != p.mail || before.mailbox != p.mailbox
                 || before.tasks != p.tasks || before.taskDay != p.taskDay || before.claimed != p.seasonClaimed
                 || before.hideout != p.hideout || before.crafts != p.crafts || before.intelSince != p.intelSince
+                || before.intelRemainder != p.intelRemainder
                 || before.stashCapacity != p.stashCapacity || before.secureTier != p.secureTier
                 || before.seasonXp != p.seasonXp || !before.season.equals(p.seasonId)) {
             return CompletableFuture.failedFuture(new IllegalStateException("Stale lobby trade"));

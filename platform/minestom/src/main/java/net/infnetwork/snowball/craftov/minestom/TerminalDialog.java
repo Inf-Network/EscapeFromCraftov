@@ -25,10 +25,15 @@ final class TerminalDialog {
     private final List<DialogActionButton> buttons = new ArrayList<>();
     private final Map<String, Runnable> actions = new HashMap<>();
     private List<Component> info = List.of();
+    private @Nullable Component roster;
 
     TerminalDialog(@Nullable PanelLayout panel, String title) {
         this.panel = panel;
         this.title = Component.text(title, NamedTextColor.GOLD);
+    }
+
+    void roster(String names, boolean changed) {
+        roster = Component.text(names, changed ? NamedTextColor.GOLD : NamedTextColor.WHITE);
     }
 
     void info(List<Component> lines, String hint, @Nullable Runnable details) {
@@ -65,6 +70,7 @@ final class TerminalDialog {
         } else {
             for (Component line : info) body.add(new DialogBody.PlainMessage(line, 300));
         }
+        if (roster != null) body.add(new DialogBody.PlainMessage(roster, 360));
         var metadata = new DialogMetadata(title, null, true, false, DialogAfterAction.NONE, body, List.of());
         var back = new DialogActionButton(Component.text(exitLabel), null, 150, new DialogAction.RunCommand(bind(exit)));
         return buttons.isEmpty() ? new Dialog.Notice(metadata, back)

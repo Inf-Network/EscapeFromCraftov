@@ -9,7 +9,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /** The lobby terminal and deployment preview. Every action is local to one rendering and connection. */
 final class TerminalMenu {
@@ -73,9 +75,9 @@ final class TerminalMenu {
         page.tile("help", "操作说明", "normal", "查看指令", () -> game.command(p, new String[]{"help"}));
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
         page.tile("freekit", "免费补给", "normal", "领取一份免费补给", () -> game.command(p, new String[]{"kit"}));
-        page.tile("rank", "排位战绩", "normal", "", () -> game.terminalFeature(p, "rank"));
+        page.tile("rank", "排位战绩", "normal", "", () -> game.command(p, new String[]{"rank"}));
         page.button("邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
-        page.button("行动报告", "", () -> game.terminalFeature(p, "report"));
+        page.button("个人战报", "最近一次行动", () -> game.command(p, new String[]{"report"}));
         page.button("暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
         show(p, page, "关闭", () -> {});
     }
@@ -101,6 +103,10 @@ final class TerminalMenu {
     }
 
     private void deploy(Player p, Choice choice) {
+        deploy(p, choice, false);
+    }
+
+    private void deploy(Player p, Choice choice, boolean changed) {
         choices.put(p, choice);
         boolean queued = game.queued(p);
         boolean painted = loaded.test(p);
@@ -121,7 +127,12 @@ final class TerminalMenu {
             page.tile(tier.name(), tier.label, variant, enabled ? tier.label : "这张地图不开放该难度",
                     !enabled || queued ? null : () -> deploy(p, new Choice(choice.map, tier, choice.ranked)));
         }
-        int members = game.squadSize(p);
+        List<UUID> roster = game.terminalRoster(p);
+        int members = roster.size();
+        if (members > 1 || changed) {
+            String names = roster.stream().map(game::terminalName).collect(Collectors.joining("、"));
+            page.roster((changed ? "小队已变化，请队长重新确认 · " : "小队 · ") + names, changed);
+        }
         page.tile(members == 1 ? "solo" : "trio", "小队", "next", "当前小队 · " + members + " 人", null);
         page.tile("ranked", choice.ranked ? "取消排位" : "排位赛", choice.ranked ? "next" : "normal", "排位不影响匹配池",
                 queued ? null : () -> deploy(p, new Choice(choice.map, choice.tier, !choice.ranked)));
@@ -137,9 +148,15 @@ final class TerminalMenu {
                 : () -> game.command(p, new String[]{"quote", choice.tier.name()}));
         page.tile("start", queued ? "取消匹配" : "开始匹配", queued ? "cancel" : "normal",
                 queued ? "退出当前匹配" : "按当前配装和难度出发", () -> {
-                    if (queued) game.command(p, new String[]{"cancel"});
-                    else game.command(p, choice.ranked ? new String[]{"queue", choice.map, choice.tier.name(), "ranked"}
-                            : new String[]{"queue", choice.map, choice.tier.name()});
+                    if (queued) {
+                        game.command(p, new String[]{"cancel"});
+                    } else if (!roster.equals(game.terminalRoster(p))) {
+                        // Membership and leadership can both change while this page is on screen.
+                        deploy(p, choice, true);
+                    } else {
+                        game.command(p, choice.ranked ? new String[]{"queue", choice.map, choice.tier.name(), "ranked"}
+                                : new String[]{"queue", choice.map, choice.tier.name()});
+                    }
                 });
         if (queued) show(p, page, "关闭", () -> {});
         else show(p, page, "‹ 返回终端", () -> main(p));

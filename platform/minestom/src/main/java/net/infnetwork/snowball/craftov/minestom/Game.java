@@ -321,11 +321,11 @@ final class Game {
     }
 
     boolean queued(Player p) { return queue.queued(p.getUuid()); }
-    int squadSize(Player p) { return parties.group(p.getUuid()).size(); }
+    List<UUID> terminalRoster(Player p) { return List.copyOf(parties.group(p.getUuid())); }
 
-    // Reserved for the rank and report commands.
-    void terminalFeature(Player p, String... args) {
-        p.sendMessage("该功能暂未开放。");
+    String terminalName(UUID id) {
+        var member = online.get(id);
+        return member == null ? "离线队员" : member.getUsername();
     }
 
     DeploymentPolicy.Quote terminalQuote(Player p, String tier) {

@@ -863,7 +863,7 @@ final class Game {
         }
         for (UUID member : squad) {
             Player mate = online.get(member);
-            terminal.queued(mate, map, tier, options);
+            terminal.queued(mate, map, tier, options, member.equals(id));
             equipment.close(mate);
             market.close(mate);
             links.get(mate).update(mate, Phase.QUEUED);

@@ -32,6 +32,7 @@ final class TerminalMenu {
     private record Page(TerminalDialog dialog, Instance instance, BooleanSupplier valid) {}
     private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
+    private final Map<Player, Choice> signups = new IdentityHashMap<>();
 
     enum Tier {
         NORMAL("常规"), CONFIDENTIAL("机密"), SECRET("绝密");
@@ -58,6 +59,7 @@ final class TerminalMenu {
     void forget(Player p) {
         visible.remove(p);
         choices.remove(p);
+        signups.remove(p);
     }
 
     void press(Player p, String token) {
@@ -165,9 +167,11 @@ final class TerminalMenu {
         show(p, page, "返回终端", () -> main(p));
     }
 
-    void queued(Player p, String map, String tier, QueueOptions options) {
+    void queued(Player p, String map, String tier, QueueOptions options, boolean leader) {
         close(p);
-        choices.put(p, new Choice(map, Tier.valueOf(tier), options));
+        Choice choice = new Choice(map, Tier.valueOf(tier), options);
+        signups.put(p, choice);
+        if (leader) choices.put(p, choice);
     }
 
     private Tier allowed(String map, Tier preferred) {
@@ -177,7 +181,7 @@ final class TerminalMenu {
     }
 
     void deploy(Player p) {
-        Choice previous = choices.get(p);
+        Choice previous = game.queued(p) ? signups.get(p) : choices.get(p);
         if (previous == null) {
             String first = CARDS.stream().filter(worlds.maps()::contains).findFirst().orElseGet(() -> worlds.maps().iterator().next());
             previous = new Choice(first, allowed(first, Tier.NORMAL), new QueueOptions(true, false, true));
@@ -194,11 +198,13 @@ final class TerminalMenu {
         int members = roster.size();
         Choice choice = members > 1 && !requested.options.trio() ? requested.mode(true, false) : requested;
         QueueOptions options = choice.options;
-        choices.put(p, choice);
         boolean queued = game.queued(p);
+        if (!queued) choices.put(p, requested);
         boolean painted = loaded.test(p);
+        String mode = !options.trio() ? "单人" : options.fill() ? "三人 · 自动补位" : "三人 · 不补位";
         var page = new TerminalDialog(painted ? DEPLOY : null, (queued ? "匹配中" : "部署行动") + " · "
-                + worlds.name(choice.map) + " · " + choice.tier.label + (options.ranked() ? " · 排位" : ""));
+                + worlds.name(choice.map) + " · " + choice.tier.label + (options.ranked() ? " · 排位" : "")
+                + (queued && !painted ? " · " + mode : ""));
         boolean training = !queued && game.trainingOffered(p);
         page.tile("training", "训练行动", training ? "normal" : "dim", training ? "单人训练，装备原样归还" : "暂不可选",
                 training ? () -> game.command(p, new String[]{"training"}) : null);

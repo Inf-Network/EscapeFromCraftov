@@ -33,13 +33,14 @@ final class NetworkIdentity {
         player.sendPluginMessage(IdentityWire.CHANNEL, wire.request(query));
     }
 
-    void accept(Player player, byte[] packet) {
+    boolean accept(Player player, byte[] packet) {
         Pending expected = pending.get(player);
-        if (wire == null || expected == null || System.nanoTime() - expected.start >= MAX_AGE) return;
-        wire.readReply(packet, expected.request).ifPresent(identity -> {
-            pending.remove(player);
-            cache.put(player, new Snapshot(identity, expected.start));
-        });
+        if (wire == null || expected == null || System.nanoTime() - expected.start >= MAX_AGE) return false;
+        Identity identity = wire.readReply(packet, expected.request).orElse(null);
+        if (identity == null) return false;
+        pending.remove(player);
+        cache.put(player, new Snapshot(identity, expected.start));
+        return true;
     }
 
     void quit(Player player) {
@@ -50,6 +51,18 @@ final class NetworkIdentity {
     private @Nullable Identity current(Player player) {
         Snapshot record = cache.get(player);
         return record == null || System.nanoTime() - record.start >= MAX_AGE ? null : record.identity;
+    }
+
+    boolean trusted(Player player) { return current(player) != null; }
+
+    boolean allowed(Player player, IdentityWire.Channel channel) {
+        var identity = current(player);
+        return identity != null && identity.allows(channel);
+    }
+
+    boolean muted(Player player) {
+        var identity = current(player);
+        return identity != null && identity.muted();
     }
 
     boolean admin(Player player) {

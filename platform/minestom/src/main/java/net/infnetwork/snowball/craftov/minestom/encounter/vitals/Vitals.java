@@ -186,7 +186,7 @@ public final class Vitals {
         if (player.getOpenInventory() != null) player.closeInventory();
         player.sendMessage("第" + s.downs + "次倒地，等待队友救援或使用自救注射器。");
         for (Player mate : access.players()) {
-            if (ally(s.id, mate)) mate.sendMessage("队友 " + player.getUsername() + " 倒地，靠近并右键救援。");
+            if (ally(s.id, mate)) mate.sendMessage("队友 " + access.name(player) + " 倒地，靠近并右键救援。");
         }
     }
 
@@ -229,7 +229,7 @@ public final class Vitals {
         }
         interrupt(helper.id);
         patient.rescue = new Rescue(helper.id, user.getPosition(), now + RULES.reviveTicks());
-        user.sendMessage("正在救援 " + target.getUsername() + "，请保持原位。");
+        user.sendMessage("正在救援 " + access.name(target) + "，请保持原位。");
         return true;
     }
 

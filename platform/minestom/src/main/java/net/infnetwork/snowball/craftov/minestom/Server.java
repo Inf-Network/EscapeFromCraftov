@@ -76,6 +76,9 @@ public final class Server {
         events.addListener(PlayerPluginMessageEvent.class, event -> {
             if (event.getIdentifier().equals(IdentityWire.CHANNEL) && event.getMessage().length <= 2048) {
                 next(() -> game.identity(event.getPlayer(), event.getMessage()));
+            } else if ((event.getIdentifier().equals(MetaState.CHANNEL) || event.getIdentifier().equals(LobbyNetwork.DOWN))
+                    && event.getMessage().length <= 32767) {
+                next(() -> game.social(event.getPlayer(), event.getIdentifier(), event.getMessage()));
             } else if (event.getIdentifier().equals("craftov:hello") && ClientLink.supported(event.getMessage())) {
                 next(() -> game.hello(event.getPlayer()));
             } else if (event.getIdentifier().equals("craftov:hud_ack") && event.getMessage().length == 1) {
@@ -140,6 +143,10 @@ public final class Server {
         });
         command(new Command("craftov", "cv", "sdz"), game::command);
         command(new Command("party", "squad"), game::party);
+        command(new Command("ac", "admin"), (p, args) -> game.channel(p, IdentityWire.Channel.ADMIN, args));
+        command(new Command("sc", "staff"), (p, args) -> game.channel(p, IdentityWire.Channel.STAFF, args));
+        command(new Command("bc", "build"), (p, args) -> game.channel(p, IdentityWire.Channel.BUILD, args));
+        command(new Command("nc"), (p, args) -> game.channel(p, null, args));
         MinecraftServer.getSchedulerManager().scheduleTask(game::tick, TaskSchedule.nextTick(), TaskSchedule.nextTick());
         try {
             server.start("127.0.0.1", settings.port());

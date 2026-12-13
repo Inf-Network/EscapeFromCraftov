@@ -4,6 +4,8 @@ import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
+import net.infnetwork.snowball.craftov.minestom.rank.RankView;
+import net.kyori.adventure.text.Component;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -69,6 +71,14 @@ final class Accounts {
     synchronized void score(UUID id, String counter) {
         Profile p = profiles.get(id);
         if (!closed && p != null && p.deployment != null) p.statInRaid(counter, 1);
+    }
+
+    synchronized int level(UUID id) { return profiles.get(id).level; }
+
+    synchronized Component rank(UUID id) { return RankView.account(profiles.get(id)); }
+
+    synchronized Component report(UUID id, int number, boolean settlement) {
+        return RankView.report(profiles.get(id), number, settlement);
     }
 
     synchronized String summary(UUID id) {

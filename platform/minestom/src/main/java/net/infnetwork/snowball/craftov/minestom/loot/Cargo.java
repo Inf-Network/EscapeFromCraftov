@@ -56,6 +56,10 @@ public final class Cargo {
     public List<ItemRecord> stash() { return List.copyOf(stash); }
     public List<ItemRecord> secure() { return List.copyOf(secure); }
     public List<ItemRecord> mailbox() { return List.copyOf(mailbox); }
+    public void arrival(ItemRecord item) {
+        if (raid) throw new IllegalStateException("Cannot deliver in raid");
+        mailbox.add(item.copy());
+    }
     public int stashLimit() { return stashLimit; }
     public int secureLimit() { return secureLimit; }
     public int secureUsed() { return secure.stream().mapToInt(catalog::secureCells).sum(); }
@@ -152,6 +156,15 @@ public final class Cargo {
 
     /** A failed pickup must not partially top up the player while leaving the whole stack in the crate. */
     public boolean accept(ItemRecord source, int held) {
+        return accept(source, held, false);
+    }
+
+    /** Trader deliveries use open carry cells first, then one stash cell for any remainder. */
+    public boolean deliver(ItemRecord source) {
+        return !raid && catalog.category(source.id) != Category.MELEE && accept(source, -1, true);
+    }
+
+    private boolean accept(ItemRecord source, int held, boolean overflow) {
         if (!catalog.known(source.id) || source.amount < 1 || source.amount > catalog.stack(source.id)
                 || (!raid && source.isTest())) return false;
         if (source.hasContents()) return false;
@@ -171,8 +184,9 @@ public final class Cargo {
         }
         if (rest.amount > 0) {
             int target = route.stream().filter(slot -> !slots.containsKey(slot)).findFirst().orElse(-1);
-            if (target == -1) return false;
-            changes.put(target, rest);
+            if (target >= 0) changes.put(target, rest);
+            else if (overflow && stashUsed() < stashLimit) stash.add(rest);
+            else return false;
         }
         slots.putAll(changes);
         return true;

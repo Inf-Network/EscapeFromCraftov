@@ -60,6 +60,8 @@ public final class LootCatalog {
     private final Map<String, Integer> shifts = new HashMap<>();
     private final Map<Integer, String> loadout = new LinkedHashMap<>();
     private final List<String> stash;
+    private final List<String> shop;
+    private final List<String> kit;
     private final long money;
 
     public LootCatalog() {
@@ -83,6 +85,11 @@ public final class LootCatalog {
         if (items.isEmpty() || containers.isEmpty()) throw new IllegalArgumentException("Missing items or containers");
 
         Map<String, Object> config = ContentTables.CONFIG;
+        Rarity ceiling = Rarity.valueOf(key(section(config, "trader").getOrDefault("max-rarity", "PURPLE")));
+        shop = items.values().stream().filter(item -> item.category != Category.MELEE && item.rarity.compareTo(ceiling) <= 0)
+                .filter(item -> !Boolean.FALSE.equals(section(definitions, item.id).get("tradeable")))
+                .map(Item::id).toList();
+        kit = list(section(config, "free-kit"), "items").stream().map(Object::toString).toList();
         Map<String, Object> tiers = section(config, "tiers");
         for (String id : tiers.keySet()) {
             shifts.put(id.toUpperCase(Locale.ROOT), number(section(tiers, id), "loot-shift", 0).intValue());
@@ -106,6 +113,8 @@ public final class LootCatalog {
     public String name(String id) { return known(id) ? items.get(id).name : id; }
     public String model(String id) { return known(id) ? items.get(id).model : "minecraft:paper"; }
     public long value(String id) { return known(id) ? items.get(id).value : 0; }
+    public String quality(String id) { return known(id) ? items.get(id).rarity.name() : "WHITE"; }
+    public double durability(String id) { return known(id) ? items.get(id).durability : 0; }
     public int stack(String id) { return known(id) ? items.get(id).stack : 1; }
 
     public Category category(String id) { return known(id) ? items.get(id).category : Category.SPECIAL; }
@@ -115,6 +124,21 @@ public final class LootCatalog {
     public int secureCells(ItemRecord item) {
         Item def = items.get(item.id);
         return def == null ? 1 : def.size * Math.max(1, Math.ceilDiv(item.amount, def.secureStack));
+    }
+
+    public List<String> shop() { return shop; }
+    public ItemRecord create(String id, int amount) { return items.get(id).create(amount, null); }
+
+    /** Build fresh instances on every grant. Starter gear does not carry the free-kit flag. */
+    public List<ItemRecord> freeKit() {
+        List<ItemRecord> result = new ArrayList<>();
+        for (String raw : kit) {
+            ItemRecord item = supply(raw);
+            if (item == null || category(item.id) == Category.MELEE) continue;
+            item.kit = true;
+            result.add(item);
+        }
+        return result;
     }
 
     /** Call on the profile owner's thread and save the flag with the items. */

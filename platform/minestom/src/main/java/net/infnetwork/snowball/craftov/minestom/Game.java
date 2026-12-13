@@ -314,6 +314,7 @@ final class Game {
             if (seat.durable) deploy(player, seat);
         } else if (seat == null) {
             accounts.prepareRewards(id);
+            progress(player);
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
             int arrived = accounts.deliver(id, cargo);
@@ -341,7 +342,7 @@ final class Game {
         UUID id = player.getUuid();
         var profile = accounts.lobbyProfile(id);
         boolean active = profile != null && Guide.RULES.active(profile);
-        var write = accounts.guide(id, steps);
+        var write = accounts.guide(id, practicing(player), steps);
         boolean reward = active && profile.tutorialDone;
         write.whenComplete((ignored, error) -> {
             if (error != null || reward) Server.next(() -> {
@@ -1383,6 +1384,7 @@ final class Game {
             if (online.get(id) != player) return;
             refreshTab = true;
             idle(id, message);
+            progress(player);
             if (report != null) player.sendMessage(report);
         };
         if (player.getInstance() == worlds.lobby()) {

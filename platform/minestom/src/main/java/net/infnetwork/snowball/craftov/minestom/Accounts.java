@@ -110,10 +110,11 @@ final class Accounts {
         return closed || p == null || p.activeRaid != null || p.deployment != null ? null : p;
     }
 
-    synchronized CompletableFuture<Void> guide(UUID id, Guide.Step... steps) {
+    synchronized CompletableFuture<Void> guide(UUID id, boolean practice, Guide.Step... steps) {
         Profile p = profiles.get(id);
-        if (closed || p == null || !Guide.RULES.advance(p, steps)) return CompletableFuture.completedFuture(null);
-        return store.save(p);
+        if (closed || p == null) return CompletableFuture.completedFuture(null);
+        boolean changed = practice ? Guide.RULES.record(p, steps) : Guide.RULES.advance(p, steps);
+        return changed ? store.save(p) : CompletableFuture.completedFuture(null);
     }
 
     synchronized CompletableFuture<Void> briefing(UUID id, boolean muted) {
@@ -377,7 +378,9 @@ final class Accounts {
             }
             // Settle the bag once. The report uses its haul, while luck also accounts for fees
             // and the exact return batch above. All three belong to the same atomic save.
-            if (exit != null) Guide.RULES.advance(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT);
+            if (exit != null && Guide.RULES.advance(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT) && p.tutorialDone) {
+                receipt.messages.add("新手指引完成！奖励 ◈" + Guide.RULES.reward);
+            }
             var haul = bag.settle(p, exit != null);
             var progress = result != null ? result : new RaidProgress(deployment.map,
                     exit == null ? "行动失败" : "撤离成功 · " + exit.name(), false, false, 0);

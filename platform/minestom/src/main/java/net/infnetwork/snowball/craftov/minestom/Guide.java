@@ -49,14 +49,22 @@ final class Guide {
         return null;
     }
 
-    boolean advance(Profile p, Step... steps) {
+    // A private practice world records bits only. A full unpaid mask survives a disconnect
+    // between the last exercise and arrival in the lobby.
+    boolean record(Profile p, Step... steps) {
         if (!active(p)) return false;
         int before = p.tutorialMask;
         for (Step step : steps) p.tutorialMask |= step.bit;
-        if ((p.tutorialMask & 63) == 63) {
+        return before != p.tutorialMask;
+    }
+
+    boolean advance(Profile p, Step... steps) {
+        boolean changed = record(p, steps);
+        if (active(p) && (p.tutorialMask & 63) == 63) {
             p.tutorialDone = true;
             p.money += reward;
+            return true;
         }
-        return before != p.tutorialMask || p.tutorialDone;
+        return changed;
     }
 }

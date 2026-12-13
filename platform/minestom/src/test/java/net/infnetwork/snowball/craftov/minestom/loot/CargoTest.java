@@ -99,6 +99,8 @@ final class CargoTest {
         var first = start();
         assertTrue(first.protect(9));
         assertEquals(2, first.secureUsed());
+        assertTrue(first.protect(10));
+        assertEquals(4, first.at(10).amount);
         assertFalse(first.protect(10));
         assertFalse(first.protect(36));
         assertTrue(p.secure.isEmpty());
@@ -109,7 +111,7 @@ final class CargoTest {
         assertTrue(second.protect(9));
         second.settle(p, false);
         assertTrue(p.loadout.isEmpty());
-        assertEquals(60, p.secure.getFirst().amount);
+        assertEquals(List.of(30, 30), p.secure.stream().map(x -> x.amount).toList());
         assertEquals(1, p.stat("deaths"));
         assertThrows(IllegalStateException.class, () -> second.settle(p, true));
     }

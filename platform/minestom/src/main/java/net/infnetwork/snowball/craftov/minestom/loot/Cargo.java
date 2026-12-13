@@ -302,8 +302,34 @@ public final class Cargo {
     public boolean protect(int slot) {
         ItemRecord item = slots.get(slot);
         if (item == null || item.isTest() || item.hasContents() || wear(item) >= 0
-                || catalog.category(item.id) == Category.WEAPON || secureUsed() + catalog.secureCells(item) > secureLimit) return false;
-        secure.add(slots.remove(slot));
+                || catalog.category(item.id) == Category.WEAPON || secureUsed() > secureLimit) return false;
+        // Paper fills paid-for cells first, then starts one record per secure stack.
+        int unit = catalog.secureStack(item.id);
+        int left = item.amount;
+        for (int i = 0; i < secure.size() && left > 0; i++) {
+            ItemRecord held = secure.get(i);
+            if (!held.stacksWith(item)) continue;
+            int room = Math.min(catalog.stack(item.id), Math.ceilDiv(held.amount, unit) * unit) - held.amount;
+            if (room <= 0) continue;
+            ItemRecord merged = held.copy();
+            merged.amount += Math.min(left, room);
+            left -= merged.amount - held.amount;
+            secure.set(i, merged);
+        }
+        while (left > 0) {
+            ItemRecord part = item.copy();
+            part.amount = Math.min(left, unit);
+            if (secureUsed() + catalog.secureCells(part) > secureLimit) break;
+            secure.add(part);
+            left -= part.amount;
+        }
+        if (left == item.amount) return false;
+        if (left == 0) slots.remove(slot);
+        else {
+            ItemRecord remaining = item.copy();
+            remaining.amount = left;
+            slots.put(slot, remaining);
+        }
         return true;
     }
 

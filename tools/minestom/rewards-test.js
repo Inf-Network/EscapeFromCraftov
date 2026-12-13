@@ -13,7 +13,8 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26223
+const port = Number(process.env.PORT || 26223)
+assert([26223, 26224].includes(port))
 const prefix = 'rw' + randomBytes(4).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -50,7 +51,7 @@ async function start (exported = false) {
       if (stream === child.stdout) run.stdout += data
     })
   }
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26223 maps=/m.test(run.stdout), 'own server', 45000)
+  await wait(() => run.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
 }
 
 async function stop (crash = false) {
@@ -111,7 +112,7 @@ function seed (suffix, fields = {}) {
 async function page (bot, command, title) {
   const index = bot.dialogs.length
   bot.chat(command)
-  await wait(() => bot.dialogs.length > index, `${command} opens ${title}`)
+  await wait(() => bot.dialogs.length > index && !bot.dialogs.at(-1).title.text.startsWith('新手指引'), `${command} opens ${title}`)
   const dialog = bot.dialogs.at(-1)
   assert(dialog.title.text.includes(title), JSON.stringify(dialog.title))
   return dialog
@@ -272,7 +273,9 @@ async function extraction () {
   const saved = bot.profile()
   assert.equal(saved.stats.tasks_done, 2)
   assert(saved.tasks.every(t => t.done))
-  assert.equal(saved.money, 150000 + 1800 + 7000 + 20000 + 100000)
+  assert.equal(saved.money, 150000 + 1800 + 7000 + 20000 + 100000 + 20000)
+  assert.equal(saved.tutorialMask, 63)
+  assert.equal(saved.tutorialDone, true)
   assert.equal(saved.xp, 345 + 475 + 150)
   assert.equal(saved.seasonXp, saved.xp + 3000)
   assert.equal(saved.collected.length, 4)
@@ -284,7 +287,9 @@ async function extraction () {
   assert.equal(bot.profile().money, saved.money)
   assert.equal(bot.profile().stats.tasks_done, 2)
   assert.deepEqual(bot.profile().collectionRewards, [25])
-  console.log('PASS first search once, extraction, all-done bonus, collection threshold and repeated extraction')
+  assert.equal(bot.lines.filter(line => line.includes('新手指引完成')).length, 1)
+  assert.equal(bot.lines.filter(line => line.includes('今日任务全部完成')).length, 1)
+  console.log('PASS guide, first search, extraction, all-done bonus and collection milestone once across two raids')
 }
 
 async function interrupt (crash) {
@@ -343,7 +348,7 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-rewards-'))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
   seed('a'); seed('b'); seed('f')
-  seed('c', { tasks: [task('SEARCH', 2, 1800), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 1, 16000, { done: true, progress: 1 })],
+  seed('c', { tutorialMask: 39, briefed: true, tasks: [task('SEARCH', 2, 1800), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 1, 16000, { done: true, progress: 1 })],
     collected: ['gold_crown', 'star_crystal', 'gramophone'], secure: [{ id: 'pocket_watch', amount: 1 }] })
   seed('d', { level: 1, xp: 799, tasks: [task('SEARCH', 1, 900), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)] })
   seed('e', { tasks: [task('EXTRACT_MAP', 1, 12000, { map: 'rustport', mapName: '锈港' }), task('SEARCH', 8, 7200), task('PLAYER_KILL', 2, 32000)] })

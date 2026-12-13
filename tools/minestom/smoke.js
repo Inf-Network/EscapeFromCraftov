@@ -60,7 +60,7 @@ async function checkTerminal (a, b, c) {
   async function page (player, command, title) {
     const before = player.dialogs.length
     player.chat(command)
-    await wait(() => player.dialogs.length > before, command)
+    await wait(() => player.dialogs.length > before && !player.dialogs.at(-1).title.text.startsWith('新手指引'), command)
     const dialog = player.dialogs.at(-1)
     assert(dialog.title.text.includes(title), JSON.stringify(dialog.title))
     return dialog

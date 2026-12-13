@@ -35,11 +35,7 @@ final class Accounts {
     synchronized CompletableFuture<Profile> load(UUID id, String name) {
         Profile active = profiles.get(id);
         if (active != null) return CompletableFuture.completedFuture(active);
-        return store.load(id, name).thenCompose(profile -> {
-            if (profile.receivedStarter) return CompletableFuture.completedFuture(profile);
-            catalog.starter(profile);
-            return store.save(profile).thenApply(ignored -> profile);
-        });
+        return store.load(id, name, catalog::starter);
     }
 
     synchronized void attach(Profile profile) {

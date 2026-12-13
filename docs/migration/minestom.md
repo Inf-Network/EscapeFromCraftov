@@ -36,7 +36,7 @@ PORT=26142 node tools/minestom/smoke.js
 - `/party invite 玩家`、`/party accept`、`/party leave`、`/party kick 玩家`。队长排队，队伍最多三人。`/cv queue proving NORMAL`、`/cv queue rustport NORMAL`、`/cv queue chiyuan SECRET`。赤渊只开机密与绝密。末尾可加 `ranked` 验证混排，测试期不计分。
 - `/cv cancel` 撤销整队报名。地图和难度分池，达到出生组与最大队数的较小值时开局，也可等倒计时。开局名单冻结。`/cv status` 查看常驻撤离点，站入范围并等待读秒，离开重置。`/cv leave` 放弃。断线后保留席位，超时回大厅。
 - 环境变量 `CRAFTOV_MAX_SQUADS`、`CRAFTOV_WAIT_SECONDS`、`CRAFTOV_RECONNECT_SECONDS` 默认分别为 4、30、120。`CRAFTOV_CONTENT` 默认 `content`。本地内置包源读取 `CRAFTOV_PACK_FILE`，只监听 `127.0.0.1` 的 `CRAFTOV_PACK_PORT`，默认 21211。也可使用[外置包源](../../tools/minestom/pack.md)。
-- 现有物资、AI、战斗、经济、全套 HUD、回放和完整结算仍在 Paper。测试服不会向正式服发放奖励，不开放比赛。客户端握手仅启用表现功能。
+- `/cv stash` 与 `/cv bag` 可预览物资，箱子使用原地图的交互位置、外观和基础掉落表。新建档案一次性发新手物资，带出时清除试用物品，仓库溢出转到暂存箱。个人运气、负重和配装、AI、战斗、经济、全套 HUD、回放和完整结算仍在 Paper。测试服不会向正式服发放奖励，不开放比赛。客户端握手仅启用表现功能。
 
 ## 第三方兼容
 
@@ -56,3 +56,7 @@ Minestom 没有 Bukkit 插件宿主。保留已有 Paper 发行版及其插件�
 `tools/minestom/stage-test.sh` 从干净版本上传可执行目录、模板与包到 `~/minecraft/craftov-test/releases/<提交号>`，不会启动或改动其他服。仅在测试服空闲时停它，在该目录的父级 `craftov-test` 切换 `current` 软链接到目标版本，同步 `current/start.sh` 和 `current/server.properties` 后运行 `/usr/bin/python3 ~/.local/bin/mcm ctl start craftov-test --wait`。回滚用同样步骤指回旧目录。使用 Velocity 现代转发文件，启动器只传文件路径。
 
 测试后端为 `127.0.0.1:21210`，本机资源包源为 `127.0.0.1:21211`。代理入口需将 `craftov-test` 注册到此后端并由 PackBridge 转发资源包。后端不对公网开放。不要在群组代理上运行离线假人。
+
+## 物资回归
+
+构建发行目录后，在独立 worktree 根目录运行 `node tools/minestom/loot-test.js`，脚本会使用自己的临时目录和 26147 端口。普通箱子和试用箱子均从地图定义生成，空箱再次打开不会重抽。测试覆盖逐次领取、重新打开、撤离、放弃与重启后盘点。`node tools/minestom/storage-test.js` 另测关服与崩溃。

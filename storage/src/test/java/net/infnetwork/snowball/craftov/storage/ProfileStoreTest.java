@@ -32,6 +32,21 @@ final class ProfileStoreTest {
     }
 
     @Test
+    void initialGrantOnlyRunsForMissingFiles() throws Exception {
+        try (ProfileStore store = open()) {
+            Files.writeString(path(), """
+                    {"uuid":"%s", "money":45001, "loadout":{"0":{"id":"pack","custom":42}}}
+                    """.formatted(id));
+            Profile legacy = store.load(id, "Legacy", p -> fail("Existing profile")).join();
+            assertEquals(45001, legacy.money);
+            assertEquals("pack", legacy.loadout.get(0).id);
+            UUID fresh = UUID.randomUUID();
+            store.load(fresh, "New", p -> p.money = 150000).join();
+            assertEquals(150000, store.load(fresh, "New", p -> fail("Second grant")).join().money);
+        }
+    }
+
+    @Test
     void reconnectSeesLiveRaidButNextRunPersistsRecoveryBeforeLogin() throws Exception {
         try (ProfileStore store = open()) {
             Files.writeString(path(), """

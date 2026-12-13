@@ -83,7 +83,7 @@ public final class Skills {
             if (!present(p) || !access.allies(user.getUuid(), p.getUuid()) || center.distanceSquared(p.getPosition()) > 64
                     || !vitals.pulse(p)) continue;
             particles(Particle.HAPPY_VILLAGER, p.getPosition().add(0, 1, 0), new Vec(.4, .5, .4), 0, 14);
-            if (p != user) p.sendMessage(user.getUsername() + " 的急救脉冲 +30");
+            if (p != user) p.sendMessage(access.name(user) + " 的急救脉冲 +30");
         }
         var dust = Particle.DUST.withProperties(TextColor.color(90, 220, 120), 1.4f);
         for (int i = 0; i < 40; i++) {

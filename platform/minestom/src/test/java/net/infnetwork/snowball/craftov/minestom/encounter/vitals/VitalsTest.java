@@ -10,6 +10,8 @@ import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.operator.Skills;
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
@@ -56,6 +58,10 @@ final class VitalsTest implements RaidAccess {
     }
 
     private static final class Actor extends Player {
+        final List<String> messages = new ArrayList<>();
+        @Override public void sendMessage(Component message) {
+            messages.add(PlainTextComponentSerializer.plainText().serialize(message));
+        }
         boolean visible = true;
         Pos feet = new Pos(0, 65, 0);
         Actor(UUID id, Instance world) {
@@ -75,6 +81,7 @@ final class VitalsTest implements RaidAccess {
     private final List<UUID> lost = new ArrayList<>();
     private final Map<UUID, Operator> operators = new HashMap<>();
     @Override public Operator operator(UUID id) { return operators.get(id); }
+    @Override public String name(Player player) { return player == runner ? "雨天" : "雪夜"; }
     private UUID credit;
     private int syncs;
     private final Vitals vitals = new Vitals(this, new Random() {
@@ -585,6 +592,24 @@ final class VitalsTest implements RaidAccess {
         assertNull(wounds.source());
         assertEquals(0, wounds.bleed());
         assertEquals(1, wounds.legs());
+    }
+
+    @Test void squadMessagesUseDisplayNamesWithoutChangingIdentity() {
+        Actor mate = join(UUID.randomUUID());
+        Actor enemy = join(UUID.randomUUID());
+        team.remove(enemy.getUuid());
+        operators.put(id, Operator.MEDIC);
+        var skills = new Skills(this, new Cooldowns(), vitals, e -> false);
+        skills.use(runner, 1);
+        assertTrue(mate.messages.contains("雨天 的急救脉冲 +30"));
+        hit(mate, null, 100, "事件");
+        assertTrue(vitals.assist(runner, mate));
+        assertTrue(runner.messages.stream().anyMatch(line -> line.contains("队友 雪夜 倒地")));
+        assertTrue(runner.messages.stream().anyMatch(line -> line.contains("正在救援 雪夜")));
+        assertTrue(enemy.messages.isEmpty());
+        assertEquals("Runner", runner.getUsername());
+        assertEquals(id, runner.getUuid());
+        skills.close();
     }
 
     @Test void rushFollowsTheSeatButOnlyItsCooldownFollowsTheAccount() {

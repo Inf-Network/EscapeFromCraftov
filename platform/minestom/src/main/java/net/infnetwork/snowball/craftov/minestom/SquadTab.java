@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.kyori.adventure.text.Component;
 import net.minestom.server.entity.Player;
 import net.minestom.server.network.packet.server.play.PlayerInfoUpdatePacket;
 import net.minestom.server.network.packet.server.play.PlayerInfoUpdatePacket.Action;
@@ -14,11 +15,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.Objects;
 
 /** Each viewer keeps their own tab list without losing the profiles needed to render other players. */
 final class SquadTab {
     // Minestom sends the global listed flag on login. A reconnect resets both directions of every
     // pair involving that connection, even if the UUID and the squad have stayed the same.
+    private final Map<Player, Map<Player, Component>> sent = new IdentityHashMap<>();
     private final Map<Player, Set<Player>> overrides = new IdentityHashMap<>();
 
     /** Run on the game tick with the full roster. The predicate receives the viewer first. */
@@ -47,12 +51,45 @@ final class SquadTab {
         }
     }
 
+    /** Minestom setDisplayName broadcasts to every connection, including unrelated raids. */
+    void names(Collection<Player> online, BiPredicate<Player, Player> visible, Function<Player, Component> labels) {
+        var current = new IdentityHashMap<Player, Component>();
+        for (Player target : online) {
+            if (!target.isOnline() || target.isRemoved()) continue;
+            var label = labels.apply(target);
+            if (!label.equals(Component.text(target.getUsername()))) current.put(target, label);
+        }
+        if (current.isEmpty() && sent.isEmpty()) return;
+        for (Player viewer : online) {
+            if (!viewer.isOnline() || viewer.isRemoved()) continue;
+            var known = sent.computeIfAbsent(viewer, ignored -> new IdentityHashMap<>());
+            List<Entry> changes = new ArrayList<>();
+            for (Player target : online) {
+                var label = viewer == target || visible.test(viewer, target) ? current.get(target) : null;
+                if (Objects.equals(known.get(target), label)) continue;
+                if (label == null) known.remove(target);
+                else known.put(target, label);
+                changes.add(new Entry(target.getUuid(), "", List.of(), false, 0, target.getGameMode(), label, null, 0, false));
+                if (changes.size() == PlayerInfoUpdatePacket.MAX_ENTRIES) publish(viewer, changes);
+            }
+            if (!changes.isEmpty()) publish(viewer, changes);
+            if (known.isEmpty()) sent.remove(viewer);
+        }
+    }
+
+    private static void publish(Player viewer, List<Entry> changes) {
+        viewer.sendPacket(new PlayerInfoUpdatePacket(EnumSet.of(Action.UPDATE_DISPLAY_NAME), changes));
+        changes.clear();
+    }
+
     private static void flush(Player viewer, List<Entry> updates) {
         viewer.sendPacket(new PlayerInfoUpdatePacket(EnumSet.of(Action.UPDATE_LISTED), updates));
         updates.clear(); // The packet takes an immutable copy.
     }
 
     void quit(Player player) {
+        sent.remove(player);
+        for (var names : sent.values()) names.remove(player);
         overrides.remove(player);
         for (Set<Player> changed : overrides.values()) changed.remove(player);
     }

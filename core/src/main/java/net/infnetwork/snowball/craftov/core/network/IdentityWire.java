@@ -24,7 +24,19 @@ public final class IdentityWire {
     private final String server;
 
     public record Request(UUID player, UUID nonce) {}
-    public record Identity(String group, String prefix, boolean admin) {}
+    public enum Channel {
+        ADMIN("trchat.admin", "Admin"), STAFF("trchat.staff", "Staff"), BUILD("trchat.build", "Build");
+        public final String permission;
+        public final String label;
+        Channel(String permission, String label) { this.permission = permission; this.label = label; }
+        public int bit() { return 1 << ordinal(); }
+    }
+    public static final int MUTED = 8;
+    public record Identity(String group, String prefix, boolean admin, int chatFlags) {
+        public Identity(String group, String prefix, boolean admin) { this(group, prefix, admin, 0); }
+        public boolean allows(Channel channel) { return (chatFlags & channel.bit()) != 0; }
+        public boolean muted() { return (chatFlags & MUTED) != 0; }
+    }
     public record Reply(Request request, Identity identity) {}
 
     public IdentityWire(Path file, String server) throws IOException {
@@ -66,6 +78,7 @@ public final class IdentityWire {
                 out.writeUTF(shortText(identity.group(), 64));
                 out.writeUTF(shortText(identity.prefix(), 256));
                 out.writeBoolean(identity.admin());
+                if (identity.chatFlags() != 0) out.writeByte(identity.chatFlags());
             }
             out.write(tag(bytes.toByteArray()));
             return bytes.toByteArray();
@@ -89,7 +102,8 @@ public final class IdentityWire {
                 return Optional.empty();
             }
             var query = new Request(new UUID(data.readLong(), data.readLong()), new UUID(data.readLong(), data.readLong()));
-            var identity = response ? new Identity(data.readUTF(), data.readUTF(), data.readBoolean()) : new Identity("", "", false);
+            var identity = response ? new Identity(data.readUTF(), data.readUTF(), data.readBoolean(),
+                    data.available() == 0 ? 0 : data.readUnsignedByte()) : new Identity("", "", false);
             return data.available() == 0 ? Optional.of(new Reply(query, identity)) : Optional.empty();
         } catch (IOException malformed) {
             return Optional.empty();

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -17,8 +18,10 @@ final class Parties {
     private final Map<UUID, Invitation> invites = new HashMap<>();
     private final Map<UUID, Player> online;
     private final Predicate<UUID> busy;
+    private final Function<Player, String> display;
 
-    Parties(Map<UUID, Player> online, Predicate<UUID> busy) {
+    Parties(Map<UUID, Player> online, Predicate<UUID> busy, Function<Player, String> display) {
+        this.display = display;
         this.online = online;
         this.busy = busy;
     }
@@ -47,14 +50,17 @@ final class Parties {
         }
         if (!self.equals(group.getFirst())) return "只有队长可以邀请或移除队员。";
         if (args.length == 2) {
-            Player target = online.values().stream().filter(p -> p.getUsername().equalsIgnoreCase(args[1])).findFirst().orElse(null);
-            if (target == null || target == player) return "请选择其他在线玩家。";
+            List<Player> matches = online.values().stream().filter(p -> p.getUsername().equalsIgnoreCase(args[1])
+                    || display.apply(p).equalsIgnoreCase(args[1])).toList();
+            if (matches.size() != 1) return "请选择一名名称明确的在线玩家。";
+            Player target = matches.getFirst();
+            if (target == player) return "请选择其他在线玩家。";
             UUID id = target.getUuid();
             switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "invite" -> {
                     if (group.size() >= 3 || busy.test(id) || parties.containsKey(id)) return "现在无法邀请该玩家。";
                     invites.put(id, new Invitation(self, tick + 1200));
-                    target.sendMessage(player.getUsername() + " 邀请你加入小队，输入 /party accept 接受。");
+                    target.sendMessage(display.apply(player) + " 邀请你加入小队，输入 /party accept 接受。");
                     return "已发出邀请。";
                 }
                 case "kick" -> {

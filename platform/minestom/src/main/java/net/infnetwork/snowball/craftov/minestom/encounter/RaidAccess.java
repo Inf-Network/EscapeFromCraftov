@@ -13,6 +13,7 @@ import java.util.UUID;
 
 /** Tick-thread view over a single match. UUIDs keep the same seat across reconnects. */
 public interface RaidAccess {
+    default String name(Player player) { return player.getUsername(); }
     Instance world();
     String map();
     String tier();

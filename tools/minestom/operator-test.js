@@ -14,6 +14,7 @@ const mineflayer = fromBot('mineflayer')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const port = Number(process.env.PORT || 26222)
 assert([26222, 26223].includes(port))
+const lifecycle = process.argv.includes('--lifecycle')
 const prefix = 'ops' + randomBytes(4).toString('hex')
 const clients = []
 const { Vec3 } = fromBot('vec3')
@@ -35,12 +36,12 @@ async function wait (check, what, timeout = 12000) {
 
 async function start () {
   fs.accessSync(launcher, fs.constants.X_OK)
-  fs.accessSync(path.join(root, 'build/world-content/maps/proving.yml'), fs.constants.R_OK)
+  if (!lifecycle) fs.accessSync(path.join(root, 'build/world-content/maps/proving.yml'), fs.constants.R_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/operator-'))
   child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
     LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
-    CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '5', CRAFTOV_CONTENT: path.join(root, 'build/world-content')
+    CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '5', CRAFTOV_CONTENT: lifecycle ? path.join(cwd, 'practice') : path.join(root, 'build/world-content')
   } })
   child.once('error', error => { failure = error })
   child.stdin.on('error', error => { failure = error })
@@ -147,6 +148,8 @@ async function exercise () {
   console.log('PASS terminal selection, durable lobby choice, queue/raid lock, pulse and cooldown')
 
   const raid = await b.page('/cv operator', '行动终端')
+  assert(JSON.stringify(raid.body).includes(a.username))
+  assert(!JSON.stringify(raid.body).includes(c.username))
   const trigger = action(raid, '释放技能')
   await b.ask(trigger, /技能 · 声纹扫描/)
   await wait(() => marks(a).length >= 2 && marks(b).length >= 2, 'private moving scan marks')
@@ -167,9 +170,7 @@ async function exercise () {
   await wait(() => c.glass.length >= 6 && d.glass.length >= 6, 'temporary glass')
   assert(c.glass.some(pos => c.blockAt(pos)?.name === 'tinted_glass'))
   await c.ask('/cv skill', /技能冷却中/)
-  await wait(() => !marks(a).length && !marks(b).length, 'scan expiration')
-  assert.equal(marks(c).length + marks(d).length, 0)
-  console.log('PASS private scan, stale token, sneak + F and temporary cover')
+  assert(marks(b).length > 0, 'disconnect while scan is still live')
   b.loggingOut = true
   b.quit()
   await wait(() => b.ended, 'disconnect')
@@ -177,6 +178,10 @@ async function exercise () {
   await message(again, /行动 #\d+ · proving/)
   await again.ask('/cv skill', /技能冷却中/)
   assert.equal(profile(again).operator, 'recon')
+  assert.equal(marks(again).length, 0, 'old viewer registration followed a new connection')
+  await wait(() => !marks(a).length, 'scan expiration for remaining teammate')
+  assert.equal(marks(c).length + marks(d).length, 0)
+  console.log('PASS private scan, stale token, sneak + F and temporary cover')
   await wait(() => c.glass.every(pos => c.blockAt(pos)?.name === 'air'), 'cover expiration', 18000)
   console.log('PASS reconnect keeps cooldown and original seat, cover expires')
   a.glass.length = 0
@@ -189,14 +194,66 @@ async function exercise () {
   await message(a, /行动 #\d+ · proving/, first)
   assert.notEqual(profile(a).activeRaid, previous)
   assert.equal(profile(again).activeRaid, previous)
+  const oldSquad = await again.page('/cv operator', '行动终端')
+  assert(!JSON.stringify(oldSquad.body).includes(a.username), 'a former member leaked into the squad panel')
+  assert(JSON.stringify(oldSquad.body).includes(again.username))
   await a.ask('/cv skill', /技能冷却中/)
   assert.equal(a.glass.length, 0, 'changing operator must not bypass a previous cooldown')
   console.log('PASS concurrent raids and shared cooldown after switching operator')
 }
 
+// Practice has a three-second walk-up exit, leaving time to observe a live rush on both sides of a transfer.
+function rushing (bot) {
+  return Object.values(bot.entity.attributes || {}).some(attr => attr.modifiers.some(m =>
+    JSON.stringify(m).includes('craftov:vitals') && Math.abs(m.amount - 0.35) < 0.0001))
+}
+
+async function lifecycleTest () {
+  const first = await login('r')
+  await first.ask('/cv queue proving NORMAL', /已加入匹配/)
+  await message(first, /行动 #\d+ · proving/)
+  const raid = profile(first).activeRaid
+  assert(raid)
+  await first.ask('/cv skill', /技能 · 掠步/)
+  await wait(() => rushing(first), 'rush modifier on first connection', 2500)
+  first.loggingOut = true
+  first.quit()
+  await wait(() => first.ended, 'disconnect during rush')
+  const back = await login('r')
+  await message(back, /行动 #\d+ · proving/)
+  assert.equal(profile(back).activeRaid, raid)
+  await wait(() => rushing(back), 'remaining rush after reconnect', 2500)
+  await back.ask('/cv skill', /技能冷却中/)
+  const mark = back.lines.length
+  const pos = back.entity.position
+  await back.look(Math.atan2(pos.x - 8.5, pos.z - 8.5), 0, true)
+  back.setControlState('forward', true)
+  try {
+    await wait(() => Math.hypot(back.entity.position.x - 8.5, back.entity.position.z - 8.5) < 1.15, 'enter exit', 3000)
+  } finally { back.clearControlStates() }
+  assert(rushing(back), 'expected rush while extracting')
+  await message(back, /撤离成功/, mark)
+  await back.ask('/cv status', /^大厅$/)
+  assert(!rushing(back), 'rush modifier carried to lobby')
+  const saved = profile(back)
+  assert(!saved.activeRaid && !saved.deployment)
+  assert.equal(saved.stats.extracts, 1)
+  console.log('PASS reconnect during rush, extraction clears movement modifier and settles once')
+  await back.ask('/cv operator medic', /已选择干员 白鸮/)
+  const next = back.lines.length
+  await back.ask('/cv queue proving NORMAL', /已加入匹配/)
+  await message(back, /行动 #\d+ · proving/, next)
+  assert.notEqual(profile(back).activeRaid, raid)
+  assert(!rushing(back))
+  await back.ask('/cv skill', /技能冷却中/)
+  assert.equal(profile(back).operator, 'medic')
+  console.log('PASS second raid keeps only the cooldown, not the speed modifier')
+}
+
 async function run () {
   await start()
-  await exercise()
+  if (lifecycle) await lifecycleTest()
+  else await exercise()
   stopping = true
   for (const bot of clients) if (!bot.ended) bot.quit()
   await wait(() => clients.every(bot => bot.ended), 'logout')
@@ -207,7 +264,7 @@ async function run () {
   for (const bot of clients) {
     const data = profile(bot)
     assert(!data.activeRaid && !data.deployment)
-    assert.equal(data.operator, { a: 'engineer', b: 'recon', c: 'engineer', d: 'vanguard' }[bot.username.at(-1)])
+    assert.equal(data.operator, { a: 'engineer', b: 'recon', c: 'engineer', d: 'vanguard', r: 'medic' }[bot.username.at(-1)])
     assert(!data.cooldownUntil && !data.sprintUntil)
   }
   console.log('PASS shutdown voids the raid and retains only operator selection')

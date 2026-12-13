@@ -96,7 +96,7 @@ final class TerminalMenu {
             deploy(p);
             return;
         }
-        var page = new TerminalDialog(loaded.test(p) ? MAIN : null, "战术终端 · " + p.getUsername());
+        var page = new TerminalDialog(loaded.test(p) ? MAIN : null, "战术终端 · " + game.terminalName(p.getUuid()));
         page.tile("deploy", "开始行动", "normal", "选择地图和难度", () -> deploy(p));
         page.tile("stash", "仓库", "normal", "整理配装", () -> game.command(p, new String[]{"stash"}));
         page.tile("secure", "安全箱", "normal", "", () -> game.command(p, new String[]{"secure"}));

@@ -169,6 +169,55 @@ final class PersonalLuckTest {
         assertEquals(0, lost.quota);
     }
 
+    @Test void currentInsuranceOffsetsLossBeforeIncomeAndCompensationWithoutDoubleCounting() {
+        var helmet = new ItemRecord("helmet_6", 1);
+        helmet.uid = "current";
+        p.loadout.put(39, helmet);
+        p.money = 7000;
+        RaidRecovery.begin(p, "r", "rustport", "NORMAL", false, 5000, 2000);
+        var session = new PersonalLuck(CATALOG, p.uuid, "r", "NORMAL", 100, p.luck);
+        for (int i = 0; i < 3; i++) new Crate(List::of).view(session, "crate", 0, rng, NOW);
+        p.loadout.clear();
+        p.claims.add(new Profile.Claim(new ItemRecord("armor_5", 1), NOW + 60000));
+        var returned = helmet.copy();
+        returned.dura = 30.0; // Half durability returns 62.5% of 220,000.
+        var pending = new Profile.Claim(returned, NOW + 60000);
+        p.claims.add(pending);
+        var uninsured = session.settle(p, p.deployment, 0, false, 0, 0, 4900, NOW);
+        assertEquals(-227000, uninsured.raids.getFirst().net);
+        assertEquals(3, uninsured.boostRaids);
+        var result = session.settle(p, p.deployment, 0, false, 0, 0, 4900, NOW,
+                List.of(pending, new Profile.Claim(returned.copy(), NOW + 60000)));
+        assertEquals(-89500, result.raids.getFirst().net);
+        assertEquals(0, result.boostRaids);
+        assertFalse(result.raids.getFirst().compensated);
+        assertFalse(result.raids.getFirst().red);
+        assertEquals(CATALOG.luck().income("NORMAL", 0, 240, 3, CATALOG.luck().multiplier(result)), result.quota);
+        assertTrue(result.quota < uninsured.quota);
+        assertEquals(0, p.money);
+        assertEquals(2, p.claims.size());
+    }
+
+    @Test void insuranceCannotIncreaseGainsOrCountGearAlreadyKept() {
+        var helmet = new ItemRecord("helmet_6", 1);
+        helmet.uid = "kept";
+        p.loadout.put(39, helmet);
+        p.loadout.put(38, new ItemRecord("armor_5", 1));
+        var session = start(p);
+        p.loadout.clear();
+        p.secure.add(helmet);
+        var duplicate = new Profile.Claim(helmet.copy(), NOW);
+        var unchanged = session.settle(p, p.deployment, 0, false, 0, 0, 120, NOW, List.of(duplicate));
+        assertEquals(-130000, unchanged.raids.getFirst().net);
+        var active = List.of(new Profile.Claim(new ItemRecord("helmet_6", 1), NOW));
+        var covered = session.settle(p, p.deployment, 0, false, 0, 0, 120, NOW, active);
+        assertEquals(0, covered.raids.getFirst().net);
+        assertEquals(0, covered.quota);
+        p.secure.add(new ItemRecord("gold_crown", 1));
+        var profit = session.settle(p, p.deployment, 0, false, 0, 0, 120, NOW, active);
+        assertEquals(1070000, profit.raids.getFirst().net);
+    }
+
     @Test void compensationRatesMatchThePaperReferenceDistribution() {
         // Expected singles per roll from tools/econ/luck.py Loot.rate with the bundled tables.
         assertEquals(.046808913934426225, CATALOG.rate("crate", 0, GOLD), 1e-12);

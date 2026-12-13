@@ -140,6 +140,13 @@ public final class PersonalLuck {
      * Each award belongs to a private view and cannot be transferred to a different seat. */
     public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
                                long exitFee, int alongside, long tick, long now) {
+        return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, List.of());
+    }
+
+    /** Pass only claims accepted for this player in this deployment, before mailbox delivery.
+     * Historical claims and their delivery times do not belong to the current raid's result. */
+    public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
+                               long exitFee, int alongside, long tick, long now, Collection<Profile.Claim> activeClaims) {
         if (!player.equals(profile.uuid) || !raid.equals(deployed.raid) || !tier.equals(deployed.tier)) {
             throw new IllegalStateException("Wrong luck session for " + profile.uuid);
         }
@@ -153,7 +160,8 @@ public final class PersonalLuck {
         line.raid = raid;
         line.tier = tier;
         line.time = now;
-        line.net = inventory.net - deployed.entryFee - deployed.premium - exitFee;
+        long net = inventory.net - deployed.entryFee - deployed.premium - exitFee;
+        line.net = inventory.afterInsurance(net, activeClaims);
         line.red = extracted && inventory.red;
         line.kills = deployed.stats.getOrDefault("kills", 0L).intValue();
         line.deaths = extracted ? 0 : 1;
@@ -179,6 +187,23 @@ public final class PersonalLuck {
         private final Map<String, Integer> untagged = new HashMap<>();
         private long net;
         private boolean red;
+
+        // Like Paper's closeRaid, credit only actual returned value, before computing income
+        // and compensation. A return cannot create a profit, a red find or a carried award.
+        long afterInsurance(long loss, Collection<Profile.Claim> activeClaims) {
+            if (loss >= 0 || activeClaims.isEmpty()) return loss;
+            Set<String> counted = new HashSet<>(kept);
+            Set<ItemRecord> untaggedReturns = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Profile.Claim claim : activeClaims) {
+                if (claim == null || claim.item == null) continue;
+                ItemRecord item = claim.item;
+                if (item.uid == null ? !untaggedReturns.add(item) : !counted.add(item.uid)) continue;
+                // The insurance policy strips packed contents and separates insured children.
+                loss = Math.min(0, loss + Math.max(0, catalog.unitValue(item)));
+                if (loss == 0) break;
+            }
+            return loss;
+        }
 
         void visit(Collection<ItemRecord> records, boolean out) {
             for (ItemRecord item : records) {

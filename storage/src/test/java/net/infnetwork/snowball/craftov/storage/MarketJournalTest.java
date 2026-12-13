@@ -13,7 +13,9 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -76,6 +78,26 @@ final class MarketJournalTest {
                 assertEquals("已售出", store.exchange(Set.of(seller, buyer), Map.of(), purchase()).join().refusal());
                 assertEquals(2, store.market().join().revision);
             }
+        }
+    }
+
+    @Test void aSnapshotQueuedBeforeTheLiveMergeCannotEraseThePayout() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            prepare(store);
+            var session = store.load(seller, "seller").join();
+            var stale = new AtomicReference<CompletableFuture<Void>>();
+            store.exchange(Set.of(seller, buyer), Map.of(seller, session), (book, drafts) -> {
+                // Queue a pre-credit snapshot behind this write without waiting on the writer.
+                stale.set(store.save(session));
+                return purchase().apply(book, drafts);
+            }, committed -> session.money += 190).join();
+            assertThrows(CompletionException.class, () -> stale.get().join());
+            assertEquals(190, ProfileJson.read(seller, Files.readString(file(seller))).money);
+            session.xp = 50;
+            store.save(session).join();
+            var saved = store.load(seller, "seller").join();
+            assertEquals(190, saved.money);
+            assertEquals(50, saved.xp);
         }
     }
 

@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
+import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
@@ -110,30 +111,55 @@ final class Accounts {
         if (closed || stoppingMarket) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         var live = new HashMap<UUID, Profile>();
         for (UUID id : ids) if (profiles.containsKey(id)) live.put(id, profiles.get(id));
-        var write = store.exchange(ids, live, order).thenApply(result -> {
-            if (result.refusal() == null) synchronized (Accounts.this) {
-                for (var entry : live.entrySet()) {
-                    UUID id = entry.getKey();
-                    Profile prior = entry.getValue();
-                    Profile next = result.parties().get(id);
-                    if (profiles.get(id) != prior) continue;
-                    // A seller can be in a raid. Preserve live progress that hasn't reached a
-                    // settlement yet. The market owns only its own two cumulative counters.
-                    if (prior.deployment != null) {
-                        next.deployment = prior.deployment;
-                        next.luck = prior.luck;
-                        prior.stats.forEach((key, value) -> {
-                            if (!key.equals("market_sales") && !key.equals("market_income")) next.stats.put(key, value);
-                        });
-                    }
-                    attach(next);
-                }
+        var before = new HashMap<UUID, MarketBefore>();
+        var write = store.exchange(ids, live, (book, drafts) -> {
+            for (UUID id : live.keySet()) before.put(id, new MarketBefore(drafts.get(id)));
+            return order.apply(book, drafts);
+        }, committed -> {
+            synchronized (Accounts.this) {
+                live.forEach((id, session) -> before.get(id).merge(session, committed.get(id)));
             }
-            return result;
         });
         // The profile FIFO finishes earlier exchanges before this one. Keep only a barrier.
         lastExchange = write.handle((result, failure) -> null);
         return write;
+    }
+
+    /** Compare the two durable drafts, never the draft and a seller still earning raid rewards. */
+    private record MarketBefore(long money, long sales, long income, long day, long daily,
+                                List<ItemRecord> stash, int mailbox, Set<String> knives) {
+        MarketBefore(Profile p) {
+            this(p.money, p.stat("market_sales"), p.stat("market_income"), p.marketDay, p.marketIncome,
+                    List.copyOf(p.stash), p.mailbox.size(), Set.copyOf(p.knives));
+        }
+
+        void merge(Profile live, Profile after) {
+            // Market proceeds must never enter deployment.earned or the reversible raid stats.
+            live.money = Math.addExact(live.money, Math.subtractExact(after.money, money));
+            long sold = after.stat("market_sales") - sales;
+            long received = after.stat("market_income") - income;
+            if (sold != 0) live.addStat("market_sales", sold);
+            if (received != 0) live.addStat("market_income", received);
+            if (day != after.marketDay || daily != after.marketIncome) {
+                long gain = after.marketIncome - (day == after.marketDay ? daily : 0);
+                live.marketIncome = Math.addExact(live.marketDay == after.marketDay ? live.marketIncome : 0, gain);
+                live.marketDay = after.marketDay;
+            }
+            // One lobby order removes one stack or appends one purchase. Keep all other live
+            // records, including their extensions. Renew the list to invalidate stale windows.
+            if (stash.size() != after.stash.size()) {
+                var updated = new ArrayList<>(live.stash);
+                if (stash.size() > after.stash.size()) {
+                    int index = 0;
+                    while (index < after.stash.size() && stash.get(index) == after.stash.get(index)) index++;
+                    updated.remove(index);
+                } else updated.add(after.stash.getLast().copy());
+                live.stash = updated;
+            }
+            // A single automatic round can return several expired listings during a raid.
+            for (int i = mailbox; i < after.mailbox.size(); i++) live.mailbox.add(after.mailbox.get(i).copy());
+            for (String knife : after.knives) if (!knives.contains(knife)) live.knives.add(knife);
+        }
     }
 
     synchronized void release(UUID id) { profiles.remove(id); }

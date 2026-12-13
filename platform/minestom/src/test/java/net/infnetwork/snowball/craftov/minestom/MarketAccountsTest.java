@@ -5,13 +5,17 @@ import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.market.MarketRules;
 import net.infnetwork.snowball.craftov.minestom.trader.Trader;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.MarketBook;
+import net.minestom.server.coordinate.Pos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -74,11 +78,8 @@ final class MarketAccountsTest {
         assertEquals(2, accounts.lobbyProfile(buyer).stash.size());
     }
 
-    @Test void shutdownWaitsForThePayoutBeforeVoidingTheRaid() throws Exception {
-        accounts.begin(seller, "raid", pool).join();
-        var entered = new CountDownLatch(1);
-        var proceed = new CountDownLatch(1);
-        var sale = accounts.exchange(Set.of(seller, buyer), (book, parties) -> {
+    private CompletableFuture<MarketBook.Result> heldPurchase(CountDownLatch entered, CountDownLatch proceed) {
+        return accounts.exchange(Set.of(seller, buyer), (book, parties) -> {
             entered.countDown();
             try {
                 if (!proceed.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("test timeout");
@@ -87,6 +88,96 @@ final class MarketAccountsTest {
             }
             return RULES.buy(book, parties.get(buyer), parties.get(seller), id, NOW);
         });
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void taskRewardsSurviveASaleAndAreReversedOnlyOnVoid(boolean voided) throws Exception {
+        Profile owner = accounts.lobbyProfile(seller);
+        var task = new Profile.TaskState();
+        task.target = 1;
+        owner.tasks.add(task);
+        owner.taskDay = 10;
+        accounts.begin(seller, "raid", pool).join();
+        var bag = accounts.cargo(seller, true);
+        var deployment = owner.deployment;
+        owner.money += 100;
+        owner.earnedInRaid(100);
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        var sale = heldPurchase(entered, proceed);
+        try {
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            // Simulate a task finishing while the durable seller draft is already detached.
+            owner.money += 200;
+            owner.earnedInRaid(200);
+            owner.taskDay = 11;
+            task.done = true;
+            task.progress = 1;
+            task.extraJson = "{\"futureTask\":42}";
+            owner.level++;
+            owner.xp = 70;
+            owner.seasonXp = 50;
+            owner.extraJson = "{\"futureProfile\":1}";
+            owner.statInRaid("tasks_done", 1);
+        } finally {
+            proceed.countDown();
+        }
+        assertNull(sale.join().refusal());
+        assertEquals(1765, accounts.access(seller, bag, false).balance());
+        assertSame(owner, accounts.load(seller, "reconnect").join());
+        assertSame(deployment, owner.deployment);
+        assertEquals(300, deployment.earned);
+        assertSame(task, owner.tasks.getFirst());
+        assertEquals(475, owner.marketIncome);
+        assertEquals(475, owner.stat("market_income"));
+        assertNotNull(purchase().join().refusal());
+        if (!voided) {
+            var exit = new ExitLayout.Exit("home", "常驻", Pos.ZERO, 2, ExitLayout.Type.ALWAYS, 1, 0, 0, 0, "", 0, 1);
+            accounts.settle(seller, "raid", exit, false, false, bag).join();
+        }
+        accounts.shutdown();
+        accounts = new Accounts(root, 5000, CATALOG);
+        Profile after = accounts.load(seller, "seller").join();
+        assertNull(after.activeRaid);
+        assertEquals(voided ? 1465 : 1765, after.money);
+        assertEquals(1, after.stat("market_sales"));
+        assertEquals(voided ? 0 : 1, after.stat("tasks_done"));
+        assertEquals(voided ? 10 : 11, after.taskDay);
+        assertEquals(!voided, after.tasks.getFirst().done);
+        assertEquals(voided ? 4 : 5, after.level);
+        assertTrue(voided ? after.xp == 0 : after.xp >= 70);
+        assertTrue(voided ? after.seasonXp == 0 : after.seasonXp >= 50);
+        assertEquals(voided ? null : task.extraJson, after.tasks.getFirst().extraJson);
+        assertEquals(owner.extraJson, after.extraJson);
+        assertEquals(voided ? 1 : 0, after.mail.size());
+    }
+
+    @Test void expiryAppendsOnlyTheReturnAndKeepsLiveMailAndExtensions() {
+        Profile owner = accounts.lobbyProfile(seller);
+        var older = new ItemRecord("screws", 1);
+        owner.mailbox.add(older);
+        accounts.begin(seller, "raid", pool).join();
+        older.extraJson = "{\"futureItem\":true}";
+        var reward = new ItemRecord("screws", 3);
+        owner.mailbox.add(reward);
+        owner.deployment.mailed.add(reward.copy());
+        var expired = accounts.exchange(Set.of(seller), (book, drafts) ->
+                RULES.process(book, drafts.get(seller), id, Long.MAX_VALUE, 1)).join();
+        assertNull(expired.refusal());
+        assertEquals(3, owner.mailbox.size());
+        assertSame(older, owner.mailbox.getFirst());
+        assertSame(reward, owner.mailbox.get(1));
+        accounts.settle(seller, "raid", null, false, true, accounts.cargo(seller, true)).join();
+        assertEquals(2, owner.mailbox.size());
+        assertEquals(older.extraJson, owner.mailbox.getFirst().extraJson);
+        assertEquals(2, owner.mailbox.getLast().amount);
+    }
+
+    @Test void shutdownWaitsForThePayoutBeforeVoidingTheRaid() throws Exception {
+        accounts.begin(seller, "raid", pool).join();
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        var sale = heldPurchase(entered, proceed);
         assertTrue(entered.await(2, TimeUnit.SECONDS));
         var stopping = CompletableFuture.runAsync(accounts::shutdown);
         proceed.countDown();

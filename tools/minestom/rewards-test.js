@@ -172,9 +172,12 @@ async function terminal () {
 async function failedClaim () {
   const bot = await login('f')
   // This acknowledged write also puts the login migration behind us in the writer FIFO.
-  await bot.ask('season claim 1', '已领取通行证第 1 级')
+  // The success message and the redrawn dialog may arrive in separate packets. Opening a
+  // second page here could invalidate the first token before we send the failing click.
+  const season = await page(bot, '/cv season claim 1', '赛季通行证')
+  await bot.expect('已领取通行证第 1 级')
   const before = fs.readFileSync(file('f'))
-  const token = button(await page(bot, '/cv season', '赛季通行证'), '领取第 3 级')
+  const token = button(season, '领取第 3 级')
   const journal = file('f') + '.unsaved'
   fs.writeFileSync(journal, 'private test only', { flag: 'wx' })
   bot.chat(token)

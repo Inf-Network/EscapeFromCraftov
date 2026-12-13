@@ -42,7 +42,7 @@ public final class ItemRecord {
     /**
      * Proving-ground armory item (true, else null so Gson leaves it out). Only exists inside a raid:
      * packed in a rig or backpack, or kept while its owner is disconnected. Never persisted, see
-     * {@link ItemFactory#toRecord}.
+     * {@code ItemFactory.toRecord} on Paper.
      */
     public @Nullable Boolean test;
 

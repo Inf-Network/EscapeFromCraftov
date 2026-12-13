@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Everything Craftov persists about a player. Gson-mapped, mutated on the main thread only. */
+/** Everything Craftov persists about a player. Gson-mapped, mutated on its owner thread only. */
 public final class Profile {
     public UUID uuid;
     public String name = "";

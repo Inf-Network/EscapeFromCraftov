@@ -6,7 +6,6 @@ import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.command.builder.Command;
 import net.minestom.server.command.builder.arguments.ArgumentStringArray;
-import net.minestom.server.entity.GameMode;
 import net.minestom.server.entity.PlayerHand;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.minestom.server.entity.Player;
@@ -38,6 +37,7 @@ public final class Server {
     }
 
     private static void launch(MinecraftServer server, Settings settings, long start) throws IOException {
+        var roster = Competition.roster(System.getenv("CRAFTOV_TOURNAMENT_ROSTER"));
         Worlds worlds = new Worlds(settings.content());
         Transfers.load(worlds.lobby(), worlds.home(), worlds.lobby().viewDistance() + 1).join();
         String zip = System.getenv("CRAFTOV_PACK_FILE");
@@ -50,7 +50,8 @@ public final class Server {
             packs = origin.service();
         }
         LootCatalog catalog = new LootCatalog();
-        Accounts accounts = new Accounts(Path.of("."), Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000")), catalog);
+        Path dataRoot = roster.isEmpty() ? Path.of(".") : Path.of("competition");
+        Accounts accounts = new Accounts(dataRoot, Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000")), catalog);
         Game game;
         try {
             game = new Game(settings, worlds, packs, accounts, catalog);
@@ -60,18 +61,17 @@ public final class Server {
         }
         MinecraftServer.getSchedulerManager().buildShutdownTask(game::shutdown);
         var events = MinecraftServer.getGlobalEventHandler();
-        events.addListener(AsyncPlayerConfigurationEvent.class, event -> {
-            event.setSpawningInstance(worlds.lobby());
-            event.getPlayer().setRespawnPoint(worlds.home());
-            event.getPlayer().setGameMode(GameMode.ADVENTURE);
-        });
+        var competition = new Competition(roster, game, worlds.lobby(), worlds.home());
+        events.addListener(AsyncPlayerConfigurationEvent.class, competition::configure);
         events.addListener(PlayerSpawnEvent.class, event -> {
-            if (event.isFirstSpawn()) next(() -> game.join(event.getPlayer()));
+            if (event.isFirstSpawn()) next(() -> competition.join(event.getPlayer()));
         });
-        events.addListener(PlayerDisconnectEvent.class, event -> next(() -> game.quit(event.getPlayer())));
+        events.addListener(PlayerDisconnectEvent.class, event -> next(() -> competition.quit(event.getPlayer())));
         events.addListener(PlayerPluginMessageEvent.class, event -> {
             if (event.getIdentifier().equals("craftov:hello") && ClientLink.supported(event.getMessage())) {
                 next(() -> game.hello(event.getPlayer()));
+            } else if (!roster.isEmpty() && event.getIdentifier().equals("craftov:proof") && event.getMessage().length == 64) {
+                next(() -> competition.prove(event.getPlayer(), event.getMessage()));
             }
         });
         events.addListener(PlayerChatEvent.class, event -> {

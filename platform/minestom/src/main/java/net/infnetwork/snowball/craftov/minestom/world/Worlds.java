@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom.world;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Player;
+import net.minestom.server.event.player.PlayerMoveEvent;
 import net.minestom.server.instance.ChunkLoader;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.instance.InstanceContainer;
@@ -36,6 +37,7 @@ public final class Worlds {
         Path hangar = worlds.resolve("craftov_lobby/region");
         lobby = manager.createInstanceContainer(Files.isDirectory(hangar)
                 ? Terrain.regions(hangar) : Terrain.platform(HOME));
+        lobby.eventNode().addListener(PlayerMoveEvent.class, MapBounds::checkTerrain);
         lobby.setTimeRate(0);
         lobby.setTime(6000);
         try {
@@ -90,6 +92,8 @@ public final class Worlds {
     public Instance open(String map) {
         RaidMap def = require(map);
         SharedInstance raid = manager.registerSharedInstance(templates.get(def.template()).newRaid());
+        MapBounds bounds = def.bounds();
+        raid.eventNode().addListener(PlayerMoveEvent.class, bounds == null ? MapBounds::checkTerrain : bounds::check);
         raid.setTimeRate(0);
         raid.setTime(def.time());
         return raid;

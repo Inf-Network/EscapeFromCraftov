@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.world;
 
 import net.minestom.server.coordinate.Pos;
+import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -19,7 +20,7 @@ import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
 record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
-               Pos exit, double radius, int holdSeconds, List<Worlds.CratePoint> crates) {
+               Pos exit, double radius, int holdSeconds, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds) {
     static Map<String, RaidMap> load(Path root) {
         Path dir = root.resolve("maps");
         if (!Files.exists(dir) || !Files.exists(root.resolve("templates"))) return Map.of("proving", practice());
@@ -55,6 +56,10 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
             groups.putIfAbsent(integer(spawn, "group", 1), position(spawn));
         }
         if (groups.isEmpty()) throw new IllegalArgumentException("No spawns");
+        MapBounds bounds = MapBounds.read(data.get("bounds"));
+        if (bounds != null && !groups.values().stream().allMatch(bounds::contains)) {
+            throw new IllegalArgumentException("Spawn outside map bounds");
+        }
         var tiers = new LinkedHashSet<String>();
         for (Object raw : (List<?>) data.getOrDefault("tiers", List.of())) {
             if (raw instanceof String tier && !tier.isBlank()) tiers.add(tier.strip().toUpperCase(Locale.ROOT));
@@ -75,7 +80,7 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
             int seconds = integer(point, "seconds", 8);
             if (duration <= 0 || radius <= 0 || seconds <= 0) throw new IllegalArgumentException("Invalid time or radius");
             return new RaidMap(template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
-                    position(point), radius, seconds, crates);
+                    position(point), radius, seconds, crates, bounds);
         }
         throw new IllegalArgumentException("No guaranteed ALWAYS extract");
     }
@@ -105,6 +110,6 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
         return new RaidMap("", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
                 Set.of(), 1800, 3000, center, 2, 3, List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
-                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)));
+                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)), null);
     }
 }

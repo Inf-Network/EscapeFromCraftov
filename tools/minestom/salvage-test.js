@@ -1,0 +1,359 @@
+// After :platform:minestom:installDist, use the worktree's own exported terrain and throwaway accounts.
+const assert = require('node:assert/strict')
+const { spawn, execFileSync } = require('node:child_process')
+const { randomBytes } = require('node:crypto')
+const fs = require('node:fs')
+const { createRequire } = require('node:module')
+const path = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
+const root = path.resolve(__dirname, '../..')
+const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
+const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
+const port = 26243
+const tag = 'Lost' + randomBytes(4).toString('hex')
+const online = new Set()
+const opened = new WeakSet()
+let cwd, run, interrupted
+
+function fixtures () {
+  assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
+  fs.accessSync(path.join(lib, 'minestom.jar'))
+  cwd = fs.mkdtempSync(path.join(root, 'build/salvage-'))
+  execFileSync('python3', ['-c', `
+from pathlib import Path
+import sys, yaml, shutil
+root = Path(sys.argv[1])
+src = root/'build/world-content'
+out = Path('content')
+(out/'maps').mkdir(parents=True)
+for name in ('craftov_tpl_proving','craftov_lobby'):
+    shutil.copytree(src/'templates'/name, out/'templates'/name)
+base = yaml.safe_load((src/'maps/proving.yml').read_text())
+base.update(ai=[],bosses=[],switches=[],extracts=[base['extracts'][0]])
+base['extracts'][0]['seconds'] = 1
+base['spawns'] = [dict(group=i,x=106.5,y=65,z=13.5) for i in [1,2,3]]
+base.update(id='normal',test=False,containers=[])
+(out/'maps/normal.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
+base.update(id='trials',containers=[dict(type='test_meds',x=104.5,y=65,z=13.5)])
+(out/'maps/trials.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
+base.update(id='guardcheck',containers=[],ai=[dict(x=108.5,y=65,z=13.5,count=1,radius=3,kind='guard')])
+(out/'maps/guardcheck.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
+fast = Path('fast/content')
+fast.mkdir(parents=True)
+config = yaml.safe_load((root/'src/main/resources/config.yml').read_text())
+config['tiers']['NORMAL']['ai-count']=1
+config['ai']['count-multiplier']=1
+config['insurance'].update({'loss-chance':0, 'return-minutes':0})
+(fast/'config.yml').write_text(yaml.safe_dump(config,allow_unicode=True))
+`, root], { cwd })
+}
+
+async function wait (check, description, timeout = 18000) {
+  const end = Date.now() + timeout
+  while (true) {
+    if (interrupted) throw interrupted
+    if (run.error) throw run.error
+    if (!run.stopping && run.closed) throw Error('Unexpected server exit')
+    const result = check()
+    if (result) return result
+    if (Date.now() > end) throw Error('Timeout waiting for ' + description)
+    await sleep(35)
+  }
+}
+
+async function start () {
+  assert(!run || run.closed)
+  const cp = path.join(cwd, 'fast') + path.delimiter + path.join(lib, '*')
+  const child = spawn('java', ['-Djava.awt.headless=true', '-cp', cp, 'net.infnetwork.snowball.craftov.minestom.Server'], {
+    cwd, env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8',
+      CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_MAX_SQUADS: '3', CRAFTOV_WAIT_SECONDS: '2',
+      CRAFTOV_RECONNECT_SECONDS: '4' }
+  })
+  const current = { child, log: '', stdout: '' }
+  run = current
+  child.once('close', () => { current.closed = true })
+  child.on('error', error => { current.error = error })
+  child.stdin.on('error', error => { current.error = error })
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', text => {
+      current.log = (current.log + text).slice(-18000)
+      if (stream === child.stdout) current.stdout += text
+    })
+  }
+  await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
+}
+
+async function stop (crash = false) {
+  run.stopping = true
+  if (crash) assert(run.child.kill('SIGKILL'))
+  else run.child.stdin.write('stop\n')
+  await wait(() => run.closed && !online.size, 'shutdown', 30000)
+  if (crash) assert.equal(run.child.signalCode, 'SIGKILL')
+  else assert.equal(run.child.exitCode, 0)
+}
+
+async function connect (suffix) {
+  const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + suffix, auth: 'offline',
+    version: '1.21.11', viewDistance: 'tiny', logErrors: false })
+  online.add(bot)
+  bot.lines = []
+  bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
+  bot.on('windowOpen', page => opened.add(page))
+  bot.on('error', error => { bot.failure = error })
+  bot.on('kicked', reason => { bot.failure = Error(JSON.stringify(reason)) })
+  bot.once('end', () => online.delete(bot))
+  await message(bot, '独立测试档案')
+  assert.match(bot._client.uuid, /^[0-9a-f-]{36}$/i)
+  bot.file = path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')
+  return bot
+}
+
+function profile (bot) { return JSON.parse(fs.readFileSync(bot.file, 'utf8')) }
+function seed (bot, modify) {
+  assert(run.closed, 'only seed stopped fixtures')
+  const p = profile(bot)
+  assert(!p.deployment && !p.activeRaid)
+  modify(p)
+  fs.writeFileSync(bot.file, JSON.stringify(p))
+}
+function message (bot, text, from = 0) {
+  return wait(() => {
+    if (bot.failure) throw bot.failure
+    if (!online.has(bot)) throw Error('Disconnected ' + bot.username)
+    return bot.lines.slice(from).find(line => line.includes(text))
+  }, bot.username + ' ' + text)
+}
+async function deploy (bot, map = 'normal', ranked = false) {
+  bot.lines.length = 0
+  bot.chat('/cv queue ' + map + (ranked ? ' NORMAL ranked' : ''))
+  await message(bot, `· ${map} · 小队`)
+  return profile(bot).activeRaid
+}
+async function closeMenu (bot) {
+  if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
+  await sleep(150)
+}
+async function leave (bot) {
+  await closeMenu(bot)
+  bot.chat('/cv leave')
+  await message(bot, '已放弃本次行动')
+}
+async function walkToExit (bot) {
+  await closeMenu(bot)
+  const { x, z } = bot.entity.position
+  await bot.look(Math.atan2(x - 106.5, z - 8.5), 0, true)
+  bot.setControlState('forward', true)
+  try {
+    await wait(() => Math.hypot(bot.entity.position.x - 106.5, bot.entity.position.z - 8.5) < 1.2, 'enter extract')
+  } finally { bot.clearControlStates() }
+}
+async function extract (bot) {
+  await walkToExit(bot)
+  await message(bot, '撤离成功')
+}
+
+function equipment (p) {
+  return [...Object.values(p.loadout), ...p.stash, ...p.mailbox, ...p.secure, ...p.claims.map(c => c.item)]
+}
+function prepare (a, b) {
+  seed(a, p => {
+    p.autoInsure = true
+    p.loadout = { 36: { id: 'pack_1', amount: 1, uid: 'insured-pack' } }
+    p.secure = [{ id: 'pocket_watch', amount: 1 }]
+    p.stash = []
+    p.mailbox = []
+    p.claims = []
+    p.tasks = ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 8, progress: 0 }))
+  })
+  seed(b, p => {
+    p.loadout = {}
+    p.secure = []
+    p.stash = []
+    p.mailbox = []
+    p.tasks = ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 8, progress: 0 }))
+  })
+}
+
+async function openBody (bot, filter = () => true) {
+  const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' && filter(e)), 'salvage marker')
+  await bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
+  const page = await wait(() => opened.has(bot.currentWindow) && bot.currentWindow, 'salvage window')
+  return { hit, items: page.slots.slice(0, page.inventoryStart).filter(Boolean) }
+}
+
+async function playerTest (crash) {
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  const [first, second] = await Promise.all([deploy(a), deploy(b)])
+  assert(first && first === second)
+  await leave(a)
+  const dead = profile(a)
+  assert.equal(dead.claims[0].waitingFor, first)
+  assert.equal(dead.secure[0].id, 'pocket_watch')
+  const { hit, items } = await openBody(b)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].componentMap.get('item_model').data, 'craftov:pack_1')
+  await b.clickWindow(0, 0, 0)
+  await message(b, '已放入行动背包')
+  await wait(() => !b.entities[hit.id] && !b.currentWindow, 'empty bag removed')
+  assert.equal(profile(a).claims.length, 1)
+  if (!crash) {
+    await extract(b)
+    assert.equal(profile(a).claims.length, 0)
+    assert.equal(profile(b).tasks[0].progress, 0)
+    assert.deepEqual(profile(b).luck.pity, {})
+    assert.equal(profile(b).loadout[36].uid, 'insured-pack')
+    assert(!profile(b).loadout[36].insured)
+  }
+  await stop(crash)
+  for (let i = 0; i < 2; i++) {
+    await start()
+    const [one, two] = await Promise.all(['A', 'B'].map(connect))
+    await wait(() => !profile(one).claims.length && !profile(two).activeRaid, 'final recoveries')
+    const count = bot => equipment(profile(bot)).filter(item => item.uid === 'insured-pack').length
+    assert.equal(count(one), Number(crash))
+    assert.equal(count(two), Number(!crash))
+    assert.equal(profile(one).secure[0].id, 'pocket_watch')
+    if (crash) assert.equal(profile(two).mail.length, 1)
+    await stop()
+  }
+  console.log('PASS secure protected, empty marker removed and two restarts after', crash ? 'carrier crash' : 'confirmed extraction')
+}
+
+async function guardTest () {
+  await start()
+  const bot = await connect('NPC')
+  await deploy(bot, 'guardcheck')
+  const npc = await wait(() => Object.values(bot.entities).find(e => e.name === 'husk'), 'guard')
+  for (let i = 0; i < 12 && bot.entities[npc.id]; ++i) {
+    await bot.lookAt(npc.position.offset(0, 1.3, 0), true)
+    await sleep(120)
+    bot.attack(npc)
+    await sleep(480)
+  }
+  await message(bot, '已击败敌方守卫')
+  const { items } = await openBody(bot)
+  assert(items.length > 0)
+  const signature = list => list.map(i => [i.componentMap.get('item_model').data, i.count])
+  await closeMenu(bot)
+  const second = await openBody(bot)
+  assert.deepEqual(signature(second.items), signature(items))
+  await bot.clickWindow(0, 0, 0)
+  await message(bot, '已放入行动背包')
+  await extract(bot)
+  assert.equal(profile(bot).stats.ai_kills, 1)
+  assert.deepEqual(profile(bot).luck.pity, {})
+  assert.equal(bot.lines.filter(s => s.includes('已放入行动背包')).length, 1)
+  console.log('PASS guard shared inventory, stable reopen and single pickup')
+  await stop()
+}
+
+async function samplesAndDisconnect () {
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  await Promise.all([deploy(a, 'trials'), deploy(b, 'trials')])
+  const samples = e => Math.abs(e.position.x - 104.5) < 0.1
+  await openBody(a, samples)
+  await a.clickWindow(0, 0, 0)
+  await message(a, '已放入行动背包')
+  await closeMenu(a)
+  a.quit()
+  await wait(() => !online.has(a), 'logout')
+  await sleep(500)
+  assert(profile(a).activeRaid)
+  assert(!Object.values(b.entities).some(e => e.name === 'interaction' && !samples(e)))
+  const dropped = await openBody(b, e => !samples(e))
+  assert(!profile(a).activeRaid)
+  assert.equal(dropped.items.length, 1)
+  assert.equal(dropped.items[0].componentMap.get('item_model').data, 'craftov:pack_1')
+  assert.equal(profile(a).secure[0].id, 'pocket_watch')
+  await b.clickWindow(0, 0, 0)
+  await message(b, '已放入行动背包')
+  await extract(b)
+  assert.equal(profile(a).claims.length, 0)
+  assert.equal(profile(b).loadout[36].uid, 'insured-pack')
+  assert(!equipment(profile(b)).some(item => item.test))
+  console.log('PASS reconnect grace, timeout, trial excluded and offline owner return cancelled')
+  await stop()
+}
+
+async function simultaneous () {
+  await start()
+  const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(connect))
+  const raids = await Promise.all([a, b, c].map(bot => deploy(bot)))
+  assert.equal(new Set(raids).size, 1)
+  await leave(a)
+  await Promise.all([openBody(b), openBody(c)])
+  await Promise.all([b.clickWindow(0, 0, 0), c.clickWindow(0, 0, 0)])
+  const took = bot => bot.lines.some(s => s.includes('已放入行动背包'))
+  await wait(() => took(b) || took(c), 'one pickup')
+  await sleep(250)
+  assert.notEqual(took(b), took(c))
+  await Promise.all([extract(b), extract(c)])
+  assert.equal([a, b, c].flatMap(x => equipment(profile(x))).filter(i => i.uid === 'insured-pack').length, 1)
+  assert.equal(profile(a).claims.length, 0)
+  console.log('PASS simultaneous clicks on one slot, two extractions and exactly one owner')
+  await stop()
+}
+
+async function failedRecovery () {
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  await Promise.all([deploy(a), deploy(b)])
+  await leave(a)
+  await openBody(b)
+  await b.clickWindow(0, 0, 0)
+  await message(b, '已放入行动背包')
+  const before = fs.readFileSync(b.file)
+  const pending = a.file + '.unsaved'
+  fs.writeFileSync(pending, 'private fixture only', { flag: 'wx' })
+  await walkToExit(b)
+  await wait(() => !online.has(b), 'failed recovery disconnect')
+  assert.match(b.failure.message, /档案读写失败/)
+  assert(!b.lines.some(line => line.includes('撤离成功')))
+  assert.deepEqual(fs.readFileSync(b.file), before)
+  assert.equal(profile(a).claims.length, 1)
+  fs.unlinkSync(pending)
+  await assert.rejects(connect('B'), /档案读写失败/)
+  await stop()
+  await start()
+  const [original, returned] = await Promise.all(['A', 'B'].map(connect))
+  await wait(() => !profile(original).claims.length && !profile(returned).activeRaid, 'rollback after restart')
+  assert.equal(equipment(profile(original)).filter(i => i.uid === 'insured-pack').length, 1)
+  assert(!equipment(profile(returned)).some(i => i.uid === 'insured-pack'))
+  console.log('PASS unreadable owner blocks the whole extraction, reconnect denied, restart restores one owner')
+  await stop()
+}
+
+async function exercise () {
+  fixtures()
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  await stop()
+  await guardTest()
+  prepare(a, b)
+  await samplesAndDisconnect()
+  prepare(a, b)
+  await simultaneous()
+  prepare(a, b)
+  await playerTest(false)
+  prepare(a, b)
+  await playerTest(true)
+  prepare(a, b)
+  await failedRecovery()
+}
+
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = Error(sig) })
+exercise().catch(error => {
+  console.error(error, run?.log)
+  for (const bot of online) console.error(bot.username, bot.entity?.position, bot.lines.slice(-5))
+  process.exitCode = 1
+}).finally(async () => {
+  for (const bot of online) bot.quit()
+  if (run && !run.closed && run.child.pid) {
+    run.child.stdin.write('stop\n')
+    for (let i = 0; i < 200 && !run.closed; i++) await sleep(100)
+    if (!run.closed) run.child.kill('SIGKILL')
+  }
+  if (cwd && (!run || run.closed)) fs.rmSync(cwd, { recursive: true, force: true })
+})

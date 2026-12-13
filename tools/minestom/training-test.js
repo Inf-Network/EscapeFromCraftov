@@ -63,6 +63,8 @@ async function login (suffix) {
   b.lines = []
   b.pages = []
   b.states = []
+  b.hudFrames = 0
+  b.hudOffers = 0
   b.bars = []
   b.views = []
   b._client.on('abilities', packet => b.views.push(packet.walkingSpeed))
@@ -72,6 +74,11 @@ async function login (suffix) {
   })
   b._client.on('custom_payload', p => {
     if (p.channel === 'craftov:hello') b._client.write('custom_payload', { channel: p.channel, data: Buffer.from([1]) })
+    if (p.channel === 'craftov:hud_offer') {
+      b.hudOffers++
+      b._client.write('custom_payload', { channel: 'craftov:hud_ack', data: Buffer.from([1]) })
+    }
+    if (p.channel === 'craftov:hud') b.hudFrames++
     if (p.channel === 'craftov:state') b.states.push(p.data[0])
   })
   b._client.on('show_dialog', p => b.pages.push(simplify(p.dialog.data)))
@@ -144,6 +151,11 @@ async function privacy (a, b, mode, label) {
   await a.ask('/sc', '练习期间无法使用跨服频道')
   await a.ask('/bc privateBuild', '练习期间无法使用跨服频道')
   await a.ask('/party leave', '练习期间无法操作小队')
+  for (const cmd of ['skill', 'operator medic', 'tasks reroll 1', 'season claim 1', 'collection']) {
+    await a.ask('/cv ' + cmd, '练习期间不可用')
+  }
+  assert.equal(a.hudOffers, 1)
+  assert.equal(a.hudFrames, 0, 'private session leaked raid HUD')
   const marker = mode + randomBytes(3).toString('hex')
   const late = await login(mode)
   await tabs([a, b, late], [a])
@@ -267,6 +279,7 @@ async function exercise () {
   const range = await a.page(() => use(a, 8), '个人靶场')
   await a.ask(button(range, '试装配件'), '已试装配件')
   await wait(() => a.read().tutorialMask === 39, 'four steps')
+  assert.equal(a.read().money, cash)
   assert.deepEqual(holdings(a), before)
   const beforeExit = a.bars.length
   await a.ask(button(await a.page('/cv range', '个人靶场'), '返回大厅'), '原配装已恢复')
@@ -319,13 +332,39 @@ async function exercise () {
   assert.deepEqual(restarted.read(), other)
   await restarted.ask('/cv training', '已进入训练行动')
   await stop(true)
+  // Map-specific daily contracts are replaced if a restart removes their map. Compare
+  // every profile field with the same map set before testing the empty installation.
+  await start()
+  const recovered = await login('B')
+  assert.deepEqual(recovered.read(), other)
+  await stop()
   await start(false)
-  const old = await login('B')
-  assert.deepEqual(old.read(), other)
+  const old = await login('F')
   await old.ask('/cv training', '训练场暂时不可用')
+  await old.ask('/cv operator medic', '已选择干员 白鸮')
+  const original = old.read()
   await old.ask('/cv range', '已进入个人靶场')
+  old.setControlState('sneak', true)
+  await sleep(250)
+  old._client.write('block_dig', { status: 6, location: new Vec3(0, 0, 0), face: 0, sequence: 0 })
+  await sleep(250)
+  old.setControlState('sneak', false)
   await old.ask('/cv leave', '原配装已恢复')
+  assert.equal(old.hudFrames, 0)
+  assert.deepEqual(old.read(), { ...original, tutorialMask: original.tutorialMask | 2 })
   console.log('PASS normal stop, abrupt process loss, no compensation and no-template fallback')
+  await old.ask('/cv queue proving', '行动 #')
+  await wait(() => old.hudFrames > 0 && old.states.at(-1) === 2, 'negotiated raid HUD')
+  const raid = await old.page('/cv', '行动终端')
+  await old.ask(button(raid, '释放技能'), '技能 · 急救脉冲')
+  await old.ask('/cv leave', '已放弃')
+  await wait(() => old.states.at(-1) === 0, 'returned to lobby')
+  const frames = old.hudFrames
+  await old.ask('/cv range', '已进入个人靶场')
+  await sleep(600)
+  assert.equal(old.hudFrames, frames)
+  await old.ask('/cv leave', '原配装已恢复')
+  console.log('PASS private range to raid to range, INF HUD and operator terminal')
 }
 async function smoke (exported) {
   const bot = spawn(process.execPath, [path.join(__dirname, 'smoke.js'), ...(exported ? ['--exported'] : [])], {

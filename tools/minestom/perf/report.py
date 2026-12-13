@@ -43,6 +43,7 @@ if __name__ == '__main__':
     records = [collect(Path(arg).resolve()) for arg in sys.argv[1:]]
     assert len({tuple(r['jvm']) for r in records}) == 1
     assert len({r.get('pocketValue') for r in records}) == 1, 'Mixed profile fixtures'
+    assert not any(r.get('checkAdmission') for r in records), 'Exclude admission regression runs from timings'
     data = {label: [r for r in records if r['label'] == label] for label in ('before', 'after')}
     assert len(data['before']) == len(data['after'])
     print(json.dumps({'medians': {label: summarize(group) for label, group in data.items()},

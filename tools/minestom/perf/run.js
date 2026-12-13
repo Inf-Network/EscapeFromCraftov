@@ -11,6 +11,7 @@ const root = path.resolve(__dirname, '../../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26190)
 const label = process.argv[2]
+const checkAdmission = process.env.CHECK_ADMISSION === '1'
 assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216].includes(port), 'Usage: [PORT=26190|26191|26215|26216] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
 const lib = path.join(root, label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
@@ -32,7 +33,7 @@ if (process.env.PROFILE) {
   const settings = process.env.PROFILE === '1' ? 'profile' : fs.realpathSync(process.env.PROFILE)
   jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
 }
-const report = { label, pocketValue, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
+const report = { label, checkAdmission, pocketValue, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
 const child = spawn('java', [...jvm, '-cp', classpath, 'RaidProbe'], {
   cwd, env: { PATH: process.env.PATH, LANG: 'en_US.UTF-8', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
     CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: content }
@@ -122,7 +123,9 @@ async function join (i) {
   bot.command = async (command, expect) => {
     const cursor = lines.length
     if (command) bot.chat('/' + command)
-    await wait(() => lines.slice(cursor).some(s => s.includes(expect)), `${bot.username} ${command} -> ${expect}`)
+    const response = () => lines.slice(cursor).find(line => line.includes(expect))
+    await wait(response, `${bot.username} ${command} -> ${expect}`)
+    return response()
   }
   await bot.command('', 'Craftov 迁移测试')
   assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
@@ -144,15 +147,29 @@ async function restock (bot) {
   bot.closeWindow(bot.currentWindow)
 }
 const pools = ['rustport NORMAL', 'rustport CONFIDENTIAL', 'chiyuan SECRET', 'proving NORMAL']
+// #287 is absent from the original benchmark baseline. Check admission only on integrated builds.
+async function quote (bot, pool) {
+  const [map, tier] = pool.split(' ')
+  const [minimum, fee] = { NORMAL: [0, 0], CONFIDENTIAL: [60000, 32000], SECRET: [250000, 43000] }[tier]
+  const balance = bot.profile().money
+  const line = await bot.command('cv quote ' + tier, '战备值 ◈')
+  const gear = Number(line.match(/战备值 ◈(\d+)/)?.[1])
+  assert(gear >= minimum && gear >= pocketValue, line)
+  assert(line.includes(`要求 ◈${minimum} · 入场费 ◈${fee} ·`) && line.includes(`余额 ◈${balance} · 自动投保已关闭`), line)
+  return { map, tier, fee, remaining: balance - fee }
+}
+
 async function roundTrip (name, concurrent) {
   // UI and disk confirmation are outside both the queue and play timing windows.
   await Promise.all(bots.map(restock))
   assert(bots.every(funded))
+  const destinations = bots.map((_, i) => pools[concurrent ? Math.floor(i / 2) : 0])
+  const quotes = checkAdmission && await Promise.all(bots.map((bot, i) => quote(bot, destinations[i])))
   visibleGuards.clear()
   const n = concurrent ? 4 : 1
   const start = performance.now()
   const first = ticks.length
-  await Promise.all(bots.map((bot, i) => bot.command(i % 2 ? '' : 'cv queue ' + pools[concurrent ? i / 2 : 0], '行动 #')))
+  await Promise.all(bots.map((bot, i) => bot.command(i % 2 ? '' : 'cv queue ' + destinations[i], '行动 #')))
   const clientMs = round(performance.now() - start)
   assert.equal(raids.size, n)
   const launches = Array.from(raids.values(), r => {
@@ -162,10 +179,26 @@ async function roundTrip (name, concurrent) {
   const launchMaxTick = round(Math.max(...ticks.slice(first).map(r => r[1])))
   await sleep(1500)
   await phase(name, 10, n, true)
+  if (quotes) {
+    for (const [i, bot] of bots.entries()) {
+      const { map, tier, fee, remaining } = quotes[i]
+      const { activeRaid, deployment, money } = bot.profile()
+      assert(activeRaid && activeRaid === deployment.raid)
+      assert.deepEqual([deployment.map, deployment.tier, deployment.entryFee, deployment.premium, money],
+        [map, tier, fee, 0, remaining], bot.username)
+    }
+  }
   const leave = performance.now()
   await Promise.all(bots.map(bot => bot.command('cv leave', '已放弃')))
   await wait(() => raids.size === 0 && ticks.at(-1)[3] === 0, 'close all raids')
   const closeMs = round(performance.now() - leave)
+  if (quotes) {
+    for (const [i, bot] of bots.entries()) {
+      const saved = bot.profile()
+      assert(!saved.activeRaid && !saved.deployment && saved.money === quotes[i].remaining, bot.username)
+    }
+    console.log(`PASS ${name}: eight quotes, deployment fees and settled balances`)
+  }
   const launch = { clientMs, launches, launchMaxTick, closeMs, visibleGuards: visibleGuards.size }
   Object.assign(report.phases.at(-1), launch)
   console.log(JSON.stringify(launch))

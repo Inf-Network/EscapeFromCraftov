@@ -16,14 +16,14 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /** Immutable exported posts. Only the map data is shared, never a raid's rolls or entities. */
-record GuardLayout(List<Post> posts, List<Boss> bosses, List<Pos> spawns, int gear,
+public record GuardLayout(List<Post> posts, List<Boss> bosses, List<Pos> spawns, int gear,
                    double minX, double minZ, double maxX, double maxZ) {
     record Post(Pos pos, String kind, int count, double radius) {}
     record Boss(Pos pos, String name, int guards, double chance, long delay) {}
     record Rules(double density, int tierGear, double accuracy, boolean bosses, int grace, int reaction,
                  double damage, double wake, double sight, double lookoutSight, double operatorChance, long delay) {}
 
-    private static final GuardLayout EMPTY = new GuardLayout(List.of(), List.of(), List.of(), 0, 0, 0, 0, 0);
+    public static final GuardLayout EMPTY = new GuardLayout(List.of(), List.of(), List.of(), 0, 0, 0, 0, 0);
     private static final Map<Path, Map<String, GuardLayout>> CACHE = new WeakHashMap<>();
 
     static synchronized GuardLayout load(Path content, String id) {
@@ -42,23 +42,28 @@ record GuardLayout(List<Post> posts, List<Boss> bosses, List<Pos> spawns, int ge
                     Map<String, Object> map = yaml.load(input);
                     String id = (String) map.get("id");
                     if (Boolean.FALSE.equals(map.get("enabled")) || "training".equals(id)) continue;
-                    var posts = rows(map, "ai").stream().map(p -> new Post(position(p),
-                            p.getOrDefault("kind", "patrol").toString(), (int) number(p, "count", 1),
-                            Math.max(3, number(p, "radius", 8)))).toList();
-                    var bosses = rows(map, "bosses").stream().map(b -> new Boss(position(b),
-                            b.getOrDefault("name", "守卫队长").toString(), (int) number(b, "guards", 0),
-                            number(b, "chance", 1), (long) number(b, "delay", 0) * 20)).toList();
-                    var spawns = rows(map, "spawns").stream().map(GuardLayout::position).toList();
-                    var bounds = section(map, "bounds");
-                    maps.put(id, new GuardLayout(posts, bosses, spawns, (int) number(map, "ai-gear", 0),
-                            number(bounds, "min-x", -10000), number(bounds, "min-z", -10000),
-                            number(bounds, "max-x", 10000), number(bounds, "max-z", 10000)));
+                    maps.put(id, parse(map));
                 }
             }
             return Map.copyOf(maps);
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    /** The server already has the YAML tree when it validates the rest of the map. */
+    public static GuardLayout parse(Map<String, Object> map) {
+        var posts = rows(map, "ai").stream().map(p -> new Post(position(p),
+                p.getOrDefault("kind", "patrol").toString(), (int) number(p, "count", 1),
+                Math.max(3, number(p, "radius", 8)))).toList();
+        var bosses = rows(map, "bosses").stream().map(b -> new Boss(position(b),
+                b.getOrDefault("name", "守卫队长").toString(), (int) number(b, "guards", 0),
+                number(b, "chance", 1), (long) number(b, "delay", 0) * 20)).toList();
+        var spawns = rows(map, "spawns").stream().map(GuardLayout::position).toList();
+        var bounds = section(map, "bounds");
+        return new GuardLayout(posts, bosses, spawns, (int) number(map, "ai-gear", 0),
+                number(bounds, "min-x", -10000), number(bounds, "min-z", -10000),
+                number(bounds, "max-x", 10000), number(bounds, "max-z", 10000));
     }
 
     static Rules rules(String tier) {

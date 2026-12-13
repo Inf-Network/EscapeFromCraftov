@@ -4,6 +4,12 @@ Craftov 是一个 Paper 1.21.11 插件，在 Minecraft 里实现「搜索 · 战
 
 地图、物品、界面、贴图与枪声以外的音效都是原创并由脚本程序化生成，不使用任何现有游戏的素材或名称。物品名、说明、聊天和原版界面里的字用圆体 [江城圆体 500W](tools/art/fonts/jiangcheng/SOURCE.txt)（JiangChengYuanTi，SIL OFL 1.1，队里的 backrooms-ng 用的是同一款的 300W；这里用较粗的 500W，笔画在界面尺寸 2 下也不会断）的平滑轮廓绘制（大厅、靶场名牌的标题和伤害数字用同一款的 700W 粗体，`<heavy>` 标签；原版的 `<b>` 加粗会把细笔画错开 1 像素画两遍，近看是重影）。原版给界面文字（聊天、菜单、标题）画的阴影是往右下错开 1 像素、亮度四分之一的一份拷贝，配上圆体看起来每个字都叠了两层；资源包里的文字着色器（BetterHud 的模板 `betterhud/shaders/betterhud_1_21_6/text.vsh`，BetterHud 生成的着色器以它为准）把界面文字的阴影拉近到半像素并调淡，代理插件发来的消息也一样。粗体仍是原版画两遍的样子，着色器分不出来，`tools/art/textfont.py` 把游戏用得到的字（GB2312 全部汉字、插件里出现的字符，以及西欧拉丁字母、希腊字母、西里尔字母和假名）裁成子集放进 `tools/art/fonts/jiangcheng/`；HUD、菜单标题和菜单上的标签也用这款字体（HUD 烘焙成 4 倍分辨率的位图，见「HUD」）；10 像素点阵字体 [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL 1.1）只剩 HUD 里这款字体没有的几个符号和靶纸上的环数，`tools/art/pixelfont.py` 把用到的字形烘焙进 `tools/art/fonts/`。枪声来自真实枪械的 CC0 录音（[The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) 和两段 Freesound 消音枪录音，见「许可」），由 `tools/art/gunsamples.py` 切出单发并处理成各距离的版本。枪械模型由 [Quaternius 的 Ultimate Gun Pack](https://quaternius.com/packs/ultimategun.html)（CC0 公有领域，[OpenGameArt 镜像](https://opengameart.org/content/low-poly-guns-pack)）转换而来：用到的网格原样放在 `tools/art/src/quaternius/`（来源和 SHA-256 见同目录的 `sources.json`）。每把枪和 4 倍、8 倍镜由 `tools/art/meshprim.py` 用任意角度旋转的盒子拟合网格的每个部件，再按 `tools/art/guns/<枪>.yml` 补上真实的部件宽度、八棱柱的枪管和镜筒，以及手放的准星照门、拉机柄、快慢机、枪口装置；`tools/art/gunpaint.py` 给每个面画材质贴图并烘焙环境光遮蔽。第一人称用精模，换弹和拔枪帧用中模，第三人称、地面和 AI 用加宽的低模，`tools/art/gunbudget.py` 检查每把枪让客户端烘焙多少面。没有 `guns/<枪>.yml` 的枪会退回 `tools/art/meshvox.py` 的体素模型（`tools/art/voxguns/`）。
 
+## Minestom 迁移测试
+
+Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和常驻点撤离。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
+
+[启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [性能基线](docs/benchmarks/README.md)
+
 ## 一键开服（玩家输入 IP 即可游玩）
 
 需要：Java 25（BetterHud 需要）、`curl`、`python3`、`unzip`。

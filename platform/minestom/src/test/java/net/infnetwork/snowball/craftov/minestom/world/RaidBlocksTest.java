@@ -57,8 +57,12 @@ final class RaidBlocksTest {
                 assertEquals("true", blocks.getBlock(top).getProperty("open"));
                 assertEquals("true", blocks.getBlock(door).getProperty("open"));
                 assertEquals("false", other.getBlock(door).getProperty("open"));
-                assertNull(blocks.first(new Pos(8.5, 66.5, 50), new Vec(0, 0, -4)));
+                var eye = new Pos(8.5, 66.5, 50);
+                assertTrue(blocks.reachable(eye, eye.sub(0, 0, 4)));
+                assertFalse(blocks.reachable(eye, eye.sub(0, 0, 6)));
                 blocks.door(door, bag, catalog);
+                assertFalse(blocks.reachable(eye, eye.sub(0, 0, 4)));
+                assertTrue(blocks.reachable(eye, new Pos(8.5, 66.5, 48.5)));
                 assertEquals(top, blocks.first(new Pos(8.5, 66.5, 50), new Vec(0, 0, -4)));
                 assertEquals(3, bag.at(3).dura);
                 var glass = new BlockVec(45, 66, 38);

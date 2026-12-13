@@ -165,7 +165,15 @@ public final class RaidBlocks implements Block.Getter {
         return null;
     }
 
+    public boolean reachable(Pos eye, Pos point) {
+        var delta = point.sub(eye).asVec();
+        if (delta.lengthSquared() > 25) return false;
+        var hit = first(eye, delta);
+        return hit == null || hit.sameBlock(point);
+    }
+
     public boolean clear(Entity from, Entity to) {
+        if (changes.isEmpty()) return from.hasLineOfSight(to);
         Pos start = from.getPosition().add(0, from.getEyeHeight(), 0);
         return first(start, to.getPosition().add(0, to.getEyeHeight(), 0).sub(start).asVec()) == null;
     }

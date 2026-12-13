@@ -1,7 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
-import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Lever;
+import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
@@ -14,7 +14,6 @@ import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.network.packet.server.SendablePacket;
-import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.minestom.server.network.packet.server.play.ParticlePacket;
 import net.minestom.server.particle.Particle;
 import org.jspecify.annotations.Nullable;

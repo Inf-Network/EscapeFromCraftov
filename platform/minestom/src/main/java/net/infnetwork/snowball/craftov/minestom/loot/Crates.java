@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.minestom.world.Worlds.CratePoint;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
+import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
@@ -62,7 +63,7 @@ public final class Crates {
     }
 
     /** Event crates enter the same first-display, luck and transfer paths as map crates. */
-    public void drop(net.minestom.server.coordinate.Pos pos) {
+    public void drop(Pos pos) {
         if (instance.isRegistered() && instance.isChunkLoaded(pos)) add(new CratePoint("airdrop", pos, 1));
     }
 

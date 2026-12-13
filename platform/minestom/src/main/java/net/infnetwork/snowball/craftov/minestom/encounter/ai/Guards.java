@@ -8,7 +8,11 @@ import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
+import net.minestom.server.entity.metadata.display.ItemDisplayMeta;
 import net.minestom.server.instance.Instance;
+import net.minestom.server.instance.block.Block;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
@@ -284,7 +288,7 @@ public final class Guards {
                 || !world.isChunkLoaded(p)) return false;
         int x = p.blockX(), y = p.blockY(), z = p.blockZ();
         var blocks = access.blocks();
-        net.minestom.server.instance.block.Block.Getter terrain = blocks == null ? world : blocks;
+        Block.Getter terrain = blocks == null ? world : blocks;
         return terrain.getBlock(x, y - 1, z).isSolid() && terrain.getBlock(x, y, z).isAir()
                 && terrain.getBlock(x, y + 1, z).isAir();
     }
@@ -387,8 +391,8 @@ public final class Guards {
         Scout(Pos origin) {
             body.setInvisible(true);
             body.setSilent(true);
-            var meta = (net.minestom.server.entity.metadata.display.ItemDisplayMeta) model.getEntityMeta();
-            meta.setItemStack(net.minestom.server.item.ItemStack.of(net.minestom.server.item.Material.PAPER)
+            var meta = (ItemDisplayMeta) model.getEntityMeta();
+            meta.setItemStack(ItemStack.of(Material.PAPER)
                     .with(DataComponents.ITEM_MODEL, "craftov:fx/drone"));
             meta.setPosRotInterpolationDuration(4);
             body.setInstance(world, origin);

@@ -1188,7 +1188,8 @@ final class Game {
         if (editable(player) == null) return;
         var exits = seat.raid.exits();
         var lever = exits.switches.get(block);
-        if (player.getPosition().add(0, player.getEyeHeight(), 0).distanceSquared(new Pos(block).add(.5, .5, .5)) > 25) return;
+        if (!seat.raid.blocks().reachable(player.getPosition().add(0, player.getEyeHeight(), 0),
+                new Pos(block).add(.5, .5, .5))) return;
         if (lever == null) {
             String result = seat.raid.blocks().door(block, seat.bag, catalog);
             if (result != null) {
@@ -1229,7 +1230,9 @@ final class Game {
         Crates worldCrates = crates.get(seat.raid.world());
         if (worldCrates == null) return;
         worldCrates.search(player, target, seat.bag, seat.luck, seat.operator,
-                () -> canUseRaidTerminal(player) && editable(player) == seat.bag,
+                () -> canUseRaidTerminal(player) && editable(player) == seat.bag
+                        && seat.raid.blocks().reachable(player.getPosition().add(0, player.getEyeHeight(), 0),
+                        target.getPosition().add(0, target.getBoundingBox().height() / 2, 0)),
                 () -> equipment.render(player, seat.bag));
     }
 

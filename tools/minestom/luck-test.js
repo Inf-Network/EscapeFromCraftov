@@ -124,9 +124,9 @@ function message (bot, text, from = 0) {
     return bot.lines.slice(from).find(line => line.includes(text))
   }, bot.username + ' ' + text)
 }
-async function deploy (bot, map = 'normal') {
+async function deploy (bot, map = 'normal', ranked = false) {
   bot.lines.length = 0
-  bot.chat('/cv queue ' + map)
+  bot.chat('/cv queue ' + map + (ranked ? ' NORMAL ranked' : ''))
   await message(bot, `· ${map} · 小队`)
   return profile(bot).activeRaid
 }
@@ -194,6 +194,11 @@ async function exercise () {
   const award = Object.values(kept.loadout).filter(item => item.id === 'master_chip')
   assert.equal(award.length, 1)
   assert(award[0].uid)
+  assert.equal(kept.stats.extracts, 1)
+  assert.equal(kept.reports.length, 1)
+  assert.equal(kept.reports[0].profit, 1800000)
+  assert.equal(kept.reports[0].rankDelta, 0)
+  assert.equal(kept.stats.extracted_value, kept.reports[0].profit)
   assert.equal(kept.luck.quota, 0)
   assert.equal(kept.luck.jackpots.master_chip, 0)
   assert.deepEqual(kept.luck.future, { test: [null, 7] })
@@ -210,6 +215,8 @@ async function exercise () {
   const prices = { rig_1: 2000, armor_5: 130000, helmet_6: 220000 }
   const premium = 2000 * .08 + 130000 * .12 + 220000 * .16
   seed(insured, p => {
+    p.level = 3
+    p.xp = Math.round(800 * 3 ** 1.25) - 1
     p.loadout = { 37: { id: 'rig_1', amount: 1 }, 38: { id: 'armor_5', amount: 1 }, 39: { id: 'helmet_6', amount: 1 } }
     p.claims = [{ item: { id: 'armor_6', amount: 1 }, readyAt: Date.now() + 86400000 }]
   })
@@ -217,13 +224,26 @@ async function exercise () {
   ;[a, insured] = await Promise.all(['A', 'C'].map(connect))
   insured.chat('/cv insurance on')
   await message(insured, '自动投保已开启')
-  const [current, joined] = await Promise.all([deploy(a), deploy(insured)])
+  const [current, joined] = await Promise.all([deploy(a), deploy(insured, 'normal', true)])
   assert.equal(joined, current)
   assert.equal(profile(insured).deployment.premium, premium)
   await search(a)
-  await leave(insured)
+  // Two commands can arrive before the first settlement reaches disk.
+  insured.chat('/cv leave')
+  insured.chat('/cv leave')
+  await message(insured, '行动结算')
   const settled = profile(insured)
-  assert.equal(settled.money, 150000 - premium)
+  assert.equal(settled.money, 150000 - premium + 20000)
+  assert.equal(settled.reports.length, 1)
+  assert.equal(settled.reports[0].levelReward, 20000)
+  assert.equal(settled.reports[0].lostValue, 352000)
+  assert.equal(settled.reports[0].rankDelta, -19)
+  assert.equal(settled.rankPoints, 981)
+  assert.equal(settled.level, 4)
+  assert.equal(settled.seasonXp, 40)
+  assert.equal(settled.xp, 39)
+  assert.equal(settled.stats.deaths, 1)
+  assert.equal(settled.stats.raids, 1)
   assert.equal(settled.claims[0].item.id, 'armor_6')
   const pending = settled.claims.slice(1)
   assert(pending.every(c => c.waitingFor === current && c.readyAt > Date.now() && prices[c.item.id]))
@@ -237,7 +257,8 @@ async function exercise () {
   await leave(a)
   await wait(() => profile(insured).claims.every(c => !c.waitingFor), 'claim deadlines on raid close')
   assert.deepEqual(profile(insured).luck, settled.luck)
-  console.log('PASS only new claims offset net once at standard rates', { premium, returned, net })
+  assert.equal(insured.lines.filter(line => line.includes('行动结算')).length, 1)
+  console.log('PASS duplicate ranked leave settles claims, personal luck, score, report and reward once', { premium, returned, net })
   assert.equal(profile(a).luck.quota, 900000)
   assert.equal(profile(a).luck.raids.length, 2)
   console.log('PASS unkept jackpot refunded exactly once')
@@ -246,7 +267,9 @@ async function exercise () {
   // Accelerate only the qualifying timer and the individual chance. Shared loot remains unchanged.
   await start(true)
   ;[a, b, insured] = await Promise.all(['A', 'B', 'C'].map(connect))
-  assert.deepEqual(profile(insured).luck, settled.luck, 'restarting must not credit claims twice')
+  for (const key of ['luck', 'reports', 'stats', 'rankPoints', 'level', 'money', 'xp', 'seasonXp']) {
+    assert.deepEqual(profile(insured)[key], settled[key], `duplicate settlement on restart: ${key}`)
+  }
   assert.equal(profile(insured).claims.length, settled.claims.length)
   await Promise.all([deploy(a), deploy(b)])
   const paid = await search(a)
@@ -291,6 +314,9 @@ async function exercise () {
       assert.deepEqual(after.luck[key], before.luck[key], key)
     }
     assert(!after.luck.deployed && !after.activeRaid && !after.deployment)
+    for (const key of ['reports', 'stats', 'rankPoints', 'level', 'money', 'xp', 'seasonXp']) {
+      assert.deepEqual(after[key], before[key], `void raid changed ${key}`)
+    }
     assert.equal(after.mail.length, before.mail.length + 1)
     await stop()
     console.log('PASS interrupted quota handout', crash ? 'SIGKILL' : 'stop')

@@ -6,6 +6,8 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.Crate;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
+import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
+import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -34,6 +36,8 @@ final class LuckInsuranceTest {
     private static final Pool NORMAL = new Pool("rustport", "NORMAL");
     private static final Pool HARD = new Pool("rustport", "CONFIDENTIAL");
     private static final Exit PAID = new Exit("boat", "码头", Pos.ZERO, 3, Type.PAID, 8, 12000, 0, 0, "", 0, 1);
+    private static final RaidProgress LOSS = new RaidProgress("锈港", "行动失败", true, false, 240);
+    private static final RaidProgress WIN = new RaidProgress("锈港", "撤离成功 · 码头", true, false, 240);
     private final UUID id = UUID.randomUUID();
     @TempDir Path root;
     private ProfileStore store;
@@ -43,6 +47,10 @@ final class LuckInsuranceTest {
     private PersonalLuck luck;
 
     private void deploy(Pool pool, double loss, long balance) throws IOException {
+        deploy(pool, loss, balance, 0);
+    }
+
+    private void deploy(Pool pool, double loss, long balance, long xp) throws IOException {
         // Only the roll and wait are deterministic here. The bot uses all the shipped settings.
         var policy = new DeploymentPolicy(ITEMS, Map.of("tiers", Map.of("NORMAL", Map.of(),
                 "CONFIDENTIAL", Map.of("entry-fee", 32000, "min-value", 60000)),
@@ -57,6 +65,8 @@ final class LuckInsuranceTest {
         helmet.dura = 60.0;
         p.loadout.put(Cargo.HEAD, helmet);
         p.claims.add(new Profile.Claim(new ItemRecord("armor_6", 1), Long.MAX_VALUE));
+        p.level = 3;
+        p.xp = xp;
         p.money = balance;
         p.autoInsure = true;
         assertEquals(35200, accounts.quote(id, pool.tier()).premium());
@@ -69,7 +79,7 @@ final class LuckInsuranceTest {
     @AfterEach void close() { if (accounts != null) accounts.shutdown(); }
 
     private void lose() {
-        accounts.settle(id, "r", null, false, false, bag, null, luck, 0, 4810).join();
+        accounts.settle(id, "r", null, false, false, bag, LOSS, luck, 0, 4810).join();
     }
 
     @Test void returnedConditionReducesLossBeforeWagesAndNeverAgainOnDelivery() throws IOException {
@@ -104,6 +114,57 @@ final class LuckInsuranceTest {
         assertEquals(-117700, after.luck.raids.getFirst().net);
         assertEquals(quota, after.luck.quota);
         assertEquals(114800, after.money);
+        assertEquals(1, after.stat("deaths"));
+        assertEquals(1, after.reports.size());
+        var report = after.reports.getFirst();
+        assertEquals(137500, report.lostValue);
+        assertEquals(-14, report.rankDelta);
+        assertEquals(986, after.rankPoints);
+        assertEquals(40, after.xp);
+        assertEquals(40, after.seasonXp);
+    }
+
+    @Test void rankedExtractionPaysOnceAcrossReplaysAndRestart() throws IOException {
+        deploy(NORMAL, 0, 150000, RankRules.nextLevel(3) - 1);
+        assertTrue(bag.accept(new ItemRecord("gold_bar", 1), -1));
+        accounts.score(id, "kills");
+        accounts.score(id, "ai_kills");
+        accounts.score(id, "revives");
+        var save = accounts.settle(id, "r", PAID, false, false, bag, WIN, luck, 1, 4810);
+        assertThrows(CompletionException.class, () ->
+                accounts.settle(id, "r", PAID, false, false, bag, WIN, luck, 1, 4810).join());
+        save.join();
+        accounts.shutdown();
+        accounts = new Accounts(root, 5000, ITEMS);
+        var after = accounts.load(id, "Fixture").join();
+        accounts.attach(after);
+        assertThrows(CompletionException.class, this::lose);
+        assertEquals(1, after.stat("raids"));
+        assertEquals(1, after.stat("extracts"));
+        assertEquals(1, after.stat("kills"));
+        assertEquals(1, after.stat("ai_kills"));
+        assertEquals(0, after.stat("deaths"));
+        assertEquals(68000, after.stat("extracted_value"));
+        assertEquals(1, after.loadout.values().stream().filter(item -> item.id.equals("gold_bar")).count());
+        assertEquals(1, after.claims.size()); // Only the old claim.
+        assertEquals(1, after.reports.size());
+        var report = after.reports.getFirst();
+        assertEquals(68000, report.profit);
+        assertEquals(18, report.rankDelta);
+        assertEquals(1018, after.rankPoints);
+        assertEquals(315, report.xp);
+        assertEquals(315, after.seasonXp);
+        assertEquals(314, after.xp);
+        assertEquals(4, after.level);
+        assertEquals(20000, report.levelReward);
+        assertEquals(122800, after.money); // 150000 - 35200 - 12000 + 20000
+        assertEquals(1, after.luck.raids.size());
+        var line = after.luck.raids.getFirst();
+        assertEquals(20800, line.net); // Profit less both charges, excluding the level reward.
+        assertEquals(1, line.kills);
+        assertEquals(2, line.coop);
+        assertEquals(1, after.luck.jackpots.get("master_chip"));
+        assertEquals(ITEMS.luck().income("NORMAL", 0, 240, 3, ITEMS.luck().multiplier(after.luck)), after.luck.quota);
     }
 
     @Test void lostClaimAndEarlierClaimsGiveNoCredit() throws IOException {
@@ -135,13 +196,19 @@ final class LuckInsuranceTest {
     }
 
     @Test void failedSaveRestoresBothLedgersAndVoidingRefundsWithoutAClaim() throws IOException {
-        deploy(HARD, 0, 150000);
+        deploy(HARD, 0, 150000, RankRules.nextLevel(3) - 1);
         var claims = p.claims;
         var ledger = p.luck;
         Path path = root.resolve("minestom-data/players/" + id + ".json");
         var bytes = Files.readAllBytes(path);
         var journal = Files.createFile(Path.of(path + ".unsaved"));
         assertThrows(CompletionException.class, this::lose);
+        assertEquals(3, p.level);
+        assertEquals(RankRules.nextLevel(3) - 1, p.xp);
+        assertEquals(0, p.seasonXp);
+        assertEquals(1000, p.rankPoints);
+        assertTrue(p.reports.isEmpty());
+        assertEquals(0, p.stat("deaths"));
         assertSame(ledger, p.luck);
         assertSame(claims, p.claims);
         assertEquals("r", p.luck.deployed.raid);
@@ -155,6 +222,8 @@ final class LuckInsuranceTest {
         assertEquals(1, p.claims.size());
         assertTrue(p.luck.raids.isEmpty());
         assertEquals(0, p.luck.quota);
+        assertTrue(p.reports.isEmpty());
+        assertEquals(1000, p.rankPoints);
         assertEquals(1, p.mail.size());
     }
 }

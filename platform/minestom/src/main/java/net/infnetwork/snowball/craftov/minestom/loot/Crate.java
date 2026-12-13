@@ -11,6 +11,7 @@ import java.util.random.RandomGenerator;
 
 /** Rerender stale searches instead of letting two players take the same entry. */
 public final class Crate {
+    private boolean searchCredited;
     private final Supplier<List<ItemRecord>> roll;
     private @Nullable List<ItemRecord> contents;
     private int revision;
@@ -18,7 +19,6 @@ public final class Crate {
     public Crate(Supplier<List<ItemRecord>> roll) { this.roll = roll; }
 
     public int revision() { return revision; }
-    public boolean generated() { return contents != null; }
 
     public List<ItemRecord> search() {
         if (contents == null) contents = new ArrayList<>(roll.get());
@@ -59,6 +59,13 @@ public final class Crate {
         List<ItemRecord> base = search();
         ItemRecord personal = owner == null ? null : owner.offer(this, type, zone, base, fresh, random, now);
         return new View(base, owner, personal);
+    }
+
+    /** Shared by all viewers. Preparing a roll or a preview never consumes the first search. */
+    boolean firstDisplay() {
+        if (searchCredited) return false;
+        searchCredited = true;
+        return true;
     }
 
     public boolean take(int expected, int index, List<ItemRecord> bag) {

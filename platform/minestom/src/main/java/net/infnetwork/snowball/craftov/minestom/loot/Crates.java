@@ -16,8 +16,10 @@ import org.jspecify.annotations.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /** One raid's physical search points and their lazily rolled contents. Terrain is never modified. */
 public final class Crates {
@@ -37,10 +39,13 @@ public final class Crates {
     }
 
     private record Search(String name, CratePoint point, Crate crate) {}
+    private final Consumer<UUID> firstSearch;
     private final Map<Entity, Search> points = new HashMap<>();
     private final CrateMenu menu;
 
-    public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu) {
+    public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
+                  Consumer<UUID> firstSearch) {
+        this.firstSearch = firstSearch;
         this.menu = menu;
         for (CratePoint point : locations) {
             var def = catalog.container(point.type());
@@ -68,20 +73,16 @@ public final class Crates {
         return !hit.isRemoved() && hit.getInstance() == p.getInstance() && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
     }
 
-    public void search(Player p, Entity hit, Cargo bag, @Nullable PersonalLuck luck, BooleanSupplier active, Runnable refresh, Runnable firstSearch) {
+    public void search(Player p, Entity hit, Cargo bag, @Nullable PersonalLuck luck, BooleanSupplier active, Runnable refresh) {
         Search search = points.get(hit);
         if (search == null || !active.getAsBoolean() || !nearby(p, hit)) return;
-        boolean fresh = !search.crate().generated();
         var view = search.crate().view(luck, search.point().type(), search.point().zone(),
                 ThreadLocalRandom.current(), System.currentTimeMillis());
-        if (fresh) firstSearch.run();
         var contents = view.items();
         if (contents.isEmpty()) {
             menu.close(p);
             p.sendMessage("箱子已空。");
-            return;
-        }
-        menu.show(p, search.name(), contents, index -> {
+        } else if (!menu.show(p, search.name(), contents, index -> {
             if (!active.getAsBoolean() || !nearby(p, hit)) {
                 menu.close(p);
                 return;
@@ -92,7 +93,8 @@ public final class Crates {
                 refresh.run();
                 p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
             } else p.sendMessage("没有合适的空位，物资仍在箱内。");
-            search(p, hit, bag, luck, active, refresh, firstSearch);
-        });
+            search(p, hit, bag, luck, active, refresh);
+        })) return;
+        if (search.crate().firstDisplay()) firstSearch.accept(p.getUuid());
     }
 }

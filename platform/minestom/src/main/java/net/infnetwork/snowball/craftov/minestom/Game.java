@@ -670,7 +670,8 @@ final class Game {
                     new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()), new HashSet<>());
             raids.put(raid.world(), raid);
             actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map)));
-            crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
+            crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
+                    id -> credit(id, DailyTasks.Kind.SEARCH)));
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
@@ -800,7 +801,7 @@ final class Game {
         Crates worldCrates = crates.get(seat.raid.world());
         if (worldCrates == null) return;
         worldCrates.search(player, target, seat.bag, seat.luck, () -> editable(player) == seat.bag,
-                () -> equipment.render(player, seat.bag), () -> credit(id, DailyTasks.Kind.SEARCH));
+                () -> equipment.render(player, seat.bag));
     }
 
     private void deploy(Player player, Seat seat) {

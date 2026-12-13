@@ -5,6 +5,7 @@ java.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 dependencies {
     implementation(project(":storage"))
     implementation("net.minestom:minestom:2026.05.17-1.21.11")
+    implementation("com.google.code.gson:gson:2.13.2")
     implementation("org.yaml:snakeyaml:2.5")
     implementation("org.slf4j:slf4j-api:2.0.18")
     runtimeOnly("org.slf4j:slf4j-simple:2.0.18")
@@ -24,7 +25,8 @@ tasks.named<JavaExec>("run") { standardInput = System.`in` }
 
 tasks.processResources {
     from(rootProject.file("src/main/resources")) {
-        include("items.yml", "loot.yml", "config.yml", "ui/screens.json")
+        include("items.yml", "loot.yml", "config.yml", "ui/screens.json",
+            "ui/terminal.json", "ui/deploy.json", "ui/fontwidth.json")
         into("content")
     }
 }

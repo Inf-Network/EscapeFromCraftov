@@ -9,6 +9,7 @@ import net.minestom.server.command.builder.Command;
 import net.minestom.server.command.builder.arguments.ArgumentStringArray;
 import net.minestom.server.entity.PlayerHand;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.*;
 import net.minestom.server.event.entity.EntityAttackEvent;
@@ -96,7 +97,13 @@ public final class Server {
             if (event.getHand() == PlayerHand.MAIN) input(game, event.getPlayer(), Game.Input.PRIMARY);
         });
         events.addListener(PlayerUseItemEvent.class, event -> {
-            if (event.getHand() == PlayerHand.MAIN) input(game, event.getPlayer(), Game.Input.SECONDARY);
+            if (event.getHand() != PlayerHand.MAIN) return;
+            Player p = event.getPlayer();
+            if (p.getHeldSlot() == Cargo.TERMINAL) {
+                event.setCancelled(true);
+                var source = p.getInstance();
+                next(() -> game.useTerminal(p, source));
+            } else input(game, p, Game.Input.SECONDARY);
         });
         // Cargo cancels the vanilla drop. Observe the key intent before any inventory handler,
         // without changing the authoritative server-side contents of the selected slot.
@@ -118,6 +125,10 @@ public final class Server {
             event.setBlockingItemUse(true);
             if (event.getHand() != PlayerHand.MAIN) return;
             var source = event.getInstance();
+            if (source == worlds.lobby() && event.getPlayer().getHeldSlot() == Cargo.TERMINAL) {
+                next(() -> game.useTerminal(event.getPlayer(), source));
+                return;
+            }
             var block = event.getBlockPosition();
             next(() -> game.pull(event.getPlayer(), source, block));
         });

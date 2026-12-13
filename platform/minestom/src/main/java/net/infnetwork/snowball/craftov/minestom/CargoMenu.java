@@ -11,12 +11,10 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.EquipmentSlot;
 import net.minestom.server.entity.Player;
-import net.minestom.server.entity.PlayerHand;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.event.player.PlayerSwapItemEvent;
-import net.minestom.server.event.player.PlayerUseItemEvent;
 import net.minestom.server.inventory.Inventory;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
@@ -96,13 +94,6 @@ final class CargoMenu {
         var events = MinecraftServer.getGlobalEventHandler();
         events.addListener(ItemDropEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerSwapItemEvent.class, event -> event.setCancelled(true));
-        events.addListener(PlayerUseItemEvent.class, event -> {
-            Player p = event.getPlayer();
-            if (event.getHand() == PlayerHand.MAIN && p.getHeldSlot() == Cargo.TERMINAL) {
-                event.setCancelled(true);
-                Server.next(() -> open(p, View.STASH));
-            }
-        });
         events.addListener(PlayerPacketEvent.class, event -> {
             Player p = event.getPlayer();
             var open = p.getOpenInventory();

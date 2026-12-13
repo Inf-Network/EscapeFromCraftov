@@ -179,6 +179,15 @@ public final class Cargo {
     }
 
     /** Moving a worn container also moves its open cells, with no hidden second copy. */
+    /** Only consume from the exact slot the action started with, never from a replacement stack. */
+    public boolean consume(int slot, ItemRecord expected, int amount) {
+        if (amount <= 0 || slot < 0 || slot >= PACK || expected == null || expected != at(slot)
+                || expected.amount < amount) return false;
+        if (amount == expected.amount) remove(slot);
+        else expected.amount -= amount;
+        return true;
+    }
+
     private @Nullable ItemRecord remove(int slot) {
         ItemRecord item = slots.remove(slot);
         if (item != null && (slot == PACK || slot == RIG)) {

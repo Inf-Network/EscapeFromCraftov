@@ -1,0 +1,415 @@
+package net.infnetwork.snowball.craftov.minestom.encounter.items;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import net.kyori.adventure.text.Component;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.Entity;
+import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
+import net.minestom.server.inventory.Inventory;
+import net.minestom.server.inventory.InventoryType;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+import net.minestom.server.item.component.SwingAnimation;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.SetCooldownPacket;
+import net.minestom.server.network.player.GameProfile;
+import net.minestom.server.network.player.PlayerConnection;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Exercise the tick-thread contract and vanilla components without opening any sockets. */
+final class ItemActionsTest {
+    private static final LootCatalog CATALOG = new LootCatalog();
+    private static final ItemRules RULES = new ItemRules();
+
+    @BeforeAll static void init() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+    }
+
+    private final UUID id = UUID.randomUUID();
+    private final List<SetCooldownPacket> animations = new ArrayList<>();
+    private final Player player = new Player(new PlayerConnection() {
+        @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof SetCooldownPacket cooldown) animations.add(cooldown);
+        }
+        @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
+    }, new GameProfile(id, "ItemTest"));
+    private final Profile profile = new Profile(id, "ItemTest");
+    private final TestAccess access = new TestAccess();
+    private final ItemActions actions = new ItemActions(access);
+    private final Cargo bag;
+    private final ItemRecord item;
+    private final ItemRules.Skill skill;
+
+    ItemActionsTest() {
+        player.getPlayerConnection().setPlayer(player);
+        CATALOG.starter(profile);
+        bag = new Cargo(CATALOG, profile, true);
+        item = bag.at(0);
+        skill = RULES.skill(item.id);
+        access.sync(player);
+        access.syncs = 0;
+    }
+
+    private final class TestAccess implements RaidAccess {
+        boolean active = true;
+        boolean down;
+        int casts;
+        int syncs;
+        double points;
+        double range;
+
+        @Override public Instance world() { throw new AssertionError("No world lookup"); }
+        @Override public String map() { return "proving"; }
+        @Override public String tier() { return "NORMAL"; }
+        @Override public LootCatalog catalog() { return CATALOG; }
+        @Override public Collection<Player> players() { return List.of(player); }
+        @Override public boolean active(Player user) { return active && user == player; }
+        @Override public boolean allies(UUID first, UUID second) { throw new AssertionError(); }
+        @Override public Cargo inventory(UUID uuid) { return id.equals(uuid) ? bag : null; }
+        @Override public boolean downed(UUID uuid) { return down; }
+        @Override public void sync(Player user) {
+            syncs++;
+            for (int slot = 0; slot < 2; slot++) {
+                ItemRecord record = bag.at(slot);
+                user.getInventory().setItemStack(slot, record == null ? ItemStack.AIR : ItemStack.of(Material.PAPER)
+                        .with(DataComponents.ITEM_MODEL, CATALOG.model(record.id))
+                        .withCustomName(Component.text(CATALOG.name(record.id))));
+            }
+        }
+        @Override public void cast(Player user, double points, double range) {
+            assertSame(player, user);
+            casts++;
+            this.points = points;
+            this.range = range;
+        }
+        @Override public void hit(Player victim, UUID source, double points, String cause) { fail(); }
+        @Override public void defeated(Player user, Entity npc) { fail(); }
+        @Override public void eliminated(UUID id, UUID source, String cause) { fail(); }
+    }
+
+    private ItemStack held() { return player.getInventory().getItemStack(player.getHeldSlot()); }
+
+    private void ready() {
+        actions.tick(0);
+        assertEquals(HandView.DRAW, held().get(DataComponents.DAMAGE));
+        actions.tick(100);
+        assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
+    }
+
+    @Test void spendsOncePerAcceptedInputAndNeverCastsOnEmpty() {
+        int initial = item.ammo;
+        actions.tick(0);
+        assertTrue(actions.primary(player));
+        assertEquals(0, access.casts);
+        actions.tick(skill.drawTicks());
+        assertTrue(actions.primary(player));
+        assertTrue(actions.primary(player));
+        assertEquals(1, access.casts);
+        assertEquals(1, access.syncs);
+        assertEquals(initial - 1, item.ammo);
+        assertEquals(skill.points(), access.points);
+        assertEquals(skill.range(), access.range);
+        assertEquals(initial, profile.loadout.get(0).ammo);
+        actions.tick(skill.drawTicks() + skill.interval());
+        actions.primary(player);
+        assertEquals(2, access.casts);
+        item.ammo = 0;
+        actions.tick(200);
+        actions.primary(player);
+        assertEquals(2, access.casts);
+        assertEquals(0, item.ammo);
+    }
+
+    @Test void appliesModelFieldsAndRestoresTheExactOriginalView() {
+        item.optic = "blue";
+        item.attach = Map.of("grip", "tile");
+        ItemStack original = held();
+        player.setFieldViewModifier(0.12f);
+        ready();
+        assertEquals(original.get(DataComponents.CUSTOM_NAME), held().get(DataComponents.CUSTOM_NAME));
+        assertEquals(List.of("blue", "", "tile", "", ""), held().get(DataComponents.CUSTOM_MODEL_DATA).strings());
+        assertEquals(5, held().get(DataComponents.MAX_DAMAGE));
+        assertTrue(held().has(DataComponents.UNBREAKABLE));
+        assertEquals(SwingAnimation.Type.NONE, held().get(DataComponents.SWING_ANIMATION).type());
+        assertEquals("craftov:reload", held().get(DataComponents.USE_COOLDOWN).cooldownGroup());
+        assertTrue(actions.secondary(player));
+        assertEquals(HandView.FOCUS, held().get(DataComponents.DAMAGE));
+        float focused = player.getFieldViewModifier();
+        assertTrue(focused > 0.12f);
+        for (int i = 1; i <= skill.focusTicks(); i++) {
+            actions.tick(100 + i);
+            actions.secondary(player);
+        }
+        assertEquals(HandView.FOCUSED, held().get(DataComponents.DAMAGE));
+        assertEquals(focused, player.getFieldViewModifier());
+        actions.release(player);
+        assertEquals(0.12f, player.getFieldViewModifier());
+        assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
+        actions.secondary(player);
+        actions.tick(200);
+        assertEquals(0.12f, player.getFieldViewModifier());
+        actions.remove(id);
+        assertEquals(original, held());
+        assertEquals(new SetCooldownPacket("craftov:reload", 0), animations.getLast());
+    }
+
+    @Test void delayedRefillUsesExactRecordsOnceAcrossMultipleCells() {
+        ready();
+        item.ammo -= 4;
+        // Keep the first stack in a pocket, ahead of the second in the rig.
+        ItemRecord second = bag.at(9);
+        second.amount = 5;
+        assertTrue(bag.accept(new ItemRecord(second.id, 1), 9));
+        ItemRecord first = bag.at(5);
+        assertTrue(actions.dropKey(player));
+        assertEquals(HandView.RESTORE, held().get(DataComponents.DAMAGE));
+        assertEquals(skill.restoreTicks(), animations.getLast().cooldownTicks());
+        actions.tick(99 + skill.restoreTicks());
+        assertTrue(actions.dropKey(player));
+        assertTrue(actions.primary(player));
+        assertEquals(0, access.casts);
+        assertEquals(1, first.amount);
+        assertEquals(5, second.amount);
+        actions.tick(100 + skill.restoreTicks());
+        actions.tick(100 + skill.restoreTicks());
+        assertEquals(1, access.syncs);
+        assertEquals(skill.capacity(), item.ammo);
+        assertEquals(2, second.amount);
+        assertNull(bag.at(5));
+        assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
+        actions.dropKey(player);
+        actions.tick(300);
+        assertEquals(2, second.amount);
+    }
+
+    @Test void trialAndOrdinarySuppliesStaySeparate() {
+        ready();
+        item.ammo = 0;
+        ItemRecord first = bag.at(9);
+        first.test = true;
+        int count = first.amount;
+        actions.dropKey(player);
+        actions.tick(200);
+        assertEquals(0, item.ammo);
+        assertEquals(count, first.amount);
+        item.test = true;
+        actions.dropKey(player);
+        actions.tick(300);
+        assertEquals(skill.capacity(), item.ammo);
+        assertEquals(count - skill.capacity(), first.amount);
+        assertTrue(item.isTest());
+    }
+
+    @Test void movingTheSourceOrSwitchingTheHeldItemCancelsPendingWork() {
+        ready();
+        item.ammo = 0;
+        ItemRecord original = bag.at(9);
+        int count = original.amount;
+        actions.dropKey(player);
+        assertTrue(bag.move(9, 11));
+        actions.tick(250);
+        assertEquals(0, item.ammo);
+        assertEquals(count, original.amount);
+        actions.dropKey(player);
+        player.setHeldItemSlot((byte) 1);
+        actions.tick(500);
+        assertEquals(0, item.ammo);
+        assertEquals(count, original.amount);
+        assertEquals(HandView.DRAW, held().get(DataComponents.DAMAGE));
+    }
+
+    @Test void inactiveAndDownedPlayersCannotSpendAndMenusCancelFocus() {
+        ready();
+        float fov = player.getFieldViewModifier();
+        actions.secondary(player);
+        player.openInventory(new Inventory(InventoryType.CHEST_1_ROW, "物资"));
+        actions.tick(101);
+        assertEquals(fov, player.getFieldViewModifier());
+        assertFalse(actions.primary(player));
+        player.closeInventory();
+        access.down = true;
+        assertFalse(actions.dropKey(player));
+        assertFalse(actions.secondary(player));
+        access.down = false;
+        access.active = false;
+        assertFalse(actions.primary(player));
+        assertEquals(0, access.casts);
+        assertEquals(0, access.syncs);
+    }
+
+    @Test void switchingAwayAndBackBetweenTicksCancelsRefillWithoutSpending() {
+        ready();
+        item.ammo = 0;
+        int before = bag.at(9).amount;
+        assertTrue(actions.dropKey(player));
+        assertEquals(HandView.RESTORE, held().get(DataComponents.DAMAGE));
+        // Both slot events can arrive on the game thread after the original slot is visible again.
+        player.setHeldItemSlot((byte) 1);
+        player.setHeldItemSlot((byte) 0);
+        actions.switched(player);
+        actions.switched(player);
+        assertEquals(new SetCooldownPacket("craftov:reload", 0), animations.getLast());
+        actions.tick(101);
+        assertEquals(HandView.DRAW, held().get(DataComponents.DAMAGE));
+        actions.tick(300);
+        assertEquals(0, item.ammo);
+        assertEquals(before, bag.at(9).amount);
+        assertEquals(0, access.syncs);
+        assertTrue(actions.dropKey(player));
+        actions.tick(500);
+        assertEquals(skill.capacity(), item.ammo);
+        assertEquals(before - skill.capacity(), bag.at(9).amount);
+        assertEquals(1, access.syncs);
+    }
+
+    @Test void rapidSwitchRestoresViewAndDoesNotResumeFocus() {
+        ready();
+        float initial = player.getFieldViewModifier();
+        actions.secondary(player);
+        assertNotEquals(initial, player.getFieldViewModifier());
+        player.setHeldItemSlot((byte) 1);
+        actions.switched(player);
+        assertEquals(initial, player.getFieldViewModifier());
+        player.setHeldItemSlot((byte) 0);
+        actions.switched(player);
+        actions.tick(101);
+        actions.tick(101 + skill.drawTicks());
+        assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
+        assertEquals(initial, player.getFieldViewModifier());
+    }
+
+    // With a shorter interval the draw animation alone could mask a lost deadline.
+    private ItemRecord longCooldownSample() {
+        return CATALOG.roll("test_weapons", "NORMAL", 0, new Random(281)).stream()
+                .filter(record -> record.ammo != null && record.ammo >= 2)
+                .filter(record -> RULES.skill(record.id).interval() > RULES.skill(record.id).drawTicks())
+                .findFirst().orElseThrow();
+    }
+
+    @Test void rapidSwitchCannotShortenACooldownLongerThanTheDrawAnimation() {
+        ItemRecord sample = longCooldownSample();
+        assertTrue(bag.move(0, 18));
+        assertTrue(bag.accept(sample, -1));
+        access.sync(player);
+        ItemRecord active = bag.at(0);
+        ItemRules.Skill rule = RULES.skill(active.id);
+        int initial = active.ammo;
+        ready();
+        assertTrue(actions.primary(player));
+        assertEquals(1, access.casts);
+        player.setHeldItemSlot((byte) 1);
+        actions.switched(player);
+        player.setHeldItemSlot((byte) 0);
+        actions.switched(player);
+        actions.tick(100);
+        actions.tick(100 + rule.interval() - 1);
+        assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
+        assertTrue(actions.primary(player));
+        assertEquals(1, access.casts);
+        assertEquals(initial - 1, active.ammo);
+        actions.tick(100 + rule.interval());
+        assertTrue(actions.primary(player));
+        assertEquals(2, access.casts);
+        assertEquals(initial - 2, active.ammo);
+    }
+
+    @Test void cooldownDoesNotBlockADifferentInstanceOfTheSameItemType() {
+        ItemRecord sample = longCooldownSample();
+        ItemRecord twin = sample.copy();
+        twin.uid = UUID.randomUUID().toString();
+        assertTrue(bag.move(0, 18));
+        assertTrue(bag.move(1, 19));
+        assertTrue(bag.accept(sample, -1));
+        assertTrue(bag.accept(twin, -1));
+        access.sync(player);
+        ready();
+        actions.primary(player);
+        assertEquals(1, access.casts);
+        actions.switched(player);
+        player.setHeldItemSlot((byte) 1);
+        actions.tick(100);
+        actions.tick(100 + RULES.skill(sample.id).drawTicks());
+        actions.primary(player);
+        assertEquals(2, access.casts);
+        assertEquals(sample.ammo - 1, bag.at(0).ammo);
+        assertEquals(twin.ammo - 1, bag.at(1).ammo);
+    }
+
+    @Test void unsupportedInputsPassThroughAndNeverConsumeMedicalSupplies() {
+        ready();
+        actions.secondary(player);
+        player.setHeldItemSlot((byte) 4);
+        ItemRecord other = bag.at(4);
+        int amount = other.amount;
+        assertFalse(actions.primary(player));
+        assertFalse(actions.secondary(player));
+        assertFalse(actions.dropKey(player));
+        assertEquals(0.1f, player.getFieldViewModifier());
+        assertEquals(amount, other.amount);
+        assertEquals(0, access.casts);
+        assertEquals(0, access.syncs);
+    }
+
+    @Test void losingControlOrDisconnectingDuringARefillNeverDebitsTheBag() {
+        ready();
+        item.ammo = 0;
+        int stored = bag.at(9).amount;
+        actions.dropKey(player);
+        access.down = true;
+        actions.tick(400);
+        assertEquals(stored, bag.at(9).amount);
+        access.down = false;
+        actions.tick(401);
+        actions.tick(500);
+        actions.dropKey(player);
+        actions.remove(id);
+        actions.tick(700);
+        assertEquals(stored, bag.at(9).amount);
+        assertEquals(0, item.ammo);
+        assertEquals(0, access.syncs);
+    }
+
+    @Test void syncRebuildsTheOverlayButCleanupRespectsANewerViewOwner() {
+        ready();
+        actions.secondary(player);
+        access.sync(player);
+        actions.tick(101);
+        assertEquals(HandView.FOCUS, held().get(DataComponents.DAMAGE));
+        player.setFieldViewModifier(0.15f);
+        actions.remove(id);
+        assertEquals(0.15f, player.getFieldViewModifier());
+    }
+
+    @Test void cleanupNeverResurrectsAnOldIconOrKeepsTheView() {
+        ready();
+        float fov = player.getFieldViewModifier();
+        actions.secondary(player);
+        ItemStack replacement = ItemStack.of(Material.APPLE);
+        player.getInventory().setItemStack(0, replacement);
+        actions.close();
+        actions.close();
+        assertEquals(fov, player.getFieldViewModifier());
+        assertEquals(replacement, held());
+        assertFalse(actions.primary(player));
+        assertFalse(actions.secondary(player));
+        assertFalse(actions.dropKey(player));
+    }
+}

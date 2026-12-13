@@ -11,6 +11,9 @@ import net.minestom.server.entity.PlayerHand;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.*;
+import net.minestom.server.event.entity.EntityAttackEvent;
+import net.minestom.server.event.entity.EntityDamageEvent;
+import net.minestom.server.network.packet.client.play.ClientPlayerActionPacket;
 import net.minestom.server.timer.TaskSchedule;
 
 import java.io.BufferedReader;
@@ -83,6 +86,30 @@ public final class Server {
             var source = event.getPlayer().getInstance();
             next(() -> game.chat(event.getPlayer(), source, event.getRawMessage()));
         });
+        events.addListener(EntityDamageEvent.class, event -> {
+            if (event.getEntity() instanceof Player) event.setCancelled(true);
+        });
+        events.addListener(EntityAttackEvent.class, event -> {
+            if (event.getEntity() instanceof Player player) input(game, player, Game.Input.PRIMARY);
+        });
+        events.addListener(PlayerHandAnimationEvent.class, event -> {
+            if (event.getHand() == PlayerHand.MAIN) input(game, event.getPlayer(), Game.Input.PRIMARY);
+        });
+        events.addListener(PlayerUseItemEvent.class, event -> {
+            if (event.getHand() == PlayerHand.MAIN) input(game, event.getPlayer(), Game.Input.SECONDARY);
+        });
+        // Cargo cancels the vanilla drop. Observe the key intent before any inventory handler,
+        // without changing the authoritative server-side contents of the selected slot.
+        events.addListener(PlayerPacketEvent.class, event -> {
+            if (event.getPacket() instanceof ClientPlayerActionPacket packet) {
+                switch (packet.status()) {
+                    case DROP_ITEM, DROP_ITEM_STACK -> input(game, event.getPlayer(), Game.Input.DROP);
+                    case UPDATE_ITEM_STATE -> input(game, event.getPlayer(), Game.Input.RELEASE);
+                    default -> { }
+                }
+            }
+        });
+        events.addListener(PlayerChangeHeldSlotEvent.class, event -> input(game, event.getPlayer(), Game.Input.SWITCH));
         // A shared map must remain immutable, including interactions with the template containers.
         events.addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
@@ -132,6 +159,11 @@ public final class Server {
             if (sender instanceof Player player) next(() -> handler.accept(player, context.get(rest)));
         }, rest);
         MinecraftServer.getCommandManager().register(cmd);
+    }
+
+    private static void input(Game game, Player player, Game.Input input) {
+        var world = player.getInstance();
+        game.input(player, world, input);
     }
 
     static void next(Runnable task) {

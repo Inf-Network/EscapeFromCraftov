@@ -1,0 +1,503 @@
+package net.infnetwork.snowball.craftov.minestom.encounter.vitals;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.coordinate.Pos;
+import net.minestom.server.entity.Entity;
+import net.minestom.server.entity.EntityPose;
+import net.minestom.server.entity.Player;
+import net.minestom.server.entity.attribute.Attribute;
+import net.minestom.server.instance.Instance;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.player.GameProfile;
+import net.minestom.server.network.player.PlayerConnection;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+
+import static net.infnetwork.snowball.craftov.minestom.encounter.vitals.VitalRules.Wound.*;
+import static net.infnetwork.snowball.craftov.minestom.encounter.vitals.Wounds.Part.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Real Cargo cells and Minestom player attributes, without starting a server. */
+final class VitalsTest implements RaidAccess {
+    private static final LootCatalog CATALOG = new LootCatalog();
+    private static final UUID SOURCE = UUID.randomUUID();
+    private static final VitalRules RULES = VitalRules.DEFAULT;
+
+    @BeforeAll static void registries() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+    }
+
+    private static final class Connection extends PlayerConnection {
+        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
+    }
+
+    private static final class Actor extends Player {
+        boolean visible = true;
+        Pos feet = new Pos(0, 65, 0);
+        Actor(UUID id, Instance world) {
+            super(new Connection(), new GameProfile(id, "Runner"));
+            instance = world;
+            getPlayerConnection().setPlayer(this);
+            refreshHeldSlot((byte) 3);
+        }
+        @Override public Pos getPosition() { return feet; }
+        @Override public boolean hasLineOfSight(Entity target) { return visible; }
+    }
+
+    private final Instance world = MinecraftServer.getInstanceManager().createInstanceContainer();
+    private final Map<UUID, Player> online = new HashMap<>();
+    private final Map<UUID, Cargo> cargo = new HashMap<>();
+    private final Set<UUID> team = new HashSet<>();
+    private final List<UUID> lost = new ArrayList<>();
+    private UUID credit;
+    private int syncs;
+    private final Vitals vitals = new Vitals(this, new Random() {
+        @Override public double nextDouble() { return .99; }
+    });
+    private final UUID id = UUID.randomUUID();
+    private final Actor runner = join(id);
+
+    private Actor join(UUID who) {
+        var actor = new Actor(who, world);
+        online.put(who, actor);
+        cargo.computeIfAbsent(who, ignored -> new Cargo(CATALOG, new Profile(), true));
+        team.add(who);
+        return actor;
+    }
+
+    private void detach(UUID who) {
+        vitals.disconnect(who);
+        online.remove(who);
+    }
+
+    private ItemRecord give(String item, int count) {
+        assertTrue(cargo.get(id).accept(new ItemRecord(item, count), -1));
+        return cargo.get(id).at(3);
+    }
+
+    @AfterEach void close() {
+        vitals.close();
+        MinecraftServer.getInstanceManager().unregisterInstance(world);
+    }
+
+    @Override public Instance world() { return world; }
+    @Override public String map() { return "proving"; }
+    @Override public String tier() { return "NORMAL"; }
+    @Override public LootCatalog catalog() { return CATALOG; }
+    @Override public Collection<Player> players() { return online.values(); }
+    @Override public boolean active(Player player) { return online.get(player.getUuid()) == player; }
+    @Override public boolean allies(UUID a, UUID b) { return team.contains(a) && team.contains(b); }
+    @Override public Cargo inventory(UUID id) { return cargo.get(id); }
+    @Override public boolean downed(UUID id) { return vitals.downed(id); }
+    @Override public void hit(Player victim, UUID source, double points, String cause) { vitals.hit(victim, source, points, cause); }
+    @Override public void sync(Player p) { assertTrue(active(p)); syncs++; }
+    @Override public void eliminated(UUID id, UUID source, String cause) { lost.add(id); credit = source; }
+    @Override public void cast(Player p, double points, double range) { fail(); }
+    @Override public void defeated(Player p, Entity npc) { fail(); }
+
+    @Test void soloAndFriendlyRulesAndSingleElimination() {
+        assertEquals("生命 100/100 · 正常", vitals.status(runner));
+        hit(runner, id, 110, "同队");
+        hit(runner, null, Double.NaN, "无效");
+        hit(runner, null, -1, "无效");
+        hit(runner, SOURCE, 27, "交战");
+        assertEquals("生命 73/100 · 正常", vitals.status(runner));
+        hit(runner, SOURCE, 73, "交战");
+        hit(runner, SOURCE, 100, "交战");
+        vitals.tick(1300);
+        assertEquals(List.of(id), lost);
+        assertEquals(SOURCE, credit);
+        assertFalse(downed(id));
+    }
+
+    @Test void twoRescuesThenLethalAndNoDuplicateCredit() {
+        Actor helper = join(UUID.randomUUID());
+        helper.feet = helper.feet.add(2, 0, 0);
+        vitals.tick(10);
+        for (int i = 0; i < 2; i++) {
+            long start = 10 + 120L * i;
+            vitals.tick(start);
+            hit(runner, SOURCE, 100, "交战");
+            assertEquals("生命 1/100 · 倒地", vitals.status(runner));
+            assertEquals(EntityPose.SWIMMING, runner.getPose());
+            assertTrue(vitals.assist(helper, runner));
+            vitals.tick(start + 99);
+            assertTrue(vitals.assist(helper, runner));
+            assertTrue(downed(id));
+            vitals.tick(start + 100);
+            assertEquals("生命 " + (i == 0 ? 35 : 20) + "/100 · 正常", vitals.status(runner));
+            assertEquals(EntityPose.SNEAKING, runner.getPose());
+            vitals.tick(start + 112);
+            assertEquals(EntityPose.STANDING, runner.getPose());
+        }
+        hit(runner, SOURCE, 20, "交战");
+        assertEquals(List.of(id), lost);
+    }
+
+    @Test void timeoutAndFurtherDamageWhileDownKeepCredit() {
+        join(UUID.randomUUID());
+        vitals.tick(20);
+        hit(runner, SOURCE, 100, "交战");
+        hit(runner, null, 10, "坠落");
+        vitals.tick(1099);
+        assertTrue(downed(id));
+        vitals.tick(1100);
+        assertEquals(List.of(id), lost);
+        assertEquals(SOURCE, credit);
+    }
+
+    @Test void rescueChecksHeightDistanceVisibilityMovementAndDamage() {
+        Actor helper = join(UUID.randomUUID());
+        hit(runner, SOURCE, 100, "交战");
+        helper.feet = runner.feet.add(0, 1, 0);
+        vitals.assist(helper, runner);
+        vitals.tick(100);
+        helper.feet = runner.feet.add(2.21, 0, 0);
+        vitals.assist(helper, runner);
+        vitals.tick(200);
+        helper.feet = runner.feet.add(1, 0, 0);
+        helper.visible = false;
+        vitals.assist(helper, runner);
+        vitals.tick(300);
+        helper.visible = true;
+        vitals.assist(helper, runner);
+        helper.feet = helper.feet.add(.51, 0, 0);
+        vitals.tick(400);
+        vitals.assist(helper, runner);
+        hit(helper, SOURCE, 1, "交战");
+        vitals.tick(500);
+        assertTrue(downed(id));
+        assertTrue(vitals.assist(helper, runner));
+        vitals.tick(600);
+        assertFalse(downed(id));
+        assertTrue(lost.isEmpty());
+    }
+
+    @Test void disconnectPreservesDownCountAndClockButCancelsRescue() {
+        Actor helper = join(UUID.randomUUID());
+        hit(runner, SOURCE, 100, "交战");
+        vitals.assist(helper, runner);
+        vitals.tick(100);
+        hit(runner, SOURCE, 100, "交战");
+        vitals.assist(helper, runner);
+        vitals.tick(180);
+        detach(id);
+        vitals.tick(280);
+        Actor rejoined = join(id);
+        vitals.tick(281);
+        assertTrue(downed(id));
+        assertEquals(EntityPose.SWIMMING, rejoined.getPose());
+        hit(runner, SOURCE, 1000, "旧连接");
+        vitals.tick(779);
+        assertTrue(lost.isEmpty());
+        vitals.tick(780);
+        assertEquals(List.of(id), lost);
+    }
+
+    @Test void selfReviveRequiresCarriedSupplyAndConsumesExactlyOnce() {
+        give("revive_kit", 1);
+        assertTrue(vitals.use(runner));
+        vitals.tick(100);
+        assertNotNull(inventory(id).at(3));
+        hit(runner, SOURCE, 100, "交战");
+        assertTrue(downed(id));
+        assertTrue(vitals.use(runner));
+        vitals.tick(179);
+        assertTrue(vitals.use(runner));
+        vitals.tick(180);
+        vitals.tick(180);
+        assertEquals("生命 35/100 · 正常", vitals.status(runner));
+        assertNull(inventory(id).at(3));
+        assertEquals(1, syncs);
+        hit(runner, SOURCE, 35, "交战");
+        assertEquals(List.of(id), lost);
+    }
+
+    @Test void selfReviveFromBackpackStaysInPlaceAndConsumesOnce() {
+        Cargo bag = inventory(id);
+        assertTrue(bag.accept(new ItemRecord("pack_1", 1), -1));
+        var kit = give("revive_kit", 1);
+        assertTrue(bag.move(3, 18));
+        var other = give("painkiller", 2);
+        assertFalse(vitals.selfRevive(runner));
+        hit(runner, SOURCE, 100, "交战");
+        assertTrue(vitals.selfRevive(runner));
+        assertEquals(3, runner.getHeldSlot());
+        assertTrue(vitals.use(runner));
+        vitals.tick(35);
+        runner.refreshHeldSlot((byte) 4);
+        vitals.switched(runner);
+        assertFalse(vitals.selfRevive(runner));
+        vitals.tick(79);
+        assertSame(kit, bag.at(18));
+        assertTrue(downed(id));
+        assertEquals(0, syncs);
+        vitals.tick(80);
+        vitals.tick(81);
+        assertEquals("生命 35/100 · 正常", vitals.status(runner));
+        assertNull(bag.at(18));
+        assertSame(other, bag.at(3));
+        assertEquals(2, other.amount);
+        assertEquals(4, runner.getHeldSlot());
+        assertEquals(1, syncs);
+    }
+
+    @Test void replacementOfSameKindInRigDoesNotInheritProgress() {
+        Cargo bag = inventory(id);
+        assertTrue(bag.accept(new ItemRecord("rig_1", 1), -1));
+        var original = give("revive_kit", 1);
+        assertTrue(bag.move(3, 9));
+        hit(runner, SOURCE, 100, "交战");
+        assertTrue(vitals.selfRevive(runner));
+        vitals.tick(79);
+        assertTrue(bag.move(9, 10));
+        var replacement = give("revive_kit", 1);
+        assertTrue(bag.move(3, 9));
+        vitals.tick(80);
+        assertTrue(downed(id));
+        assertSame(original, bag.at(10));
+        assertSame(replacement, bag.at(9));
+        assertEquals(0, syncs);
+        assertTrue(vitals.selfRevive(runner));
+        vitals.tick(159);
+        assertTrue(downed(id));
+        vitals.tick(160);
+        assertFalse(downed(id));
+        assertNull(bag.at(9));
+        assertSame(original, bag.at(10));
+        assertEquals(1, syncs);
+    }
+
+    @Test void selfReviveRejectsSecureStorageUnrelatedItemsAndTeammateRescue() {
+        Actor helper = join(UUID.randomUUID());
+        give("revive_kit", 1);
+        assertTrue(inventory(id).protect(3));
+        var other = give("adrenaline", 1);
+        hit(runner, SOURCE, 100, "交战");
+        assertFalse(vitals.selfRevive(runner));
+        assertTrue(vitals.use(runner));
+        vitals.tick(30);
+        assertFalse(vitals.boosted(id));
+        assertTrue(vitals.assist(helper, runner));
+        assertTrue(inventory(id).accept(new ItemRecord("revive_kit", 1), -1));
+        assertFalse(vitals.selfRevive(runner));
+        vitals.tick(130);
+        assertFalse(downed(id));
+        assertEquals(0, syncs);
+        assertSame(other, inventory(id).at(3));
+        assertEquals("revive_kit", inventory(id).at(4).id);
+        assertEquals("revive_kit", inventory(id).secure().getFirst().id);
+    }
+
+    @Test void selfReviveDoesNotContinueAcrossConnections() {
+        var kit = give("revive_kit", 1);
+        hit(runner, SOURCE, 100, "交战");
+        assertTrue(vitals.selfRevive(runner));
+        vitals.tick(75);
+        detach(id);
+        var replacement = join(id);
+        vitals.tick(80);
+        assertTrue(downed(id));
+        assertSame(kit, inventory(id).at(3));
+        assertFalse(vitals.selfRevive(runner));
+        assertTrue(vitals.selfRevive(replacement));
+        vitals.tick(160);
+        assertFalse(downed(id));
+        assertEquals(1, syncs);
+    }
+
+    @Test void sameTickSwitchBackCancelsHeldUseButLateOldConnectionCannot() {
+        var item = give("adrenaline", 1);
+        assertTrue(vitals.use(runner));
+        vitals.tick(29);
+        runner.refreshHeldSlot((byte) 4);
+        vitals.switched(runner);
+        runner.refreshHeldSlot((byte) 3);
+        vitals.switched(runner);
+        vitals.tick(30);
+        assertSame(item, inventory(id).at(3));
+        assertFalse(vitals.boosted(id));
+        assertEquals(0, syncs);
+        detach(id);
+        Actor replacement = join(id);
+        assertTrue(vitals.use(replacement));
+        vitals.switched(runner);
+        vitals.tick(60);
+        assertTrue(vitals.boosted(id));
+        assertEquals(1, syncs);
+        vitals.tick(460);
+        assertFalse(vitals.boosted(id));
+    }
+
+    @Test void pooledKitUsesOnlyActualHealingAndPersistsOverReconnect() {
+        ItemRecord item = give("medkit_s", 1);
+        item.extraJson = "{\"color\":2}";
+        assertTrue(vitals.use(runner));
+        vitals.tick(60);
+        assertEquals(0, syncs);
+        hit(runner, null, 79, "事件");
+        assertTrue(vitals.use(runner));
+        vitals.tick(119);
+        assertEquals("生命 21/100 · 正常", vitals.status(runner));
+        vitals.tick(120);
+        assertEquals(60, item.dura);
+        assertEquals("生命 81/100 · 正常", vitals.status(runner));
+        vitals.use(runner);
+        detach(id);
+        vitals.tick(200);
+        assertEquals(60, item.dura);
+        Actor replacement = join(id);
+        vitals.tick(201);
+        assertEquals("生命 81/100 · 正常", vitals.status(replacement));
+        vitals.use(replacement);
+        vitals.tick(261);
+        assertEquals(41, item.dura);
+        assertEquals("{\"color\":2}", item.extraJson);
+        assertEquals(2, syncs);
+        assertEquals("生命 100/100 · 正常", vitals.status(replacement));
+    }
+
+    @Test void swappingItemsOrHeldSlotsCancelsConsumption() {
+        give("painkiller", 2);
+        assertTrue(vitals.use(runner));
+        runner.refreshHeldSlot((byte) 4);
+        vitals.tick(5);
+        runner.refreshHeldSlot((byte) 3);
+        vitals.tick(35);
+        assertEquals(0, syncs);
+        assertTrue(vitals.use(runner));
+        Cargo bag = inventory(id);
+        assertTrue(bag.move(3, 4));
+        assertTrue(bag.accept(new ItemRecord("adrenaline", 1), -1));
+        vitals.tick(65);
+        assertEquals(0, syncs);
+        assertEquals("adrenaline", bag.at(3).id);
+        assertEquals(2, bag.at(4).amount);
+    }
+
+    @Test void effectsExpireAndCleanupIsIdempotent() {
+        var speed = runner.getAttribute(Attribute.MOVEMENT_SPEED);
+        double initial = speed.getValue();
+        give("painkiller", 2);
+        hit(runner, null, 25, "坠落");
+        assertTrue(speed.getValue() < initial);
+        vitals.use(runner);
+        vitals.tick(30);
+        assertEquals(1, inventory(id).at(3).amount);
+        assertEquals(initial, speed.getValue(), .00001);
+        vitals.tick(2430);
+        assertTrue(speed.getValue() < initial);
+        vitals.close();
+        vitals.close();
+        assertEquals(initial, speed.getValue(), .00001);
+        assertFalse(vitals.use(runner));
+        assertFalse(downed(id));
+    }
+
+    @Test void injuriesUseConfiguredPricesAndOnePartPriority() {
+        Wounds wounds = new Wounds();
+        wounds.add(CHEST, LIGHT_BLEED, SOURCE);
+        wounds.add(LEFT_LEG, FRACTURE, null);
+        wounds.add(LEFT_LEG, HEAVY_BLEED, SOURCE);
+        wounds.add(LEFT_LEG, LIGHT_BLEED, null);
+        assertEquals(3.6, wounds.bleed(), .001);
+        var surgery = wounds.plan(RULES.meds().get("surgery"), 160, 50, RULES.costs());
+        assertEquals(2, surgery.treated());
+        assertEquals(20, surgery.heal());
+        assertEquals(60, surgery.remaining());
+        assertEquals(1, surgery.after().bleed());
+        assertEquals(0, surgery.after().legs());
+        var kit = wounds.plan(RULES.meds().get("medkit_l"), 15, 0, RULES.costs());
+        assertEquals(0, kit.remaining());
+        assertEquals(1, kit.treated());
+        assertEquals(1, kit.after().bleed());
+        assertEquals(3.6, wounds.bleed(), .001);
+    }
+
+    @Test void detachedDownTimesOutWithoutRetainingAPlayer() {
+        join(UUID.randomUUID());
+        vitals.tick(73);
+        hit(runner, SOURCE, 100, "交战");
+        detach(id);
+        vitals.tick(1272);
+        assertTrue(downed(id));
+        vitals.tick(1273);
+        vitals.tick(1400);
+        assertEquals(List.of(id), lost);
+        assertEquals(SOURCE, credit);
+        assertFalse(downed(id));
+    }
+
+    @Test void seatStateCannotLeakBetweenRaidsOrSurviveRemoval() {
+        join(UUID.randomUUID());
+        hit(runner, SOURCE, 100, "交战");
+        Vitals next = new Vitals(this);
+        assertTrue(downed(id));
+        assertFalse(next.downed(id));
+        assertEquals("生命 100/100 · 正常", next.status(runner));
+        vitals.remove(id);
+        vitals.remove(id);
+        vitals.tick(1800);
+        assertTrue(lost.isEmpty());
+        assertFalse(downed(id));
+        next.close();
+    }
+
+    @Test void depletedMedkitPaysOnlyOnceAndCannotHealPastItsRemainingPool() {
+        ItemRecord kit = give("medkit_s", 1);
+        kit.dura = 7.0;
+        hit(runner, null, 15, "事件");
+        assertTrue(vitals.use(runner));
+        vitals.tick(60);
+        vitals.tick(60);
+        assertEquals("生命 92/100 · 正常", vitals.status(runner));
+        assertNull(inventory(id).at(3));
+        assertFalse(vitals.use(runner));
+        assertEquals(1, syncs);
+    }
+
+    @Test void losingLastStandingAllyEndsDownUnlessSelfRescueIsAvailable() {
+        var mate = join(UUID.randomUUID());
+        hit(runner, SOURCE, 100, "交战");
+        assertTrue(vitals.assist(mate, runner));
+        detach(mate.getUuid());
+        vitals.tick(1);
+        assertEquals(List.of(id), lost);
+        assertEquals(SOURCE, credit);
+    }
+
+    @Test void missingWoundsNeverConsumeSuppliesAndInjuriesCostPoolFirst() {
+        give("bandage", 2);
+        hit(runner, null, 40, "事件");
+        assertTrue(vitals.use(runner));
+        vitals.tick(60);
+        assertEquals(2, inventory(id).at(3).amount);
+        assertEquals(0, syncs);
+        var wounds = new Wounds();
+        wounds.add(CHEST, LIGHT_BLEED, SOURCE);
+        var plan = wounds.plan(RULES.meds().get("medkit_s"), 60, 100, RULES.costs());
+        assertEquals(45, plan.heal());
+        assertEquals(0, plan.remaining());
+        assertEquals(0, plan.after().bleed());
+        assertNull(plan.after().source());
+    }
+}

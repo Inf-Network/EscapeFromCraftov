@@ -111,7 +111,8 @@ public final class ItemActions implements AutoCloseable {
             return true;
         }
         release(user);
-        int ticks = Math.round(hand.skill.restoreTicks() * (hand.charges() == 0 ? 1.2f : 1f));
+        int ticks = Math.round(hand.skill.restoreTicks() * (hand.charges() == 0 ? 1.2f : 1f)
+                * (access.rushing(user.getUuid()) ? .7f : 1));
         hand.refill = new Refill(now + ticks, supplies);
         hand.view.show(hand.item, HandView.RESTORE);
         hand.view.animate(ticks);

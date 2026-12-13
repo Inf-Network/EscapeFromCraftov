@@ -24,7 +24,7 @@ final class TerminalDialog {
     private final Map<String, PanelLayout.Tile> tiles = new HashMap<>();
     private final List<DialogActionButton> buttons = new ArrayList<>();
     private final Map<String, Runnable> actions = new HashMap<>();
-    private List<Component> info = List.of();
+    private final Map<String, List<Component>> rows = new java.util.LinkedHashMap<>();
     private @Nullable Component roster;
 
     TerminalDialog(@Nullable PanelLayout panel, String title) {
@@ -37,8 +37,13 @@ final class TerminalDialog {
     }
 
     void info(List<Component> lines, String hint, @Nullable Runnable details) {
-        info = lines;
+        rows.put("info", lines);
         tile("info", "查看报价", "normal", hint, details);
+    }
+
+    void rows(String id, List<String> lines) {
+        rows.put(id, lines.stream().<Component>map(Component::text).toList());
+        tiles.put(id, new PanelLayout.Tile("normal", null, null));
     }
 
     void tile(String id, String label, String variant, String hint, @Nullable Runnable action) {
@@ -66,9 +71,11 @@ final class TerminalDialog {
     Dialog build(String exitLabel, Runnable exit) {
         List<DialogBody> body = new ArrayList<>();
         if (panel != null) {
-            body.add(new DialogBody.PlainMessage(panel.render(tiles, Map.of("info", info)), panel.width() + 60));
+            body.add(new DialogBody.PlainMessage(panel.render(tiles, rows), panel.width() + 60));
         } else {
-            for (Component line : info) body.add(new DialogBody.PlainMessage(line, 300));
+            for (var lines : rows.values()) {
+                for (Component line : lines) body.add(new DialogBody.PlainMessage(line, 300));
+            }
         }
         if (roster != null) body.add(new DialogBody.PlainMessage(roster, 360));
         var metadata = new DialogMetadata(title, null, true, false, DialogAfterAction.NONE, body, List.of());

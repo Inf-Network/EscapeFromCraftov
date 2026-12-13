@@ -115,6 +115,9 @@ public final class Server {
         events.addListener(PlayerPacketEvent.class, event -> {
             if (event.getPacket() instanceof ClientPlayerActionPacket packet) {
                 switch (packet.status()) {
+                    case SWAP_ITEM_HAND -> {
+                        if (event.getPlayer().isSneaking()) input(game, event.getPlayer(), Game.Input.SKILL);
+                    }
                     case DROP_ITEM, DROP_ITEM_STACK -> input(game, event.getPlayer(), Game.Input.DROP);
                     case UPDATE_ITEM_STATE -> input(game, event.getPlayer(), Game.Input.RELEASE);
                     default -> { }

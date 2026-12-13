@@ -1,5 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
+import net.infnetwork.snowball.craftov.minestom.operator.Skills;
 import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
 import net.infnetwork.snowball.craftov.minestom.encounter.ai.Guards;
 import net.infnetwork.snowball.craftov.minestom.encounter.items.ItemActions;
@@ -17,25 +20,32 @@ import java.util.UUID;
 public final class Actions {
     private final RaidAccess access;
     private final Vitals vitals;
+    private final Skills skills;
     private final Guards guards;
     private final Endurance endurance;
     private final ItemActions items;
     private final Map<UUID, Long> lastAction = new HashMap<>();
 
-    public Actions(RaidAccess access, GuardLayout layout) {
+    public Actions(RaidAccess access, GuardLayout layout, Cooldowns cooldowns) {
         this.access = access;
         vitals = new Vitals(access);
         endurance = new Endurance(access);
         items = new ItemActions(access);
         guards = new Guards(access, layout);
+        skills = new Skills(access, cooldowns, vitals, guards::owns);
     }
 
     public void tick(long now) {
+        skills.tick(now);
         vitals.tick(now);
         items.tick(now);
         endurance.tick(now);
         guards.tick(now);
     }
+
+    public boolean rushing(UUID id, long now) { return skills.sprinting(id, now); }
+    public boolean blocked(Entity from, Entity to) { return skills.blocked(from, to); }
+    public void skill(Player player, long now) { skills.use(player, now); }
 
     public boolean boosted(UUID id) { return vitals.boosted(id); }
     public boolean downed(UUID id) { return vitals.downed(id); }
@@ -44,6 +54,12 @@ public final class Actions {
     public void hit(Player victim, @Nullable UUID source, double points, String cause) {
         if (!access.active(victim) || points <= 0 || !Double.isFinite(points)) return;
         if (source != null && access.allies(source, victim.getUuid())) return;
+        // Use only direct encounter hits, never the periodic effects managed inside Vitals.
+        UUID id = victim.getUuid();
+        var bag = access.inventory(id);
+        if (bag != null && !downed(id) && !cause.equals("坠落")) {
+            bag.wearArmor(points, access.operator(id) == Operator.ENGINEER ? .75 : 1);
+        }
         vitals.hit(victim, source, points, cause);
     }
 
@@ -54,6 +70,7 @@ public final class Actions {
     public void cast(Player player, double points, double range) {
         if (!ready(player) || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
         Entity target = player.getLineOfSightEntity(range, e -> e instanceof Player p ? access.active(p) : guards.owns(e));
+        if (target != null && blocked(player, target)) return;
         if (target instanceof Player other) access.hit(other, player.getUuid(), points, "交战");
         else if (target != null) guards.hit(player, target, points);
     }
@@ -92,6 +109,7 @@ public final class Actions {
         lastAction.remove(id);
         items.remove(id);
         endurance.remove(id);
+        skills.disconnect(id);
         vitals.disconnect(id);
     }
 
@@ -99,10 +117,12 @@ public final class Actions {
         lastAction.remove(id);
         items.remove(id);
         endurance.remove(id);
+        skills.remove(id);
         vitals.remove(id);
     }
 
     public void close() {
+        skills.close();
         guards.close();
         vitals.close();
         endurance.close();

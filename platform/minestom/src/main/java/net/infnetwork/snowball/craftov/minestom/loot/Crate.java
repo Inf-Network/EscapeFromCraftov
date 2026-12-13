@@ -15,10 +15,21 @@ public final class Crate {
     private final Supplier<List<ItemRecord>> roll;
     private @Nullable List<ItemRecord> contents;
     private int revision;
+    private @Nullable SearchClock clock;
+    private boolean presented;
 
     public Crate(Supplier<List<ItemRecord>> roll) { this.roll = roll; }
 
     public int revision() { return revision; }
+
+    SearchClock clock(LootCatalog catalog, String type) {
+        if (clock == null) {
+            // Preparing the base roll must not issue a private award or count a discovery.
+            clock = catalog.rolled(type) ? new SearchClock(search().stream().mapToInt(catalog::searchTime).toArray())
+                    : new SearchClock();
+        }
+        return clock;
+    }
 
     public List<ItemRecord> search() {
         if (contents == null) contents = new ArrayList<>(roll.get());
@@ -55,7 +66,8 @@ public final class Crate {
     }
 
     public View view(@Nullable PersonalLuck owner, String type, int zone, RandomGenerator random, long now) {
-        boolean fresh = contents == null;
+        boolean fresh = !presented && revision == 0;
+        presented = true;
         List<ItemRecord> base = search();
         ItemRecord personal = owner == null ? null : owner.offer(this, type, zone, base, fresh, random, now);
         return new View(base, owner, personal);

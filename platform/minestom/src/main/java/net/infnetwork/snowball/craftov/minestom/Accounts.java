@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -106,6 +107,23 @@ final class Accounts {
     synchronized @Nullable Profile lobbyProfile(UUID id) {
         Profile p = profiles.get(id);
         return closed || p == null || p.activeRaid != null || p.deployment != null ? null : p;
+    }
+
+    synchronized CompletableFuture<Void> select(UUID id, Operator op) {
+        Profile p = lobbyProfile(id);
+        if (p == null || !p.unlockedOperators.contains(op.id)) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Unavailable operator"));
+        }
+        String previous = p.operator;
+        p.operator = op.id;
+        try {
+            return store.save(p).whenComplete((ignored, error) -> {
+                if (error != null) synchronized (Accounts.this) { p.operator = previous; }
+            });
+        } catch (RuntimeException error) {
+            p.operator = previous;
+            return CompletableFuture.failedFuture(error);
+        }
     }
 
     synchronized CompletableFuture<Void> trade(UUID id, Trade trade) {

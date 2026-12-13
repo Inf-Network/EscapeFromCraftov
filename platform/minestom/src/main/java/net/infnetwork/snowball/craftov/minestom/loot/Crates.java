@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom.loot;
 
 import net.infnetwork.snowball.craftov.minestom.world.Worlds.CratePoint;
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
+import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Entity;
@@ -15,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -42,10 +45,14 @@ public final class Crates {
     private final Consumer<UUID> firstSearch;
     private final Map<Entity, Search> points = new HashMap<>();
     private final CrateMenu menu;
+    private final LootCatalog catalog;
+    private record Pending(Entity hit, SearchClock clock, @Nullable Operator operator, BooleanSupplier active, Runnable open) {}
+    private final Map<Player, Pending> pending = new LinkedHashMap<>();
 
     public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
                   Consumer<UUID> firstSearch) {
         this.firstSearch = firstSearch;
+        this.catalog = catalog;
         this.menu = menu;
         for (CratePoint point : locations) {
             var def = catalog.container(point.type());
@@ -73,9 +80,40 @@ public final class Crates {
         return !hit.isRemoved() && hit.getInstance() == p.getInstance() && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
     }
 
-    public void search(Player p, Entity hit, Cargo bag, @Nullable PersonalLuck luck, BooleanSupplier active, Runnable refresh) {
+    public void cancel(Player player) { pending.remove(player); }
+
+    public void tick(long now) {
+        var it = pending.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            var player = entry.getKey();
+            var job = entry.getValue();
+            if (player.getOpenInventory() != null || !job.active().getAsBoolean() || !nearby(player, job.hit())) {
+                it.remove();
+            } else if (job.clock().advance(now, job.operator())) {
+                it.remove();
+                job.open().run();
+            } else if (now % 5 == 0) player.sendActionBar(Component.text(job.clock().status()));
+        }
+    }
+
+    public void search(Player p, Entity hit, Cargo bag, @Nullable PersonalLuck luck, @Nullable Operator operator,
+                       BooleanSupplier active, Runnable refresh) {
         Search search = points.get(hit);
         if (search == null || !active.getAsBoolean() || !nearby(p, hit)) return;
+        var clock = search.crate().clock(catalog, search.point().type());
+        Runnable open = () -> show(p, hit, search, bag, luck, active, refresh);
+        pending.remove(p);
+        if (clock.ready()) open.run();
+        else {
+            menu.close(p);
+            pending.put(p, new Pending(hit, clock, operator, active, open));
+            p.sendActionBar(Component.text(clock.status()));
+        }
+    }
+
+    private void show(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
+                      BooleanSupplier active, Runnable refresh) {
         var view = search.crate().view(luck, search.point().type(), search.point().zone(),
                 ThreadLocalRandom.current(), System.currentTimeMillis());
         var contents = view.items();
@@ -93,7 +131,7 @@ public final class Crates {
                 refresh.run();
                 p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
             } else p.sendMessage("没有合适的空位，物资仍在箱内。");
-            search(p, hit, bag, luck, active, refresh);
+            show(p, hit, search, bag, luck, active, refresh);
         })) return;
         if (search.crate().firstDisplay()) firstSearch.accept(p.getUuid());
     }

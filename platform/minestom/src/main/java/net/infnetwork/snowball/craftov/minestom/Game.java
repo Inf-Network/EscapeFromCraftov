@@ -55,6 +55,7 @@ final class Game {
     private final LootCatalog catalog;
     private final CrateMenu menu;
     private final CargoMenu equipment;
+    private final TerminalMenu terminal;
     private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
@@ -178,6 +179,7 @@ final class Game {
         this.settings = settings;
         this.worlds = worlds;
         this.packs = packs;
+        terminal = new TerminalMenu(this, worlds, packs::loaded);
         hud = new RaidHud(packs);
         this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
     }
@@ -261,6 +263,7 @@ final class Game {
         transfers.cancel(player);
         hud.clear(player);
         tab.quit(player);
+        terminal.forget(player);
         equipment.close(player);
         links.remove(player);
         packs.quit(player);
@@ -290,10 +293,47 @@ final class Game {
         if (links.containsKey(player)) player.sendMessage(parties.command(player, args, now));
     }
 
+    boolean canUseTerminal(Player player) {
+        UUID id = player.getUuid();
+        return !stopping && online.get(id) == player && inLobby(id) && lobby.containsKey(id)
+                && !seats.containsKey(id) && !settling.contains(id) && !transfers.busy(player);
+    }
+
+    boolean queued(Player p) { return queue.queued(p.getUuid()); }
+    int squadSize(Player p) { return parties.group(p.getUuid()).size(); }
+
+    // Integration points for the trader, rank and insurance services.
+    void terminalFeature(Player p, String... args) {
+        p.sendMessage("该功能暂未开放。");
+    }
+
+    TerminalMenu.@Nullable Quote terminalQuote(Player p, String tier) { return null; }
+
+    void useTerminal(Player p, Instance source) {
+        if (p.getInstance() != source || p.getHeldSlot() != Cargo.TERMINAL) return;
+        if (canUseTerminal(p)) terminal.main(p);
+        else if (seats.containsKey(p.getUuid())) equipment.open(p, CargoMenu.View.BAG);
+    }
+
     void command(Player player, String[] args) {
         if (stopping || !links.containsKey(player)) return;
         UUID id = player.getUuid();
-        switch (args.length == 0 ? "help" : args[0].toLowerCase(Locale.ROOT)) {
+        String sub = args.length == 0 ? "menu" : args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("ui")) {
+            if (args.length == 2) terminal.press(player, args[1]);
+            return;
+        }
+        terminal.close(player);
+        if (sub.equals("menu") && canUseTerminal(player)) {
+            terminal.main(player);
+            return;
+        }
+        if (sub.equals("deploy") && args.length == 1) {
+            if (canUseTerminal(player)) terminal.deploy(player);
+            else player.sendMessage("请先回到大厅。");
+            return;
+        }
+        switch (sub) {
             case "revive" -> {
                 Actions match = actions.get(player.getInstance());
                 if (match == null || !match.selfRevive(player)) player.sendMessage("当前无法自救。");
@@ -353,7 +393,7 @@ final class Game {
         String tier = args.length > 2 ? args[2].toUpperCase(Locale.ROOT) : "NORMAL";
         boolean ranked = args.length == 4 && "ranked".equalsIgnoreCase(args[3]);
         if ((args.length >= 4 && !ranked) || !worlds.maps().contains(map) || !TIERS.contains(tier) || !worlds.allows(map, tier)) {
-            player.sendMessage("无效地图、难度或排位参数。输入 /cv 查看用法。");
+            player.sendMessage("无效地图、难度或排位参数。输入 /cv help 查看用法。");
             return;
         }
         List<UUID> squad = parties.group(id);
@@ -368,6 +408,7 @@ final class Game {
         }
         for (UUID member : squad) {
             Player mate = online.get(member);
+            terminal.queued(mate, map, tier, ranked);
             equipment.close(mate);
             links.get(mate).update(mate, Phase.QUEUED);
             mate.sendMessage("已加入匹配 " + map + " · " + tier + " · 测试期间不计分");
@@ -388,6 +429,7 @@ final class Game {
     private void idle(UUID id, String message) {
         Player player = online.get(id);
         if (player == null) return;
+        terminal.close(player);
         hud.clear(player);
         links.get(player).update(player, Phase.LOBBY);
         player.sendMessage(message);
@@ -613,6 +655,7 @@ final class Game {
     }
 
     private void deploy(Player player, Seat seat) {
+        terminal.close(player);
         menu.close(player);
         equipment.close(player);
         refreshTab = true;

@@ -114,13 +114,21 @@ public final class Crates {
 
     private void show(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
                       BooleanSupplier active, Runnable refresh) {
-        var view = search.crate().view(luck, search.point().type(), search.point().zone(),
-                ThreadLocalRandom.current(), System.currentTimeMillis());
+        var opened = search.crate().open(luck, search.point().type(), search.point().zone(),
+                ThreadLocalRandom.current(), System.currentTimeMillis(),
+                view -> display(p, hit, search, bag, luck, active, refresh, view));
+        if (opened != null && opened.firstDisplay()) firstSearch.accept(p.getUuid());
+    }
+
+    private boolean display(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
+                            BooleanSupplier active, Runnable refresh, Crate.View view) {
         var contents = view.items();
         if (contents.isEmpty()) {
             menu.close(p);
             p.sendMessage("箱子已空。");
-        } else if (!menu.show(p, search.name(), contents, index -> {
+            return true;
+        }
+        return menu.show(p, search.name(), contents, index -> {
             if (!active.getAsBoolean() || !nearby(p, hit)) {
                 menu.close(p);
                 return;
@@ -132,7 +140,6 @@ public final class Crates {
                 p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
             } else p.sendMessage("没有合适的空位，物资仍在箱内。");
             show(p, hit, search, bag, luck, active, refresh);
-        })) return;
-        if (search.crate().firstDisplay()) firstSearch.accept(p.getUuid());
+        });
     }
 }

@@ -12,18 +12,21 @@ final class CrateTest {
         var box = new Crate(() -> List.of(new ItemRecord("tea", 1)));
         box.search(); // An interrupted search can pre-roll the shared list before anyone sees it.
         var random = new java.util.Random(1);
-        box.view(null, "crate", 0, random, 0); // Cancelled inventory open.
+        assertNull(box.open(null, "crate", 0, random, 0, view -> {
+            assertFalse(view.firstDisplay());
+            assertFalse(view.transfer(0, item -> true));
+            return false;
+        }));
         var first = box.view(null, "crate", 0, random, 1);
-        assertTrue(box.firstDisplay());
-        box.view(null, "crate", 0, random, 2);
-        assertFalse(box.firstDisplay()); // Another player.
+        assertTrue(first.firstDisplay());
+        assertFalse(box.view(null, "crate", 0, random, 2).firstDisplay());
         assertTrue(first.transfer(0, item -> true));
         assertTrue(box.search().isEmpty());
-        assertFalse(box.firstDisplay()); // Refreshed empty window.
+        assertFalse(box.view(null, "crate", 0, random, 3).firstDisplay());
         var empty = new Crate(List::of);
         assertTrue(empty.search().isEmpty());
-        assertTrue(empty.firstDisplay());
-        assertFalse(empty.firstDisplay());
+        assertTrue(empty.view(null, "crate", 0, random, 4).firstDisplay());
+        assertFalse(empty.view(null, "crate", 0, random, 5).firstDisplay());
     }
 
     @Test void twoSearchersCannotTakeTheSameSlotOrTheNextItemAfterItMoves() {

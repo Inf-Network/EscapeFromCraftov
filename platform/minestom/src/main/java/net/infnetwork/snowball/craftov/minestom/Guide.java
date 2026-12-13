@@ -8,7 +8,7 @@ import java.util.Map;
 
 /** The six Paper guide bits survive reordering, skipping the briefing and switching platforms. */
 final class Guide {
-    static final Guide RULES = new Guide(DeploymentPolicy.config());
+    static final Guide RULES = new Guide(ContentTables.CONFIG);
     final boolean enabled, briefing, training;
     final int reward, cooldown, countdown, downTicks, hp;
     final List<Double> speeds;

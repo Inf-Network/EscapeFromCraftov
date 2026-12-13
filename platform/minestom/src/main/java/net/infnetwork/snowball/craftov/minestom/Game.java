@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
+import net.infnetwork.snowball.craftov.core.match.MatchQueue.Team;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.infnetwork.snowball.craftov.minestom.ClientLink.Phase;
 import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
@@ -215,15 +216,15 @@ final class Game {
         final @Nullable Operator operator;
         final @Nullable PersonalLuck luck;
 
-        Seat(Raid raid, int squad, Pos spawn, Squad signup, String name, Cargo bag, long now,
+        Seat(Raid raid, int squad, Pos spawn, List<UUID> members, boolean ranked, String name, Cargo bag, long now,
              @Nullable PersonalLuck luck, @Nullable Operator operator) {
             this.operator = operator;
             this.luck = luck;
             this.bag = bag;
             this.raid = raid;
             this.squad = squad;
-            this.members = signup.members();
-            this.ranked = signup.ranked();
+            this.members = members;
+            this.ranked = ranked;
             this.started = now;
             this.name = name;
             this.resume = spawn;
@@ -683,7 +684,7 @@ final class Game {
                     + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
                     + "\n/cv trader 商人 · /cv market 交易行 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
-                    + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
+                    + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv queue <地图> <难度> <solo|trio> [casual|ranked] [fill|nofill]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
                     + "\n/cv rank 查看等级与段位 · /cv report [序号] 查看个人战报");
         }
     }
@@ -827,12 +828,17 @@ final class Game {
         UUID id = player.getUuid();
         String map = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "proving";
         String tier = args.length > 2 ? args[2].toUpperCase(Locale.ROOT) : "NORMAL";
-        boolean ranked = args.length == 4 && "ranked".equalsIgnoreCase(args[3]);
-        if ((args.length >= 4 && !ranked) || !worlds.maps().contains(map) || !TIERS.contains(tier) || !worlds.allows(map, tier)) {
+        List<UUID> squad = parties.group(id);
+        QueueOptions options = QueueOptions.parse(args, squad.size());
+        if (options == null || !worlds.maps().contains(map) || !TIERS.contains(tier) || !worlds.allows(map, tier)) {
             player.sendMessage("无效地图、难度或排位参数。输入 /cv help 查看用法。");
             return;
         }
-        List<UUID> squad = parties.group(id);
+        boolean ranked = options.ranked();
+        if (!options.trio() && squad.size() > 1) {
+            player.sendMessage("单人行动需要先离开小队。");
+            return;
+        }
         if (!squad.getFirst().equals(id)) {
             player.sendMessage("只有队长可以排队。");
             return;
@@ -851,17 +857,18 @@ final class Game {
             }
         }
         if (!eligible(squad, tier)) return;
-        if (!queue.enqueue(new Pool(map, tier), new Squad(squad, ranked), now)) {
+        if (!queue.enqueue(new Pool(map, tier), new Squad(squad, ranked, options.fill()), now)) {
             player.sendMessage("队员离线、正在匹配或还未回到大厅。");
             return;
         }
         for (UUID member : squad) {
             Player mate = online.get(member);
-            terminal.queued(mate, map, tier, ranked);
+            terminal.queued(mate, map, tier, options);
             equipment.close(mate);
             market.close(mate);
             links.get(mate).update(mate, Phase.QUEUED);
-            mate.sendMessage("已加入匹配 " + map + " · " + tier + (ranked ? " · 排位" : " · 普通"));
+            mate.sendMessage("已加入匹配 " + map + " · " + tier + (ranked ? " · 排位" : " · 普通")
+                    + (options.fill() ? " · 自动补位" : ""));
         }
     }
 
@@ -1030,11 +1037,16 @@ final class Game {
 
     private void launch(Launch launch) {
         String map = launch.pool().map();
-        List<Squad> squads = launch.squads().stream().filter(squad -> {
-            if (eligible(squad.members(), launch.pool().tier())) return true;
-            squad.members().forEach(id -> idle(id, "队员状态或费用条件已变化，已取消匹配。"));
-            return false;
-        }).toList();
+        // A failed fee check may withdraw one signup, never its unrelated fill partners.
+        List<Team> squads = new ArrayList<>();
+        for (Team team : launch.squads()) {
+            List<Squad> ready = new ArrayList<>();
+            for (Squad signup : team.signups()) {
+                if (eligible(signup.members(), launch.pool().tier())) ready.add(signup);
+                else signup.members().forEach(id -> idle(id, "队员状态或费用条件已变化，已取消匹配。"));
+            }
+            if (!ready.isEmpty()) squads.add(new Team(ready));
+        }
         if (squads.isEmpty()) return;
         try {
             var spawns = worlds.spawns(map);
@@ -1048,7 +1060,8 @@ final class Game {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
                     String key = raid.world().getUuid().toString();
-                    Seat seat = new Seat(raid, i + 1, spawns.get(i), squads.get(i), network.name(online.get(id)),
+                    Seat seat = new Seat(raid, i + 1, spawns.get(i), members, squads.get(i).ranked(id),
+                            network.name(online.get(id)),
                             accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now),
                             Operator.chosen(accounts.lobbyProfile(id)));
                     network.leaveLobby(online.get(id));
@@ -1078,7 +1091,7 @@ final class Game {
             }
         } catch (RuntimeException error) {
             LOG.error("Failed to open {}", map, error);
-            for (Squad squad : squads) for (UUID id : squad.members()) {
+            for (Team squad : squads) for (UUID id : squad.members()) {
                 if (seats.containsKey(id)) finish(id, "地图加载失败，本局作废。", null, true);
                 else idle(id, "地图加载失败，本局作废。");
             }

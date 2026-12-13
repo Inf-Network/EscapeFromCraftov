@@ -17,6 +17,21 @@ final class PresetsTest {
     private final Presets presets = new Presets(catalog, trader);
     private final Profile p = new Profile();
 
+    @Test void onlyTheNextSlotCanBeAppendedAndFullListsHaveNoExtraSlot() {
+        for (int next = 0; next < Presets.MAX; next++) {
+            for (int gap = next + 1; gap < Presets.MAX; gap++) {
+                assertFalse(presets.capture(p, gap).changed());
+                assertEquals(next, p.presets.size());
+            }
+            assertTrue(presets.capture(p, next).changed());
+            assertEquals("方案 " + (next + 1), p.presets.get(next).name);
+        }
+        assertFalse(presets.capture(p, Presets.MAX).changed());
+        assertTrue(presets.delete(p, Presets.MAX - 1).changed());
+        assertTrue(presets.capture(p, Presets.MAX - 1).changed());
+        assertEquals("方案 5", p.presets.getLast().name);
+    }
+
     @Test void fiveReplaceableListsNeverIncludeTheFixedSlotsOrBorrowedItems() {
         p.loadout.put(2, new ItemRecord("knife_starter", 1));
         p.loadout.put(8, new ItemRecord("bandage", 1));

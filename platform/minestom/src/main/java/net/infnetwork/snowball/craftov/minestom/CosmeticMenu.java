@@ -114,9 +114,10 @@ final class CosmeticMenu {
         page.rows("hint", List.of("先从仓库取，缺少的物资向商人购买。", "安全箱和第 3 格外观保持不变。"));
         for (int i = 0; i < Presets.MAX; i++) {
             int slot = i;
-            if (i >= p.presets.size()) {
-                page.button("空方案 " + (i + 1), "保存当前配装", () -> edit(player, p, draft -> plans.capture(draft, p.presets.size()), redraw));
-                continue;
+            // Paper profiles store a dense list. Only its next index can be appended.
+            if (slot == p.presets.size()) {
+                page.button("空方案 " + (slot + 1), "保存当前配装", () -> edit(player, p, draft -> plans.capture(draft, slot), redraw));
+                break;
             }
             var saved = p.presets.get(i);
             page.button(saved.name, "查看方案", () -> {

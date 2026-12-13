@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom.hud;
 
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.pack.PackService;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -80,6 +82,24 @@ public final class RaidHud {
         // Hiding the last viewer alone leaves the Minestom manager holding the bar.
         MinecraftServer.getBossBarManager().destroyBossBar(bar);
         if (viewer.isOnline()) viewer.sendActionBar(Component.empty());
+    }
+
+    /** Use the same authoritative target, distance and private party list as the vanilla surfaces. */
+    public static HudFrame snapshot(View view, int health, int stamina, int flags) {
+        Pos pos = view.position();
+        Target target = view.target();
+        boolean blocked = target != null && target.blocked();
+        boolean holding = target != null && !blocked && target.holdLeft() > 0 && target.holdTicks() > 0;
+        String bearing = target == null || blocked || holding ? "" : direction(pos, target.center(), true)
+                + " " + metres(pos, target.center()) + "米";
+        List<String> mates = view.mates().stream().limit(2).map(mate -> shorten(mate.name(), 10) + " "
+                + (mate.position() == null ? "断线" : metres(pos, mate.position()) + "m")).toList();
+        return new HudFrame(Math.clamp(view.ticksLeft(), 0, Integer.MAX_VALUE), health, stamina,
+                flags | (blocked ? HudFrame.BLOCKED : 0), holding ? Math.clamp(target.holdLeft(), 1, Integer.MAX_VALUE) : 0,
+                holding ? Math.clamp(Math.max(target.holdTicks(), target.holdLeft()), 1, Integer.MAX_VALUE) : 0,
+                pos.blockX(), pos.blockY(), pos.blockZ(), view.squad(), view.map(), target == null ? "" : target.name(),
+                bearing, target == null ? "" : target.hint(),
+                PlainTextComponentSerializer.plainText().serialize(view.compass()).strip(), mates);
     }
 
     static Frame render(View view, boolean loaded) {

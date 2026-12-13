@@ -27,6 +27,7 @@ public interface RaidAccess {
     default @Nullable Operator operator(UUID id) { return null; }
     default boolean rushing(UUID id) { return false; }
     default boolean blocked(Entity from, Entity to) { return false; }
+    default boolean drawsHud(Player player) { return false; }
     default boolean boosted(UUID id) { return false; }
     void hit(Player victim, @Nullable UUID source, double points, String cause);
     void cast(Player user, double points, double range);

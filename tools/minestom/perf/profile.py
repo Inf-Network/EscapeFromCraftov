@@ -1,21 +1,48 @@
-"""Read `jfr print --json` from stdin. Weights are estimates and inclusive stacks overlap."""
+"""Read `jfr print --json` on stdin. Pass server.log to exclude JVM and server startup."""
 import json
+import re
 import sys
 from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+start = None
+if len(sys.argv) == 2:
+    rows = Path(sys.argv[1]).read_text().splitlines()
+    start = int(next(row for row in rows if row.startswith('tick ')).split()[1])
 
 weights = Counter()
 samples = Counter()
+reads = Counter()
 for event in json.load(sys.stdin)['recording']['events']:
     values = event['values']
+    if start is not None:
+        # Python 3.9 supports 3 or 6 fractional digits. Keep the offset and truncate to milliseconds.
+        stamp = re.sub(r'\.(\d+)', lambda m: '.' + (m[1] + '000')[:3], values['startTime']).replace('Z', '+00:00')
+        if datetime.fromisoformat(stamp).timestamp() * 1000 < start:
+            continue
+    if event['type'] == 'jdk.FileRead':
+        path = values.get('path') or ''
+        if path.endswith('.yml'):
+            reads[Path(path).name] += 1
+        continue
     frames = (values['stackTrace'] or {}).get('frames', [])
     methods = {frame['method']['type']['name'] + '.' + frame['method']['name'] for frame in frames}
     for method in methods:
-        if method.startswith('net/minestom/server/'):
-            if event['type'] == 'jdk.ObjectAllocationSample':
-                weights[method] += values['weight']
-            elif event['type'] == 'jdk.ExecutionSample':
-                samples[method] += 1
+        if event['type'] == 'jdk.ObjectAllocationSample':
+            weights[method] += values['weight']
+        elif event['type'] == 'jdk.ExecutionSample':
+            samples[method] += 1
+
 for suffix in ['entity/Entity.tick', 'entity/Entity.movementTick', 'entity/Entity.touchTick',
-               'instance/InstanceContainer.retrieveChunk', 'thread/TickSchedulerThread.waitUntilNextTick']:
-    name = 'net/minestom/server/' + suffix
+               'entity/Entity.synchronizePosition', 'instance/InstanceContainer.retrieveChunk',
+               'thread/TickSchedulerThread.waitUntilNextTick', 'org/yaml/snakeyaml/Yaml.load',
+               'Game.launch', 'encounter/Actions.<init>', 'loot/Crates.<init>']:
+    if suffix.startswith('org/'):
+        name = suffix
+    elif suffix.startswith(('Game.', 'encounter/', 'loot/')):
+        name = 'net/infnetwork/snowball/craftov/minestom/' + suffix
+    else:
+        name = 'net/minestom/server/' + suffix
     print(f'{suffix}: {weights[name] / 2**20:.2f} MiB, {samples[name]} samples')
+print('YAML file read events:', dict(reads))

@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.world;
 
+import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
 import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
@@ -24,7 +25,7 @@ import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
 record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
-               ExitLayout exits, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds) {
+               ExitLayout exits, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds, GuardLayout guards) {
     Pos exit() { return exits.primary().center(); }
     double radius() { return exits.primary().radius(); }
     int holdSeconds() { return exits.primary().seconds(); }
@@ -96,7 +97,7 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
                 integer(row, "capacity", 0), number(row.getOrDefault("chance", 1)))).toList();
         return new RaidMap(label(data, id), (boolean) data.getOrDefault("test", id.equals("proving")),
                 template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
-                new ExitLayout(points, levers), crates, bounds);
+                new ExitLayout(points, levers), crates, bounds, GuardLayout.parse(data));
     }
 
     private static String text(Map<String, Object> row, String key, String fallback) {
@@ -133,6 +134,6 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
                 Set.of(), 1800, 3000, new ExitLayout(List.of(new Exit("home", "常驻撤离点", center, 2, Type.ALWAYS,
                         3, 0, 0, 0, "", 0, 1)), Map.of()), List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
-                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)), null);
+                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)), null, GuardLayout.EMPTY);
     }
 }

@@ -11,7 +11,8 @@ const root = path.resolve(__dirname, '../../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26190)
 const label = process.argv[2]
-assert(['before', 'after'].includes(label) && [26190, 26191].includes(port), 'Usage: [PORT=26190|26191] node tools/minestom/perf/run.js before|after')
+const checkAdmission = process.env.CHECK_ADMISSION === '1'
+assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216].includes(port), 'Usage: [PORT=26190|26191|26215|26216] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
 const lib = path.join(root, label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
 const content = path.join(root, 'build/world-content')
@@ -24,9 +25,15 @@ const classpath = `${cwd}:${lib}/*`
 exec('javac', '-cp', classpath, '-d', cwd, path.join(__dirname, 'RaidProbe.java'))
 const listen = ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']
 assert.equal(spawnSync('lsof', listen).status, 1, 'Port in use')
+const tag = 'load' + randomBytes(4).toString('hex')
+const pocketValue = Number(exec('java', '-Djava.awt.headless=true', '-cp', classpath, path.join(__dirname, 'SeedProfiles.java'), tag))
+assert(pocketValue >= 250000)
 const jvm = ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
-if (process.env.PROFILE) jvm.push('-XX:StartFlightRecording=settings=profile,filename=sample.jfr,dumponexit=true')
-const report = { label, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
+if (process.env.PROFILE) {
+  const settings = process.env.PROFILE === '1' ? 'profile' : fs.realpathSync(process.env.PROFILE)
+  jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
+}
+const report = { label, checkAdmission, pocketValue, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
 const child = spawn('java', [...jvm, '-cp', classpath, 'RaidProbe'], {
   cwd, env: { PATH: process.env.PATH, LANG: 'en_US.UTF-8', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
     CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: content }
@@ -36,16 +43,20 @@ const log = fs.createWriteStream(path.join(cwd, 'server.log'))
 child.stderr.pipe(log, { end: false })
 child.stdout.pipe(log, { end: false })
 const bots = []
-const tag = 'load' + randomBytes(4).toString('hex')
 const ticks = []
 const raids = new Map()
+const visibleGuards = new Set()
+let markerUpdates = 0
+let emptyConfirmations = 0
 let ready, failure
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
 child.on('error', error => { failure = error })
 child.stdin.on('error', error => { failure = error })
 createInterface({ input: child.stdout }).on('line', line => {
   const [kind, id, time] = line.split(' ')
+  if (line.includes('在线 8 · 活动对局 0 · 保留席位 0')) emptyConfirmations++
   if (kind === 'probe') ready = true
+  if (kind === 'Done') report.startupMs = Math.round(Number(line.match(/\(([\d.]+)s\)/)[1]) * 1000)
   if (kind === 'tick') ticks.push(line.split(' ').slice(1).map(Number))
   if (kind === 'open') raids.set(id, { start: Number(time), arrivals: [] })
   if (kind === 'spawn') raids.get(id).arrivals.push(Number(time) - raids.get(id).start)
@@ -72,6 +83,7 @@ function sample () {
 }
 async function phase (name, seconds, count, moving = false) {
   const start = ticks.length
+  markerUpdates = 0
   const rows = [sample()]
   for (let i = 0; i < seconds * 2; i++) {
     live()
@@ -93,29 +105,73 @@ async function phase (name, seconds, count, moving = false) {
   const summary = { name, ticks: times.length, rssMiB: round(average(rows.map(s => s.rss))),
     cpuPct: round(100000 * (last.cpu - rows[0].cpu) / (last.t - rows[0].t)),
     p95: round(times[Math.ceil(0.95 * times.length) - 1]), max: round(times.at(-1)),
-    online: 8, raids: count, entities: window.at(-1)[5], chunks: window.at(-1)[6] }
+    online: 8, raids: count, markerUpdates, entities: window.at(-1)[5], chunks: window.at(-1)[6] }
   report.phases.push(summary)
   console.log(JSON.stringify(summary))
 }
 async function join (i) {
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + i, auth: 'offline', version: '1.21.11', viewDistance: 8, logErrors: false })
   bots.push(bot)
+  bot.on('entitySpawn', entity => {
+    if (['zombie', 'husk', 'drowned'].includes(entity.name)) visibleGuards.add(entity.id)
+  })
+  bot._client.on('sync_entity_position', ({ entityId }) => {
+    const name = bot.entities[entityId]?.name
+    if (name === 'interaction' || name === 'item_display') markerUpdates++
+  })
   for (const event of ['end', 'kicked', 'error']) bot.on(event, e => { failure ||= Error(`${bot.username} ${event} ${e}`) })
   const lines = []
   bot.on('messagestr', (text, type) => { if (type !== 'game_info') lines.push(text) })
   bot.command = async (command, expect) => {
     const cursor = lines.length
     if (command) bot.chat('/' + command)
-    await wait(() => lines.slice(cursor).some(s => s.includes(expect)), `${bot.username} ${command} -> ${expect}`)
+    const response = () => lines.slice(cursor).find(line => line.includes(expect))
+    await wait(response, `${bot.username} ${command} -> ${expect}`)
+    return response()
   }
   await bot.command('', 'Craftov 迁移测试')
+  assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
+  bot.profile = () => JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')))
+  assert.equal(bot.profile().money, 1000000)
+}
+function funded (bot) {
+  const { name, loadout, money } = bot.profile()
+  assert.equal(name, bot.username)
+  return money >= 43000 && [3, 4, 5, 6, 7].some(slot => loadout[slot]?.id === 'quantum_cpu')
+}
+async function restock (bot) {
+  if (funded(bot)) return
+  bot.chat('/cv stash')
+  await wait(() => bot.currentWindow?.slots[9]?.componentMap.get('item_model')?.data === 'craftov:quantum_cpu', 'reserve in stash')
+  const page = bot.currentWindow
+  await bot.clickWindow(9, 0, 0)
+  await wait(() => bot.currentWindow && bot.currentWindow !== page && funded(bot), 'saved pocket item')
+  bot.closeWindow(bot.currentWindow)
 }
 const pools = ['rustport NORMAL', 'rustport CONFIDENTIAL', 'chiyuan SECRET', 'proving NORMAL']
+// #287 is absent from the original benchmark baseline. Check admission only on integrated builds.
+async function quote (bot, pool) {
+  const [map, tier] = pool.split(' ')
+  const [minimum, fee] = { NORMAL: [0, 0], CONFIDENTIAL: [60000, 32000], SECRET: [250000, 43000] }[tier]
+  const balance = bot.profile().money
+  const line = await bot.command('cv quote ' + tier, '战备值 ◈')
+  const gear = Number(line.match(/战备值 ◈(\d+)/)?.[1])
+  assert(gear >= minimum && gear >= pocketValue, line)
+  assert(line.includes(`要求 ◈${minimum} · 入场费 ◈${fee} ·`) && line.includes(`余额 ◈${balance} · 自动投保已关闭`), line)
+  return { map, tier, fee, remaining: balance - fee }
+}
+
 async function roundTrip (name, concurrent) {
+  // UI and disk confirmation are outside both the queue and play timing windows.
+  await Promise.all(bots.map(restock))
+  assert(bots.every(funded))
+  const destinations = bots.map((_, i) => pools[concurrent ? Math.floor(i / 2) : 0])
+  const quotes = checkAdmission && await Promise.all(bots.map((bot, i) => quote(bot, destinations[i])))
+  visibleGuards.clear()
   const n = concurrent ? 4 : 1
   const start = performance.now()
   const first = ticks.length
-  await Promise.all(bots.map((bot, i) => bot.command(i % 2 ? '' : 'cv queue ' + pools[concurrent ? i / 2 : 0], '行动 #')))
+  await Promise.all(bots.map((bot, i) => bot.command(i % 2 ? '' : 'cv queue ' + destinations[i], '行动 #')))
   const clientMs = round(performance.now() - start)
   assert.equal(raids.size, n)
   const launches = Array.from(raids.values(), r => {
@@ -125,11 +181,32 @@ async function roundTrip (name, concurrent) {
   const launchMaxTick = round(Math.max(...ticks.slice(first).map(r => r[1])))
   await sleep(1500)
   await phase(name, 10, n, true)
+  assert(visibleGuards.size > 0, `${name} had no visible guards`)
+  if (label === 'after') assert.equal(markerUpdates, 0, `${name} streamed stationary markers`)
+  if (quotes) {
+    for (const [i, bot] of bots.entries()) {
+      const { map, tier, fee, remaining } = quotes[i]
+      const { activeRaid, deployment, money } = bot.profile()
+      assert(activeRaid && activeRaid === deployment.raid)
+      assert.deepEqual([deployment.map, deployment.tier, deployment.entryFee, deployment.premium, money],
+        [map, tier, fee, 0, remaining], bot.username)
+    }
+  }
   const leave = performance.now()
   await Promise.all(bots.map(bot => bot.command('cv leave', '已放弃')))
   await wait(() => raids.size === 0 && ticks.at(-1)[3] === 0, 'close all raids')
   const closeMs = round(performance.now() - leave)
-  const launch = { clientMs, launches, launchMaxTick, closeMs }
+  const checkpoint = emptyConfirmations
+  child.stdin.write('list\n')
+  await wait(() => emptyConfirmations > checkpoint, 'all seats released after ' + name)
+  if (quotes) {
+    for (const [i, bot] of bots.entries()) {
+      const saved = bot.profile()
+      assert(!saved.activeRaid && !saved.deployment && saved.money === quotes[i].remaining, bot.username)
+    }
+    console.log(`PASS ${name}: eight quotes, deployment fees and settled balances`)
+  }
+  const launch = { clientMs, launches, launchMaxTick, closeMs, visibleGuards: visibleGuards.size }
   Object.assign(report.phases.at(-1), launch)
   console.log(JSON.stringify(launch))
 }
@@ -147,6 +224,8 @@ async function run () {
   await roundTrip('parallel', true)
   await roundTrip('repeat', true)
   await phase('released', 15, 0)
+  const warm = report.phases[0].chunks
+  assert(ticks.slice(-100).every(tick => tick[6] === warm), 'last 100 ticks must hold only the warm map set')
   child.stdin.write('list\n')
   exec('jcmd', child.pid, 'GC.run')
   await sleep(1000)

@@ -1,0 +1,834 @@
+{
+  "medians": {
+    "before": {
+      "lobby": {
+        "ticks": 100,
+        "rssMiB": 346.52,
+        "cpuPct": 6.2,
+        "p95": 0.33,
+        "max": 0.5,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 501
+      },
+      "same": {
+        "ticks": 200,
+        "rssMiB": 392.99,
+        "cpuPct": 11.9,
+        "p95": 1.12,
+        "max": 2.87,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 7460,
+        "entities": 242,
+        "chunks": 1168,
+        "clientMs": 540.93,
+        "launchMaxTick": 43.37,
+        "closeMs": 301.54,
+        "visibleGuards": 8,
+        "launchMs": 156.14
+      },
+      "parallel": {
+        "ticks": 200,
+        "rssMiB": 419.3,
+        "cpuPct": 9.4,
+        "p95": 0.89,
+        "max": 5.67,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 5520,
+        "entities": 757,
+        "chunks": 1831,
+        "clientMs": 2398.22,
+        "launchMaxTick": 9.03,
+        "closeMs": 343.42,
+        "visibleGuards": 7,
+        "launchMs": 100.83
+      },
+      "repeat": {
+        "ticks": 200,
+        "rssMiB": 423.29,
+        "cpuPct": 8.5,
+        "p95": 0.8,
+        "max": 3.59,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 5520,
+        "entities": 757,
+        "chunks": 1831,
+        "clientMs": 2371.45,
+        "launchMaxTick": 6.5,
+        "closeMs": 368.93,
+        "visibleGuards": 7,
+        "launchMs": 100.48
+      },
+      "released": {
+        "ticks": 300,
+        "rssMiB": 424.23,
+        "cpuPct": 6.2,
+        "p95": 0.4,
+        "max": 3.7,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 501
+      },
+      "liveMiB": 33.99,
+      "postGcRssMiB": 425.69,
+      "final5sP95": 0.196,
+      "warmAgainMs": 6098,
+      "startupMs": 743
+    },
+    "after": {
+      "lobby": {
+        "ticks": 100,
+        "rssMiB": 347.56,
+        "cpuPct": 6.8,
+        "p95": 0.35,
+        "max": 1.33,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 501
+      },
+      "same": {
+        "ticks": 200,
+        "rssMiB": 393.77,
+        "cpuPct": 11.5,
+        "p95": 1.11,
+        "max": 5.39,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 240,
+        "chunks": 1168,
+        "clientMs": 355.5,
+        "launchMaxTick": 17.86,
+        "closeMs": 307.11,
+        "visibleGuards": 6,
+        "launchMs": 152
+      },
+      "parallel": {
+        "ticks": 200,
+        "rssMiB": 401.14,
+        "cpuPct": 8.8,
+        "p95": 0.73,
+        "max": 3.44,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 757,
+        "chunks": 1831,
+        "clientMs": 2403.1,
+        "launchMaxTick": 8.91,
+        "closeMs": 356.2,
+        "visibleGuards": 7,
+        "launchMs": 101.19
+      },
+      "repeat": {
+        "ticks": 200,
+        "rssMiB": 422.9,
+        "cpuPct": 8.4,
+        "p95": 0.6,
+        "max": 1.29,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 758,
+        "chunks": 1831,
+        "clientMs": 2363.56,
+        "launchMaxTick": 7.08,
+        "closeMs": 339.65,
+        "visibleGuards": 8,
+        "launchMs": 100.6
+      },
+      "released": {
+        "ticks": 300,
+        "rssMiB": 423.44,
+        "cpuPct": 5.73,
+        "p95": 0.39,
+        "max": 2.89,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 501
+      },
+      "liveMiB": 32.76,
+      "postGcRssMiB": 424.31,
+      "final5sP95": 0.202,
+      "warmAgainMs": 6098,
+      "startupMs": 742
+    }
+  },
+  "runs": {
+    "before": [
+      {
+        "label": "before",
+        "pocketValue": 420000,
+        "jar": "5fc594cebeae3de29f0a795237de8a3569e62a3a74a69d515b52c7072258e31f",
+        "jvm": [
+          "-Djava.awt.headless=true",
+          "-Xms256m",
+          "-Xmx1536m",
+          "-XX:+UseG1GC"
+        ],
+        "phases": [
+          {
+            "name": "lobby",
+            "ticks": 100,
+            "rssMiB": 346.5,
+            "cpuPct": 6.8,
+            "p95": 0.41,
+            "max": 0.58,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          },
+          {
+            "name": "same",
+            "ticks": 200,
+            "rssMiB": 392.99,
+            "cpuPct": 12.2,
+            "p95": 1.17,
+            "max": 2.87,
+            "online": 8,
+            "raids": 1,
+            "markerUpdates": 7800,
+            "entities": 242,
+            "chunks": 1168,
+            "clientMs": 518.5,
+            "launches": [
+              156.14
+            ],
+            "launchMaxTick": 43.37,
+            "closeMs": 301.54,
+            "visibleGuards": 8
+          },
+          {
+            "name": "parallel",
+            "ticks": 200,
+            "rssMiB": 419.3,
+            "cpuPct": 10.6,
+            "p95": 0.89,
+            "max": 5.67,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 5548,
+            "entities": 759,
+            "chunks": 1831,
+            "clientMs": 2398.22,
+            "launches": [
+              100.47,
+              97.57,
+              96.18,
+              95.16
+            ],
+            "launchMaxTick": 9.03,
+            "closeMs": 342.99,
+            "visibleGuards": 9
+          },
+          {
+            "name": "repeat",
+            "ticks": 200,
+            "rssMiB": 423.29,
+            "cpuPct": 8.5,
+            "p95": 0.81,
+            "max": 1.07,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 5520,
+            "entities": 757,
+            "chunks": 1831,
+            "clientMs": 2394.17,
+            "launches": [
+              100.48,
+              99.25,
+              98.89,
+              97.64
+            ],
+            "launchMaxTick": 5.94,
+            "closeMs": 379.78,
+            "visibleGuards": 7
+          },
+          {
+            "name": "released",
+            "ticks": 300,
+            "rssMiB": 424.23,
+            "cpuPct": 6.27,
+            "p95": 0.4,
+            "max": 2.65,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          }
+        ],
+        "startupMs": 751,
+        "liveMiB": 33.38,
+        "postGcRssMiB": 425.69,
+        "warmAgainMs": 6099,
+        "final5sP95": 0.223
+      },
+      {
+        "label": "before",
+        "pocketValue": 420000,
+        "jar": "5fc594cebeae3de29f0a795237de8a3569e62a3a74a69d515b52c7072258e31f",
+        "jvm": [
+          "-Djava.awt.headless=true",
+          "-Xms256m",
+          "-Xmx1536m",
+          "-XX:+UseG1GC"
+        ],
+        "phases": [
+          {
+            "name": "lobby",
+            "ticks": 101,
+            "rssMiB": 346.52,
+            "cpuPct": 6.2,
+            "p95": 0.33,
+            "max": 0.48,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          },
+          {
+            "name": "same",
+            "ticks": 200,
+            "rssMiB": 392.18,
+            "cpuPct": 11.8,
+            "p95": 1.12,
+            "max": 5.53,
+            "online": 8,
+            "raids": 1,
+            "markerUpdates": 7388,
+            "entities": 242,
+            "chunks": 1168,
+            "clientMs": 570.76,
+            "launches": [
+              158.97
+            ],
+            "launchMaxTick": 43.58,
+            "closeMs": 278.53,
+            "visibleGuards": 8
+          },
+          {
+            "name": "parallel",
+            "ticks": 200,
+            "rssMiB": 418.68,
+            "cpuPct": 9.4,
+            "p95": 0.81,
+            "max": 3.33,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 5520,
+            "entities": 757,
+            "chunks": 1814,
+            "clientMs": 2375.48,
+            "launches": [
+              100.83,
+              96.72,
+              95.84,
+              94.57
+            ],
+            "launchMaxTick": 9.54,
+            "closeMs": 371.96,
+            "visibleGuards": 7
+          },
+          {
+            "name": "repeat",
+            "ticks": 200,
+            "rssMiB": 419.42,
+            "cpuPct": 9.9,
+            "p95": 0.8,
+            "max": 4.85,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 5520,
+            "entities": 759,
+            "chunks": 1831,
+            "clientMs": 2371.45,
+            "launches": [
+              100.72,
+              99.19,
+              98.71,
+              97.5
+            ],
+            "launchMaxTick": 6.8,
+            "closeMs": 344.48,
+            "visibleGuards": 9
+          },
+          {
+            "name": "released",
+            "ticks": 300,
+            "rssMiB": 420.34,
+            "cpuPct": 6,
+            "p95": 0.34,
+            "max": 3.7,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          }
+        ],
+        "startupMs": 721,
+        "liveMiB": 33.99,
+        "postGcRssMiB": 421.33,
+        "warmAgainMs": 6098,
+        "final5sP95": 0.196
+      },
+      {
+        "label": "before",
+        "pocketValue": 420000,
+        "jar": "5fc594cebeae3de29f0a795237de8a3569e62a3a74a69d515b52c7072258e31f",
+        "jvm": [
+          "-Djava.awt.headless=true",
+          "-Xms256m",
+          "-Xmx1536m",
+          "-XX:+UseG1GC"
+        ],
+        "phases": [
+          {
+            "name": "lobby",
+            "ticks": 100,
+            "rssMiB": 358.26,
+            "cpuPct": 6.2,
+            "p95": 0.29,
+            "max": 0.5,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          },
+          {
+            "name": "same",
+            "ticks": 200,
+            "rssMiB": 403.41,
+            "cpuPct": 11.9,
+            "p95": 1.02,
+            "max": 2.79,
+            "online": 8,
+            "raids": 1,
+            "markerUpdates": 7460,
+            "entities": 241,
+            "chunks": 1168,
+            "clientMs": 540.93,
+            "launches": [
+              154.15
+            ],
+            "launchMaxTick": 41.29,
+            "closeMs": 308.44,
+            "visibleGuards": 7
+          },
+          {
+            "name": "parallel",
+            "ticks": 200,
+            "rssMiB": 431.89,
+            "cpuPct": 9.3,
+            "p95": 1.27,
+            "max": 8.24,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 5520,
+            "entities": 755,
+            "chunks": 1831,
+            "clientMs": 2436.02,
+            "launches": [
+              101.31,
+              96.91,
+              95.01,
+              94.46
+            ],
+            "launchMaxTick": 9.01,
+            "closeMs": 343.42,
+            "visibleGuards": 5
+          },
+          {
+            "name": "repeat",
+            "ticks": 201,
+            "rssMiB": 431.07,
+            "cpuPct": 8.4,
+            "p95": 0.75,
+            "max": 3.59,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 5520,
+            "entities": 757,
+            "chunks": 1831,
+            "clientMs": 2336.81,
+            "launches": [
+              100.36,
+              98.74,
+              98.31,
+              97.31
+            ],
+            "launchMaxTick": 6.5,
+            "closeMs": 368.93,
+            "visibleGuards": 7
+          },
+          {
+            "name": "released",
+            "ticks": 300,
+            "rssMiB": 432.18,
+            "cpuPct": 6.2,
+            "p95": 0.4,
+            "max": 3.9,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          }
+        ],
+        "startupMs": 743,
+        "liveMiB": 34.04,
+        "postGcRssMiB": 433.08,
+        "warmAgainMs": 6098,
+        "final5sP95": 0.183
+      }
+    ],
+    "after": [
+      {
+        "label": "after",
+        "pocketValue": 420000,
+        "jar": "30639c96e0daabd481d96fd92ac14b7ef43b07d1463b08cddc427916061a0625",
+        "jvm": [
+          "-Djava.awt.headless=true",
+          "-Xms256m",
+          "-Xmx1536m",
+          "-XX:+UseG1GC"
+        ],
+        "phases": [
+          {
+            "name": "lobby",
+            "ticks": 100,
+            "rssMiB": 338.38,
+            "cpuPct": 6.8,
+            "p95": 0.37,
+            "max": 0.56,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          },
+          {
+            "name": "same",
+            "ticks": 200,
+            "rssMiB": 384.51,
+            "cpuPct": 11.5,
+            "p95": 1.05,
+            "max": 2.76,
+            "online": 8,
+            "raids": 1,
+            "markerUpdates": 0,
+            "entities": 239,
+            "chunks": 1168,
+            "clientMs": 355.5,
+            "launches": [
+              152
+            ],
+            "launchMaxTick": 20.22,
+            "closeMs": 293.32,
+            "visibleGuards": 5
+          },
+          {
+            "name": "parallel",
+            "ticks": 200,
+            "rssMiB": 392.05,
+            "cpuPct": 8.6,
+            "p95": 0.73,
+            "max": 1.36,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 0,
+            "entities": 756,
+            "chunks": 1831,
+            "clientMs": 2376.74,
+            "launches": [
+              100.33,
+              96.98,
+              95.58,
+              94.5
+            ],
+            "launchMaxTick": 12.64,
+            "closeMs": 378.74,
+            "visibleGuards": 6
+          },
+          {
+            "name": "repeat",
+            "ticks": 200,
+            "rssMiB": 409.31,
+            "cpuPct": 8.4,
+            "p95": 0.62,
+            "max": 2.79,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 0,
+            "entities": 758,
+            "chunks": 1831,
+            "clientMs": 2413.3,
+            "launches": [
+              100.34,
+              98.93,
+              98.4,
+              96.9
+            ],
+            "launchMaxTick": 7.08,
+            "closeMs": 322.33,
+            "visibleGuards": 8
+          },
+          {
+            "name": "released",
+            "ticks": 300,
+            "rssMiB": 409.89,
+            "cpuPct": 6.2,
+            "p95": 0.48,
+            "max": 2.89,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          }
+        ],
+        "startupMs": 705,
+        "liveMiB": 32.71,
+        "postGcRssMiB": 411.16,
+        "warmAgainMs": 6099,
+        "final5sP95": 0.208
+      },
+      {
+        "label": "after",
+        "pocketValue": 420000,
+        "jar": "30639c96e0daabd481d96fd92ac14b7ef43b07d1463b08cddc427916061a0625",
+        "jvm": [
+          "-Djava.awt.headless=true",
+          "-Xms256m",
+          "-Xmx1536m",
+          "-XX:+UseG1GC"
+        ],
+        "phases": [
+          {
+            "name": "lobby",
+            "ticks": 100,
+            "rssMiB": 347.56,
+            "cpuPct": 6.8,
+            "p95": 0.35,
+            "max": 1.33,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          },
+          {
+            "name": "same",
+            "ticks": 200,
+            "rssMiB": 393.77,
+            "cpuPct": 11.7,
+            "p95": 1.45,
+            "max": 8.58,
+            "online": 8,
+            "raids": 1,
+            "markerUpdates": 0,
+            "entities": 240,
+            "chunks": 1168,
+            "clientMs": 308.67,
+            "launches": [
+              152.33
+            ],
+            "launchMaxTick": 17.86,
+            "closeMs": 319.63,
+            "visibleGuards": 6
+          },
+          {
+            "name": "parallel",
+            "ticks": 200,
+            "rssMiB": 401.14,
+            "cpuPct": 8.8,
+            "p95": 1.59,
+            "max": 7,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 0,
+            "entities": 759,
+            "chunks": 1850,
+            "clientMs": 2412.68,
+            "launches": [
+              101.59,
+              99.17,
+              96.83,
+              95.28
+            ],
+            "launchMaxTick": 8.49,
+            "closeMs": 342.14,
+            "visibleGuards": 9
+          },
+          {
+            "name": "repeat",
+            "ticks": 200,
+            "rssMiB": 423.48,
+            "cpuPct": 8.4,
+            "p95": 0.59,
+            "max": 1.29,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 0,
+            "entities": 758,
+            "chunks": 1850,
+            "clientMs": 2363.56,
+            "launches": [
+              100.48,
+              99.17,
+              98.14,
+              100.69
+            ],
+            "launchMaxTick": 6.57,
+            "closeMs": 339.65,
+            "visibleGuards": 8
+          },
+          {
+            "name": "released",
+            "ticks": 300,
+            "rssMiB": 423.98,
+            "cpuPct": 5.73,
+            "p95": 0.33,
+            "max": 2.95,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          }
+        ],
+        "startupMs": 754,
+        "liveMiB": 33.96,
+        "postGcRssMiB": 424.89,
+        "warmAgainMs": 6098,
+        "final5sP95": 0.184
+      },
+      {
+        "label": "after",
+        "pocketValue": 420000,
+        "jar": "30639c96e0daabd481d96fd92ac14b7ef43b07d1463b08cddc427916061a0625",
+        "jvm": [
+          "-Djava.awt.headless=true",
+          "-Xms256m",
+          "-Xmx1536m",
+          "-XX:+UseG1GC"
+        ],
+        "phases": [
+          {
+            "name": "lobby",
+            "ticks": 101,
+            "rssMiB": 352.87,
+            "cpuPct": 5.8,
+            "p95": 0.35,
+            "max": 4.39,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          },
+          {
+            "name": "same",
+            "ticks": 200,
+            "rssMiB": 397.79,
+            "cpuPct": 11,
+            "p95": 1.11,
+            "max": 5.39,
+            "online": 8,
+            "raids": 1,
+            "markerUpdates": 0,
+            "entities": 241,
+            "chunks": 1168,
+            "clientMs": 553.52,
+            "launches": [
+              151.66
+            ],
+            "launchMaxTick": 17.14,
+            "closeMs": 307.11,
+            "visibleGuards": 7
+          },
+          {
+            "name": "parallel",
+            "ticks": 200,
+            "rssMiB": 404.02,
+            "cpuPct": 9.1,
+            "p95": 0.71,
+            "max": 3.44,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 0,
+            "entities": 757,
+            "chunks": 1831,
+            "clientMs": 2403.1,
+            "launches": [
+              101.19,
+              97.33,
+              95.36,
+              94.57
+            ],
+            "launchMaxTick": 8.91,
+            "closeMs": 356.2,
+            "visibleGuards": 7
+          },
+          {
+            "name": "repeat",
+            "ticks": 200,
+            "rssMiB": 422.9,
+            "cpuPct": 8,
+            "p95": 0.6,
+            "max": 0.68,
+            "online": 8,
+            "raids": 4,
+            "markerUpdates": 0,
+            "entities": 757,
+            "chunks": 1831,
+            "clientMs": 2337.93,
+            "launches": [
+              100.6,
+              99.06,
+              98.4,
+              97.02
+            ],
+            "launchMaxTick": 10.6,
+            "closeMs": 380.14,
+            "visibleGuards": 7
+          },
+          {
+            "name": "released",
+            "ticks": 300,
+            "rssMiB": 423.44,
+            "cpuPct": 5.6,
+            "p95": 0.39,
+            "max": 2.58,
+            "online": 8,
+            "raids": 0,
+            "markerUpdates": 0,
+            "entities": 0,
+            "chunks": 501
+          }
+        ],
+        "startupMs": 742,
+        "liveMiB": 32.76,
+        "postGcRssMiB": 424.31,
+        "warmAgainMs": 6098,
+        "final5sP95": 0.202
+      }
+    ]
+  }
+}

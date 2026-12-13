@@ -45,6 +45,7 @@ const bots = []
 const ticks = []
 const raids = new Map()
 const visibleGuards = new Set()
+let markerUpdates = 0
 let ready, failure
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
 child.on('error', error => { failure = error })
@@ -79,6 +80,7 @@ function sample () {
 }
 async function phase (name, seconds, count, moving = false) {
   const start = ticks.length
+  markerUpdates = 0
   const rows = [sample()]
   for (let i = 0; i < seconds * 2; i++) {
     live()
@@ -100,7 +102,7 @@ async function phase (name, seconds, count, moving = false) {
   const summary = { name, ticks: times.length, rssMiB: round(average(rows.map(s => s.rss))),
     cpuPct: round(100000 * (last.cpu - rows[0].cpu) / (last.t - rows[0].t)),
     p95: round(times[Math.ceil(0.95 * times.length) - 1]), max: round(times.at(-1)),
-    online: 8, raids: count, entities: window.at(-1)[5], chunks: window.at(-1)[6] }
+    online: 8, raids: count, markerUpdates, entities: window.at(-1)[5], chunks: window.at(-1)[6] }
   report.phases.push(summary)
   console.log(JSON.stringify(summary))
 }
@@ -109,6 +111,10 @@ async function join (i) {
   bots.push(bot)
   bot.on('entitySpawn', entity => {
     if (['zombie', 'husk', 'drowned'].includes(entity.name)) visibleGuards.add(entity.id)
+  })
+  bot._client.on('sync_entity_position', ({ entityId }) => {
+    const name = bot.entities[entityId]?.name
+    if (name === 'interaction' || name === 'item_display') markerUpdates++
   })
   for (const event of ['end', 'kicked', 'error']) bot.on(event, e => { failure ||= Error(`${bot.username} ${event} ${e}`) })
   const lines = []

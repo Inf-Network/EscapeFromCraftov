@@ -34,12 +34,15 @@ def summarize(runs):
     for key in ('liveMiB', 'postGcRssMiB', 'final5sP95', 'warmAgainMs'):
         values = [r[key] for r in runs]
         stats[key] = median(values) if None not in values else None
+    if all('startupMs' in r for r in runs):
+        stats['startupMs'] = median(r['startupMs'] for r in runs)
     return stats
 
 
 if __name__ == '__main__':
     records = [collect(Path(arg).resolve()) for arg in sys.argv[1:]]
     assert len({tuple(r['jvm']) for r in records}) == 1
+    assert len({r.get('pocketValue') for r in records}) == 1, 'Mixed profile fixtures'
     data = {label: [r for r in records if r['label'] == label] for label in ('before', 'after')}
     assert len(data['before']) == len(data['after'])
     print(json.dumps({'medians': {label: summarize(group) for label, group in data.items()},

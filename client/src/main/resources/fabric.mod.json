@@ -3,7 +3,7 @@
   "id": "inf_client",
   "version": "${version}",
   "name": "INF · Craftov",
-  "description": "在支持 Craftov 的服务器上显示当前阶段，平滑第一人称视野过渡。",
+  "description": "在支持 Craftov 的服务器上显示当前阶段，平滑第一人称视野过渡，可自愿登记比赛设备。",
   "license": "AGPL-3.0-only",
   "environment": "client",
   "entrypoints": {

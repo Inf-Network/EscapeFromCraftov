@@ -25,6 +25,7 @@ public interface RaidAccess {
     default boolean boosted(UUID id) { return false; }
     void hit(Player victim, @Nullable UUID source, double points, String cause);
     void cast(Player user, double points, double range);
+    default void rescued(Player helper) {}
     void defeated(Player user, Entity npc);
     void eliminated(UUID id, @Nullable UUID source, String cause);
 }

@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.loot;
 
+import net.infnetwork.snowball.craftov.core.luck.LuckRules;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.ContentTables;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -32,7 +33,7 @@ public final class LootCatalog {
         COLLECTIBLE, SPECIAL, ATTACHMENT, MELEE
     }
 
-    private enum Rarity { WHITE, GREEN, BLUE, PURPLE, GOLD, RED }
+    enum Rarity { WHITE, GREEN, BLUE, PURPLE, GOLD, RED }
 
     private record Item(String id, String name, String model, long value, int stack, Category category,
                         Rarity rarity, int slots, int size, int secureStack, double durability, @Nullable String equipment, @Nullable String group, int capacity) {
@@ -63,6 +64,7 @@ public final class LootCatalog {
     private final List<String> shop;
     private final List<String> kit;
     private final long money;
+    private final LuckRules luck;
 
     public LootCatalog() {
         Map<String, Object> loot = read("loot.yml");
@@ -85,6 +87,7 @@ public final class LootCatalog {
         if (items.isEmpty() || containers.isEmpty()) throw new IllegalArgumentException("Missing items or containers");
 
         Map<String, Object> config = ContentTables.CONFIG;
+        luck = new LuckRules(section(config, "luck"));
         Rarity ceiling = Rarity.valueOf(key(section(config, "trader").getOrDefault("max-rarity", "PURPLE")));
         shop = items.values().stream().filter(item -> item.category != Category.MELEE && item.rarity.compareTo(ceiling) <= 0)
                 .filter(item -> !Boolean.FALSE.equals(section(definitions, item.id).get("tradeable")))
@@ -201,11 +204,7 @@ public final class LootCatalog {
         int shift = shifts.getOrDefault(tier.toUpperCase(Locale.ROOT), 0) + zone;
         int count = table.min + random.nextInt(Math.max(1, table.max - table.min + 1));
         if (shift > 1) count += random.nextInt(2);
-        Map<Rarity, Double> weights = table.rarities;
-        if (shift > 0) {
-            weights = new EnumMap<>(table.rarities);
-            weights.replaceAll((rarity, base) -> base * Math.pow(1 + 0.55 * shift, rarity.ordinal()) / (1 + 0.4 * shift));
-        }
+        Map<Rarity, Double> weights = shifted(table, shift);
         for (int i = 0; i < count; i++) {
             Category category = weighted(table.categories, random);
             Rarity rarity = weighted(weights, random);
@@ -219,6 +218,77 @@ public final class LootCatalog {
             });
         }
         return out;
+    }
+
+    private static Map<Rarity, Double> shifted(Table table, int shift) {
+        if (shift <= 0) return table.rarities;
+        Map<Rarity, Double> weights = new EnumMap<>(table.rarities);
+        weights.replaceAll((rarity, base) -> base * Math.pow(1 + 0.55 * shift, rarity.ordinal()) / (1 + 0.4 * shift));
+        return weights;
+    }
+
+    public LuckRules luck() { return luck; }
+    int shift(String tier) { return shifts.getOrDefault(tier, 0); }
+    List<String> jackpots() { return List.copyOf(jackpots.keySet()); }
+    boolean jackpot(String id) { return jackpots.containsKey(id); }
+    boolean rolled(String type) {
+        Table table = containers.get(type);
+        return table != null && table.samples.isEmpty() && !type.equals("body_bag");
+    }
+
+    boolean countsAs(ItemRecord item, Rarity rarity) {
+        Item def = items.get(item.id);
+        return !item.isTest() && def != null && def.category != Category.AMMO && def.rarity == rarity;
+    }
+
+    ItemRecord personal(String id) {
+        ItemRecord reward = items.get(id).create(1, null);
+        if (reward.uid == null) reward.uid = UUID.randomUUID().toString();
+        return reward;
+    }
+
+    /** Exact single-item pool. The shared draw may fall back to a lower rarity, pity may not. */
+    List<String> finds(String type, Rarity rarity) {
+        Table table = containers.get(type);
+        if (!rolled(type) || table.rarities.getOrDefault(rarity, 0.0) <= 0) return List.of();
+        List<String> result = new ArrayList<>();
+        table.categories.forEach((category, weight) -> {
+            if (weight <= 0 || category == Category.AMMO) return;
+            for (Item def : stock.get(category).get(rarity)) {
+                if (def.rarity == rarity && def.stack == 1) result.add(def.id);
+            }
+        });
+        return result;
+    }
+
+    /** Paper draws a category by its weight first, independently of the number of matching items. */
+    String pick(String type, List<String> pool, RandomGenerator random) {
+        var byCategory = new EnumMap<Category, List<String>>(Category.class);
+        for (String id : pool) byCategory.computeIfAbsent(category(id), ignored -> new ArrayList<>()).add(id);
+        var weights = new EnumMap<Category, Double>(Category.class);
+        for (Category c : byCategory.keySet()) weights.put(c, containers.get(type).categories.get(c));
+        var candidates = byCategory.get(weighted(weights, random));
+        return candidates.get(random.nextInt(candidates.size()));
+    }
+
+    /** Expected number of eligible singles in the original roll, including rarity fallback. */
+    double rate(String type, int shift, Rarity rarity) {
+        if (finds(type, rarity).isEmpty()) return 0;
+        Table table = containers.get(type);
+        var weights = shifted(table, shift);
+        double total = weights.values().stream().mapToDouble(n -> Math.max(0, n)).sum();
+        double categories = table.categories.values().stream().mapToDouble(n -> Math.max(0, n)).sum();
+        double probability = 0;
+        for (var category : table.categories.entrySet()) {
+            if (category.getKey() == Category.AMMO || category.getValue() <= 0) continue;
+            for (var roll : weights.entrySet()) {
+                List<Item> pool = stock.get(category.getKey()).get(roll.getKey());
+                if (roll.getValue() <= 0 || pool.isEmpty() || pool.getFirst().rarity != rarity) continue;
+                long singles = pool.stream().filter(item -> item.stack == 1).count();
+                probability += category.getValue() / categories * roll.getValue() / total * singles / pool.size();
+            }
+        }
+        return probability * ((table.min + Math.max(table.min, table.max)) / 2.0 + (shift > 1 ? .5 : 0));
     }
 
     private ItemRecord drop(Item item, RandomGenerator random) {

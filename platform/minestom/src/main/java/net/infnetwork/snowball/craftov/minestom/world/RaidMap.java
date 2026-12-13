@@ -24,7 +24,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
-record RaidMap(String name, String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
+record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
                ExitLayout exits, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds, GuardLayout guards) {
     Pos exit() { return exits.primary().center(); }
     double radius() { return exits.primary().radius(); }
@@ -95,7 +95,8 @@ record RaidMap(String name, String template, List<Pos> spawns, Set<String> tiers
                 integer(row, "seconds", 8), Long.parseLong(text(row, "cost", "0")),
                 integer(row, "opens", 0), integer(row, "closes", 0), text(row, "switch", ""),
                 integer(row, "capacity", 0), number(row.getOrDefault("chance", 1)))).toList();
-        return new RaidMap(label(data, id), template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
+        return new RaidMap(label(data, id), (boolean) data.getOrDefault("test", id.equals("proving")),
+                template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
                 new ExitLayout(points, levers), crates, bounds, GuardLayout.parse(data));
     }
 
@@ -129,7 +130,7 @@ record RaidMap(String name, String template, List<Pos> spawns, Set<String> tiers
 
     private static RaidMap practice() {
         Pos center = new Pos(8.5, 65, 8.5);
-        return new RaidMap("试验场", "", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
+        return new RaidMap("试验场", true, "", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
                 Set.of(), 1800, 3000, new ExitLayout(List.of(new Exit("home", "常驻撤离点", center, 2, Type.ALWAYS,
                         3, 0, 0, 0, "", 0, 1)), Map.of()), List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),

@@ -1,0 +1,7 @@
+{
+  "id": "craftov-bridge",
+  "name": "Craftov Bridge",
+  "version": "1.0.0",
+  "main": "net.infnetwork.snowball.craftov.velocity.CraftovBridge",
+  "dependencies": [{"id": "luckperms", "optional": false}]
+}

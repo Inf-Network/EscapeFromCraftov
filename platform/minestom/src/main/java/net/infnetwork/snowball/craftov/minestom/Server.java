@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.minestom.pack.PackService;
 import net.infnetwork.snowball.craftov.minestom.pack.PackOrigin;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.minestom.server.MinecraftServer;
+import net.infnetwork.snowball.craftov.core.network.IdentityWire;
 import net.minestom.server.command.builder.Command;
 import net.minestom.server.command.builder.arguments.ArgumentStringArray;
 import net.minestom.server.entity.GameMode;
@@ -54,7 +55,7 @@ public final class Server {
         Game game;
         try {
             game = new Game(settings, worlds, packs, accounts, catalog);
-        } catch (RuntimeException | LinkageError error) {
+        } catch (IOException | RuntimeException | LinkageError error) {
             accounts.shutdown();
             throw error;
         }
@@ -70,7 +71,9 @@ public final class Server {
         });
         events.addListener(PlayerDisconnectEvent.class, event -> next(() -> game.quit(event.getPlayer())));
         events.addListener(PlayerPluginMessageEvent.class, event -> {
-            if (event.getIdentifier().equals("craftov:hello") && ClientLink.supported(event.getMessage())) {
+            if (event.getIdentifier().equals(IdentityWire.CHANNEL) && event.getMessage().length <= 2048) {
+                next(() -> game.identity(event.getPlayer(), event.getMessage()));
+            } else if (event.getIdentifier().equals("craftov:hello") && ClientLink.supported(event.getMessage())) {
                 next(() -> game.hello(event.getPlayer()));
             }
         });

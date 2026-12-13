@@ -8,6 +8,8 @@ import net.infnetwork.snowball.craftov.minestom.trader.Trader;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.MarketBook;
+import net.infnetwork.snowball.craftov.storage.ProfileStore;
+import net.infnetwork.snowball.craftov.storage.RaidRecovery;
 import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
 import org.junit.jupiter.api.AfterEach;
@@ -20,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -52,6 +55,15 @@ final class MarketAccountsTest {
             accounts.attach(p);
             p.level = 4;
             p.money = 1000;
+            // Keep contract refresh and random extraction rewards out of exact balance checks.
+            p.taskDay = LocalDateTime.now().minusHours(4).toLocalDate().toEpochDay();
+            for (String kind : List.of("SEARCH", "AI_KILL", "PLAYER_KILL")) {
+                var task = new Profile.TaskState();
+                task.kind = kind;
+                task.target = 1;
+                p.tasks.add(task);
+            }
+            p.seasonId = ((Map<?, ?>) ContentTables.CONFIG.get("season")).get("id").toString();
             p.stash.clear();
             p.stash.add(new ItemRecord("screws", 2));
             accounts.save(uuid, accounts.cargo(uuid, false)).join();
@@ -96,13 +108,32 @@ final class MarketAccountsTest {
         });
     }
 
+    private static void earnedRewards(Profile owner) {
+        owner.seasonXp = 3000;
+        owner.seasonClaimed.add(3);
+        owner.mailbox.add(CATALOG.create("medkit_s", 1));
+        owner.mailbox.add(CATALOG.create("medkit_s", 1));
+        owner.collected.add("pocket_watch");
+        owner.collectionRewards.add(25);
+    }
+
+    private static void assertEarnedRewards(Profile owner) {
+        assertEquals(Set.of(3), owner.seasonClaimed);
+        assertEquals(2, owner.mailbox.size());
+        for (var item : owner.mailbox) {
+            assertEquals("medkit_s", item.id);
+            assertEquals(1, item.amount);
+        }
+        assertTrue(owner.collected.contains("pocket_watch"));
+        assertEquals(Set.of(25), owner.collectionRewards);
+    }
+
     @ParameterizedTest @ValueSource(booleans = {false, true})
     void taskRewardsSurviveASaleAndAreReversedOnlyOnVoid(boolean voided) throws Exception {
         Profile owner = accounts.lobbyProfile(seller);
-        var task = new Profile.TaskState();
-        task.target = 1;
-        owner.tasks.add(task);
-        owner.taskDay = 10;
+        var task = owner.tasks.getFirst();
+        long day = owner.taskDay;
+        earnedRewards(owner);
         accounts.begin(seller, "raid", pool).join();
         var bag = accounts.cargo(seller, true);
         var deployment = owner.deployment;
@@ -116,13 +147,12 @@ final class MarketAccountsTest {
             // Simulate a task finishing while the durable seller draft is already detached.
             owner.money += 200;
             owner.earnedInRaid(200);
-            owner.taskDay = 11;
             task.done = true;
             task.progress = 1;
             task.extraJson = "{\"futureTask\":42}";
             owner.level++;
             owner.xp = 70;
-            owner.seasonXp = 50;
+            owner.seasonXp += 70;
             owner.extraJson = "{\"futureProfile\":1}";
             owner.statInRaid("tasks_done", 1);
         } finally {
@@ -148,14 +178,56 @@ final class MarketAccountsTest {
         assertEquals(voided ? 1465 : 1765, after.money);
         assertEquals(1, after.stat("market_sales"));
         assertEquals(voided ? 0 : 1, after.stat("tasks_done"));
-        assertEquals(voided ? 10 : 11, after.taskDay);
+        assertEquals(day, after.taskDay);
         assertEquals(!voided, after.tasks.getFirst().done);
         assertEquals(voided ? 4 : 5, after.level);
         assertTrue(voided ? after.xp == 0 : after.xp >= 70);
-        assertTrue(voided ? after.seasonXp == 0 : after.seasonXp >= 50);
+        assertTrue(voided ? after.seasonXp == 3000 : after.seasonXp >= 3070);
+        assertEarnedRewards(after);
         assertEquals(voided ? null : task.extraJson, after.tasks.getFirst().extraJson);
         assertEquals(owner.extraJson, after.extraJson);
         assertEquals(voided ? 1 : 0, after.mail.size());
+    }
+
+    @Test void oldListingSoldBeforeFirstLoginPreservesEarnedRewardsAndVoidsOnlyOnce() throws IOException {
+        accounts.shutdown();
+        // Leave a durable, interrupted deployment without running the normal shutdown hook.
+        try (var store = ProfileStore.open(root, 5000)) {
+            Profile owner = store.load(seller, "seller").join();
+            owner.tasks.getFirst().progress = 1;
+            owner.tasks.getFirst().done = true;
+            owner.addStat("tasks_done", 1);
+            earnedRewards(owner);
+            RaidRecovery.begin(owner, "interrupted", pool.map(), pool.tier(), false, 100, 10);
+            owner.money += 200;
+            owner.earnedInRaid(200);
+            owner.seasonXp += 70;
+            owner.statInRaid("tasks_done", 1);
+            owner.tasks.getLast().done = true;
+            store.save(owner).join();
+        }
+        accounts = new Accounts(root, 5000, CATALOG);
+        accounts.attach(accounts.load(buyer, "buyer").join());
+        assertNull(purchase().join().refusal());
+        for (int login = 0; login < 2; login++) {
+            var owner = accounts.load(seller, "seller").join();
+            assertNull(owner.activeRaid);
+            assertEquals(1465, owner.money);
+            assertEquals(1, owner.stat("market_sales"));
+            assertEquals(1, owner.stat("tasks_done"));
+            assertTrue(owner.tasks.getFirst().done);
+            assertEquals(1, owner.tasks.getFirst().progress);
+            assertFalse(owner.tasks.getLast().done);
+            assertEquals(3000, owner.seasonXp);
+            assertEarnedRewards(owner);
+            assertEquals(1, owner.mail.size());
+            assertEquals(5000, owner.mail.getFirst().money);
+            assertTrue(accounts.market().join().listings.isEmpty());
+            if (login == 0) {
+                accounts.shutdown();
+                accounts = new Accounts(root, 5000, CATALOG);
+            }
+        }
     }
 
     @Test void expiryAppendsOnlyTheReturnAndKeepsLiveMailAndExtensions() {
@@ -167,9 +239,12 @@ final class MarketAccountsTest {
         var reward = new ItemRecord("screws", 3);
         owner.mailbox.add(reward);
         owner.deployment.mailed.add(reward.copy());
+        var previousMailbox = owner.mailbox;
         var expired = accounts.exchange(Set.of(seller), (book, drafts) ->
                 RULES.process(book, drafts.get(seller), id, Long.MAX_VALUE, 1)).join();
         assertNull(expired.refusal());
+        assertNotSame(previousMailbox, owner.mailbox);
+        assertEquals(2, previousMailbox.size());
         assertEquals(3, owner.mailbox.size());
         assertSame(older, owner.mailbox.getFirst());
         assertSame(reward, owner.mailbox.get(1));

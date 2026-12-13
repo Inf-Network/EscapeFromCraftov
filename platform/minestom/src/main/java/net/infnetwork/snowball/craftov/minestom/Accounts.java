@@ -156,8 +156,13 @@ final class Accounts {
                 } else updated.add(after.stash.getLast().copy());
                 live.stash = updated;
             }
-            // A single automatic round can return several expired listings during a raid.
-            for (int i = mailbox; i < after.mailbox.size(); i++) live.mailbox.add(after.mailbox.get(i).copy());
+            // Reward claims check mailbox identity before committing their own draft. Retain
+            // live deliveries but invalidate any draft made before these returns arrived.
+            if (after.mailbox.size() > mailbox) {
+                var updated = new ArrayList<>(live.mailbox);
+                for (int i = mailbox; i < after.mailbox.size(); i++) updated.add(after.mailbox.get(i).copy());
+                live.mailbox = updated;
+            }
             for (String knife : after.knives) if (!knives.contains(knife)) live.knives.add(knife);
         }
     }

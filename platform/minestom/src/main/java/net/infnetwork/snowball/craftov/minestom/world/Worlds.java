@@ -176,10 +176,19 @@ public final class Worlds {
         // ChunkViewKey includes the live shared list in its hash. Repeatedly reloading coordinates in
         // the same tracker would accumulate viewer entries. Rotate the tracker with the terrain instead.
         private void refresh() {
-            Template next = new Template(name, getChunkLoader());
-            next.warm = warm;
-            manager.registerInstance(next);
-            preparing = true;
+            Template next = null;
+            try {
+                next = new Template(name, getChunkLoader());
+                next.warm = warm;
+                manager.registerInstance(next);
+                preparing = true;
+                warmReplacement(next);
+            } catch (RuntimeException error) {
+                failRefresh(next, error);
+            }
+        }
+
+        private void warmReplacement(Template next) {
             CompletableFuture.allOf(warm.stream().map(next::loadChunk).toArray(CompletableFuture[]::new))
                     .thenRun(() -> {
                         for (RaidMap map : maps.values()) {
@@ -192,14 +201,34 @@ public final class Worlds {
                             .scheduleNextTick(() -> finishRefresh(next, error)));
         }
 
-        private void finishRefresh(Template next, @Nullable Throwable error) {
+        private void failRefresh(@Nullable Template next, Throwable error) {
             preparing = false;
-            if (error != null) MinecraftServer.getExceptionManager().handleException(error);
+            // An idle template will not see another detach event to restart its countdown.
+            if (active.isEmpty() && ticksUntilRefresh == 0) ticksUntilRefresh = IDLE_TICKS;
+            if (next != null && next.isRegistered()) next.retire();
+            MinecraftServer.getExceptionManager().handleException(error);
+        }
+
+        private void finishRefresh(Template next, @Nullable Throwable error) {
+            if (error != null) {
+                failRefresh(next, error);
+                return;
+            }
+            preparing = false;
             // A new match can reuse the current generation while the replacement warms up.
-            boolean swap = error == null && active.isEmpty() && ticksUntilRefresh == 0 && loading.get() == 0
+            boolean swap = active.isEmpty() && ticksUntilRefresh == 0 && loading.get() == 0
                     && templates.replace(name, this, next);
-            Template old = swap ? this : next;
-            old.retiring = new ArrayDeque<>(old.getChunks());
+            (swap ? this : next).retire();
+        }
+
+        private void retire() {
+            // A synchronous failure submitting one load can leave earlier loads still populating
+            // this generation. Take the unload snapshot only once those chunks have arrived.
+            if (loading.get() != 0) {
+                scheduleNextTick(ignored -> retire());
+                return;
+            }
+            retiring = new ArrayDeque<>(getChunks());
         }
 
         private SharedInstance newRaid() {

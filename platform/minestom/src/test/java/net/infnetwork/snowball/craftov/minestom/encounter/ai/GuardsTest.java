@@ -1,0 +1,323 @@
+package net.infnetwork.snowball.craftov.minestom.encounter.ai;
+
+import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.world.Worlds;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.coordinate.Pos;
+import net.minestom.server.entity.Entity;
+import net.minestom.server.entity.EntityType;
+import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
+import net.minestom.server.instance.InstanceContainer;
+import net.minestom.server.instance.block.Block;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.player.GameProfile;
+import net.minestom.server.network.player.PlayerConnection;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.List;
+import java.util.Random;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+final class GuardsTest {
+    private static final Pos POST = new Pos(4.5, 65, 5.5);
+    private static final Path CONTENT = Path.of("../../build/world-content");
+    private final InstanceContainer world = MinecraftServer.getInstanceManager().createInstanceContainer();
+    private final Session raid = new Session(world);
+
+    @BeforeAll static void registries() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+    }
+
+    @AfterEach void cleanup() {
+        MinecraftServer.getInstanceManager().unregisterInstance(world);
+    }
+
+    private static final class Avatar extends Player {
+        Avatar(Instance world) {
+            super(new PlayerConnection() {
+                @Override public void sendPacket(SendablePacket packet) {}
+                @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
+            }, new GameProfile(UUID.randomUUID(), "Walker"));
+            instance = world;
+            move(POST.add(7, 0, 0));
+        }
+        void move(Pos next) { setPositionInternal(next, 0); }
+    }
+
+    private static final class Session implements RaidAccess {
+        private final Instance world;
+        private final Avatar player;
+        private String tier = "CONFIDENTIAL";
+        private boolean downed;
+        private boolean active = true;
+        private int hits;
+        private int defeated;
+        Session(Instance world) {
+            this.world = world;
+            player = new Avatar(world);
+        }
+        @Override public Instance world() { return world; }
+        @Override public String map() { return "proving"; }
+        @Override public String tier() { return tier; }
+        @Override public Collection<Player> players() { return List.of(player); }
+        @Override public boolean active(Player p) { return p == player && active; }
+        @Override public boolean downed(UUID id) { return downed; }
+        @Override public boolean allies(UUID a, UUID b) { return false; }
+        @Override public Cargo inventory(UUID id) { return null; }
+        @Override public LootCatalog catalog() { throw new AssertionError(); }
+        @Override public void sync(Player player) { fail(); }
+        @Override public void cast(Player user, double points, double range) { fail(); }
+        @Override public void eliminated(UUID id, UUID source, String cause) { fail(); }
+        @Override public void hit(Player victim, UUID source, double points, String cause) {
+            assertSame(player, victim);
+            assertNull(source);
+            assertTrue(points > 0 && Double.isFinite(points));
+            assertTrue(cause.codePoints().anyMatch(Character::isIdeographic));
+            hits++;
+        }
+        @Override public void defeated(Player user, Entity npc) {
+            assertSame(player, user);
+            assertSame(world, npc.getInstance());
+            defeated++;
+        }
+    }
+
+    private void floor(boolean wall) {
+        world.setGenerator(unit -> {
+            unit.modifier().fillHeight(64, 65, Block.STONE);
+            if (wall) unit.modifier().fill(new Pos(7, 65, 0), new Pos(8, 69, 16), Block.STONE);
+        });
+        world.loadChunk(0, 0).join();
+    }
+
+    private Guards group(int count) {
+        var post = new GuardLayout.Post(POST, "sniper", count, 4);
+        return new Guards(raid, new GuardLayout(List.of(post), List.of(), List.of(), 0, 0, 0, 15, 15), new Random(4));
+    }
+
+    private Entity onlyGuard() {
+        assertEquals(1, world.getEntities().size());
+        return world.getEntities().iterator().next();
+    }
+
+    @Test void noTemplateOrUnloadedChunkDoesNotCreateEntitiesOrRequestTerrain() {
+        var practice = new Guards(raid, Path.of("no-export"));
+        practice.tick(300);
+        assertTrue(world.getEntities().isEmpty());
+        var squad = group(2);
+        squad.tick(400);
+        assertTrue(world.getEntities().isEmpty());
+        assertTrue(world.getChunks().isEmpty());
+        squad.close();
+    }
+
+    @Test void activationRetainsHealthAndCreditsExactlyOneKill() {
+        floor(false);
+        var guards = group(1);
+        guards.tick(1);
+        Entity body = onlyGuard();
+        assertTrue(guards.owns(body));
+        assertFalse(guards.hit(raid.player, body, Double.NaN));
+        assertFalse(guards.hit(raid.player, body, -1));
+        assertTrue(guards.hit(raid.player, body, 60));
+        raid.player.move(POST.add(200, 0, 0));
+        guards.tick(10);
+        assertTrue(body.isRemoved());
+        raid.player.move(POST.add(7, 0, 0));
+        guards.tick(20);
+        Entity next = onlyGuard();
+        assertNotSame(body, next);
+        assertFalse(guards.hit(raid.player, body, 20));
+        assertTrue(guards.hit(raid.player, next, 20));
+        assertFalse(guards.hit(raid.player, next, 20));
+        assertEquals(1, raid.defeated);
+        guards.tick(400);
+        assertTrue(world.getEntities().isEmpty());
+        guards.close();
+    }
+
+    @Test void onlyActivePlayersTakeVirtualDamageAfterGraceAndReaction() {
+        floor(false);
+        var guards = group(1);
+        for (int tick = 0; tick < 268; tick++) guards.tick(tick);
+        assertEquals(0, raid.hits);
+        for (int tick = 268; tick < 500; tick++) guards.tick(tick);
+        assertTrue(raid.hits > 0);
+        int hits = raid.hits;
+        raid.downed = true;
+        assertFalse(guards.hit(raid.player, onlyGuard(), 200));
+        for (int tick = 500; tick < 750; tick++) guards.tick(tick);
+        assertEquals(hits, raid.hits);
+        raid.active = false;
+        guards.tick(800);
+        assertTrue(world.getEntities().isEmpty());
+        guards.close();
+    }
+
+    @Test void solidBlocksStopDamage() {
+        floor(true);
+        var guards = group(1);
+        for (int tick = 0; tick < 600; tick++) guards.tick(tick);
+        assertEquals(0, raid.hits);
+        assertTrue(guards.owns(onlyGuard()));
+        guards.close();
+    }
+
+    @Test void perTickAndResidentLimitsAndCloseAreIndependentOfPlayerCount() {
+        floor(false);
+        var guards = group(40);
+        guards.tick(0);
+        guards.tick(0);
+        assertEquals(Guards.SPAWNS_PER_TICK, world.getEntities().size());
+        for (int tick = 1; tick < 100; tick++) guards.tick(tick);
+        assertEquals(Guards.MAX_ACTIVE, world.getEntities().size());
+        guards.close();
+        guards.close();
+        guards.tick(200);
+        assertTrue(world.getEntities().isEmpty());
+    }
+
+    @Test void birthAreaIsSafeUntilThePlayerMovesAway() {
+        floor(false);
+        Pos spawn = raid.player.getPosition();
+        var post = new GuardLayout.Post(POST, "sniper", 1, 4);
+        var layout = new GuardLayout(List.of(post), List.of(), List.of(spawn), 0, 0, 0, 15, 15);
+        var guards = new Guards(raid, layout, new Random(4));
+        for (int tick = 0; tick < 600; tick++) guards.tick(tick);
+        assertEquals(0, raid.hits);
+        raid.player.move(POST.add(-3, 0, 0));
+        for (int tick = 600; tick < 900; tick++) guards.tick(tick);
+        assertTrue(raid.hits > 0);
+        int before = raid.hits;
+        raid.player.move(spawn);
+        for (int tick = 900; tick < 1200; tick++) guards.tick(tick);
+        assertTrue(raid.hits > before);
+        guards.close();
+    }
+
+    @Test void bossAndEscortsRespectDifficultyChanceAndWakeTime() {
+        floor(false);
+        world.loadChunk(1, 0).join();
+        raid.player.move(POST.add(20, 0, 0));
+        var layout = new GuardLayout(List.of(), List.of(
+                new GuardLayout.Boss(POST, "试验场教官", 2, 1, 600),
+                new GuardLayout.Boss(POST, "不出现", 2, 0, 0)), List.of(), 0, 0, 0, 31, 15);
+        raid.tier = "NORMAL";
+        var normal = new Guards(raid, layout, new Random(4));
+        normal.tick(0);
+        assertTrue(world.getEntities().isEmpty());
+        normal.close();
+        raid.tier = "SECRET";
+        var secret = new Guards(raid, layout, new Random(4));
+        for (int i = 0; i < 600; i++) secret.tick(i);
+        assertEquals(3, world.getEntities().size());
+        assertEquals(1, world.getEntities().stream().filter(Entity::isCustomNameVisible).count());
+        assertEquals(0, raid.hits);
+        for (int i = 600; i < 800; i++) secret.tick(i);
+        assertTrue(raid.hits > 0);
+        secret.close();
+    }
+
+    @Test void distantVisitorsOnlyAppearAfterDelayAndApproach() {
+        floor(false);
+        raid.player.move(POST.add(70, 0, 0));
+        var layout = new GuardLayout(List.of(), List.of(), List.of(POST), 0, 0, 0, 100, 15);
+        var guards = new Guards(raid, layout, new Random(4) {
+            @Override public double nextDouble() { return 0.1; }
+        });
+        guards.tick(0);
+        guards.tick(1199);
+        assertTrue(world.getEntities().isEmpty());
+        guards.tick(1200);
+        assertTrue(world.getEntities().isEmpty());
+        raid.player.move(POST.add(7, 0, 0));
+        for (int i = 1201; i < 1220; i++) guards.tick(i);
+        assertEquals(3, world.getEntities().size());
+        for (var npc : world.getEntities()) assertEquals(EntityType.DROWNED, npc.getEntityType());
+        guards.close();
+    }
+
+    @Test void exportedPostsHaveRoomOnTheirOwnFloor() {
+        assumeTrue(Files.isDirectory(CONTENT));
+        var worlds = new Worlds(CONTENT);
+        for (String id : List.of("proving", "rustport", "chiyuan")) {
+            var layout = GuardLayout.load(CONTENT, id);
+            var session = new Session(worlds.open(id));
+            try {
+                for (var post : layout.posts()) {
+                    var isolated = new GuardLayout(List.of(post), List.of(), List.of(), layout.gear(),
+                            layout.minX(), layout.minZ(), layout.maxX(), layout.maxZ());
+                    var guards = new Guards(session, isolated, new Random(3));
+                    session.player.move(post.pos().add(6, 0, 0));
+                    for (int x : new int[]{-2, 2}) for (int z : new int[]{-2, 2}) {
+                        session.world.loadChunk(post.pos().add(x, 0, z)).join();
+                    }
+                    int before = session.world.getChunks().size();
+                    for (int i = 0; i < 20; i++) guards.tick(i);
+                    assertEquals(post.count(), session.world.getEntities().size(), id + " " + post);
+                    assertEquals(before, session.world.getChunks().size());
+                    for (Entity npc : session.world.getEntities()) {
+                        assertEquals(post.pos().blockY(), npc.getPosition().blockY());
+                        assertTrue(session.world.getChunkAt(npc.getPosition()).isReadOnly());
+                    }
+                    guards.close();
+                }
+            } finally {
+                worlds.close(session.world);
+            }
+        }
+    }
+
+    @Test void exportedPostCountsAndRaidIsolation() {
+        assumeTrue(Files.isDirectory(CONTENT));
+        int[] expected = {9, 32, 47};
+        int index = 0;
+        for (String id : List.of("proving", "rustport", "chiyuan")) {
+            var layout = GuardLayout.load(CONTENT, id);
+            assertEquals(expected[index++], layout.posts().stream().mapToInt(GuardLayout.Post::count).sum());
+        }
+        var worlds = new Worlds(CONTENT);
+        var a = new Session(worlds.open("proving"));
+        var b = new Session(worlds.open("proving"));
+        var first = new Guards(a, CONTENT);
+        var second = new Guards(b, CONTENT);
+        try {
+            a.player.move(new Pos(47.5, 65, 21.5));
+            b.player.move(a.player.getPosition());
+            for (var post : GuardLayout.load(CONTENT, "proving").posts()) a.world.loadChunk(post.pos()).join();
+            for (int i = 0; i < 60; i++) {
+                first.tick(i);
+                second.tick(i);
+            }
+            var npc = a.world.getEntities().stream().filter(Entity::isCustomNameVisible).findFirst().orElseThrow();
+            assertEquals(EntityType.HUSK, npc.getEntityType());
+            assertFalse(second.owns(npc));
+            assertFalse(second.hit(b.player, npc, 400));
+            assertFalse(first.hit(b.player, npc, 400));
+            assertTrue(first.hit(a.player, npc, 379));
+            assertTrue(first.hit(a.player, npc, 1));
+            assertEquals(1, a.defeated);
+            first.close();
+            assertTrue(a.world.getEntities().isEmpty());
+            assertFalse(b.world.getEntities().isEmpty());
+        } finally {
+            first.close();
+            second.close();
+            worlds.close(a.world);
+            worlds.close(b.world);
+        }
+    }
+}

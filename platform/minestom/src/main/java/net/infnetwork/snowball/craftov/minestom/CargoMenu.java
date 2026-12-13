@@ -53,7 +53,8 @@ final class CargoMenu {
     private final BiConsumer<Player, Cargo> save;
     private final Predicate<Player> hasPack;
     private final Map<Player, Integer> selected = new HashMap<>();
-    private final List<String> backgrounds = new ArrayList<>();
+    private final Map<String, String> backgrounds = new HashMap<>();
+    private @Nullable TradeMenu trades;
 
     CargoMenu(LootCatalog catalog, Function<Player, @Nullable Cargo> current, BiConsumer<Player, Cargo> save,
               Predicate<Player> hasPack) {
@@ -64,11 +65,11 @@ final class CargoMenu {
         try (var in = CargoMenu.class.getResourceAsStream("/content/ui/screens.json")) {
             if (in == null) throw new IllegalStateException("Missing ui/screens.json");
             Map<String, Map<String, Object>> screens = new Yaml(new SafeConstructor(new LoaderOptions())).load(in);
-            for (int i = 0; i < TABS.length; i++) {
-                var screen = screens.get("stash_" + i);
+            screens.forEach((name, screen) -> {
+                if (!name.startsWith("stash_") && !name.equals("trader")) return;
                 int left = (int) screen.get("left");
-                backgrounds.add(shift(-8 - left) + screen.get("char") + shift(10 + left - (int) screen.get("advance")));
-            }
+                backgrounds.put(name, shift(-8 - left) + screen.get("char") + shift(10 + left - (int) screen.get("advance")));
+            });
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
@@ -80,6 +81,13 @@ final class CargoMenu {
             if ((Math.abs(pixels) & (1 << i)) != 0) result.append((char) ((pixels < 0 ? 0xf800 : 0xf810) + i));
         }
         return result.toString();
+    }
+
+    void connect(TradeMenu trades) { this.trades = trades; }
+
+    Component background(Player p, String name, Component title) {
+        if (!hasPack.test(p) || !backgrounds.containsKey(name)) return title;
+        return Component.text(backgrounds.get(name), NamedTextColor.WHITE).font(Key.key("craftov:ui")).append(title);
     }
 
     void install() {
@@ -114,7 +122,7 @@ final class CargoMenu {
 
     void close(Player player) {
         selected.remove(player);
-        if (player.getOpenInventory() instanceof Panel) player.closeInventory();
+        if (player.getOpenInventory() instanceof Panel || trades != null && trades.owns(player)) player.closeInventory();
     }
 
     void open(Player player, View view) {
@@ -218,8 +226,7 @@ final class CargoMenu {
         return switch (view) {
             case STASH -> {
                 Component title = text("仓库 " + c.stashUsed() + "/" + c.stashLimit());
-                yield hasPack.test(p) ? Component.text(backgrounds.get(tab), NamedTextColor.WHITE)
-                        .font(Key.key("craftov:ui")).append(title) : title;
+                yield background(p, "stash_" + tab, title);
             }
             case MAIL -> text("暂存箱 · 点击入库");
             case SECURE -> text("安全箱 " + c.secureUsed() + "/" + c.secureLimit());
@@ -238,6 +245,14 @@ final class CargoMenu {
             case KEY, SPECIAL -> 7;
             case ATTACHMENT, THROWABLE -> 8;
         };
+    }
+
+    // Include the bottom inventory: a purchase or carrier change also redraws carry cells.
+    static void syncWindow(Inventory window, Player player) {
+        var rows = new ArrayList<>(List.of(window.getItemStacks()));
+        var inventory = player.getInventory();
+        for (int i = 0; i < 36; i++) rows.add(inventory.getItemStack((i + 9) % 36));
+        player.sendPacket(new WindowItemsPacket(window.getWindowId(), 0, rows, inventory.getCursorItem()));
     }
 
     private final class Panel extends Inventory {
@@ -291,19 +306,16 @@ final class CargoMenu {
                     for (int i = Math.max(cell, cargo.secureLimit()); i < 9; i++) setItemStack(i, button("locked_secure", "未解锁"));
                 }
             }
+            if (view == View.STASH && trades != null) {
+                setItemStack(46, button("icon_trader", "商人 · 军需处"));
+                setItemStack(47, button("icon_mail", "系统邮件"));
+            }
             setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
             if (!cargo.inRaid()) setItemStack(50, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
             setItemStack(51, button("icon_secure", "安全箱 · 点击下方物资存入"));
         }
 
-        // Send the full window, including the bottom inventory. After a packed carrier changes,
-        // predicting clients would otherwise keep the old cells until the window closes.
-        @Override public void update(Player player) {
-            var rows = new ArrayList<>(List.of(getItemStacks()));
-            var inventory = player.getInventory();
-            for (int i = 0; i < 36; i++) rows.add(inventory.getItemStack((i + 9) % 36));
-            player.sendPacket(new WindowItemsPacket(getWindowId(), 0, rows, inventory.getCursorItem()));
-        }
+        @Override public void update(Player player) { syncWindow(this, player); }
 
         private void show(int cell, int slot) {
             carried.put(cell, slot);
@@ -318,6 +330,10 @@ final class CargoMenu {
                 if (slot < 0) return;
             } else {
                 if (!(click instanceof Click.Left || click instanceof Click.Right)) return;
+                if (view == View.STASH && trades != null && (slot == 46 || slot == 47)) {
+                    trades.command(p, slot == 46 ? "trader" : "mail");
+                    return;
+                }
                 if (slot == 49) { open(p, View.STASH); return; }
                 if (slot == 50 && !cargo.inRaid()) { open(p, View.MAIL); return; }
                 if (slot == 51) { open(p, View.SECURE); return; }

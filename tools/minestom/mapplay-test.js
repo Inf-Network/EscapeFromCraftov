@@ -192,6 +192,14 @@ async function run () {
     a = await glass(a, b)
     await grid(a, b)
     await wait(() => (log.match(/Closed raid /g) || []).length === 6, 'all instances closed')
+    await deploy(a, 'short')
+    await a.ask('event BLACKOUT', '没有管理局内事件的权限')
+    const from = b.lines.length
+    const event = await wait(() => a.lines.find(s => s.includes('【局内事件】') && !s.includes('夜间行动')), 'scheduled event', 35000)
+    assert(!b.lines.slice(from).some(s => s.includes('【局内事件】')))
+    await a.ask('leave', '已放弃')
+    await wait(() => (log.match(/Closed raid /g) || []).length === 7, 'closed with an event pending')
+    console.log('PASS scheduled event isolated from lobby and cleanup:', event)
   } finally {
     for (const b of bots) if (!b.ended) b.quit()
     await stop()

@@ -74,6 +74,7 @@ final class TerminalMenu {
         page.tile("party", "小队", "normal", "组队指令", () -> game.party(p, new String[0]));
         page.tile("help", "操作说明", "normal", "查看指令", () -> game.command(p, new String[]{"help"}));
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
+        page.tile("market", "交易行", "normal", "查询、寄售和撤单", () -> game.command(p, new String[]{"market"}));
         page.tile("freekit", "免费补给", "normal", "领取一份免费补给", () -> game.command(p, new String[]{"kit"}));
         page.tile("rank", "排位战绩", "normal", "", () -> game.command(p, new String[]{"rank"}));
         page.button("邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));

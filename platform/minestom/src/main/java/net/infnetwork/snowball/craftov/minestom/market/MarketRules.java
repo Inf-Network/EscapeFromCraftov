@@ -48,6 +48,7 @@ public final class MarketRules {
     public int minimumLevel() { return level; }
     public long fee(long price) { return Math.round(price * number("listing-fee", 0.02).doubleValue()); }
     public long payout(long price) { return price - Math.round(price * number("sale-tax", 0.05).doubleValue()); }
+    public long unitAnchor(String id) { return Math.round(catalog.value(id) * multiplier); }
     public long anchor(ItemRecord item) { return Math.max(1, Math.round(catalog.gearValue(item) * multiplier)); }
     public long ceiling(ItemRecord item) {
         return Math.max(anchor(item), Math.round(catalog.gearValue(item) * multiplier * number("max-price-multiplier", 3).doubleValue()));

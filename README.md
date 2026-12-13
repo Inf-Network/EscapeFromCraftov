@@ -6,11 +6,13 @@ Craftov 是一个 Paper 1.21.11 插件，在 Minecraft 里实现「搜索 · 战
 
 ## Minestom 迁移测试
 
-Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和常驻点撤离。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。使用 `/cv profile` 查看测试行动次数、撤离记录和邮件数量。测试档案单独保存，关服或中断的对局恢复出发前记录并发一封补偿邮件。默认补偿 5,000 块币，环境变量 `CRAFTOV_VOID_MONEY` 可调整。[存档与回归测试](docs/migration/storage.md)。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
+Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和六种撤离条件。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。使用 `/cv profile` 查看测试行动次数、撤离记录和邮件数量。测试档案单独保存，关服或中断的对局恢复出发前记录并发一封补偿邮件。默认补偿 5,000 块币，环境变量 `CRAFTOV_VOID_MONEY` 可调整。[存档与回归测试](docs/migration/storage.md)。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
 
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 中的新手物资与基础掉落表。`/cv stash` 查看仓库，局内靠近物资箱并右键，点击物品放进行动背包，`/cv bag` 查看。常驻点撤离后普通物资入库，仓库已满时转入暂存箱。试验场军械库的借用品和放弃行动时的战利品不会入库。当前仓库与背包支持预览，配装、负重、个人保底和暂存箱领取尚在迁移。
 
 可选的 [Velocity 权限适配器](docs/migration/proxy.md) 读取 LuckPerms 群组和聊天前缀。`/cv identity` 显示群组身份，有 `craftov.admin` 权限时可用 `/cv instances` 查询测试服对局数量。
+
+用 `/cv exits` 查看本局撤离点和开关。常驻、限时、付费、拉闸、禁背包、限员六种条件分别按地图配置生效。地面光圈标明状态，站圈倒计时中离开会重置，成功撤离才扣费。详见[撤离与电闸](docs/migration/exits.md)。
 
 [启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [性能基线](docs/benchmarks/README.md)
 

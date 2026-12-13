@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -110,10 +111,12 @@ public final class RaidRecovery {
                     + (letter.money == 0 ? "" : "\n附件为 ◈" + letter.money + " 补偿，领取后到账。");
             mail.add(letter);
         }
-        // Claims from earlier raids remain payable. A void never produces an insurance payout.
+        // Paper strips the insurance mark before queuing a claim or delivering it directly.
+        // Match those by instance id, never by item type: older claims must stay payable.
         List<Profile.Claim> claims = new ArrayList<>(p.claims);
         String mark = p.uuid + ":" + raidKey;
-        claims.removeIf(claim -> mark.equals(claim.item.insured));
+        claims.removeIf(claim -> mark.equals(claim.item.insured) || gear.ids.contains(claim.item.uid));
+        mailbox.removeIf(item -> mark.equals(item.insured) || gear.ids.contains(item.uid));
 
         p.loadout = gear.loadout;
         p.secure = gear.secure;
@@ -140,18 +143,19 @@ public final class RaidRecovery {
     }
 
     /** A detached lobby inventory, walked in slot order so a stack is only deducted once. */
-    private record Gear(Map<Integer, ItemRecord> loadout, List<ItemRecord> secure) {
+    private record Gear(Map<Integer, ItemRecord> loadout, List<ItemRecord> secure, Set<String> ids) {
         static Gear copy(Map<Integer, ItemRecord> loadout, List<ItemRecord> secure, Set<String> gone) {
-            Gear result = new Gear(new TreeMap<>(), new ArrayList<>());
+            Gear result = new Gear(new TreeMap<>(), new ArrayList<>(), new HashSet<>(gone));
             loadout.forEach((slot, item) -> result.loadout.put(slot, item.copy()));
             secure.forEach(item -> result.secure.add(item.copy()));
-            result.loadout.values().removeIf(item -> discard(item, gone));
-            result.secure.removeIf(item -> discard(item, gone));
+            result.loadout.values().removeIf(item -> result.discard(item, gone));
+            result.secure.removeIf(item -> result.discard(item, gone));
             return result;
         }
 
-        private static boolean discard(ItemRecord item, Set<String> gone) {
+        private boolean discard(ItemRecord item, Set<String> gone) {
             if (item.isTest() || item.uid != null && gone.contains(item.uid)) return true;
+            if (item.uid != null) ids.add(item.uid);
             item.insured = null;
             item.insuredAs = null;
             if (item.contents != null) item.contents.removeIf(child -> discard(child, gone));

@@ -87,6 +87,24 @@ final class RaidRecoveryTest {
     }
 
     @Test
+    void unmarkedInsuranceReturnsCannotDuplicateTheSameInstance() {
+        ItemRecord bag = new ItemRecord("bag", 1);
+        bag.uid = "current";
+        ItemRecord previous = new ItemRecord("bag", 1);
+        previous.uid = "prior";
+        p.secure.add(bag);
+        RaidRecovery.begin(p, "r", "m", "t", false, 0, 0);
+        p.claims.add(new Profile.Claim(bag.copy(), 20));
+        p.claims.add(new Profile.Claim(previous, 20));
+        p.mailbox.add(bag.copy());
+        RaidRecovery.voidRaid(p, 1);
+        assertEquals("current", p.secure.getFirst().uid);
+        assertTrue(p.mailbox.isEmpty());
+        assertEquals(1, p.claims.size());
+        assertEquals("prior", p.claims.getFirst().item.uid);
+    }
+
+    @Test
     void gearAndStackCountsCarriedAwayAreNotDuplicated() {
         ItemRecord bag = new ItemRecord("bag", 1);
         ItemRecord gone = new ItemRecord("case", 1);

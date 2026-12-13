@@ -81,6 +81,7 @@ final class Game {
     private final Set<UUID> exchanging = new HashSet<>();
     private final Map<UUID, java.util.EnumSet<Guide.Step>> deferredGuide = new HashMap<>();
     private final RewardsMenu rewards;
+    private final HideoutMenu hideout;
     private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
@@ -247,7 +248,6 @@ final class Game {
             Cargo cargo = editable(player);
             return cargo != null && !cargo.inRaid() ? accounts.lobbyProfile(player.getUuid()) : null;
         }, this::submitTrade, market::listedValue);
-        equipment.connect(trades);
         course = Guide.RULES.training ? Course.load(settings.content()) : null;
         this.settings = settings;
         this.worlds = worlds;
@@ -255,6 +255,8 @@ final class Game {
         parties = new Parties(online, this::busy, this::practicing, network::name);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);
+        hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
+        equipment.connect(trades, hideout);
         rewards = new RewardsMenu(accounts, catalog, terminal, this::editable, this::submitTrade);
         hud = new RaidHud(packs);
         this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
@@ -637,6 +639,8 @@ final class Game {
             }
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
             case "market" -> market.command(player, args);
+            case "hideout" -> hideout.open(player);
+            case "expand" -> hideout.capacity(player);
             case "tasks", "season", "collection" -> rewards.command(player, sub, args);
             case "trader", "kit", "mail" -> trades.command(player, args[0].toLowerCase(Locale.ROOT));
             case "stash", "loadout", "bag", "secure", "mailbox" -> {
@@ -682,6 +686,7 @@ final class Game {
                     + "\n/cv guide 新手指引 · /cv training 训练行动 · /cv range 个人靶场"
                     + "\n/cv tasks 每日任务 · /cv season 赛季通行证 · /cv collection 收藏室"
                     + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
+                    + "\n/cv hideout 藏身处 · /cv expand 仓库与安全箱扩容"
                     + "\n/cv trader 商人 · /cv market 交易行 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv queue <地图> <难度> <solo|trio> [casual|ranked] [fill|nofill]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"

@@ -182,6 +182,7 @@ final class TradeMenu {
                         remaining > 0 ? "剩余冷却 " + Math.ceilDiv(remaining, 1000) + " 秒" : "点击领取 · 补给本身不能变现"));
                 setItemStack(12, icon("craftov:ui/icon_mail", "系统邮件", "未读 " + Letters.unread(profile) + " 封"));
                 setItemStack(14, icon("craftov:ui/icon_stash", "仓库与配装"));
+                setItemStack(16, icon("craftov:ui/icon_upgrade", "仓库与安全箱扩容", "查看价格"));
                 setItemStack(22, icon("craftov:ui/icon_sell", "一键出售物资", "仅出售随身物资，不含收藏品"));
                 return;
             }
@@ -236,6 +237,7 @@ final class TradeMenu {
                     case 10 -> order(player, profile, p -> trader.kit(p, System.currentTimeMillis()), this);
                     case 12 -> command(player, "mail");
                     case 14 -> equipment.open(player, CargoMenu.View.STASH);
+                    case 16 -> equipment.capacity(player);
                     case 22 -> order(player, profile, trader::sellValuables, this);
                 } else if (slot < stock.size()) order(player, profile, p -> trader.buy(p, stock.get(slot), right), this);
             }

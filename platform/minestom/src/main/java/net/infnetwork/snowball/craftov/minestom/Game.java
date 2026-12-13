@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
@@ -365,6 +366,10 @@ final class Game {
             return;
         }
         switch (sub) {
+            case "operator" -> {
+                if (args.length > 2) player.sendMessage("/cv operator [vanguard|medic|recon|engineer]");
+                else operator(player, args.length == 2 ? args[1] : null, args.length == 1);
+            }
             case "revive" -> {
                 Actions match = actions.get(player.getInstance());
                 if (match == null || !match.selfRevive(player)) player.sendMessage("当前无法自救。");
@@ -426,6 +431,7 @@ final class Game {
             case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+                    + "\n/cv operator 选择干员 · 潜行 + F 释放技能"
                     + "\n/cv trader 商人 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
@@ -433,20 +439,47 @@ final class Game {
         }
     }
 
+    void operator(Player player, @Nullable String choice, boolean redraw) {
+        UUID id = player.getUuid();
+        var profile = canUseTerminal(player) && !queued(player) ? accounts.lobbyProfile(id) : null;
+        if (profile == null) {
+            player.sendMessage("请在大厅未排队时选择干员。");
+            return;
+        }
+        if (choice == null) {
+            terminal.operators(player, profile);
+            return;
+        }
+        Operator op = Operator.find(choice);
+        if (op == null || !profile.unlockedOperators.contains(op.id)) {
+            player.sendMessage(op == null ? "未知干员。" : "该干员尚未解锁。");
+            return;
+        }
+        equipment.close(player);
+        submitLobbyEdit(player, () -> accounts.select(id, op), () -> {
+            player.sendMessage("已选择干员 " + op.label + " · " + op.summary());
+            if (redraw) operator(player, null, true);
+        });
+    }
+
     /** Share the settlement barrier with queueing, inventory edits and reconnects. */
     private void submitTrade(Player player, Trade trade, Runnable redraw) {
+        submitLobbyEdit(player, () -> accounts.trade(player.getUuid(), trade), () -> {
+            Cargo cargo = accounts.cargo(player.getUuid(), false);
+            lobby.put(player.getUuid(), cargo);
+            equipment.render(player, cargo);
+            player.sendMessage(trade.result().message());
+            redraw.run();
+        });
+    }
+
+    private void submitLobbyEdit(Player player, Supplier<CompletableFuture<Void>> write, Runnable success) {
         UUID id = player.getUuid();
-        settling.start(id, null, () -> accounts.trade(id, trade), error -> {
+        settling.start(id, null, write, error -> {
             if (stopping) return;
             if (online.get(id) != player) accounts.release(id);
             else if (error != null) failure(player, error);
-            else {
-                Cargo cargo = accounts.cargo(id, false);
-                lobby.put(id, cargo);
-                equipment.render(player, cargo);
-                player.sendMessage(trade.result().message());
-                redraw.run();
-            }
+            else success.run();
             resumeLogin(id, error);
         });
     }

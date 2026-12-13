@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
+import net.infnetwork.snowball.craftov.profile.Profile;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.entity.Player;
@@ -16,6 +18,7 @@ import java.util.stream.Collectors;
 /** The lobby terminal and deployment preview. Every action is local to one rendering and connection. */
 final class TerminalMenu {
     private static final PanelLayout MAIN = new PanelLayout("terminal");
+    private static final PanelLayout OPERATORS = new PanelLayout("operator");
     private static final PanelLayout DEPLOY = new PanelLayout("deploy");
     private static final List<String> CARDS = List.of("rustport", "chiyuan", "proving");
     private final Game game;
@@ -76,10 +79,26 @@ final class TerminalMenu {
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
         page.tile("freekit", "免费补给", "normal", "领取一份免费补给", () -> game.command(p, new String[]{"kit"}));
         page.tile("rank", "排位战绩", "normal", "", () -> game.command(p, new String[]{"rank"}));
+        page.tile("operator", "干员", "normal", "选择干员与查看技能", () -> game.operator(p, null, true));
         page.button("邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
         page.button("个人战报", "最近一次行动", () -> game.command(p, new String[]{"report"}));
         page.button("暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
         show(p, page, "关闭", () -> {});
+    }
+
+    void operators(Player p, Profile profile) {
+        var page = new TerminalDialog(loaded.test(p) ? OPERATORS : null, "干员 · 潜行 + F 释放技能");
+        var current = Operator.chosen(profile);
+        for (Operator op : Operator.values()) {
+            boolean unlocked = profile.unlockedOperators.contains(op.id);
+            String title = op.label + " · " + op.role;
+            String hint = title + "\n" + op.summary() + "\n被动：" + op.passive;
+            page.tile(op.id, title, !unlocked ? "dim" : current == op ? "next" : "normal",
+                    unlocked ? hint : "未解锁 · " + hint, unlocked ? () -> game.operator(p, op.id, true) : null);
+        }
+        page.info(current == null ? List.of(Component.text("暂无可用干员")) : List.of(
+                Component.text(current.summary(), NamedTextColor.GOLD), Component.text("被动：" + current.passive)), "", null);
+        show(p, page, "返回终端", () -> main(p));
     }
 
     void queued(Player p, String map, String tier, boolean ranked) {

@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom.encounter.ai;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
@@ -62,6 +63,8 @@ final class GuardsTest {
         private final Avatar player;
         private String tier = "CONFIDENTIAL";
         private boolean downed;
+        private Operator operator;
+        @Override public Operator operator(UUID id) { return operator; }
         private boolean active = true;
         private int hits;
         private int defeated;
@@ -164,6 +167,18 @@ final class GuardsTest {
         raid.active = false;
         guards.tick(800);
         assertTrue(world.getEntities().isEmpty());
+        guards.close();
+    }
+
+    @Test void sprintingVanguardDelaysOnlyTheFirstReaction() {
+        floor(false);
+        raid.operator = Operator.VANGUARD;
+        raid.player.setSprinting(true);
+        var guards = group(1);
+        for (int tick = 0; tick < 282; tick++) guards.tick(tick);
+        assertEquals(0, raid.hits);
+        for (int tick = 282; tick < 500; tick++) guards.tick(tick);
+        assertTrue(raid.hits > 0);
         guards.close();
     }
 

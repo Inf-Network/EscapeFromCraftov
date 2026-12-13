@@ -71,6 +71,8 @@ final class ItemActionsTest {
     private final class TestAccess implements RaidAccess {
         boolean active = true;
         boolean down;
+        boolean rushing;
+        @Override public boolean rushing(UUID id) { return rushing; }
         int casts;
         int syncs;
         double points;
@@ -169,6 +171,20 @@ final class ItemActionsTest {
         actions.remove(id);
         assertEquals(original, held());
         assertEquals(new SetCooldownPacket("craftov:reload", 0), animations.getLast());
+    }
+
+    @Test void rushShortensAnActionOnceAndCannotChangeItsDeadlineLater() {
+        ready();
+        item.ammo -= 1;
+        access.rushing = true;
+        assertTrue(actions.dropKey(player));
+        access.rushing = false;
+        int ticks = Math.round(skill.restoreTicks() * .7f);
+        assertEquals(ticks, animations.getLast().cooldownTicks());
+        actions.tick(99 + ticks);
+        assertEquals(skill.capacity() - 1, item.ammo);
+        actions.tick(100 + ticks);
+        assertEquals(skill.capacity(), item.ammo);
     }
 
     @Test void delayedRefillUsesExactRecordsOnceAcrossMultipleCells() {

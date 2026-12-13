@@ -1,9 +1,13 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
+import net.infnetwork.snowball.craftov.profile.Profile;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
+import org.jspecify.annotations.Nullable;
 
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -15,13 +19,16 @@ import java.util.stream.Collectors;
 
 /** The lobby terminal and deployment preview. Every action is local to one rendering and connection. */
 final class TerminalMenu {
+    private static final PanelLayout RAID = new PanelLayout("raid");
     private static final PanelLayout MAIN = new PanelLayout("terminal");
+    private static final PanelLayout OPERATORS = new PanelLayout("operator");
     private static final PanelLayout DEPLOY = new PanelLayout("deploy");
     private static final List<String> CARDS = List.of("rustport", "chiyuan", "proving");
     private final Game game;
     private final Worlds worlds;
     private final Predicate<Player> loaded;
-    private final Map<Player, TerminalDialog> visible = new IdentityHashMap<>();
+    private record Page(TerminalDialog dialog, Instance instance) {}
+    private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
 
     enum Tier {
@@ -50,16 +57,33 @@ final class TerminalMenu {
     void press(Player p, String token) {
         var page = visible.get(p);
         if (page == null) return;
-        Runnable action = page.action(token);
+        Runnable action = page.dialog().action(token);
         if (action == null) return;
         close(p);
-        if (game.canUseTerminal(p)) action.run();
+        if (p.getInstance() == page.instance() && (game.canUseTerminal(p) || game.canUseRaidTerminal(p))) action.run();
     }
 
     private void show(Player p, TerminalDialog page, String exit, Runnable back) {
         if (p.getOpenInventory() != null) p.closeInventory();
-        visible.put(p, page);
+        visible.put(p, new Page(page, p.getInstance()));
         p.showDialog(page.build(exit, back));
+    }
+
+    void raid(Player p, @Nullable Operator op, int left, boolean down, String health,
+              List<String> squad, String location) {
+        var page = new TerminalDialog(loaded.test(p) ? RAID : null, "行动终端");
+        String skill = op == null ? "暂无可用干员" : op.label + " · " + op.skill;
+        String state = down ? "倒地时无法释放" : left > 0 ? "冷却 " + left + " 秒" : "就绪";
+        page.rows("wounds", List.of(health, skill, op == null ? "" : state));
+        page.rows("squad", squad);
+        page.rows("extracts", List.of(location, "查看撤离点情报"));
+        page.tile("health", "生命状态", "normal", health, () -> game.command(p, new String[]{"vitals"}));
+        page.tile("secure", "安全箱", down ? "dim" : "normal", "", () -> game.command(p, new String[]{"secure"}));
+        page.tile("skill", "释放技能", down || left > 0 || op == null ? "dim" : "normal", skill + " · " + state,
+                () -> game.command(p, new String[]{"skill"}));
+        page.tile("extracts", "撤离点情报", "normal", "", () -> game.command(p, new String[]{"exits"}));
+        page.button("行动背包", "", () -> game.command(p, new String[]{"bag"}));
+        show(p, page, "关闭", () -> {});
     }
 
     void main(Player p) {
@@ -76,10 +100,26 @@ final class TerminalMenu {
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
         page.tile("freekit", "免费补给", "normal", "领取一份免费补给", () -> game.command(p, new String[]{"kit"}));
         page.tile("rank", "排位战绩", "normal", "", () -> game.command(p, new String[]{"rank"}));
+        page.tile("operator", "干员", "normal", "选择干员与查看技能", () -> game.operator(p, null, true));
         page.button("邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
         page.button("个人战报", "最近一次行动", () -> game.command(p, new String[]{"report"}));
         page.button("暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
         show(p, page, "关闭", () -> {});
+    }
+
+    void operators(Player p, Profile profile) {
+        var page = new TerminalDialog(loaded.test(p) ? OPERATORS : null, "干员 · 潜行 + F 释放技能");
+        var current = Operator.chosen(profile);
+        for (Operator op : Operator.values()) {
+            boolean unlocked = profile.unlockedOperators.contains(op.id);
+            String title = op.label + " · " + op.role;
+            String hint = title + "\n" + op.summary() + "\n被动：" + op.passive;
+            page.tile(op.id, title, !unlocked ? "dim" : current == op ? "next" : "normal",
+                    unlocked ? hint : "未解锁 · " + hint, unlocked ? () -> game.operator(p, op.id, true) : null);
+        }
+        page.info(current == null ? List.of(Component.text("暂无可用干员")) : List.of(
+                Component.text(current.summary(), NamedTextColor.GOLD), Component.text("被动：" + current.passive)), "", null);
+        show(p, page, "返回终端", () -> main(p));
     }
 
     void queued(Player p, String map, String tier, boolean ranked) {

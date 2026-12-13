@@ -32,6 +32,7 @@ final class TerminalMenu {
     private record Page(TerminalDialog dialog, Instance instance, BooleanSupplier valid) {}
     private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
+    private final Map<Player, Choice> signups = new IdentityHashMap<>();
 
     enum Tier {
         NORMAL("常规"), CONFIDENTIAL("机密"), SECRET("绝密");
@@ -39,7 +40,11 @@ final class TerminalMenu {
         Tier(String label) { this.label = label; }
     }
 
-    record Choice(String map, Tier tier, boolean ranked) {}
+    record Choice(String map, Tier tier, QueueOptions options) {
+        Choice mode(boolean trio, boolean fill) {
+            return new Choice(map, tier, new QueueOptions(trio, options.ranked(), fill));
+        }
+    }
 
     TerminalMenu(Game game, Worlds worlds, Predicate<Player> loaded) {
         this.game = game;
@@ -54,6 +59,7 @@ final class TerminalMenu {
     void forget(Player p) {
         visible.remove(p);
         choices.remove(p);
+        signups.remove(p);
     }
 
     void press(Player p, String token) {
@@ -161,9 +167,11 @@ final class TerminalMenu {
         show(p, page, "返回终端", () -> main(p));
     }
 
-    void queued(Player p, String map, String tier, boolean ranked) {
+    void queued(Player p, String map, String tier, QueueOptions options, boolean leader) {
         close(p);
-        choices.put(p, new Choice(map, Tier.valueOf(tier), ranked));
+        Choice choice = new Choice(map, Tier.valueOf(tier), options);
+        signups.put(p, choice);
+        if (leader) choices.put(p, choice);
     }
 
     private Tier allowed(String map, Tier preferred) {
@@ -173,10 +181,10 @@ final class TerminalMenu {
     }
 
     void deploy(Player p) {
-        Choice previous = choices.get(p);
+        Choice previous = game.queued(p) ? signups.get(p) : choices.get(p);
         if (previous == null) {
             String first = CARDS.stream().filter(worlds.maps()::contains).findFirst().orElseGet(() -> worlds.maps().iterator().next());
-            previous = new Choice(first, allowed(first, Tier.NORMAL), false);
+            previous = new Choice(first, allowed(first, Tier.NORMAL), new QueueOptions(true, false, true));
         }
         deploy(p, previous);
     }
@@ -185,18 +193,24 @@ final class TerminalMenu {
         deploy(p, choice, false);
     }
 
-    private void deploy(Player p, Choice choice, boolean changed) {
-        choices.put(p, choice);
+    private void deploy(Player p, Choice requested, boolean changed) {
+        List<UUID> roster = game.terminalRoster(p);
+        int members = roster.size();
+        Choice choice = members > 1 && !requested.options.trio() ? requested.mode(true, false) : requested;
+        QueueOptions options = choice.options;
         boolean queued = game.queued(p);
+        if (!queued) choices.put(p, requested);
         boolean painted = loaded.test(p);
+        String mode = !options.trio() ? "单人" : options.fill() ? "三人 · 自动补位" : "三人 · 不补位";
         var page = new TerminalDialog(painted ? DEPLOY : null, (queued ? "匹配中" : "部署行动") + " · "
-                + worlds.name(choice.map) + " · " + choice.tier.label + (choice.ranked ? " · 排位" : ""));
+                + worlds.name(choice.map) + " · " + choice.tier.label + (options.ranked() ? " · 排位" : "")
+                + (queued && !painted ? " · " + mode : ""));
         boolean training = !queued && game.trainingOffered(p);
         page.tile("training", "训练行动", training ? "normal" : "dim", training ? "单人训练，装备原样归还" : "暂不可选",
                 training ? () -> game.command(p, new String[]{"training"}) : null);
         for (String id : worlds.maps().stream().sorted().toList()) {
             String name = worlds.name(id);
-            Runnable select = () -> deploy(p, new Choice(id, allowed(id, choice.tier), choice.ranked));
+            Runnable select = () -> deploy(p, new Choice(id, allowed(id, choice.tier), options));
             boolean selected = choice.map.equals(id);
             if (CARDS.contains(id)) {
                 page.tile(id, name, selected ? "next" : queued ? "dim" : "normal", name + " · " + worlds.duration(id) / 60 + " 分钟",
@@ -207,17 +221,23 @@ final class TerminalMenu {
             boolean enabled = worlds.allows(choice.map, tier.name());
             String variant = choice.tier == tier ? "next" : !enabled || queued ? "dim" : "normal";
             page.tile(tier.name(), tier.label, variant, enabled ? tier.label : "这张地图不开放该难度",
-                    !enabled || queued ? null : () -> deploy(p, new Choice(choice.map, tier, choice.ranked)));
+                    !enabled || queued ? null : () -> deploy(p, new Choice(choice.map, tier, options)));
         }
-        List<UUID> roster = game.terminalRoster(p);
-        int members = roster.size();
         if (members > 1 || changed) {
             String names = roster.stream().map(game::terminalName).collect(Collectors.joining("、"));
             page.roster((changed ? "小队已变化，请队长重新确认 · " : "小队 · ") + names, changed);
         }
-        page.tile(members == 1 ? "solo" : "trio", "小队", "next", "当前小队 · " + members + " 人", null);
-        page.tile("ranked", choice.ranked ? "取消排位" : "排位赛", choice.ranked ? "next" : "normal", "排位不影响匹配池",
-                queued ? null : () -> deploy(p, new Choice(choice.map, choice.tier, !choice.ranked)));
+        page.tile("solo", "单人行动", !options.trio() ? "next" : members > 1 ? "dim" : "normal",
+                members > 1 ? "单人行动需要先离开小队" : "独自出发，不补位",
+                queued || members > 1 ? null : () -> deploy(p, choice.mode(false, false)));
+        page.tile("trio", "三人小队", options.trio() ? "next" : "normal", "小队上限 3 人",
+                queued ? null : () -> deploy(p, choice.mode(true, !options.trio() || options.fill())));
+        page.tile("fill", "自动补位", options.fill() ? "next" : !options.trio() ? "dim" : "normal",
+                options.trio() ? "仅与同意补位的玩家组队" : "仅三人小队可选",
+                queued || !options.trio() ? null : () -> deploy(p, choice.mode(true, !options.fill())));
+        page.tile("ranked", options.ranked() ? "取消排位" : "排位赛", options.ranked() ? "next" : "normal", "排位不影响匹配池",
+                queued ? null : () -> deploy(p, new Choice(choice.map, choice.tier,
+                        new QueueOptions(options.trio(), !options.ranked(), options.fill()))));
         var quote = game.terminalQuote(p, choice.tier.name());
         String toggle = quote.insured() ? "关闭自动投保" : "开启自动投保";
         page.tile("insure", toggle, quote.insured() ? "next" : queued ? "dim" : "normal",
@@ -236,8 +256,8 @@ final class TerminalMenu {
                         // Membership and leadership can both change while this page is on screen.
                         deploy(p, choice, true);
                     } else {
-                        game.command(p, choice.ranked ? new String[]{"queue", choice.map, choice.tier.name(), "ranked"}
-                                : new String[]{"queue", choice.map, choice.tier.name()});
+                        game.command(p, new String[]{"queue", choice.map, choice.tier.name(), options.trio() ? "trio" : "solo",
+                                options.ranked() ? "ranked" : "casual", options.fill() ? "fill" : "nofill"});
                     }
                 });
         if (queued) show(p, page, "关闭", () -> {});

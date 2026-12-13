@@ -93,9 +93,16 @@ async function checkTerminal (a, b, c) {
   const main = await page(a, '/cv', '战术终端')
   const first = await page(a, button(main, '开始行动'), '部署行动')
   const old = button(first, '开始匹配')
+  assert(button(first, '✔ 三人小队') && button(first, '✔ 自动补位'))
+  let modes = await select(a, first, '✔ 自动补位')
+  assert(button(modes, '自动补位'))
+  modes = await select(a, modes, '单人行动')
+  assert(button(modes, '✔ 单人行动') && !button(modes, '自动补位'))
+  modes = await select(a, modes, '三人小队')
+  assert(button(modes, '✔ 自动补位'))
   assert(old)
   if (!practice) {
-    const hot = await page(a, button(first, '赤渊地热站'), '机密')
+    const hot = await page(a, button(modes, '赤渊地热站'), '机密')
     assert.equal(button(hot, '常规'), undefined)
     await page(a, button(hot, '绝密'), '绝密')
   }

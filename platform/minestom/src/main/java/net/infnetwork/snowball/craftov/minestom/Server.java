@@ -1,0 +1,106 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.minestom.pack.PackService;
+import net.infnetwork.snowball.craftov.minestom.pack.PackOrigin;
+import net.infnetwork.snowball.craftov.minestom.world.Worlds;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.command.builder.Command;
+import net.minestom.server.command.builder.arguments.ArgumentStringArray;
+import net.minestom.server.entity.GameMode;
+import net.minestom.server.entity.Player;
+import net.minestom.server.event.player.*;
+import net.minestom.server.timer.TaskSchedule;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.util.function.BiConsumer;
+import java.nio.file.Path;
+import java.util.Locale;
+
+/** Standalone Craftov host. Only the tick scheduler mutates matchmaking and raid state. */
+public final class Server {
+    private Server() {}
+
+    public static void main(String[] args) throws Exception {
+        long start = System.nanoTime();
+        Settings settings = Settings.read(System.getenv());
+        var server = MinecraftServer.init(settings.auth());
+        Worlds worlds = new Worlds(settings.content());
+        Transfers.load(worlds.lobby(), worlds.home(), worlds.lobby().viewDistance() + 1).join();
+        String zip = System.getenv("CRAFTOV_PACK_FILE");
+        PackService packs;
+        if (zip == null) {
+            packs = new PackService();
+        } else {
+            PackOrigin origin = new PackOrigin(Path.of(zip), Integer.parseInt(System.getenv().getOrDefault("CRAFTOV_PACK_PORT", "21211")));
+            MinecraftServer.getSchedulerManager().buildShutdownTask(origin::close);
+            packs = origin.service();
+        }
+        Game game = new Game(settings, worlds, packs);
+        MinecraftServer.getSchedulerManager().buildShutdownTask(game::shutdown);
+        var events = MinecraftServer.getGlobalEventHandler();
+        events.addListener(AsyncPlayerConfigurationEvent.class, event -> {
+            event.setSpawningInstance(worlds.lobby());
+            event.getPlayer().setRespawnPoint(worlds.home());
+            event.getPlayer().setGameMode(GameMode.ADVENTURE);
+        });
+        events.addListener(PlayerSpawnEvent.class, event -> {
+            if (event.isFirstSpawn()) next(() -> game.join(event.getPlayer()));
+        });
+        events.addListener(PlayerDisconnectEvent.class, event -> next(() -> game.quit(event.getPlayer())));
+        events.addListener(PlayerPluginMessageEvent.class, event -> {
+            if (event.getIdentifier().equals("craftov:hello") && ClientLink.supported(event.getMessage())) {
+                next(() -> game.hello(event.getPlayer()));
+            }
+        });
+        events.addListener(PlayerChatEvent.class, event -> {
+            event.setCancelled(true);
+            var source = event.getPlayer().getInstance();
+            next(() -> game.chat(event.getPlayer(), source, event.getRawMessage()));
+        });
+        // A shared map must remain immutable, including interactions with the template containers.
+        events.addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
+        events.addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
+        events.addListener(PlayerBlockInteractEvent.class, event -> event.setCancelled(true));
+        command(new Command("craftov", "cv", "sdz"), game::command);
+        command(new Command("party", "squad"), game::party);
+        MinecraftServer.getSchedulerManager().scheduleTask(game::tick, TaskSchedule.nextTick(), TaskSchedule.nextTick());
+        try {
+            server.start("127.0.0.1", settings.port());
+        } catch (RuntimeException error) {
+            MinecraftServer.stopCleanly();
+            throw error;
+        }
+        System.out.printf(Locale.ROOT, "Done (%.3fs)! Craftov %s 127.0.0.1:%d maps=%s%n",
+                (System.nanoTime() - start) / 1e9, MinecraftServer.VERSION_NAME, settings.port(), worlds.maps());
+        Thread.startVirtualThread(() -> {
+            try (var input = new BufferedReader(new InputStreamReader(System.in))) {
+                for (String line; (line = input.readLine()) != null;) {
+                    if (line.trim().equalsIgnoreCase("stop")) {
+                        MinecraftServer.stopCleanly();
+                        return;
+                    }
+                    if (line.trim().equalsIgnoreCase("list")) next(() -> System.out.println(game.summary()));
+                }
+            } catch (IOException e) {
+                System.err.println("Console closed: " + e.getMessage());
+            }
+        });
+    }
+
+    private static void command(Command cmd, BiConsumer<Player, String[]> handler) {
+        var rest = new ArgumentStringArray("args");
+        cmd.setDefaultExecutor((sender, context) -> {
+            if (sender instanceof Player player) next(() -> handler.accept(player, new String[0]));
+        });
+        cmd.addSyntax((sender, context) -> {
+            if (sender instanceof Player player) next(() -> handler.accept(player, context.get(rest)));
+        }, rest);
+        MinecraftServer.getCommandManager().register(cmd);
+    }
+
+    static void next(Runnable task) {
+        MinecraftServer.getSchedulerManager().scheduleNextTick(task);
+    }
+}

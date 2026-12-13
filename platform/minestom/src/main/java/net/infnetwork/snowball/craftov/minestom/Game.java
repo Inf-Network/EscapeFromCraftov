@@ -1040,13 +1040,16 @@ final class Game {
         Player player = intent.player();
         Input input = intent.action();
         if (intent.source() != player.getInstance() || online.get(player.getUuid()) != player) return;
-        if (input != Input.SWITCH && input != Input.RELEASE && (player.getHeldSlot() != intent.slot()
-                || player.getItemInMainHand() != intent.item())) return;
+        boolean held = input != Input.SWITCH && input != Input.RELEASE;
+        if (held && player.getHeldSlot() != intent.slot()) return;
         var session = practice.get(player.getUuid());
         if (session != null && session.world == intent.source()) {
-            session.input(input);
+            // A release earlier in this tick can replace the display stack. The course's
+            // trial slot is fixed, and ItemActions checks the authoritative cargo again.
+            if (input == Input.DROP || !held || player.getItemInMainHand() == intent.item()) session.input(input);
             return;
         }
+        if (held && player.getItemInMainHand() != intent.item()) return;
         Actions match = actions.get(intent.source());
         if (match == null) return;
         switch (input) {

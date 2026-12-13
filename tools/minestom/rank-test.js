@@ -14,7 +14,8 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26214
+const port = Number(process.env.PORT || 26214)
+assert([26214, 26223].includes(port))
 const prefix = 'rank' + randomBytes(4).toString('hex')
 const clients = new Set()
 const smoke = process.argv.includes('--smoke')
@@ -52,7 +53,7 @@ async function start () {
       if (stream === child.stdout) run.stdout += data
     })
   }
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26214 maps=/m.test(run.stdout), 'own server', 45000)
+  await wait(() => run.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
 }
 
 async function stop (crash = false) {
@@ -71,8 +72,12 @@ function file (suffix) {
 
 function seed (suffix) {
   const name = prefix + suffix
+  // A random extraction objective must not change this fixture's XP and level reward.
+  const now = new Date()
+  const taskDay = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() - 4) / 86400000)
+  const tasks = ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 10 }))
   fs.writeFileSync(file(suffix), JSON.stringify({
-    name, uuid: nameToMcOfflineUUID(name), receivedStarter: true, level: 3,
+    name, taskDay, tasks, uuid: nameToMcOfflineUUID(name), receivedStarter: true, level: 3,
     xp: suffix === 'a' ? Math.round(800 * 3 ** 1.25) - 1 : 0, rankPoints: 1000, money: 75000,
     loadout: { 3: { id: 'gold_bar', amount: 1 } }
   }), { flag: 'wx' })

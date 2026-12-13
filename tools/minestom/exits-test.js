@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26181)
-assert([26181, 26182, 26193].includes(port))
+assert([26181, 26182, 26193, 26223].includes(port))
 const tag = 'Exit' + randomBytes(4).toString('hex')
 const bots = new Set()
 let server, cwd, interrupted
@@ -112,6 +112,16 @@ async function login (suffix) {
 }
 
 function profile (bot) { return JSON.parse(fs.readFileSync(bot.file, 'utf8')) }
+// These fresh runners earn only ordinary extraction XP and the matching daily contract.
+function balanceBeforeRewards (bot) {
+  const saved = profile(bot)
+  const extracts = saved.stats.extracts ?? 0
+  const contract = saved.tasks.find(task => task.kind === 'EXTRACT' && task.target <= extracts)
+  const reward = contract ? 7000 * contract.target : 0
+  const levelBonus = (saved.level * (saved.level + 1) / 2 - 1) * 5000
+  return saved.money - reward - levelBonus
+}
+
 function message (bot, text, from = 0) {
   return wait(() => {
     if (bot.failure) throw bot.failure
@@ -189,16 +199,16 @@ async function exercise () {
   await command(c, 'exits', '无法携带背包')
   await sleep(1200)
   await walk(a, 101.5, 26.5)
-  assert.equal(profile(a).money, 150000)
+  assert.equal(balanceBeforeRewards(a), 150000)
   const from = a.lines.length
   await walk(a, 106.5, 26.5)
   await message(a, '撤离时扣除', from)
   await sleep(4200)
   assert(profile(a).activeRaid, 'hold was not reset after leaving')
   await success(a)
-  assert.equal(profile(a).money, 145000)
+  assert.equal(balanceBeforeRewards(a), 145000)
   assert.equal(profile(a).stats.extracts, 2)
-  assert.equal(profile(b).money, 150000)
+  assert.equal(balanceBeforeRewards(b), 150000)
   assert(profile(b).activeRaid && profile(c).activeRaid)
   await Promise.all([leave(b), leave(c)])
   console.log('PASS paid hold reset, exactly one debit, insufficient funds and worn backpack')
@@ -249,10 +259,10 @@ async function exercise () {
   await message(a, '撤离时扣除')
   assert.equal(profile(a).activeRaid, again)
   await sleep(3900)
-  assert.equal(profile(a).money, 145000)
+  assert.equal(balanceBeforeRewards(a), 145000)
   assert.equal(profile(a).activeRaid, again)
   await success(a)
-  assert.equal(profile(a).money, 140000)
+  assert.equal(balanceBeforeRewards(a), 140000)
   console.log('PASS reconnect restarts personal countdown and charges once')
 
   // Unequip through the real stash UI. No file edits or pre-seeded item records.

@@ -1,0 +1,308 @@
+// node tools/minestom/rewards-test.js after installDist and export_maps.py. Only the spawned host is used.
+const assert = require('node:assert/strict')
+const { spawn, execFileSync } = require('node:child_process')
+const { randomBytes } = require('node:crypto')
+const fs = require('node:fs')
+const { createRequire } = require('node:module')
+const os = require('node:os')
+const path = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
+
+const root = path.resolve(__dirname, '../..')
+const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
+const mineflayer = fromBot('mineflayer')
+const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
+const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
+const port = 26223
+const prefix = 'rw' + randomBytes(4).toString('hex')
+const clients = new Set()
+const nbt = fromBot('prismarine-nbt')
+let cwd, server, interrupted
+
+async function wait (check, what, timeout = 16000) {
+  const until = Date.now() + timeout
+  while (true) {
+    if (interrupted) throw interrupted
+    if (server.error) throw server.error
+    if (!server.stopping && server.closed) throw Error('unexpected server exit')
+    const value = check()
+    if (value) return value
+    if (Date.now() > until) throw Error(`timeout: ${what}`)
+    await sleep(35)
+  }
+}
+
+async function start (exported = false) {
+  assert(!server || server.closed)
+  const child = spawn(launcher, [], { cwd, env: {
+    PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
+    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5',
+    TZ: 'UTC', JAVA_OPTS: '-Duser.timezone=UTC', CRAFTOV_CONTENT: exported ? 'exported' : 'content'
+  } })
+  const run = { child, log: '', stdout: '' }
+  server = run
+  child.once('close', () => { run.closed = true })
+  child.on('error', error => { run.error = error })
+  child.stdin.on('error', error => { run.error = error })
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', data => {
+      run.log = (run.log + data).slice(-5000)
+      if (stream === child.stdout) run.stdout += data
+    })
+  }
+  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26223 maps=/m.test(run.stdout), 'own server', 45000)
+}
+
+async function stop (crash = false) {
+  server.stopping = true
+  const child = server.child
+  if (crash) assert(child.kill('SIGKILL'))
+  else child.stdin.write('stop\n')
+  await wait(() => server.closed && !clients.size, 'shutdown', 30000)
+  if (crash) assert.equal(child.signalCode, 'SIGKILL')
+  else assert.equal(child.exitCode, 0)
+}
+
+function file (suffix) {
+  return path.join(cwd, 'minestom-data/players', nameToMcOfflineUUID(prefix + suffix) + '.json')
+}
+
+async function login (suffix) {
+  const username = prefix + suffix
+  const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
+  clients.add(bot)
+  bot.lines = []
+  bot.dialogs = []
+  bot._client.on('show_dialog', packet => bot.dialogs.push(nbt.simplify(packet.dialog.data)))
+  bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
+  bot.once('end', () => clients.delete(bot))
+  bot.on('error', error => { bot.failure = error })
+  bot.on('kicked', reason => { bot.failure = Error(JSON.stringify(reason)) })
+  bot.expect = (text, from = 0) => wait(() => {
+    if (bot.failure) throw bot.failure
+    assert(clients.has(bot), `disconnected: ${username}`)
+    return bot.lines.slice(from).find(line => line.includes(text))
+  }, `${username} ${text}`)
+  bot.ask = (cmd, text) => {
+    const from = bot.lines.length
+    bot.chat('/cv ' + cmd)
+    return bot.expect(text, from)
+  }
+  bot.profile = () => JSON.parse(fs.readFileSync(file(suffix), 'utf8'))
+  await bot.expect('独立测试档案')
+  assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
+  return bot
+}
+
+function task (kind, target, reward, extra = {}) {
+  return { kind, target, progress: 0, reward, xp: 300 + Math.floor(reward / 40), done: false, ...extra }
+}
+
+function seed (suffix, fields = {}) {
+  const name = prefix + suffix
+  fs.writeFileSync(file(suffix), JSON.stringify({
+    name, uuid: nameToMcOfflineUUID(name), receivedStarter: true, money: 150000, level: 8,
+    seasonId: 'S1', seasonXp: 3000, taskDay: Math.floor((Date.now() - 14400000) / 86400000),
+    tasks: [task('SEARCH', 2, 1800), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)],
+    loadout: { 3: { id: 'gold_bar', amount: 1 } }, ...fields
+  }), { flag: 'wx' })
+}
+
+async function page (bot, command, title) {
+  const index = bot.dialogs.length
+  bot.chat(command)
+  await wait(() => bot.dialogs.length > index, `${command} opens ${title}`)
+  const dialog = bot.dialogs.at(-1)
+  assert(dialog.title.text.includes(title), JSON.stringify(dialog.title))
+  return dialog
+}
+
+function button (dialog, label) {
+  const click = dialog.actions?.find(a => a.label === label)?.action.command
+  assert(click, `Missing ${label}: ${JSON.stringify(dialog.actions)}`)
+  return click
+}
+
+async function twice (bot, token, reply) {
+  const index = bot.lines.length
+  bot.chat(token)
+  bot.chat(token)
+  await bot.expect(reply, index)
+  bot.chat(token)
+  await bot.ask('status', '大厅')
+  assert.equal(bot.lines.slice(index).filter(line => line.includes(reply)).length, 1)
+}
+
+async function terminal () {
+  const a = await login('a')
+  const stranger = await login('b')
+  const home = await page(a, '/cv', '战术终端')
+  const old = button(home, '每日任务')
+  const season = await page(a, button(home, '赛季通行证'), '赛季通行证')
+  a.chat(old)
+  const take = button(season, '领取第 3 级')
+  stranger.chat(take)
+  await stranger.ask('status', '大厅')
+  assert.deepEqual(stranger.profile().seasonClaimed, [])
+  await twice(a, take, '已领取通行证第 3 级')
+  assert.deepEqual(a.profile().mailbox.map(i => [i.id, i.amount]), [['medkit_s', 1], ['medkit_s', 1]])
+  await a.ask('season claim 3', '已经领取过')
+  await a.ask('season claim 4', '尚未解锁')
+  await twice(a, '/cv season claim 1', '已领取通行证第 1 级')
+  assert.equal(a.profile().money, 153400)
+  const tasks = await page(a, button(await page(a, '/cv', '战术终端'), '每日任务'), '每日任务')
+  const previous = a.profile().tasks[0].kind
+  await twice(a, button(tasks, '更换任务 1'), '已更换任务')
+  const after = a.profile()
+  assert.equal(after.money, 150400)
+  assert.notEqual(after.tasks[0].kind, previous)
+  assert.equal(new Set(after.tasks.map(t => t.kind)).size, 3)
+  await page(a, button(await page(a, '/cv', '战术终端'), '收藏室'), '收藏室')
+  await a.ask('queue proving NORMAL', '已加入匹配')
+  await a.ask('season claim 2', '请回到大厅')
+  await a.ask('cancel', '已取消匹配')
+  await stop()
+  await start()
+  const back = await login('a')
+  assert.deepEqual(back.profile(), after)
+  await back.ask('season claim 1', '已经领取过')
+  console.log('PASS terminal buttons, stale/foreign clicks, reroll and money/item claim replay, queue exclusion, restart')
+}
+
+async function deploy (bot, map = 'proving') {
+  await bot.ask(`queue ${map} NORMAL`, `· ${map} · 小队`)
+  assert(bot.profile().activeRaid)
+}
+
+async function search (bot, x) {
+  const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
+    Math.hypot(e.position.x - x, e.position.z - 13.5) < 0.1), 'interaction entity')
+  const mark = bot.lines.length
+  await bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
+  await wait(() => bot.currentWindow || bot.lines.slice(mark).some(s => s.includes('箱子已空')), 'search')
+  if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
+}
+
+async function extract (bot) {
+  const mark = bot.lines.length
+  const { x, z } = bot.entity.position
+  await bot.look(Math.atan2(x - 8.5, z - 8.5), 0, true)
+  bot.setControlState('forward', true)
+  try {
+    await wait(() => Math.hypot(bot.entity.position.x - 8.5, bot.entity.position.z - 8.5) < 1.2, 'walk to exit')
+  } finally { bot.clearControlStates() }
+  await bot.expect('行动结算', mark)
+  assert.equal(bot.profile().activeRaid ?? null, null)
+}
+
+async function extraction () {
+  const bot = await login('c')
+  await deploy(bot)
+  await bot.ask('season claim 1', '请回到大厅')
+  await search(bot, 6.5)
+  await search(bot, 6.5)
+  const current = await page(bot, '/cv tasks', '每日任务')
+  assert(JSON.stringify(current.body).includes('1/2'))
+  bot.chat(current.exit_action.action.command)
+  await search(bot, 10.5)
+  await bot.expect('每日任务完成')
+  await extract(bot)
+  const saved = bot.profile()
+  assert.equal(saved.stats.tasks_done, 2)
+  assert(saved.tasks.every(t => t.done))
+  assert.equal(saved.money, 150000 + 1800 + 7000 + 20000 + 100000)
+  assert.equal(saved.xp, 345 + 475 + 150)
+  assert.equal(saved.seasonXp, saved.xp + 3000)
+  assert.equal(saved.collected.length, 4)
+  assert.deepEqual(saved.collectionRewards, [25])
+  const collection = await page(bot, '/cv collection', '收藏室')
+  assert(JSON.stringify(collection.body).includes('怀表'))
+  await deploy(bot)
+  await extract(bot)
+  assert.equal(bot.profile().money, saved.money)
+  assert.equal(bot.profile().stats.tasks_done, 2)
+  assert.deepEqual(bot.profile().collectionRewards, [25])
+  console.log('PASS first search once, extraction, all-done bonus, collection threshold and repeated extraction')
+}
+
+async function interrupt (crash) {
+  const bot = await login('d')
+  const before = bot.profile()
+  await deploy(bot)
+  await search(bot, 6.5)
+  await bot.expect('每日任务完成')
+  await bot.ask('rank', '账号 Lv.2')
+  const dialog = await page(bot, '/cv tasks', '每日任务')
+  const swap = button(dialog, '更换任务 2')
+  bot.chat(swap)
+  bot.chat(swap)
+  await bot.expect('已更换任务')
+  await stop(crash)
+  await start()
+  const back = await login('d')
+  const saved = back.profile()
+  for (const field of ['money', 'level', 'xp', 'seasonXp', 'seasonClaimed', 'collectionRewards', 'collected', 'stats', 'tasks', 'taskDay', 'loadout', 'secure', 'reports']) {
+    assert.deepEqual(saved[field], before[field], `voided ${field}`)
+  }
+  assert.equal(saved.activeRaid ?? null, null)
+  assert.equal(saved.mail.length, before.mail.length + 1)
+  assert.equal(saved.mail.at(-1).money, 5000)
+  console.log('PASS task, level reward, pass progress and swap fee rolled back on', crash ? 'SIGKILL' : 'stop')
+  await stop()
+}
+
+async function exportedRaid () {
+  // Keep the exported terrain, goal and duration. Move only the test spawn to the guaranteed exit.
+  execFileSync('python3', ['-B', '-c', `
+from pathlib import Path
+import sys, yaml, shutil
+src = Path(sys.argv[1]); out = Path('exported'); (out / 'maps').mkdir(parents=True)
+data = yaml.safe_load((src / 'maps/rustport.yml').read_text())
+for name in ('craftov_lobby', data['template']):
+    shutil.copytree(src / 'templates' / name, out / 'templates' / name)
+point = next(p for p in data['extracts'] if p['type']=='ALWAYS' and p.get('chance', 1)==1)
+data['spawns'] = [dict(group=1,x=point['x'],y=point['y'],z=point['z'])]
+(out / 'maps/rustport.yml').write_text(yaml.safe_dump(data, allow_unicode=True))
+`, path.join(root, 'build/world-content')], { cwd })
+  await start(true)
+  const bot = await login('e')
+  const dialog = await page(bot, '/cv tasks', '每日任务')
+  assert(JSON.stringify(dialog.body).includes('锈港'))
+  await deploy(bot, 'rustport')
+  await bot.expect('行动结算')
+  assert.equal(bot.profile().tasks[0].done, true)
+  assert.equal(bot.profile().money, 162000)
+  console.log('PASS exported rustport map-specific contract on guaranteed exit')
+  await stop()
+}
+
+async function run () {
+  fs.accessSync(launcher, fs.constants.X_OK)
+  cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-rewards-'))
+  fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
+  seed('a'); seed('b')
+  seed('c', { tasks: [task('SEARCH', 2, 1800), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 1, 16000, { done: true, progress: 1 })],
+    collected: ['gold_crown', 'star_crystal', 'gramophone'], secure: [{ id: 'pocket_watch', amount: 1 }] })
+  seed('d', { level: 1, xp: 799, tasks: [task('SEARCH', 1, 900), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)] })
+  seed('e', { tasks: [task('EXTRACT_MAP', 1, 12000, { map: 'rustport', mapName: '锈港' }), task('SEARCH', 8, 7200), task('PLAYER_KILL', 2, 32000)] })
+  await start()
+  await terminal()
+  await extraction()
+  await interrupt(false)
+  await start()
+  await interrupt(true)
+  await exportedRaid()
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })
+run().catch(error => {
+  process.exitCode = 1
+  console.error(error, [...clients].map(bot => bot.lines.slice(-7)), server?.log)
+}).finally(async () => {
+  for (const bot of clients) bot.quit()
+  if (server && !server.closed) {
+    const child = server.child
+    if (child.pid && child.exitCode == null && child.signalCode == null) child.kill('SIGKILL')
+    await new Promise(resolve => child.once('close', resolve))
+  }
+  if (cwd) fs.rmSync(cwd, { recursive: true, force: true })
+})

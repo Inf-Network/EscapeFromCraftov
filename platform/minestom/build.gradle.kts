@@ -21,3 +21,10 @@ application {
 
 tasks.test { useJUnitPlatform() }
 tasks.named<JavaExec>("run") { standardInput = System.`in` }
+
+tasks.processResources {
+    from(rootProject.file("src/main/resources")) {
+        include("items.yml", "loot.yml", "config.yml")
+        into("content")
+    }
+}

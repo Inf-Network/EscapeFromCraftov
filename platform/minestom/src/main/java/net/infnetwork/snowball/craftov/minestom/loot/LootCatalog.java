@@ -1,0 +1,275 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import org.jspecify.annotations.Nullable;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.random.RandomGenerator;
+
+/** Shared container rolls and one-time starter supplies from the bundled Paper tables. */
+public final class LootCatalog {
+    /** Display and interaction dimensions from the same definition used to roll the contents. */
+    public record Container(String name, String model, float width, float height, float scale) {}
+
+    // Paper weights use EnumMap iteration order even when the YAML lists categories differently.
+    private enum Category {
+        WEAPON, AMMO, HELMET, ARMOR, RIG, BACKPACK, MEDICAL, THROWABLE, KEY, VALUABLE,
+        COLLECTIBLE, SPECIAL, ATTACHMENT, MELEE
+    }
+
+    private enum Rarity { WHITE, GREEN, BLUE, PURPLE, GOLD, RED }
+
+    private record Item(String id, String name, String model, long value, int stack, Category category,
+                        Rarity rarity, double durability, @Nullable String group, int capacity) {
+        ItemRecord create(int amount, @Nullable String fill) {
+            ItemRecord record = new ItemRecord(id, Math.clamp(amount, 1, stack));
+            if (durability > 0) record.dura = durability;
+            if (group != null) {
+                // Identity is independent of the loot RNG, as in Paper's ItemFactory.
+                record.uid = UUID.randomUUID().toString();
+                record.ammo = fill == null ? 0 : capacity;
+                record.ammoType = fill;
+            }
+            return record;
+        }
+    }
+
+    private record Table(Container display, int min, int max, Map<Category, Double> categories,
+                         Map<Rarity, Double> rarities, List<Item> samples, boolean jackpots) {}
+
+    private final Map<String, Item> items = new LinkedHashMap<>();
+    private final Map<String, List<String>> fills = new HashMap<>();
+    private final Map<Category, Map<Rarity, List<Item>>> stock = new EnumMap<>(Category.class);
+    private final Map<String, Double> jackpots = new LinkedHashMap<>();
+    private final Map<String, Table> containers = new HashMap<>();
+    private final Map<String, Integer> shifts = new HashMap<>();
+    private final Map<Integer, String> loadout = new LinkedHashMap<>();
+    private final List<String> stash;
+    private final long money;
+
+    public LootCatalog() {
+        Map<String, Object> loot = read("loot.yml");
+        Map<String, Object> definitions = section(read("items.yml"), "items");
+        section(loot, "jackpots").forEach((id, chance) -> {
+            if (definitions.containsKey(id)) jackpots.put(id, Math.max(0, ((Number) chance).doubleValue()));
+        });
+        for (String id : definitions.keySet()) addItem(id, section(definitions, id));
+        // Missing rarities only inherit from below. Empty lower tiers must stay empty.
+        for (Category category : Category.values()) {
+            var pool = stock.computeIfAbsent(category, ignored -> new EnumMap<>(Rarity.class));
+            List<Item> lower = List.of();
+            for (Rarity rarity : Rarity.values()) {
+                lower = pool.getOrDefault(rarity, lower);
+                pool.put(rarity, lower);
+            }
+        }
+        Map<String, Object> tables = section(loot, "containers");
+        for (String id : tables.keySet()) containers.put(id, table(id, section(tables, id)));
+        if (items.isEmpty() || containers.isEmpty()) throw new IllegalArgumentException("Missing items or containers");
+
+        Map<String, Object> config = read("config.yml");
+        Map<String, Object> tiers = section(config, "tiers");
+        for (String id : tiers.keySet()) {
+            shifts.put(id.toUpperCase(Locale.ROOT), number(section(tiers, id), "loot-shift", 0).intValue());
+        }
+        Map<String, Object> starter = section(config, "starter");
+        money = number(starter, "money", 150_000).longValue();
+        section(starter, "loadout").forEach((slot, raw) -> loadout.put(Integer.parseInt(slot), raw.toString()));
+        stash = list(starter, "stash").stream().map(Object::toString).toList();
+    }
+
+    public @Nullable Container container(String id) {
+        Table table = containers.get(id);
+        return table == null ? null : table.display;
+    }
+
+    public boolean known(String id) { return items.containsKey(id); }
+    public String name(String id) { return known(id) ? items.get(id).name : id; }
+    public String model(String id) { return known(id) ? items.get(id).model : "minecraft:paper"; }
+    public long value(String id) { return known(id) ? items.get(id).value : 0; }
+    public int stack(String id) { return known(id) ? items.get(id).stack : 1; }
+
+    /** Call on the profile owner's thread and save the flag with the items. */
+    public void starter(Profile p) {
+        if (p.receivedStarter) return;
+        loadout.forEach((slot, raw) -> {
+            ItemRecord item = supply(raw);
+            if (item != null) p.loadout.put(slot, item);
+        });
+        for (String raw : stash) {
+            ItemRecord item = supply(raw);
+            if (item != null) p.stash.add(item);
+        }
+        p.money = money;
+        p.receivedStarter = true;
+    }
+
+    private @Nullable ItemRecord supply(String raw) {
+        String[] parts = raw.split(":");
+        Item item = items.get(parts[0]);
+        if (item == null) return null;
+        return item.create(parts.length > 1 ? Integer.parseInt(parts[1]) : 1, parts.length > 2 ? parts[2] : null);
+    }
+
+    /** Roll once per container. Personal luck is separate from its shared contents. */
+    public List<ItemRecord> roll(String container, String tier, int zone, RandomGenerator random) {
+        Table table = containers.get(container);
+        List<ItemRecord> out = new ArrayList<>();
+        if (table == null) return out;
+        if (!table.samples.isEmpty()) {
+            for (Item item : table.samples) {
+                List<String> options = fills.getOrDefault(item.group, List.of());
+                ItemRecord sample = item.create(item.category == Category.AMMO ? item.stack : 1,
+                        options.isEmpty() ? null : options.getFirst());
+                sample.test = true;
+                out.add(sample);
+            }
+            return out;
+        }
+        int shift = shifts.getOrDefault(tier.toUpperCase(Locale.ROOT), 0) + zone;
+        int count = table.min + random.nextInt(Math.max(1, table.max - table.min + 1));
+        if (shift > 1) count += random.nextInt(2);
+        Map<Rarity, Double> weights = table.rarities;
+        if (shift > 0) {
+            weights = new EnumMap<>(table.rarities);
+            weights.replaceAll((rarity, base) -> base * Math.pow(1 + 0.55 * shift, rarity.ordinal()) / (1 + 0.4 * shift));
+        }
+        for (int i = 0; i < count; i++) {
+            Category category = weighted(table.categories, random);
+            Rarity rarity = weighted(weights, random);
+            if (category == null || rarity == null) continue;
+            List<Item> choices = stock.get(category).get(rarity);
+            if (!choices.isEmpty()) out.add(drop(choices.get(random.nextInt(choices.size())), random));
+        }
+        if (table.jackpots) {
+            jackpots.forEach((id, chance) -> {
+                if (random.nextDouble() < chance) out.add(drop(items.get(id), random));
+            });
+        }
+        return out;
+    }
+
+    private ItemRecord drop(Item item, RandomGenerator random) {
+        int amount = 1;
+        if (item.category == Category.AMMO) amount = 10 + random.nextInt(31);
+        else if (item.stack > 1 && item.category != Category.MEDICAL) amount += random.nextInt(Math.min(3, item.stack));
+        ItemRecord record = item.create(amount, null);
+        if ((item.category == Category.HELMET || item.category == Category.ARMOR) && random.nextDouble() < 0.6) {
+            record.dura = Math.max(1, item.durability * (0.35 + random.nextDouble() * 0.6));
+        }
+        if (item.group != null && random.nextDouble() < 0.5) {
+            List<String> options = fills.getOrDefault(item.group, List.of());
+            if (!options.isEmpty()) {
+                record.ammoType = options.get(random.nextInt(options.size()));
+                record.ammo = random.nextInt(item.capacity + 1);
+            }
+        }
+        return record;
+    }
+
+    private static <T> @Nullable T weighted(Map<T, Double> weights, RandomGenerator random) {
+        double total = 0;
+        for (double weight : weights.values()) total += Math.max(0, weight);
+        if (total <= 0) return null;
+        double roll = random.nextDouble() * total;
+        for (var entry : weights.entrySet()) {
+            roll -= Math.max(0, entry.getValue());
+            if (roll <= 0) return entry.getKey();
+        }
+        return weights.keySet().iterator().next();
+    }
+
+    private void addItem(String id, Map<String, Object> data) {
+        Category category = Category.valueOf(key(data.getOrDefault("category", "VALUABLE")));
+        Rarity rarity = Rarity.valueOf(key(data.getOrDefault("rarity", "WHITE")));
+        int defaultStack = switch (category) {
+            case AMMO -> 60;
+            case MEDICAL, THROWABLE -> 3;
+            default -> 1;
+        };
+        int stack = Math.clamp(number(data, "stack", defaultStack).intValue(), 1, 99);
+        String model = data.getOrDefault("model", id).toString();
+        if (!model.contains(":")) model = "craftov:" + model;
+        Number pool = number(section(data, "med"), "pool", 0);
+        Map<String, Object> gun = section(data, "gun");
+        Item item = new Item(id, data.getOrDefault("name", id).toString(), model, number(data, "value", 100).longValue(),
+                stack, category, rarity, number(data, "durability", pool).doubleValue(),
+                data.containsKey("gun") ? gun.getOrDefault("caliber", "9x19").toString() : null,
+                number(gun, "mag", 30).intValue());
+        items.put(id, item);
+        if (data.containsKey("ammo")) {
+            String group = section(data, "ammo").getOrDefault("caliber", "9x19").toString();
+            fills.computeIfAbsent(group, ignored -> new ArrayList<>()).add(id);
+        }
+        if (!Boolean.FALSE.equals(data.get("lootable")) && !data.containsKey("melee") && !jackpots.containsKey(id)) {
+            stock.computeIfAbsent(category, ignored -> new EnumMap<>(Rarity.class))
+                    .computeIfAbsent(rarity, ignored -> new ArrayList<>()).add(item);
+        }
+    }
+
+    private Table table(String id, Map<String, Object> data) {
+        Container display = new Container(data.getOrDefault("name", id).toString(),
+                data.getOrDefault("model", "craftov:container/" + id).toString(),
+                number(data, "hitbox-width", 0.9).floatValue(), number(data, "hitbox-height", 0.9).floatValue(),
+                number(data, "scale", 1).floatValue());
+        List<Item> samples = new ArrayList<>();
+        for (Object raw : list(data, "all-of")) {
+            Category category = Category.valueOf(key(raw));
+            items.values().stream().filter(item -> item.category == category)
+                    .sorted(Comparator.comparing(Item::rarity).thenComparingLong(Item::value)).forEach(samples::add);
+        }
+        var categories = weights(Category.class, section(data, "categories"));
+        var rarities = weights(Rarity.class, section(data, "rarity"));
+        boolean red = rarities.getOrDefault(Rarity.RED, 0.0) > 0 && categories.entrySet().stream()
+                .filter(e -> e.getValue() > 0 && e.getKey() != Category.AMMO)
+                .anyMatch(e -> stock.get(e.getKey()).get(Rarity.RED).stream()
+                        .anyMatch(item -> item.rarity == Rarity.RED && item.stack == 1));
+        List<?> range = list(data, "items");
+        return new Table(display, range.isEmpty() ? 2 : ((Number) range.get(0)).intValue(),
+                range.size() < 2 ? 4 : ((Number) range.get(1)).intValue(), categories, rarities, samples, red);
+    }
+
+    private static <T extends Enum<T>> Map<T, Double> weights(Class<T> type, Map<String, Object> raw) {
+        Map<T, Double> result = new EnumMap<>(type);
+        raw.forEach((name, weight) -> result.put(Enum.valueOf(type, key(name)), ((Number) weight).doubleValue()));
+        return result;
+    }
+
+    private static String key(Object name) { return name.toString().strip().toUpperCase(Locale.ROOT); }
+    private static Number number(Map<String, Object> data, String key, Number fallback) {
+        return (Number) data.getOrDefault(key, fallback);
+    }
+    private static List<?> list(Map<String, Object> data, String key) {
+        return (List<?>) data.getOrDefault(key, List.of());
+    }
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> section(Map<String, Object> data, String key) {
+        return (Map<String, Object>) data.getOrDefault(key, Map.of());
+    }
+
+    private static Map<String, Object> read(String file) {
+        String path = "/content/" + file;
+        try (var input = LootCatalog.class.getResourceAsStream(path)) {
+            if (input == null) throw new IllegalStateException("Missing resource " + path);
+            LoaderOptions options = new LoaderOptions();
+            options.setAllowDuplicateKeys(false);
+            return new Yaml(new SafeConstructor(options)).load(input);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(path, ex);
+        }
+    }
+}

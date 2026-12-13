@@ -65,6 +65,8 @@ public final class Worlds {
         }
     }
 
+    public record CratePoint(String type, Pos pos, int zone) {}
+    public List<CratePoint> crates(String map) { return require(map).crates(); }
     public Instance lobby() { return lobby; }
     public Pos home() { return HOME; }
     public Set<String> maps() { return maps.keySet(); }

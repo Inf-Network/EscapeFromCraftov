@@ -9,6 +9,7 @@ import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import java.util.Collection;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
@@ -111,6 +112,10 @@ final class Game {
         }
         @Override public void sync(Player p) {
             if (active(p)) equipment.render(p, seats.get(p.getUuid()).bag);
+        }
+        @Override public boolean drawsHud(Player p) {
+            ClientLink link = links.get(p);
+            return link != null && link.drawsHud(now);
         }
         @Override public boolean boosted(UUID id) {
             Actions match = actions.get(world());
@@ -281,6 +286,11 @@ final class Game {
 
     void identity(Player player, byte[] packet) {
         if (links.containsKey(player)) identity.accept(player, packet);
+    }
+
+    void hudAck(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null) link.acknowledge(version, now);
     }
 
     void hello(Player player) {
@@ -830,6 +840,7 @@ final class Game {
         if (match != null && match.downed(id)) {
             seat.hold.reset();
             links.get(player).update(player, Phase.RAID);
+            if (links.get(player).drawsHud(now)) display(player, seat, match, null, Component.empty());
             return;
         }
         var access = accounts.access(id, seat.bag, packedCursor(player));
@@ -855,10 +866,23 @@ final class Game {
         } else {
             links.get(player).update(player, Phase.RAID);
         }
-        String map = raid.pool().map();
-        hud.update(player, new RaidHud.View(worlds.name(map), pos, raid.end() - now, worlds.duration(map) * 20L,
-                ExitView.target(update, settings.switchSeconds()), seat.squad, teammates(seat),
-                ExitView.compass(update, pos)));
+        display(player, seat, match, ExitView.target(update, settings.switchSeconds()), ExitView.compass(update, pos));
+    }
+
+    private void display(Player player, Seat seat, @Nullable Actions match, RaidHud.@Nullable Target target, Component compass) {
+        String map = seat.raid.pool().map();
+        RaidHud.View view = new RaidHud.View(worlds.name(map), seat.resume, seat.raid.end() - now,
+                worlds.duration(map) * 20L, target, seat.squad, teammates(seat), compass);
+        if (match == null || !links.get(player).drawsHud(now)) {
+            hud.update(player, view);
+            return;
+        }
+        UUID id = player.getUuid();
+        int flags = (match.downed(id) ? HudFrame.DOWN : 0) | (match.exhausted(id) ? HudFrame.TIRED : 0)
+                | (match.overloaded(id) ? HudFrame.HEAVY : 0);
+        var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
+        player.sendPluginMessage("craftov:hud", frame.encode());
+        hud.clear(player);
     }
 
     private List<RaidHud.Mate> teammates(Seat viewer) {

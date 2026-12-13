@@ -37,6 +37,10 @@ public final class Actions {
         guards.tick(now);
     }
 
+    public int health(UUID id) { return vitals.health(id); }
+    public int stamina(UUID id) { return endurance.percent(id); }
+    public boolean exhausted(UUID id) { return endurance.exhausted(id); }
+    public boolean overloaded(UUID id) { return endurance.overloaded(id); }
     public boolean boosted(UUID id) { return vitals.boosted(id); }
     public boolean downed(UUID id) { return vitals.downed(id); }
     public String status(Player player) { return vitals.status(player); }

@@ -74,9 +74,14 @@ public final class Vitals {
         this.random = random;
     }
 
+    public int health(UUID id) {
+        State state = states.get(id);
+        return state == null ? 100 : Math.clamp((int) Math.ceil(state.hp), 0, 100);
+    }
+
     public String status(Player player) {
         State s = states.get(player.getUuid());
-        long hp = s == null ? 100 : (long) Math.ceil(s.hp);
+        int hp = health(player.getUuid());
         return "生命 " + hp + "/100 · " + (s != null && s.downTicks > 0 ? "倒地" : "正常");
     }
 

@@ -108,7 +108,7 @@ final class RewardsMenu {
         }
         lines.add(Component.text("04:00 刷新 · 全部完成额外 ◈" + DailyTasks.BONUS + " · 每次更换 ◈" + DailyTasks.COST,
                 NamedTextColor.GRAY));
-        page.lines(lines);
+        page.info(lines, "", null);
         show(player, cargo, page);
     }
 
@@ -135,7 +135,7 @@ final class RewardsMenu {
         }
         if (index > 0) page.button("上一页", "", () -> season(player, cargo, p, index - 1));
         if ((index + 1) * PAGE < SeasonPass.TIERS) page.button("下一页", "", () -> season(player, cargo, p, index + 1));
-        page.lines(lines);
+        page.info(lines, "", null);
         show(player, cargo, page);
     }
 
@@ -154,7 +154,7 @@ final class RewardsMenu {
             lines.add(Component.text(threshold + "% · ◈" + CollectionBook.REWARDS.get(i) + (claimed ? " · 已领取" : ""),
                     claimed ? NamedTextColor.GREEN : NamedTextColor.WHITE));
         }
-        page.lines(lines);
+        page.info(lines, "", null);
         show(player, cargo, page);
     }
 }

@@ -205,13 +205,34 @@ async function deploy (bot, map = 'proving') {
   assert(bot.profile().activeRaid)
 }
 
-async function search (bot, x) {
+async function startSearch (bot, x) {
   const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
     Math.hypot(e.position.x - x, e.position.z - 13.5) < 0.1), 'interaction entity')
-  const mark = bot.lines.length
   await bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
+}
+
+async function search (bot, x) {
+  const mark = bot.lines.length
+  await startSearch(bot, x)
   await wait(() => bot.currentWindow || bot.lines.slice(mark).some(s => s.includes('箱子已空')), 'search')
   if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
+}
+
+// Run with --timed-search after combining the operator search clock with daily tasks.
+async function interruptSearch (bot) {
+  let started = false
+  const observe = packet => { if (JSON.stringify(packet.text).includes('搜索中')) started = true }
+  bot._client.on('action_bar', observe)
+  try {
+    await startSearch(bot, 10.5)
+    await wait(() => started, 'search clock before first display', 3000)
+    const menu = await page(bot, '/cv', '行动终端') // Cancels the clock after rolling the shared list.
+    bot.chat(menu.exit_action.action.command)
+    const tasks = await page(bot, '/cv tasks', '每日任务')
+    assert(!bot.currentWindow)
+    assert(JSON.stringify(tasks.body).includes('1/2'))
+    bot.chat(tasks.exit_action.action.command)
+  } finally { bot._client.off('action_bar', observe) }
 }
 
 async function extract (bot) {
@@ -235,8 +256,15 @@ async function extraction () {
   const current = await page(bot, '/cv tasks', '每日任务')
   assert(JSON.stringify(current.body).includes('1/2'))
   bot.chat(current.exit_action.action.command)
+  const timed = process.argv.includes('--timed-search')
+  if (timed) await interruptSearch(bot)
   await search(bot, 10.5)
   await bot.expect('每日任务完成')
+  if (timed) {
+    await search(bot, 10.5)
+    assert.equal(bot.lines.filter(line => line.includes('每日任务完成')).length, 1)
+    console.log('PASS pre-rolled timed search cancelled at 1/2, credited at first display, repeat ignored')
+  }
   await extract(bot)
   const saved = bot.profile()
   assert.equal(saved.stats.tasks_done, 2)

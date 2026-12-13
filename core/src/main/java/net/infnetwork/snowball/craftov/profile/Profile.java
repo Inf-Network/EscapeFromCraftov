@@ -11,8 +11,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Everything Craftov persists about a player. Gson-mapped, mutated on the main thread only. */
-public final class Profile {
+/** Everything Craftov persists about a player. Gson-mapped, mutated on its owner thread only. */
+public final class Profile extends ProfileRecord {
     public UUID uuid;
     public String name = "";
     public long money;
@@ -179,7 +179,7 @@ public final class Profile {
         return used;
     }
 
-    public static final class Preset {
+    public static final class Preset extends ProfileRecord {
         public String name;
         public Map<Integer, String> slots = new HashMap<>();
         public Map<Integer, Integer> amounts = new HashMap<>();
@@ -196,7 +196,7 @@ public final class Profile {
      * What a player took into a raid and what the raid has given them since (see
      * {@link #deployment}). Saved with the profile, so a crash leaves it for the next login.
      */
-    public static final class Deployment {
+    public static final class Deployment extends ProfileRecord {
         /** Raid.key: unique across restarts, unlike the raid id. */
         public String raid = "";
         /**
@@ -248,7 +248,7 @@ public final class Profile {
     }
 
     /** A bounty collected in a raid (BountyService.onKill). */
-    public static final class BountyClaim {
+    public static final class BountyClaim extends ProfileRecord {
         public UUID victim;
         /** What other players had put on the victim's head. */
         public long placed;
@@ -259,7 +259,7 @@ public final class Profile {
     }
 
     /** One system letter (MailService). */
-    public static final class Mail {
+    public static final class Mail extends ProfileRecord {
         /** Short random id, unique among the player's letters. */
         public String id = "";
         /** When it was sent (epoch millis). */
@@ -278,7 +278,7 @@ public final class Profile {
     }
 
     /** One insured item coming back: it reaches the mailbox once {@code readyAt} (epoch millis) has passed. */
-    public static final class Claim {
+    public static final class Claim extends ProfileRecord {
         public ItemRecord item;
         public long readyAt;
 
@@ -292,7 +292,7 @@ public final class Profile {
     }
 
     /** Personal loot luck (LuckService): what the player is owed for going without. */
-    public static final class Luck {
+    public static final class Luck extends ProfileRecord {
         /**
          * Rarity (GOLD, RED) -> containers searched that could hold a single item of it since the
          * player last found one.
@@ -321,7 +321,7 @@ public final class Profile {
     }
 
     /** Luck as it was when the player deployed (Profile.Luck.deployed). */
-    public static final class LuckDeploy {
+    public static final class LuckDeploy extends ProfileRecord {
         /** Raid.key, unique across restarts. */
         public String raid = "";
         public Map<String, Integer> pity = new HashMap<>();
@@ -331,7 +331,7 @@ public final class Profile {
     }
 
     /** One raid as luck remembers it (LuckService). */
-    public static final class LuckRaid {
+    public static final class LuckRaid extends ProfileRecord {
         public long time;
         public String tier = "";
         /** The raid's key (its id and start time): ids start again at R1 after a restart. */
@@ -357,13 +357,13 @@ public final class Profile {
     }
 
     /** A hideout production: recipe id and when it is done (epoch millis). */
-    public static final class Craft {
+    public static final class Craft extends ProfileRecord {
         public String recipe = "";
         public long endsAt;
     }
 
     /** One daily contract (see TaskService). */
-    public static final class TaskState {
+    public static final class TaskState extends ProfileRecord {
         public String kind = "AI_KILL";
         public @Nullable String map;
         public @Nullable String mapName;
@@ -375,6 +375,7 @@ public final class Profile {
 
         public TaskState copy() {
             TaskState copy = new TaskState();
+            copy.extraJson = extraJson;
             copy.kind = kind;
             copy.map = map;
             copy.mapName = mapName;
@@ -387,7 +388,7 @@ public final class Profile {
         }
     }
 
-    public static final class RaidReport {
+    public static final class RaidReport extends ProfileRecord {
         public long time;
         public String map;
         public String tier;

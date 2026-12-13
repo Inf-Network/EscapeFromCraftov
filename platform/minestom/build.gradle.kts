@@ -3,7 +3,7 @@ plugins { application }
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 
 dependencies {
-    implementation(project(":core"))
+    implementation(project(":storage"))
     implementation("net.minestom:minestom:2026.05.17-1.21.11")
     implementation("org.yaml:snakeyaml:2.5")
     implementation("org.slf4j:slf4j-api:2.0.18")

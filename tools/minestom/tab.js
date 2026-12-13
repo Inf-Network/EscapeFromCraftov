@@ -37,7 +37,7 @@ async function login (suffix) {
     bot.chat(command)
     return bot.expect(text, start)
   }
-  await bot.expect('进度不保存')
+  await bot.expect('独立测试档案')
   return bot
 }
 

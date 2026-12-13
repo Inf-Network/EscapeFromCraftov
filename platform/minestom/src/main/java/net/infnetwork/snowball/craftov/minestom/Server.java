@@ -37,7 +37,8 @@ public final class Server {
             MinecraftServer.getSchedulerManager().buildShutdownTask(origin::close);
             packs = origin.service();
         }
-        Game game = new Game(settings, worlds, packs);
+        Accounts accounts = new Accounts(Path.of("."), Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000")));
+        Game game = new Game(settings, worlds, packs, accounts);
         MinecraftServer.getSchedulerManager().buildShutdownTask(game::shutdown);
         var events = MinecraftServer.getGlobalEventHandler();
         events.addListener(AsyncPlayerConfigurationEvent.class, event -> {

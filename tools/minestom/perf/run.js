@@ -24,12 +24,15 @@ const classpath = `${cwd}:${lib}/*`
 exec('javac', '-cp', classpath, '-d', cwd, path.join(__dirname, 'RaidProbe.java'))
 const listen = ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']
 assert.equal(spawnSync('lsof', listen).status, 1, 'Port in use')
+const tag = 'load' + randomBytes(4).toString('hex')
+const pocketValue = Number(exec('java', '-Djava.awt.headless=true', '-cp', classpath, path.join(__dirname, 'SeedProfiles.java'), tag))
+assert(pocketValue >= 250000)
 const jvm = ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
 if (process.env.PROFILE) {
   const settings = process.env.PROFILE === '1' ? 'profile' : fs.realpathSync(process.env.PROFILE)
   jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
 }
-const report = { label, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
+const report = { label, pocketValue, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
 const child = spawn('java', [...jvm, '-cp', classpath, 'RaidProbe'], {
   cwd, env: { PATH: process.env.PATH, LANG: 'en_US.UTF-8', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
     CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: content }
@@ -39,7 +42,6 @@ const log = fs.createWriteStream(path.join(cwd, 'server.log'))
 child.stderr.pipe(log, { end: false })
 child.stdout.pipe(log, { end: false })
 const bots = []
-const tag = 'load' + randomBytes(4).toString('hex')
 const ticks = []
 const raids = new Map()
 const visibleGuards = new Set()
@@ -117,9 +119,29 @@ async function join (i) {
     await wait(() => lines.slice(cursor).some(s => s.includes(expect)), `${bot.username} ${command} -> ${expect}`)
   }
   await bot.command('', 'Craftov 迁移测试')
+  assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
+  bot.profile = () => JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')))
+  assert.equal(bot.profile().money, 1000000)
+}
+function funded (bot) {
+  const { name, loadout, money } = bot.profile()
+  assert.equal(name, bot.username)
+  return money >= 43000 && [3, 4, 5, 6, 7].some(slot => loadout[slot]?.id === 'quantum_cpu')
+}
+async function restock (bot) {
+  if (funded(bot)) return
+  bot.chat('/cv stash')
+  await wait(() => bot.currentWindow?.slots[9]?.componentMap.get('item_model')?.data === 'craftov:quantum_cpu', 'reserve in stash')
+  const page = bot.currentWindow
+  await bot.clickWindow(9, 0, 0)
+  await wait(() => bot.currentWindow && bot.currentWindow !== page && funded(bot), 'saved pocket item')
+  bot.closeWindow(bot.currentWindow)
 }
 const pools = ['rustport NORMAL', 'rustport CONFIDENTIAL', 'chiyuan SECRET', 'proving NORMAL']
 async function roundTrip (name, concurrent) {
+  // UI and disk confirmation are outside both the queue and play timing windows.
+  await Promise.all(bots.map(restock))
+  assert(bots.every(funded))
   visibleGuards.clear()
   const n = concurrent ? 4 : 1
   const start = performance.now()

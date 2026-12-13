@@ -1,0 +1,114 @@
+// Exercise the isolated Minestom host, never the Paper or public server.
+const { createRequire } = require('node:module')
+const { randomBytes } = require('node:crypto')
+const { setTimeout: sleep } = require('node:timers/promises')
+const assert = require('node:assert/strict')
+const fromBot = createRequire(require('node:path').resolve(__dirname, '../bot/package.json'))
+const mineflayer = fromBot('mineflayer')
+const port = Number(process.env.PORT || 26144)
+assert([26144, 26142].includes(port))
+const root = 'cv' + randomBytes(4).toString('hex')
+const clients = []
+async function wait (check, what, timeout = 12000) {
+  const until = Date.now() + timeout
+  while (!check()) {
+    if (Date.now() > until) throw Error(`timeout: ${what}`)
+    await sleep(50)
+  }
+}
+async function login (suffix, enhanced) {
+  const username = root + suffix
+  const bot = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
+  clients.push(bot)
+  bot.states = []
+  bot.lines = []
+  bot.on('kicked', (reason) => console.log('kicked', username, reason))
+  bot.on('messagestr', (s, type) => {
+    if (type === 'game_info') return
+    bot.lines.push(s)
+    console.log(username, s)
+  })
+  bot._client.on('custom_payload', p => {
+    if (enhanced && p.channel === 'craftov:hello') {
+      assert.deepEqual([...p.data], [1])
+      bot._client.write('custom_payload', { channel: p.channel, data: Buffer.from([1]) })
+    }
+    if (p.channel === 'craftov:state') bot.states.push(p.data[0])
+  })
+  bot.expect = async (part, start = 0) => {
+    const find = () => bot.lines.slice(start).find(s => s.includes(part))
+    await wait(find, username + ' ' + part)
+    return find()
+  }
+  bot.ask = (cmd, part) => {
+    const index = bot.lines.length
+    bot.chat(cmd)
+    return bot.expect(part, index)
+  }
+  await bot.expect('进度不保存')
+  return bot
+}
+async function run () {
+  const a = await login('a', true)
+  const b = await login('b', false)
+  const c = await login('c', false)
+  await wait(() => a.states[0] === 0, 'INF handshake')
+  await a.ask('/cv competition', '比赛尚未开放')
+  await a.ask('/cv queue proving unknown', '无效地图')
+  await a.ask(`/party invite ${b.username}`, '已发出邀请')
+  await b.ask('/party accept', '已加入小队')
+  await b.ask('/cv queue proving', '只有队长')
+  await a.ask('/cv queue proving', '已加入匹配')
+  await b.ask('/cv cancel', '已取消匹配')
+  await a.ask('/cv queue proving NORMAL ranked', '已加入匹配')
+  await c.ask('/cv queue proving NORMAL', '已加入匹配')
+  const roster = await Promise.all([a, b, c].map(bot => bot.expect('行动 #')))
+  const raid = line => line.match(/行动 #\d+/)[0]
+  const group = line => line.match(/小队 \d+/)[0]
+  assert.equal(raid(roster[0]), raid(roster[2]))
+  assert.equal(group(roster[0]), group(roster[1]))
+  assert.notEqual(group(roster[0]), group(roster[2]))
+  const marker = 'team' + root
+  a.chat(marker)
+  await b.expect(marker)
+  await sleep(400)
+  assert(!c.lines.some(s => s.includes(marker)))
+  await c.ask('/cv queue proving', '正在匹配或还未回到大厅')
+  c.quit()
+  await sleep(500)
+  const again = await login('c', false)
+  assert.equal(raid(await again.expect('行动 #')), raid(roster[0]))
+  const late = await login('d', false)
+  await late.ask('/cv queue proving', '已加入匹配')
+  assert.notEqual(raid(await late.expect('行动 #')), raid(roster[0]))
+  console.log('PASS fixed roster, party chat, mixed ranking, reconnect, separate late match')
+  if (port === 26144) {
+    const { x, z } = a.entity.position
+    await a.look(Math.atan2(x - 8.5, z - 8.5), 0, true)
+    a.setControlState('forward', true)
+    await wait(() => Math.hypot(a.entity.position.x - 8.5, a.entity.position.z - 8.5) < 1.2, 'walk into extraction')
+    a.clearControlStates()
+    await a.expect('撤离成功')
+    await wait(() => a.states.at(-1) === 0, 'lobby after extraction')
+    assert.deepEqual(a.states, [0, 1, 0, 1, 2, 3, 0])
+    console.log('PASS timed extraction and INF state sequence', a.states)
+  } else {
+    await a.ask('/cv leave', '已放弃')
+    for (const map of ['rustport NORMAL', 'chiyuan SECRET']) {
+      if (map.startsWith('chiyuan')) await late.ask('/cv queue chiyuan NORMAL', '无效地图')
+      await late.ask('/cv leave', '已放弃')
+      await sleep(500)
+      await late.ask('/cv queue ' + map, '已加入匹配')
+      await late.expect('· ' + map.split(' ')[0] + ' · 小队')
+      await sleep(500)
+      const below = late.blockAt(late.entity.position.offset(0, -1, 0))
+      assert(below && below.boundingBox === 'block', 'solid ground on ' + map)
+    }
+    console.log('PASS exported map spawns and tier restrictions')
+  }
+  assert.deepEqual(b.states, [])
+  for (const bot of [b, again, late]) await bot.ask('/cv leave', '已放弃')
+  await sleep(1500)
+  console.log('PASS vanilla fallback and lobby return')
+}
+run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => clients.forEach(bot => bot.quit()))

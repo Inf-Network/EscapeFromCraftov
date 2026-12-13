@@ -1,13 +1,15 @@
 package net.infnetwork.snowball.craftov.match;
 
 import net.infnetwork.snowball.craftov.CraftovPlugin;
-import net.infnetwork.snowball.craftov.util.Notify;
+import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
+import net.infnetwork.snowball.craftov.core.match.PartyQueue;
 import net.infnetwork.snowball.craftov.map.MapDef;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.raid.Raid;
 import net.infnetwork.snowball.craftov.raid.RaidMode;
 import net.infnetwork.snowball.craftov.raid.RaidPlayer;
 import net.infnetwork.snowball.craftov.raid.Tier;
+import net.infnetwork.snowball.craftov.util.Notify;
 import net.infnetwork.snowball.craftov.util.Text;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -19,10 +21,8 @@ import org.bukkit.scoreboard.Team;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,7 +38,7 @@ public final class MatchService {
     private final Map<UUID, Party> parties = new HashMap<>();
     private final Map<UUID, UUID> invites = new HashMap<>();
     private final Map<UUID, Long> inviteExpiry = new HashMap<>();
-    private final List<QueueEntry> queue = new ArrayList<>();
+    private final PartyQueue<QueueEntry> queue = new PartyQueue<>(QueueEntry::members, QueueEntry::fillable);
 
     public MatchService(CraftovPlugin plugin) {
         this.plugin = plugin;
@@ -224,30 +224,18 @@ public final class MatchService {
     // ------------------------------------------------------------------ queue
 
     public @Nullable QueueEntry queued(UUID uuid) {
-        for (QueueEntry entry : queue) {
-            if (entry.members().contains(uuid)) {
-                return entry;
-            }
-        }
-        return null;
+        return queue.queued(uuid).orElse(null);
     }
 
     /** Players waiting in the pool of this map and difficulty. */
     public int queuedCount(String mapId, String tierId) {
-        int count = 0;
-        for (QueueEntry entry : queue) {
-            if (entry.map().equals(mapId) && entry.tier().equals(tierId)) {
-                count += entry.members().size();
-            }
-        }
-        return count;
+        return queue.queuedCount(new Pool(mapId, tierId));
     }
 
     /** Squads one raid of this map takes: match.max-squads, but never more squads than spawn groups. */
     public int capacity(MapDef map) {
-        long groups = map.spawns().stream().map(MapDef.SpawnDef::group).distinct().count();
-        int cap = Math.max(1, plugin.getConfig().getInt("match.max-squads", 4));
-        return (int) Math.max(1, Math.min(cap, groups));
+        int groups = (int) map.spawns().stream().map(MapDef.SpawnDef::group).distinct().count();
+        return PartyQueue.capacity(plugin.getConfig().getInt("match.max-squads", 4), groups);
     }
 
     /** Validates and enqueues the player's party. */
@@ -326,13 +314,13 @@ public final class MatchService {
                 return false;
             }
         }
-        for (UUID uuid : members) {
-            QueueEntry old = queued(uuid);
-            if (old != null) {
-                queue.remove(old);
-            }
+        // A second /cv queue can change the destination. Only replace the old signup after all checks pass.
+        queue.cancel(player.getUniqueId());
+        QueueEntry entry = new QueueEntry(members, mapId, tierId, mode, ranked, fill, System.currentTimeMillis());
+        if (!queue.enqueue(new Pool(mapId, tierId), entry, entry.since())) {
+            Text.send(player, "<danger>小队名单无效或有队员正在匹配。");
+            return false;
         }
-        queue.add(new QueueEntry(members, mapId, tierId, mode, ranked, fill, System.currentTimeMillis()));
         int waiting = queuedCount(mapId, tierId);
         for (UUID uuid : members) {
             Player p = Bukkit.getPlayer(uuid);
@@ -346,11 +334,10 @@ public final class MatchService {
     }
 
     public void cancelQueue(UUID member, String reason) {
-        QueueEntry entry = queued(member);
+        QueueEntry entry = queue.cancel(member).orElse(null);
         if (entry == null) {
             return;
         }
-        queue.remove(entry);
         for (UUID uuid : entry.members()) {
             Player p = Bukkit.getPlayer(uuid);
             if (p != null) {
@@ -367,54 +354,40 @@ public final class MatchService {
         }
     }
 
-    /**
-     * Matchmaking, once a second for each pool (map + difficulty). Everyone in a pool when it launches
-     * plays the same raid: parties stay together, entries that allow it are filled into squads of up to
-     * three, and the raid takes squads in queue order up to {@link #capacity}. A pool launches as soon as
-     * it is full, or once its longest-waiting entry has waited match.wait-seconds. Squads that did not fit
-     * keep their place and, having already waited, launch the next raid straight away. A raid's roster is
-     * final: nobody joins it after it starts.
-     */
+    /** Recheck live map settings before the shared queue takes a roster, including after /cv reload. */
     private void tick() {
         long now = System.currentTimeMillis();
-        int wait = Math.max(0, plugin.getConfig().getInt("match.wait-seconds", 30));
-        Map<String, List<QueueEntry>> pools = new LinkedHashMap<>();
-        for (QueueEntry entry : queue) {
-            pools.computeIfAbsent(entry.key(), k -> new ArrayList<>()).add(entry);
-        }
-        for (List<QueueEntry> pool : pools.values()) {
-            pool.sort(Comparator.comparingLong(QueueEntry::since));
-            QueueEntry first = pool.get(0);
-            MapDef map = plugin.maps().get(first.map());
-            Tier tier = plugin.tier(first.tier());
+        long wait = Math.max(0, plugin.getConfig().getInt("match.wait-seconds", 30)) * 1000L;
+        for (Pool pool : queue.pools()) {
+            MapDef map = plugin.maps().get(pool.map());
+            Tier tier = plugin.tier(pool.tier());
             if (map == null || tier == null || !map.enabled()) {
-                for (QueueEntry entry : pool) {
-                    cancelQueue(entry.members().get(0), "地图或难度已不存在");
-                }
+                cancelPool(pool, "地图或难度已不存在");
                 continue;
             }
             if (!map.allows(tier.id())) {
-                // The map's file was changed (and reloaded) while they waited.
-                for (QueueEntry entry : pool) {
-                    cancelQueue(entry.members().get(0), Text.escape(map.name()) + " 不再开放" + tier.name() + "难度");
-                }
+                cancelPool(pool, Text.escape(map.name()) + " 不再开放" + tier.name() + "难度");
                 continue;
             }
             if (plugin.editor().underMaintenance(map)) {
                 // Its template is being edited in place: a raid would copy it half done.
-                for (QueueEntry entry : pool) {
-                    cancelQueue(entry.members().get(0), Text.escape(map.name()) + " 进入维护");
-                }
+                cancelPool(pool, Text.escape(map.name()) + " 进入维护");
                 continue;
             }
             int capacity = capacity(map);
-            List<Squad> squads = formSquads(pool);
-            int waited = (int) ((now - first.since()) / 1000);
-            if (squads.size() >= capacity || waited >= wait) {
-                launch(map, tier, squads.subList(0, Math.min(capacity, squads.size())));
+            var round = queue.poll(pool, now, capacity, wait);
+            if (round.ready()) {
+                launch(map, tier, round.squads());
             } else {
-                showProgress(pool, squads.size(), capacity, wait - waited, now);
+                int left = (int) Math.ceilDiv(round.remaining(), 1000L);
+                showProgress(queue.entries(pool), round.squads().size(), capacity, left, now);
             }
+        }
+    }
+
+    private void cancelPool(Pool pool, String reason) {
+        for (QueueEntry entry : queue.entries(pool)) {
+            cancelQueue(entry.members().getFirst(), reason);
         }
     }
 
@@ -442,66 +415,12 @@ public final class MatchService {
         return online;
     }
 
-    /** A squad being put together: the queue entries it came from and their players. */
-    private record Squad(List<QueueEntry> entries, List<UUID> members) {
-        Squad(QueueEntry first) {
-            this(new ArrayList<>(), new ArrayList<>());
-            add(first);
-        }
-
-        void add(QueueEntry entry) {
-            entries.add(entry);
-            members.addAll(entry.members());
-        }
-
-        long since() {
-            return entries.stream().mapToLong(QueueEntry::since).min().orElse(Long.MAX_VALUE);
-        }
-    }
-
-    /**
-     * Squads, longest-waiting first. Parties that keep to themselves stay as they are. Entries that allow
-     * filling are packed largest first, so as few squads as possible are short: each duo takes the
-     * earliest solo, and the remaining solos go in threes. Fewer squads means more players fit in one raid.
-     */
-    private static List<Squad> formSquads(List<QueueEntry> pool) {
-        List<Squad> squads = new ArrayList<>();
-        List<QueueEntry> solos = new ArrayList<>();
-        List<QueueEntry> duos = new ArrayList<>();
-        for (QueueEntry entry : pool) {
-            if (!entry.fillable()) {
-                squads.add(new Squad(entry));
-            } else if (entry.members().size() == 2) {
-                duos.add(entry);
-            } else {
-                solos.add(entry);
-            }
-        }
-        for (QueueEntry duo : duos) {
-            Squad squad = new Squad(duo);
-            if (!solos.isEmpty()) {
-                squad.add(solos.remove(0));
-            }
-            squads.add(squad);
-        }
-        for (int i = 0; i < solos.size(); i += 3) {
-            Squad squad = new Squad(solos.get(i));
-            for (int j = i + 1; j < Math.min(i + 3, solos.size()); j++) {
-                squad.add(solos.get(j));
-            }
-            squads.add(squad);
-        }
-        squads.sort(Comparator.comparingLong(Squad::since));
-        return squads;
-    }
-
-    private void launch(MapDef map, Tier tier, List<Squad> squads) {
+    private void launch(MapDef map, Tier tier, List<List<QueueEntry>> squads) {
         List<List<Player>> teams = new ArrayList<>();
         Set<UUID> ranked = new HashSet<>();
-        for (Squad squad : squads) {
+        for (List<QueueEntry> squad : squads) {
             List<Player> team = new ArrayList<>();
-            for (QueueEntry entry : squad.entries()) {
-                queue.remove(entry);
+            for (QueueEntry entry : squad) {
                 List<Player> online = onlineIdle(entry.members());
                 // The queue-time checks again: gear can be stashed, money spent and test mode closed while waiting.
                 String problem = null;

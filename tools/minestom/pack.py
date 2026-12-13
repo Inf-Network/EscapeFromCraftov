@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Export the final CraftEngine + BetterHud ZIP unchanged for a static HTTP(S) host."""
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import zipfile
+import zlib
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / 'server/run/plugins/CraftEngine/generated/resource_pack.zip'
+OUTPUT = ROOT / 'build/minestom/pack/craftov.zip'
+FORMAT = [75, 0]  # Minecraft 1.21.11
+
+
+def validate(pack):
+    bad = pack.testzip()
+    if bad:
+        raise ValueError(f'ZIP CRC 校验失败 {bad}')
+    files = {entry.filename for entry in pack.infolist() if entry.file_size}
+
+    def require(name):
+        if name not in files:
+            raise ValueError(f'资源包缺少 {name}')
+
+    def read(name):
+        require(name)
+        return json.loads(pack.read(name))
+
+    def supports_client(entry):
+        return entry['min_format'] <= FORMAT <= entry['max_format']
+
+    metadata = read('pack.mcmeta')
+    if not supports_client(metadata['pack']):
+        raise ValueError('资源包不支持 1.21.11 (75.0)')
+    # A concurrent BetterHud reload can leave a valid ZIP containing only CraftEngine's assets.
+    overlays = [entry['directory'] for entry in metadata['overlays']['entries'] if supports_client(entry)]
+    shader = 'assets/minecraft/shaders/core/rendertype_text.vsh'
+    if not any(f'{directory}/{shader}' in files for directory in overlays):
+        raise ValueError('缺少适用于 1.21.11 的 BetterHud 文字着色器')
+
+    providers = read('assets/craftov/font/text.json')['providers']
+    if not any(p['type'] == 'ttf' and p['file'] == 'craftov:text.ttf' for p in providers):
+        raise ValueError('craftov:text 缺少圆体字体定义')
+    require('assets/craftov/font/text.ttf')
+    require('assets/craftov/font/text.license.txt')
+    require('assets/craftov/sounds.json')
+    counts = {}
+    for folder, suffix in [('items', '.json'), ('models', '.json'), ('textures', '.png'), ('sounds', '.ogg')]:
+        counts[folder] = sum(f.startswith(f'assets/craftov/{folder}/') and f.endswith(suffix) for f in files)
+        if not counts[folder]:
+            raise ValueError(f'缺少 Craftov 资源 {folder}')
+
+    prefix = 'assets/betterhud/font/'
+    fonts = [f for f in files if f.startswith(prefix + 'hud_craftov_hud_text_') and f.endswith('.json')]
+    if not fonts:
+        raise ValueError('缺少 BetterHud 生成的 Craftov HUD 文字')
+    for name in ('hud_craftov_hud_image', 'hud_craftov_crosshair_image', 'compass_craftov_compass'):
+        fonts.append(prefix + name + '.json')
+    for font in fonts:
+        sheets = [p['file'] for p in read(font)['providers'] if p['type'] == 'bitmap']
+        if not sheets:
+            raise ValueError(f'字体缺少位图 {font}')
+        for sheet in sheets:
+            namespace, path = sheet.split(':', 1)
+            require(f'assets/{namespace}/textures/{path}')
+    counts['hud_fonts'] = len(fonts)
+    return counts
+
+
+def export(source, output):
+    if source.resolve() == output.resolve():
+        raise ValueError('请将资源包导出到独立位置')
+    # Take a single snapshot. A rebuild replacing the source must not change the bytes after validation.
+    data = source.read_bytes()
+    with zipfile.ZipFile(io.BytesIO(data)) as pack:
+        counts = validate(pack)
+    digest = hashlib.sha1(data).hexdigest()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # A static host should never serve a partially written ZIP.
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        target = Path(tmp) / output.name
+        target.write_bytes(data)
+        target.replace(output)
+        checksum = Path(tmp) / (output.name + '.sha1')
+        checksum.write_text(digest + '\n', encoding='ascii')
+        checksum.replace(output.with_name(checksum.name))
+    print(output, len(data), 'bytes', *(f'{key}={value}' for key, value in counts.items()))
+    print('CRAFTOV_PACK_SHA1=' + digest)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument('--source', type=Path, default=SOURCE, help='CraftEngine 生成的完整 ZIP')
+    parser.add_argument('--output', type=Path, default=OUTPUT, help='导出 ZIP，旁边同时写入 .sha1')
+    args = parser.parse_args()
+    try:
+        export(args.source, args.output)
+    except (OSError, zipfile.BadZipFile, zlib.error, ValueError, KeyError, TypeError) as exc:
+        parser.error(f'导出失败，请检查 CraftEngine 和 BetterHud 是否已合包完成。{exc}')
+
+
+if __name__ == '__main__':
+    main()

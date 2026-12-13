@@ -16,3 +16,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Craftov"
+
+include(":core")
+include(":platform:minestom")

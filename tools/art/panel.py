@@ -25,7 +25,8 @@ advance is its width in GUI px + 1, so the art always reaches its right edge.
 import os
 
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+import yaml
 
 from px import rgb
 
@@ -122,6 +123,36 @@ RAID = [
                  ('surrender', '放弃行动', None, 52)])
 RAID[-1]['danger'] = True
 
+# Reuse a single set of status glyphs for every cell. Names, amounts and click actions stay live.
+SEASON = [_card('info', PAD, CONTENT, 1, 3, '赛季进度', 'icon_season', rows=(1,), text_x=30)] + [
+    dict(_card('tier%d' % i, PAD + (i % 2) * 193, 189, 4 + (i // 2) * 3, 3,
+               '未解锁', 'icon_secure', rows=(1,), text_x=30),
+         art='tier', variants=('normal', 'next', 'ok'),
+         alt={'next': {'label': '点击领取', 'icon': 'icon_season'},
+              'ok': {'label': '已领取', 'icon': 'icon_mail'}})
+    for i in range(8)]
+
+
+def collection_cards(resources):
+    with open(os.path.join(resources, 'items.yml'), encoding='utf-8') as source:
+        items = yaml.safe_load(source)['items']
+    # Index the art by item id, not YAML order. Custom catalogues can fall back to the generic badge.
+    icons = {}
+    for key, item in items.items():
+        if item['category'] == 'COLLECTIBLE' and os.path.isfile(os.path.join(UI, '..', 'gui', key + '.png')):
+            icons[key] = {'icon': '../gui/' + key, 'muted_icon': True}
+            icons['found_' + key] = {'icon': '../gui/' + key, 'label': '已收录', 'found': True}
+    icons['ok'] = {'label': '已收录'}
+    entries = [dict(_card('item%d' % i, PAD + (i % 3) * 129, 124, 1 + (i // 3) * 3, 3,
+                          '未收录', 'icon_collection', rows=(1,), text_x=30),
+                    art='item', variants=('normal', *icons), alt=icons) for i in range(13)]
+    entries.append(_card('info', PAD + 129, 253, 13, 3, '收藏进度', rows=(1,)))
+    for i, threshold in enumerate((25, 50, 75, 100)):
+        entries.append(dict(_card('goal%d' % i, PAD + i * 96, 94, 16, 3, '%d%%' % threshold, rows=(1,)),
+                            variants=('normal', 'ok'), alt={'ok': {'label': '%d%%   已领取' % threshold}}))
+    return entries
+
+
 PANELS = {'terminal': (TERMINAL, 20), 'operator': (OPERATOR, 15), 'deploy': (DEPLOY, 19), 'tasks': (TASKS, 17),
           'rank': (RANK, 23), 'raid': (RAID, 17)}
 
@@ -169,6 +200,8 @@ def _centered(d, w, y, text, font, fill):
 
 def tile(spec, variant):
     spec = dict(spec, **spec.get('alt', {}).get(variant, {}))
+    if spec.get('found'):
+        variant = 'ok'
     kind = spec.get('kind', 'tile')
     w = (spec['adv'] - 1) * S
     h = (spec['lines'] * LINE - 2) * S
@@ -212,13 +245,18 @@ def tile(spec, variant):
     elif kind == 'card':
         x = 10
         if spec.get('icon') and spec['slot']['dx'] >= 30:  # the icon only where the text starts right of it
-            img.alpha_composite(_icon(spec['icon'], 32), (10, 8))
+            icon = _icon(spec['icon'], 32)
+            if spec.get('muted_icon'):
+                toned = ImageOps.colorize(ImageOps.grayscale(icon), '#344351', '#CAD5DE')
+                toned.putalpha(icon.getchannel('A'))
+                icon = toned
+            img.alpha_composite(icon, (10, 8))
             x = 50
         # The title stays inside the card's first 8 GUI px: its text rows start one line down.
         if spec['slot']['dx'] >= 30:
             d.text((x, 0), label, font=_bold(label, 13), fill=OK if variant == 'ok' else ACCENT)
         else:
-            d.text((x, 0), label, font=_bold(label, 13), fill=ACCENT)
+            d.text((x, 0), label, font=_bold(label, 13), fill=OK if variant == 'ok' else ACCENT)
             d.line([(x + d.textlength(label, font=_bold(label, 13)) + 6, 8), (w - 10, 8)], fill=EDGE, width=1)
     elif spec['icon']:
         isz = 32
@@ -320,12 +358,17 @@ def build(cv, resources, save, write_json, first=0xE300):
     advances = {c: int(n) for n, c in spaces.items()}
     advances[glyphs.back] = -1
     width = PAD + CONTENT + PAD + 1
-    for pid, (tiles, lines) in PANELS.items():
+    # Append only: old panels must keep their original code points.
+    panels = {**PANELS, 'season': (SEASON, 17), 'collection': (collection_cards(resources), 20)}
+    for pid, (tiles, lines) in panels.items():
         bg = glyphs.add(pid, backdrop(lines), lines * LINE, 1)
-        tile_chars = {}
+        tile_chars, artwork = {}, {}
         for spec in tiles:
-            tile_chars[spec['id']] = {v: glyphs.add(('%s_%s_%s' % (pid, spec['id'], v)).lower(), tile(spec, v), spec['lines'] * LINE - 2, S)
-                                      for v in spec.get('variants', VARIANTS)}
+            art = spec.get('art', spec['id'])
+            if art not in artwork:
+                artwork[art] = {v: glyphs.add(('%s_%s_%s' % (pid, art, v)).lower(), tile(spec, v),
+                                              spec['lines'] * LINE - 2, S) for v in spec.get('variants', VARIANTS)}
+            tile_chars[spec['id']] = artwork[art]
         layout_lines = []
         for k in range(1, lines):
             segs, x = [], 0

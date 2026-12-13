@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '../../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26190)
 const label = process.argv[2]
-assert(['before', 'after'].includes(label) && [26190, 26191].includes(port), 'Usage: [PORT=26190|26191] node tools/minestom/perf/run.js before|after')
+assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216].includes(port), 'Usage: [PORT=26190|26191|26215|26216] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
 const lib = path.join(root, label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
 const content = path.join(root, 'build/world-content')
@@ -25,7 +25,10 @@ exec('javac', '-cp', classpath, '-d', cwd, path.join(__dirname, 'RaidProbe.java'
 const listen = ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']
 assert.equal(spawnSync('lsof', listen).status, 1, 'Port in use')
 const jvm = ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
-if (process.env.PROFILE) jvm.push('-XX:StartFlightRecording=settings=profile,filename=sample.jfr,dumponexit=true')
+if (process.env.PROFILE) {
+  const settings = process.env.PROFILE === '1' ? 'profile' : fs.realpathSync(process.env.PROFILE)
+  jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
+}
 const report = { label, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
 const child = spawn('java', [...jvm, '-cp', classpath, 'RaidProbe'], {
   cwd, env: { PATH: process.env.PATH, LANG: 'en_US.UTF-8', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
@@ -39,6 +42,7 @@ const bots = []
 const tag = 'load' + randomBytes(4).toString('hex')
 const ticks = []
 const raids = new Map()
+const visibleGuards = new Set()
 let ready, failure
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
 child.on('error', error => { failure = error })
@@ -46,6 +50,7 @@ child.stdin.on('error', error => { failure = error })
 createInterface({ input: child.stdout }).on('line', line => {
   const [kind, id, time] = line.split(' ')
   if (kind === 'probe') ready = true
+  if (kind === 'Done') report.startupMs = Math.round(Number(line.match(/\(([\d.]+)s\)/)[1]) * 1000)
   if (kind === 'tick') ticks.push(line.split(' ').slice(1).map(Number))
   if (kind === 'open') raids.set(id, { start: Number(time), arrivals: [] })
   if (kind === 'spawn') raids.get(id).arrivals.push(Number(time) - raids.get(id).start)
@@ -100,6 +105,9 @@ async function phase (name, seconds, count, moving = false) {
 async function join (i) {
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + i, auth: 'offline', version: '1.21.11', viewDistance: 8, logErrors: false })
   bots.push(bot)
+  bot.on('entitySpawn', entity => {
+    if (['zombie', 'husk', 'drowned'].includes(entity.name)) visibleGuards.add(entity.id)
+  })
   for (const event of ['end', 'kicked', 'error']) bot.on(event, e => { failure ||= Error(`${bot.username} ${event} ${e}`) })
   const lines = []
   bot.on('messagestr', (text, type) => { if (type !== 'game_info') lines.push(text) })
@@ -112,6 +120,7 @@ async function join (i) {
 }
 const pools = ['rustport NORMAL', 'rustport CONFIDENTIAL', 'chiyuan SECRET', 'proving NORMAL']
 async function roundTrip (name, concurrent) {
+  visibleGuards.clear()
   const n = concurrent ? 4 : 1
   const start = performance.now()
   const first = ticks.length
@@ -129,7 +138,7 @@ async function roundTrip (name, concurrent) {
   await Promise.all(bots.map(bot => bot.command('cv leave', '已放弃')))
   await wait(() => raids.size === 0 && ticks.at(-1)[3] === 0, 'close all raids')
   const closeMs = round(performance.now() - leave)
-  const launch = { clientMs, launches, launchMaxTick, closeMs }
+  const launch = { clientMs, launches, launchMaxTick, closeMs, visibleGuards: visibleGuards.size }
   Object.assign(report.phases.at(-1), launch)
   console.log(JSON.stringify(launch))
 }

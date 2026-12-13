@@ -21,6 +21,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadLocalRandom;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.item.ItemStack;
+import org.jspecify.annotations.Nullable;
 
 /** Isolated test matches. No production inventory, currency or rank is read or awarded. */
 final class Game {
@@ -48,14 +53,14 @@ final class Game {
     private int sequence;
     private long now;
 
-    private record Raid(int number, Instance world, Pool pool, long end, Pos exit, double radius, int hold) {}
+    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits) {}
 
     private static final class Seat {
         final Raid raid;
         final int squad;
         Pos resume;
         long expires = Long.MAX_VALUE;
-        long extracting = -1;
+        final RaidExits.Hold hold = new RaidExits.Hold();
         boolean durable;
         final List<ItemRecord> bag = new ArrayList<>();
 
@@ -151,7 +156,7 @@ final class Game {
             if (!settling.contains(id)) accounts.release(id);
         } else {
             seat.expires = now + settings.reconnectSeconds() * 20L;
-            seat.extracting = -1;
+            seat.hold.reset();
         }
     }
 
@@ -271,6 +276,7 @@ final class Game {
                         LOG.error("Updating seat {}", id, error);
                     }
                 }
+                for (Raid raid : raids.values()) raid.exits().endTick(now);
                 raids.values().removeIf(this::closeIfIdle);
             }
             if (refreshTab) {
@@ -308,7 +314,7 @@ final class Game {
         try {
             var spawns = worlds.spawns(map);
             var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
-                    worlds.exit(map), worlds.radius(map), worlds.holdSeconds(map) * 20);
+                    new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()));
             raids.put(raid.world(), raid);
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
             for (int i = 0; i < squads.size(); i++) {
@@ -319,7 +325,7 @@ final class Game {
                         if (stopping || settling.contains(id) || seats.get(id) != seat) return;
                         if (error != null) {
                             LOG.error("Deployment snapshot failed for {}", id, error);
-                            finish(id, "部署存档失败，行动作废。", false, true);
+                            finish(id, "部署存档失败，行动作废。", null, true);
                             return;
                         }
                         seat.durable = true;
@@ -331,14 +337,14 @@ final class Game {
         } catch (RuntimeException error) {
             LOG.error("Failed to open {}", map, error);
             for (Squad squad : squads) for (UUID id : squad.members()) {
-                if (seats.containsKey(id)) finish(id, "地图加载失败，本局作废。", false, true);
+                if (seats.containsKey(id)) finish(id, "地图加载失败，本局作废。", null, true);
                 else idle(id, "地图加载失败，本局作废。");
             }
         }
     }
 
     private String location(Seat seat) {
-        Pos exit = seat.raid.exit();
+        Pos exit = worlds.exit(seat.raid.pool().map());
         return "行动 #" + seat.raid.number() + " · " + seat.raid.pool().map() + " · 小队 " + seat.squad
                 + " · 常驻撤离点 " + exit.blockX() + " " + exit.blockY() + " " + exit.blockZ();
     }
@@ -361,7 +367,7 @@ final class Game {
             links.get(player).update(player, Phase.RAID);
         }, error -> {
             LOG.warn("Deployment failed", error);
-            finish(player.getUuid(), "部署失败，返回大厅。", false, true);
+            finish(player.getUuid(), "部署失败，返回大厅。", null, true);
         });
     }
 
@@ -380,38 +386,62 @@ final class Game {
             return;
         }
         seat.resume = pos;
-        double distance = pos.distance(raid.exit());
+        boolean inside = seat.hold.active();
+        RaidExits.Step step = raid.exits().advance(seat.hold, pos, now, accounts.access(id, packedCursor(player)));
         String hud;
-        if (distance <= raid.radius()) {
-            if (seat.extracting < 0) seat.extracting = now;
-            long left = seat.extracting + raid.hold() - now;
-            if (left <= 0) {
-                finish(id, "撤离成功，已返回大厅。", true, false);
-                return;
-            }
-            links.get(player).update(player, Phase.EXTRACTING);
-            hud = "撤离中 · " + (left + 19) / 20 + " 秒";
-        } else {
-            seat.extracting = -1;
+        if (step == null) {
             links.get(player).update(player, Phase.RAID);
-            hud = "常驻撤离点 " + (int) Math.ceil(distance) + " 米 · 剩余 " + (raid.end() - now) / 20 + " 秒";
+            double distance = pos.distance(worlds.exit(raid.pool().map()));
+            hud = inside ? "已离开撤离区域" : "常驻撤离点 " + (int) Math.ceil(distance) + " 米 · 剩余 " + (raid.end() - now) / 20 + " 秒";
+        } else if (step.blocked() != null) {
+            links.get(player).update(player, Phase.RAID);
+            hud = step.gate().exit.name() + " · " + step.blocked();
+        } else if (step.ready()) {
+            long fee = step.gate().exit.fee();
+            finish(id, "撤离成功，已返回大厅。" + (fee > 0 ? " 已支付 ◈" + fee : ""), step.gate(), false);
+            return;
+        } else {
+            links.get(player).update(player, Phase.EXTRACTING);
+            var exit = step.gate().exit;
+            if (step.started() && exit.fee() > 0) {
+                player.sendMessage("付费撤离：撤离时扣除 ◈" + exit.fee() + "（余额 ◈" + accounts.access(id, false).balance() + "）");
+            }
+            hud = exit.name() + " · 撤离中 · " + (step.ticksLeft() + 19) / 20 + " 秒";
         }
         player.sendActionBar(packs.hud(player, Component.text(hud, NamedTextColor.GOLD)));
     }
 
-    private void finish(UUID id, String message) {
-        finish(id, message, false, false);
+    private boolean packedCursor(Player player) {
+        ItemStack cursor = player.getInventory().getCursorItem();
+        if (cursor.isAir() || !catalog.backpackModel(cursor.get(DataComponents.ITEM_MODEL))) return false;
+        return cursor.get(DataComponents.CONTAINER, List.of()).stream().anyMatch(item -> !item.isAir())
+                || !cursor.get(DataComponents.BUNDLE_CONTENTS, List.of()).isEmpty();
     }
 
-    private void finish(UUID id, String message, boolean extracted, boolean cancelled) {
+    private void finish(UUID id, String message) {
+        finish(id, message, null, false);
+    }
+
+    private void finish(UUID id, String message, RaidExits.@Nullable Gate gate, boolean cancelled) {
         Seat seat = seats.get(id);
         if (seat == null || !settling.add(id)) return;
         Player previous = online.get(id);
-        if (previous != null) {
-            menu.close(previous);
-            transfers.cancel(previous);
+        CompletableFuture<Void> saved;
+        try {
+            saved = accounts.settle(id, seat.raid.world().getUuid().toString(), gate == null ? null : gate.exit,
+                    previous != null && packedCursor(previous), cancelled, seat.bag);
+        } catch (RuntimeException error) {
+            saved = CompletableFuture.failedFuture(error);
         }
-        accounts.settle(id, extracted, cancelled, seat.bag).whenComplete((ignored, error) -> Server.next(() -> {
+        if (saved == null) {
+            settling.remove(id);
+            seat.hold.reset();
+            if (previous != null) previous.sendMessage("撤离条件已变化，未扣费。");
+            return;
+        }
+        if (gate != null) gate.reserve();
+        saved.whenComplete((ignored, error) -> Server.next(() -> {
+            if (error != null && gate != null) gate.release();
             settling.remove(id);
             seats.remove(id, seat);
             if (stopping) return;
@@ -431,6 +461,10 @@ final class Game {
             }
             if (error != null) LOG.error("Settlement failed for {}", id, error);
         }));
+        if (previous != null) {
+            transfers.cancel(previous);
+            menu.close(previous);
+        }
     }
 
     private void home(UUID id, Player player, String message) {

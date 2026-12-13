@@ -26,7 +26,7 @@ tasks.named<JavaExec>("run") { standardInput = System.`in` }
 tasks.processResources {
     from(rootProject.file("src/main/resources")) {
         include("items.yml", "loot.yml", "config.yml", "ui/screens.json",
-            "ui/terminal.json", "ui/operator.json", "ui/deploy.json", "ui/fontwidth.json")
+            "ui/terminal.json", "ui/operator.json", "ui/raid.json", "ui/deploy.json", "ui/fontwidth.json")
         into("content")
     }
 }

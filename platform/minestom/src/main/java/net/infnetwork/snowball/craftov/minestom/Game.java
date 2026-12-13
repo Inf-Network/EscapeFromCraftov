@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
@@ -57,6 +58,7 @@ final class Game {
     private static final Logger LOG = LoggerFactory.getLogger(Game.class);
     private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
     private final NetworkIdentity identity = new NetworkIdentity();
+    private final Cooldowns cooldowns = new Cooldowns();
     private final Accounts accounts;
     private final LootCatalog catalog;
     private final CrateMenu menu;
@@ -112,6 +114,18 @@ final class Game {
         }
         @Override public void sync(Player p) {
             if (active(p)) equipment.render(p, seats.get(p.getUuid()).bag);
+        }
+        @Override public @Nullable Operator operator(UUID id) {
+            Seat seat = seats.get(id);
+            return seat != null && seat.raid == raid ? seat.operator : null;
+        }
+        @Override public boolean rushing(UUID id) {
+            Actions match = actions.get(world());
+            return match != null && match.rushing(id, now);
+        }
+        @Override public boolean blocked(Entity from, Entity to) {
+            Actions match = actions.get(world());
+            return match != null && match.blocked(from, to);
         }
         @Override public boolean boosted(UUID id) {
             Actions match = actions.get(world());
@@ -174,10 +188,12 @@ final class Game {
         boolean extracting;
         @Nullable Award award;
         final Cargo bag;
+        final @Nullable Operator operator;
         final @Nullable PersonalLuck luck;
 
         Seat(Raid raid, int squad, Pos spawn, Squad signup, String name, Cargo bag, long now,
-             @Nullable PersonalLuck luck) {
+             @Nullable PersonalLuck luck, @Nullable Operator operator) {
+            this.operator = operator;
             this.luck = luck;
             this.bag = bag;
             this.raid = raid;
@@ -341,10 +357,23 @@ final class Game {
         return accounts.quote(p.getUuid(), tier);
     }
 
+    boolean canUseRaidTerminal(Player player) {
+        Seat seat = seats.get(player.getUuid());
+        return seat != null && new Access(seat.raid).active(player);
+    }
+
+    private void raidTerminal(Player player) {
+        UUID id = player.getUuid();
+        Seat seat = seats.get(id);
+        var match = actions.get(seat.raid.world());
+        terminal.raid(player, seat.operator, cooldowns.left(id, now), match.downed(id), match.status(player),
+                seat.members.stream().map(this::terminalName).toList(), location(seat));
+    }
+
     void useTerminal(Player p, Instance source) {
         if (p.getInstance() != source || p.getHeldSlot() != Cargo.TERMINAL) return;
         if (canUseTerminal(p)) terminal.main(p);
-        else if (seats.containsKey(p.getUuid())) equipment.open(p, CargoMenu.View.BAG);
+        else if (canUseRaidTerminal(p)) raidTerminal(p);
     }
 
     void command(Player player, String[] args) {
@@ -360,12 +389,23 @@ final class Game {
             terminal.main(player);
             return;
         }
+        if ((sub.equals("menu") || sub.equals("operator") && args.length == 1) && canUseRaidTerminal(player)) {
+            raidTerminal(player);
+            return;
+        }
         if (sub.equals("deploy") && args.length == 1) {
             if (canUseTerminal(player)) terminal.deploy(player);
             else player.sendMessage("请先回到大厅。");
             return;
         }
         switch (sub) {
+            case "skill" -> {
+                Actions match = actions.get(player.getInstance());
+                if (match == null || !canUseRaidTerminal(player)) player.sendMessage("技能只能在行动中使用。");
+                else if (match.downed(id)) player.sendMessage("倒地时无法释放技能。");
+                else if (seats.get(id).operator == null) player.sendMessage("暂无可用干员。");
+                else match.skill(player, now);
+            }
             case "operator" -> {
                 if (args.length > 2) player.sendMessage("/cv operator [vanguard|medic|recon|engineer]");
                 else operator(player, args.length == 2 ? args[1] : null, args.length == 1);
@@ -431,7 +471,7 @@ final class Game {
             case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
-                    + "\n/cv operator 选择干员 · 潜行 + F 释放技能"
+                    + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
                     + "\n/cv trader 商人 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
@@ -640,6 +680,7 @@ final class Game {
                 raids.values().removeIf(this::closeIfIdle);
             }
             if (now % 200 == 0) {
+                cooldowns.prune(now);
                 accounts.retryClaims();
                 for (var entry : lobby.entrySet()) {
                     Player p = online.get(entry.getKey());
@@ -692,14 +733,15 @@ final class Game {
             var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
                     new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()), new HashSet<>());
             raids.put(raid.world(), raid);
-            actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map)));
+            actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map), cooldowns));
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
                     String key = raid.world().getUuid().toString();
                     Seat seat = new Seat(raid, i + 1, spawns.get(i), squads.get(i), online.get(id).getUsername(),
-                            accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now));
+                            accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now),
+                            Operator.chosen(accounts.lobbyProfile(id)));
                     lobby.remove(id);
                     seats.put(id, seat);
                     var quote = accounts.quote(id, raid.pool().tier());
@@ -759,7 +801,7 @@ final class Game {
         });
     }
 
-    enum Input { PRIMARY, SECONDARY, DROP, RELEASE, SWITCH }
+    enum Input { SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH }
     private record Intent(Player player, Instance source, Input action, int slot, ItemStack item) {}
 
     void input(Player player, Instance source, Input input) {
@@ -776,6 +818,7 @@ final class Game {
         Actions match = actions.get(intent.source());
         if (match == null) return;
         switch (input) {
+            case SKILL -> match.skill(player, now);
             case PRIMARY -> match.primary(player, now);
             case SECONDARY -> match.secondary(player);
             case DROP -> match.drop(player);
@@ -1011,6 +1054,7 @@ final class Game {
         if (previous != null) {
             hud.clear(previous);
             transfers.cancel(previous);
+            terminal.close(previous);
             menu.close(previous);
             equipment.close(previous);
         }

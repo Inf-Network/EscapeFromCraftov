@@ -6,6 +6,8 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
+import org.jspecify.annotations.Nullable;
 
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -17,6 +19,7 @@ import java.util.stream.Collectors;
 
 /** The lobby terminal and deployment preview. Every action is local to one rendering and connection. */
 final class TerminalMenu {
+    private static final PanelLayout RAID = new PanelLayout("raid");
     private static final PanelLayout MAIN = new PanelLayout("terminal");
     private static final PanelLayout OPERATORS = new PanelLayout("operator");
     private static final PanelLayout DEPLOY = new PanelLayout("deploy");
@@ -24,7 +27,8 @@ final class TerminalMenu {
     private final Game game;
     private final Worlds worlds;
     private final Predicate<Player> loaded;
-    private final Map<Player, TerminalDialog> visible = new IdentityHashMap<>();
+    private record Page(TerminalDialog dialog, Instance instance) {}
+    private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
 
     enum Tier {
@@ -53,16 +57,33 @@ final class TerminalMenu {
     void press(Player p, String token) {
         var page = visible.get(p);
         if (page == null) return;
-        Runnable action = page.action(token);
+        Runnable action = page.dialog().action(token);
         if (action == null) return;
         close(p);
-        if (game.canUseTerminal(p)) action.run();
+        if (p.getInstance() == page.instance() && (game.canUseTerminal(p) || game.canUseRaidTerminal(p))) action.run();
     }
 
     private void show(Player p, TerminalDialog page, String exit, Runnable back) {
         if (p.getOpenInventory() != null) p.closeInventory();
-        visible.put(p, page);
+        visible.put(p, new Page(page, p.getInstance()));
         p.showDialog(page.build(exit, back));
+    }
+
+    void raid(Player p, @Nullable Operator op, int left, boolean down, String health,
+              List<String> squad, String location) {
+        var page = new TerminalDialog(loaded.test(p) ? RAID : null, "行动终端");
+        String skill = op == null ? "暂无可用干员" : op.label + " · " + op.skill;
+        String state = down ? "倒地时无法释放" : left > 0 ? "冷却 " + left + " 秒" : "就绪";
+        page.rows("wounds", List.of(health, skill, op == null ? "" : state));
+        page.rows("squad", squad);
+        page.rows("extracts", List.of(location, "查看撤离点情报"));
+        page.tile("health", "生命状态", "normal", health, () -> game.command(p, new String[]{"vitals"}));
+        page.tile("secure", "安全箱", down ? "dim" : "normal", "", () -> game.command(p, new String[]{"secure"}));
+        page.tile("skill", "释放技能", down || left > 0 || op == null ? "dim" : "normal", skill + " · " + state,
+                () -> game.command(p, new String[]{"skill"}));
+        page.tile("extracts", "撤离点情报", "normal", "", () -> game.command(p, new String[]{"exits"}));
+        page.button("行动背包", "", () -> game.command(p, new String[]{"bag"}));
+        show(p, page, "关闭", () -> {});
     }
 
     void main(Player p) {

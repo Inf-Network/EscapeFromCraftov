@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.vitals;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.VitalRules.Effect;
@@ -161,6 +162,15 @@ public final class Vitals {
         if (states.get(s.id) == s) display(s);
     }
 
+    public boolean pulse(Player player) {
+        if (!active(player) || downed(player.getUuid())) return false;
+        State s = bind(player);
+        s.hp = Math.min(MAX_HP, s.hp + 30);
+        s.wounds.clearBleeds();
+        display(s);
+        return true;
+    }
+
     private void damage(State s, @Nullable UUID source, double points, String cause) {
         if (s.hp > points) {
             s.hp -= points;
@@ -223,7 +233,8 @@ public final class Vitals {
             return true;
         }
         interrupt(helper.id);
-        patient.rescue = new Rescue(helper.id, user.getPosition(), now + RULES.reviveTicks());
+        long ticks = access.operator(helper.id) == Operator.MEDIC ? (long) Math.ceil(RULES.reviveTicks() / 1.5) : RULES.reviveTicks();
+        patient.rescue = new Rescue(helper.id, user.getPosition(), now + ticks);
         user.sendMessage("正在救援 " + target.getUsername() + "，请保持原位。");
         return true;
     }
@@ -231,7 +242,7 @@ public final class Vitals {
     private boolean reachable(Player user, Player target) {
         Pos from = user.getPosition(), to = target.getPosition();
         return Math.abs(from.y() - to.y()) < RULES.maxHeight() && from.distanceSquared(to) <= RULES.range() * RULES.range()
-                && user.hasLineOfSight(target);
+                && user.hasLineOfSight(target) && !access.blocked(user, target);
     }
 
     private boolean rescue(State patient) {
@@ -326,8 +337,9 @@ public final class Vitals {
         return true;
     }
 
-    private static Wounds.@Nullable Treatment plan(State s, ItemRecord item, Med med) {
-        return s.wounds.plan(med, item.dura == null ? med.pool() : item.dura, MAX_HP - s.hp, RULES.costs());
+    private Wounds.@Nullable Treatment plan(State s, ItemRecord item, Med med) {
+        return s.wounds.plan(med, item.dura == null ? med.pool() : item.dura, MAX_HP - s.hp, RULES.costs(),
+                access.operator(s.id) == Operator.MEDIC ? 1.2 : 1);
     }
 
     private void continueUse(State s, Player user, Use use) {
@@ -375,6 +387,7 @@ public final class Vitals {
         if (player.getHealth() != shown) player.setHealth(shown);
         int legs = now < s.painkillerUntil ? 0 : s.wounds.legs();
         double speed = s.downTicks > 0 ? -.65 : (now < s.adrenalineUntil ? .2 : 0) - .15 * legs;
+        if (s.downTicks == 0 && access.rushing(s.id)) speed = (1 + speed) * 1.35 - 1;
         if (speed != s.speed) {
             var attribute = player.getAttribute(Attribute.MOVEMENT_SPEED);
             attribute.removeModifier(SPEED);

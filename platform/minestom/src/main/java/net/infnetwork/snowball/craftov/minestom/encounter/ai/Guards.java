@@ -283,7 +283,7 @@ public final class Guards {
         Player target = null;
         for (Player player : eligible) {
             double distance = pos.distanceSquared(player.getPosition());
-            if (distance > best || !body.hasLineOfSight(player)) continue;
+            if (distance > best || !body.hasLineOfSight(player) || access.blocked(body, player)) continue;
             target = player;
             best = distance;
         }

@@ -27,6 +27,7 @@ its money and materials would.
 import argparse
 import math
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -236,7 +237,11 @@ class Report:
 
     def hideout(self):
         section("hideout")
-        code = self.source.text(HIDEOUT)
+        try:
+            code = self.source.text(HIDEOUT)
+        except subprocess.CalledProcessError:
+            # --before may refer to a revision from before the table moved into core.
+            code = self.source.text("src/main/java/net/infnetwork/snowball/craftov/economy/HideoutService.java")
         buy = self.cfg("trader.buy-multiplier", 1.15)
         keep = 1 - self.cfg("market.listing-fee", 0.02) - self.cfg("market.sale-tax", 0.05)
         share = self.cfg("market.virtual-max-value", None)

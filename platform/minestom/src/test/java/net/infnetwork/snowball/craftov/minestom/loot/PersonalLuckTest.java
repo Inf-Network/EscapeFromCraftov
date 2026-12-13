@@ -1,0 +1,142 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.storage.RaidRecovery;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+
+import static net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Rarity.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class PersonalLuckTest {
+    private static final LootCatalog CATALOG = new LootCatalog();
+    private static final long NOW = 1_800_000_000_000L;
+    private final Profile p = new Profile(UUID.randomUUID(), "Ada");
+    private final Crate box = new Crate(() -> List.of(new ItemRecord("screws", 1)));
+    private final Random rng = new Random(318);
+
+    private PersonalLuck start(Profile owner) {
+        RaidRecovery.begin(owner, "r", "rustport", "NORMAL", false, 0, 0);
+        return new PersonalLuck(CATALOG, owner.uuid, "r", "NORMAL", 100, owner.luck);
+    }
+
+    private Profile.Luck finish(PersonalLuck session, boolean extracted) {
+        return session.settle(p, p.deployment, 0, extracted, 0, 0, 120, NOW);
+    }
+
+    @Test void sharedRollRemainsIntactAndPrivateRewardsAreNotReplayed() {
+        p.luck.jackpots.put("master_chip", 1000);
+        var first = start(p);
+        var other = start(new Profile(UUID.randomUUID(), "other"));
+        var a = box.view(first, "crate", 0, rng, NOW);
+        var b = box.view(other, "crate", 0, rng, NOW);
+        assertEquals(1, b.items().size());
+        assertSame(a.items().getFirst(), b.items().getFirst());
+        var award = a.items().getLast();
+        assertEquals("master_chip", award.id);
+        assertNotNull(award.uid);
+        assertFalse(a.transfer(1, item -> false));
+        assertTrue(b.transfer(0, item -> true));
+        assertTrue(a.stale());
+        assertFalse(a.transfer(1, item -> true));
+        var reopened = box.view(first, "crate", 0, rng, NOW);
+        assertSame(award, reopened.items().getFirst());
+        assertTrue(reopened.transfer(0, item -> true));
+        assertFalse(reopened.transfer(0, item -> true));
+        assertTrue(box.view(first, "crate", 0, rng, NOW).items().isEmpty());
+        assertEquals(1, first.searches());
+        assertEquals(1, other.searches());
+        assertTrue(box.search().isEmpty());
+        assertEquals(1, box.revision());
+    }
+
+    @Test void consumedBoxesAndSamplesAreExcludedAndAmmoCannotAdvanceOrResetPity() {
+        p.luck.pity.put("GOLD", 29);
+        var session = start(p);
+        box.search();
+        box.take(0, 0, new java.util.ArrayList<>());
+        box.view(session, "crate", 0, rng, NOW);
+        new Crate(List::of).view(session, "test_valuables", 0, rng, NOW);
+        new Crate(List::of).view(session, "ammo_box", 0, rng, NOW);
+        assertEquals(1, session.searches());
+        assertEquals(29, finish(session, false).pity.get("GOLD"));
+        assertTrue(CATALOG.finds("ammo_box", GOLD).isEmpty());
+        assertTrue(CATALOG.finds("test_collectibles", RED).isEmpty());
+        assertTrue(CATALOG.finds("crate", RED).stream().noneMatch(CATALOG::jackpot));
+    }
+
+    @Test void naturalGoldResetsPityAndRedisplayCannotResetItTwice() {
+        p.luck.pity.put("GOLD", 29);
+        var session = start(p);
+        var natural = new Crate(() -> List.of(new ItemRecord(CATALOG.finds("crate", GOLD).getFirst(), 1)));
+        assertEquals(1, natural.view(session, "crate", 0, rng, NOW).items().size());
+        box.view(session, "crate", 0, rng, NOW);
+        natural.view(session, "crate", 0, rng, NOW);
+        assertEquals(1, finish(session, false).pity.get("GOLD"));
+    }
+
+    @Test void onlyOneJackpotPerRaidAndUnkeptRewardsReturnHalf() {
+        p.luck.jackpots.putAll(Map.of("master_chip", 1000, "gold_crown", 1000));
+        var session = start(p);
+        box.view(session, "crate", 0, rng, NOW);
+        var second = new Crate(List::of).view(session, "crate", 0, new Random(13), NOW);
+        assertTrue(second.items().isEmpty());
+        var luck = finish(session, false);
+        assertEquals(900_000, luck.quota);
+        assertEquals(0, luck.jackpots.get("master_chip"));
+        assertEquals(700, luck.jackpots.get("gold_crown"));
+        assertEquals(1000, p.luck.jackpots.get("master_chip"));
+    }
+
+    @Test void hiddenInNestedSecureOrOverflowCountsAsKept() {
+        p.luck.pity.put("RED", 239);
+        var session = start(p);
+        var award = box.view(session, "crate", 0, rng, NOW).items().getLast();
+        assertTrue(CATALOG.countsAs(award, RED));
+        var bag = new ItemRecord("pack_1", 1);
+        bag.contents = List.of(award.copy());
+        p.secure.add(bag);
+        var death = finish(session, false);
+        assertEquals(0, death.quota);
+        assertFalse(death.raids.getFirst().red);
+        p.secure.clear();
+        p.mailbox.add(bag);
+        var out = finish(session, true);
+        assertEquals(0, out.quota);
+        assertTrue(out.raids.getFirst().red);
+    }
+
+    @Test void quotaNeverSpendsTwiceAndVoidLeavesOriginalCounters() {
+        p.luck.quota = 1_200_000;
+        var session = start(p);
+        var zero = new Random() { @Override public double nextDouble() { return 0; } };
+        var award = box.view(session, "crate", 0, zero, NOW).items().getLast();
+        long price = CATALOG.value(award.id);
+        assertTrue(price >= 100000 && price <= p.luck.quota);
+        for (int i = 0; i < 5; i++) assertSame(award, box.view(session, "crate", 0, zero, NOW).items().getLast());
+        var lost = finish(session, false);
+        assertEquals(1_200_000 - price + Math.round(price * .5), lost.quota);
+        assertTrue(RaidRecovery.voidRaid(p, 5000));
+        assertEquals(1_200_000, p.luck.quota);
+        assertTrue(p.luck.pity.isEmpty());
+        assertTrue(p.luck.raids.isEmpty());
+    }
+
+    @Test void compensationOnlyChangesPersonalOverlayAndHasNoRefund() {
+        p.luck.boostRaids = 2;
+        var session = start(p);
+        var zero = new Random() { @Override public double nextDouble() { return 0; } };
+        var view = box.view(session, "vault", 2, zero, NOW);
+        assertTrue(CATALOG.countsAs(view.items().getLast(), RED));
+        assertEquals(1, box.search().size());
+        assertTrue(CATALOG.rate("vault", 2, RED) > CATALOG.rate("vault", 0, RED));
+        var lost = finish(session, false);
+        assertEquals(1, lost.boostRaids);
+        assertEquals(0, lost.quota);
+    }
+}

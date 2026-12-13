@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.random.RandomGenerator;
 
 /** Rerender stale searches instead of letting two players take the same entry. */
 public final class Crate {
@@ -21,6 +22,44 @@ public final class Crate {
     public List<ItemRecord> search() {
         if (contents == null) contents = new ArrayList<>(roll.get());
         return List.copyOf(contents);
+    }
+
+    /** A private reward is never inserted into the mutable list shared by the whole match. */
+    public final class View {
+        private final int expected = revision;
+        private final @Nullable PersonalLuck owner;
+        private final @Nullable ItemRecord personal;
+        private final List<ItemRecord> items;
+
+        private View(List<ItemRecord> base, @Nullable PersonalLuck owner, @Nullable ItemRecord personal) {
+            this.owner = owner;
+            this.personal = personal;
+            if (personal == null) items = base;
+            else {
+                var combined = new ArrayList<>(base);
+                combined.add(personal);
+                items = List.copyOf(combined);
+            }
+        }
+
+        public List<ItemRecord> items() { return items; }
+        public boolean stale() { return expected != revision; }
+
+        public boolean transfer(int index, Predicate<ItemRecord> accept) {
+            if (stale() || index < 0 || index >= items.size()) return false;
+            ItemRecord selected = items.get(index);
+            if (owner != null && selected == personal) return owner.take(Crate.this, selected, accept);
+            if (!Crate.this.transfer(expected, index, accept)) return false;
+            if (owner != null) owner.found(selected);
+            return true;
+        }
+    }
+
+    public View view(@Nullable PersonalLuck owner, String type, int zone, RandomGenerator random, long now) {
+        boolean fresh = contents == null;
+        List<ItemRecord> base = search();
+        ItemRecord personal = owner == null ? null : owner.offer(this, type, zone, base, fresh, random, now);
+        return new View(base, owner, personal);
     }
 
     public boolean take(int expected, int index, List<ItemRecord> bag) {

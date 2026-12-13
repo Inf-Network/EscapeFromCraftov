@@ -72,7 +72,7 @@ final class TerminalMenu {
         game.progress(p, Guide.Step.TERMINAL);
         var next = game.nextStep(p);
         boolean painted = loaded.test(p);
-        var page = new TerminalDialog(painted ? MAIN : null, "战术终端 · " + p.getUsername());
+        var page = new TerminalDialog(painted ? MAIN : null, "战术终端 · " + game.terminalName(p.getUuid()));
         page.tile("deploy", "开始行动", painted && (next == Guide.Step.DEPLOY || next == Guide.Step.EXTRACT) ? "next" : "normal", "选择地图和难度", () -> deploy(p));
         page.tile("range", "个人靶场", painted && (next == Guide.Step.RANGE || next == Guide.Step.MODULE) ? "next" : "normal", "单人练习，免费借用", () -> game.command(p, new String[]{"range"}));
         if (next != null) page.roster("新手指引 · " + next.hint, false);

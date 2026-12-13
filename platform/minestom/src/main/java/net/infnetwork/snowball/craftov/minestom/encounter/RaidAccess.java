@@ -1,0 +1,30 @@
+package net.infnetwork.snowball.craftov.minestom.encounter;
+
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.minestom.server.entity.Player;
+import net.minestom.server.entity.Entity;
+import net.minestom.server.instance.Instance;
+import org.jspecify.annotations.Nullable;
+
+import java.util.Collection;
+import java.util.UUID;
+
+/** Tick-thread view over a single match. UUIDs keep the same seat across reconnects. */
+public interface RaidAccess {
+    Instance world();
+    String map();
+    String tier();
+    LootCatalog catalog();
+    Collection<Player> players();
+    boolean active(Player player);
+    boolean allies(UUID first, UUID second);
+    @Nullable Cargo inventory(UUID id);
+    void sync(Player player);
+    boolean downed(UUID id);
+    default boolean boosted(UUID id) { return false; }
+    void hit(Player victim, @Nullable UUID source, double points, String cause);
+    void cast(Player user, double points, double range);
+    void defeated(Player user, Entity npc);
+    void eliminated(UUID id, @Nullable UUID source, String cause);
+}

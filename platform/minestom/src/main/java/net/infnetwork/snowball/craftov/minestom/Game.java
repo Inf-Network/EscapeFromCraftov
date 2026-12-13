@@ -1,26 +1,34 @@
 package net.infnetwork.snowball.craftov.minestom;
 
-import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
+import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.infnetwork.snowball.craftov.minestom.ClientLink.Phase;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
+import net.infnetwork.snowball.craftov.minestom.loot.Crates;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.pack.PackService;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.coordinate.Pos;
-import net.minestom.server.entity.Player;
 import net.minestom.server.entity.Entity;
-import net.infnetwork.snowball.craftov.item.ItemRecord;
-import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
-import net.infnetwork.snowball.craftov.minestom.loot.Crates;
-import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.*;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 /** Isolated test matches. No production inventory, currency or rank is read or awarded. */
 final class Game {
@@ -29,6 +37,8 @@ final class Game {
     private final Accounts accounts;
     private final LootCatalog catalog;
     private final CrateMenu menu;
+    private final CargoMenu equipment;
+    private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final Map<Instance, Crates> crates = new HashMap<>();
     private final Map<UUID, Player> loading = new HashMap<>();
     private final Set<UUID> settling = new HashSet<>();
@@ -57,9 +67,10 @@ final class Game {
         long expires = Long.MAX_VALUE;
         long extracting = -1;
         boolean durable;
-        final List<ItemRecord> bag = new ArrayList<>();
+        final Cargo bag;
 
-        Seat(Raid raid, int squad, Pos spawn) {
+        Seat(Raid raid, int squad, Pos spawn, Cargo bag) {
+            this.bag = bag;
             this.raid = raid;
             this.squad = squad;
             this.resume = spawn;
@@ -70,6 +81,8 @@ final class Game {
         this.catalog = catalog;
         menu = new CrateMenu(catalog);
         menu.install();
+        equipment = new CargoMenu(catalog, this::editable, this::save, packs::loaded);
+        equipment.install();
         this.accounts = accounts;
         this.settings = settings;
         this.worlds = worlds;
@@ -128,7 +141,30 @@ final class Game {
         if (seat != null && !settling.contains(id) && now < Math.min(seat.expires, seat.raid.end())) {
             seat.expires = Long.MAX_VALUE;
             if (seat.durable) deploy(player, seat);
+        } else if (seat == null) {
+            Cargo cargo = accounts.cargo(id, false);
+            lobby.put(id, cargo);
+            equipment.render(player, cargo);
+            // Persist the migration of older slot layouts before this loadout can deploy.
+            save(player, cargo);
         }
+    }
+
+    private @Nullable Cargo editable(Player player) {
+        UUID id = player.getUuid();
+        if (stopping || online.get(id) != player || !player.isOnline() || settling.contains(id)
+                || transfers.busy(player) || queue.queued(id)) return null;
+        Seat seat = seats.get(id);
+        if (seat == null) return inLobby(id) ? lobby.get(id) : null;
+        return seat.durable && player.getInstance() == seat.raid.world() ? seat.bag : null;
+    }
+
+    private void save(Player player, Cargo cargo) {
+        accounts.save(player.getUuid(), cargo).whenComplete((ignored, error) -> {
+            if (error != null) Server.next(() -> {
+                if (online.get(player.getUuid()) == player) failure(player, error);
+            });
+        });
     }
 
     void hello(Player player) {
@@ -139,11 +175,13 @@ final class Game {
     void quit(Player player) {
         transfers.cancel(player);
         tab.quit(player);
+        equipment.close(player);
         links.remove(player);
         packs.quit(player);
         UUID id = player.getUuid();
         loading.remove(id, player);
         if (!online.remove(id, player)) return;
+        lobby.remove(id);
         cancel(id);
         Seat seat = seats.get(id);
         if (seat == null) {
@@ -168,18 +206,21 @@ final class Game {
                 if (!cancel(id)) player.sendMessage("你没有在排队。");
             }
             case "leave" -> {
-                if (seats.containsKey(id)) finish(id, "已放弃本次行动。");
+                if (seats.containsKey(id) && editable(player) == null) player.sendMessage("请等待部署或结算完成。");
+                else if (seats.containsKey(id)) finish(id, "已放弃本次行动，未保护的配装已丢失。");
                 else if (!cancel(id)) player.sendMessage("你已在大厅。");
             }
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
-            case "stash" -> {
-                if (seats.containsKey(id) || !inLobby(id)) player.sendMessage("请先回到大厅。");
-                else menu.preview(player, "仓库", accounts.stash(id));
-            }
-            case "bag" -> {
-                Seat seat = seats.get(id);
-                if (seat == null || seat.bag.isEmpty()) player.sendMessage("行动背包为空。");
-                else menu.preview(player, "行动背包", seat.bag);
+            case "stash", "loadout", "bag", "secure", "mailbox" -> {
+                Cargo cargo = editable(player);
+                String cmd = args[0].toLowerCase(Locale.ROOT);
+                if (cargo == null) player.sendMessage("请等匹配、部署或结算结束。");
+                else if (cmd.equals("secure")) equipment.open(player, CargoMenu.View.SECURE);
+                else if (cmd.equals("bag")) {
+                    if (!cargo.inRaid()) player.sendMessage("行动背包为空。请用 /cv stash 整理配装。");
+                    else equipment.open(player, CargoMenu.View.BAG);
+                } else if (cargo.inRaid()) player.sendMessage("请先回到大厅。");
+                else equipment.open(player, cmd.equals("mailbox") ? CargoMenu.View.MAIL : CargoMenu.View.STASH);
             }
             case "profile" -> player.sendMessage(accounts.summary(id));
             case "status" -> {
@@ -188,6 +229,7 @@ final class Game {
             }
             case "competition" -> player.sendMessage("比赛尚未开放。客户端版本声明不能作为参赛凭证。");
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+                    + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 查看撤离点 · /cv leave 放弃行动 · /party 组队");
         }
     }
@@ -213,6 +255,7 @@ final class Game {
         }
         for (UUID member : squad) {
             Player mate = online.get(member);
+            equipment.close(mate);
             links.get(mate).update(mate, Phase.QUEUED);
             mate.sendMessage("已加入匹配 " + map + " · " + tier + " · 测试期间不计分");
         }
@@ -313,7 +356,8 @@ final class Game {
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
             for (int i = 0; i < squads.size(); i++) {
                 for (UUID id : squads.get(i).members()) {
-                    Seat seat = new Seat(raid, i + 1, spawns.get(i));
+                    Seat seat = new Seat(raid, i + 1, spawns.get(i), accounts.cargo(id, true));
+                    lobby.remove(id);
                     seats.put(id, seat);
                     accounts.begin(id, raid.world().getUuid().toString(), raid.pool()).whenComplete((ignored, error) -> Server.next(() -> {
                         if (stopping || settling.contains(id) || seats.get(id) != seat) return;
@@ -349,15 +393,18 @@ final class Game {
         if (seat == null) return;
         Crates worldCrates = crates.get(seat.raid.world());
         if (worldCrates == null) return;
-        worldCrates.search(player, target, seat.bag, () -> online.get(id) == player && seats.get(id) == seat
-                && player.isOnline() && player.getInstance() == seat.raid.world() && !settling.contains(id));
+        worldCrates.search(player, target, seat.bag, () -> editable(player) == seat.bag,
+                () -> equipment.render(player, seat.bag));
     }
 
     private void deploy(Player player, Seat seat) {
         menu.close(player);
+        equipment.close(player);
         refreshTab = true;
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
+            equipment.render(player, seat.bag);
             player.sendMessage(location(seat));
+            player.sendMessage("撤离保留配装，放弃或超时仅保留安全箱。试用物资无法带出。");
             links.get(player).update(player, Phase.RAID);
         }, error -> {
             LOG.warn("Deployment failed", error);
@@ -409,6 +456,7 @@ final class Game {
         Player previous = online.get(id);
         if (previous != null) {
             menu.close(previous);
+            equipment.close(previous);
             transfers.cancel(previous);
         }
         accounts.settle(id, extracted, cancelled, seat.bag).whenComplete((ignored, error) -> Server.next(() -> {
@@ -437,6 +485,9 @@ final class Game {
         transfers.cancel(player);
         refreshTab = true;
         if (player.isRemoved() || !player.isOnline()) return;
+        Cargo cargo = accounts.cargo(id, false);
+        lobby.put(id, cargo);
+        equipment.render(player, cargo);
         if (player.getInstance() == worlds.lobby()) {
             idle(id, message);
             return;

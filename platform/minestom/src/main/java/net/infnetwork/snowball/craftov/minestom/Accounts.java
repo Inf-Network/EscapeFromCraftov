@@ -1,10 +1,9 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
-import net.infnetwork.snowball.craftov.profile.Profile;
-import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
-import java.util.List;
+import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
 import net.infnetwork.snowball.craftov.storage.RaidRecovery;
 import org.slf4j.Logger;
@@ -35,14 +34,26 @@ final class Accounts {
     synchronized CompletableFuture<Profile> load(UUID id, String name) {
         Profile active = profiles.get(id);
         if (active != null) return CompletableFuture.completedFuture(active);
-        return store.load(id, name, catalog::starter);
+        return store.load(id, name, p -> {
+            catalog.starter(p);
+            new Cargo(catalog, p, false).saveLobby(p);
+        });
     }
 
     synchronized void attach(Profile profile) {
         if (!closed) profiles.put(profile.uuid, profile);
     }
 
-    synchronized List<ItemRecord> stash(UUID id) { return List.copyOf(profiles.get(id).stash); }
+    synchronized Cargo cargo(UUID id, boolean raid) {
+        return new Cargo(catalog, profiles.get(id), raid);
+    }
+
+    synchronized CompletableFuture<Void> save(UUID id, Cargo cargo) {
+        if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
+        Profile p = profiles.get(id);
+        cargo.saveLobby(p);
+        return store.save(p);
+    }
 
     synchronized void release(UUID id) { profiles.remove(id); }
 
@@ -59,23 +70,11 @@ final class Accounts {
         return store.save(p);
     }
 
-    synchronized CompletableFuture<Void> settle(UUID id, boolean extracted, boolean cancelled, List<ItemRecord> bag) {
+    synchronized CompletableFuture<Void> settle(UUID id, boolean extracted, boolean cancelled, Cargo bag) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
         if (cancelled) RaidRecovery.voidRaid(p, compensation);
-        else {
-            if (extracted) {
-                p.addStat("extracts", 1);
-                for (ItemRecord record : bag) {
-                    if (record.isTest()) continue;
-                    if (p.stashUsed() + record.footprint() <= p.stashCapacity) p.stash.add(record);
-                    else p.mailbox.add(record);
-                    p.addStat("extracted_value", catalog.value(record.id) * record.amount);
-                }
-            }
-            p.luck.deployed = null;
-            p.leaveRaid();
-        }
+        else bag.settle(p, extracted);
         return store.save(p);
     }
 

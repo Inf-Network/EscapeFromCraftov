@@ -1,6 +1,5 @@
 package net.infnetwork.snowball.craftov.minestom.loot;
 
-import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds.CratePoint;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.Vec;
@@ -55,7 +54,7 @@ public final class Crates {
         return !hit.isRemoved() && hit.getInstance() == p.getInstance() && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
     }
 
-    public void search(Player p, Entity hit, List<ItemRecord> bag, BooleanSupplier active) {
+    public void search(Player p, Entity hit, Cargo bag, BooleanSupplier active, Runnable refresh) {
         Search search = points.get(hit);
         if (search == null || !active.getAsBoolean() || !nearby(p, hit)) return;
         Crate crate = search.crate();
@@ -71,10 +70,13 @@ public final class Crates {
                 menu.close(p);
                 return;
             }
-            if (crate.take(revision, index, bag)) {
-                p.sendMessage("已放入行动背包，共 " + bag.size() + " 组物资。");
-            } else p.sendMessage("箱内物品已变化，请重新选择。");
-            search(p, hit, bag, active);
+            if (revision != crate.revision()) {
+                p.sendMessage("箱内物品已变化，请重新选择。");
+            } else if (crate.transfer(revision, index, item -> bag.accept(item, p.getHeldSlot()))) {
+                refresh.run();
+                p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
+            } else p.sendMessage("没有合适的空位，物资仍在箱内。");
+            search(p, hit, bag, active, refresh);
         });
     }
 }

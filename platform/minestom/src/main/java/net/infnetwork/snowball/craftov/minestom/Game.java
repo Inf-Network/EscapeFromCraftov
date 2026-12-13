@@ -14,6 +14,8 @@ import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.pack.PackService;
+import net.infnetwork.snowball.craftov.minestom.trader.Trade;
+import net.infnetwork.snowball.craftov.minestom.trader.Letters;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -55,6 +57,7 @@ final class Game {
     private final LootCatalog catalog;
     private final CrateMenu menu;
     private final CargoMenu equipment;
+    private final TradeMenu trades;
     private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
@@ -175,6 +178,11 @@ final class Game {
         menu = new CrateMenu(catalog);
         equipment = new CargoMenu(catalog, this::editable, this::save, packs::loaded);
         this.accounts = accounts;
+        trades = new TradeMenu(catalog, equipment, player -> {
+            Cargo cargo = editable(player);
+            return cargo != null && !cargo.inRaid() ? accounts.lobbyProfile(player.getUuid()) : null;
+        }, this::submitTrade);
+        equipment.connect(trades);
         this.settings = settings;
         this.worlds = worlds;
         this.packs = packs;
@@ -186,6 +194,7 @@ final class Game {
     void installMenus() {
         menu.install();
         equipment.install();
+        trades.install();
     }
 
     String summary() {
@@ -243,6 +252,9 @@ final class Game {
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
             equipment.render(player, cargo);
+            var profile = accounts.lobbyProfile(id);
+            int unread = profile == null ? 0 : Letters.unread(profile);
+            if (unread > 0) player.sendMessage("你有 " + unread + " 封未读系统邮件 · /cv mail");
             // Persist the migration of older slot layouts before this loadout can deploy.
             save(player, cargo);
         }
@@ -313,6 +325,7 @@ final class Game {
                 else if (!cancel(id)) player.sendMessage("你已在大厅。");
             }
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
+            case "trader", "kit", "mail" -> trades.command(player, args[0].toLowerCase(Locale.ROOT));
             case "stash", "loadout", "bag", "secure", "mailbox" -> {
                 Cargo cargo = editable(player);
                 String cmd = args[0].toLowerCase(Locale.ROOT);
@@ -342,9 +355,28 @@ final class Game {
             case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+                    + "\n/cv trader 商人 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队");
         }
+    }
+
+    /** Share the settlement barrier with queueing, inventory edits and reconnects. */
+    private void submitTrade(Player player, Trade trade, Runnable redraw) {
+        UUID id = player.getUuid();
+        settling.start(id, null, () -> accounts.trade(id, trade), error -> {
+            if (stopping) return;
+            if (online.get(id) != player) accounts.release(id);
+            else if (error != null) failure(player, error);
+            else {
+                Cargo cargo = accounts.cargo(id, false);
+                lobby.put(id, cargo);
+                equipment.render(player, cargo);
+                player.sendMessage(trade.result().message());
+                redraw.run();
+            }
+            resumeLogin(id, error);
+        });
     }
 
     private void enqueue(Player player, String[] args) {
@@ -805,6 +837,10 @@ final class Game {
             home(id, current, message);
             if (gate != null) current.playSound(Sound.sound(Key.key("craftov:extract.success"), Sound.Source.MASTER, 1f, 1f));
         }
+        resumeLogin(id, error);
+    }
+
+    private void resumeLogin(UUID id, @Nullable Throwable error) {
         Player waiting = loading.remove(id);
         if (waiting != null && waiting.isOnline()) {
             if (error == null) join(waiting);

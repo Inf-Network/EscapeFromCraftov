@@ -1,0 +1,156 @@
+// One invocation owns both JVMs. Never attach to a server found on an existing port.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { randomBytes, createHash } = require('node:crypto')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
+const { setTimeout: sleep } = require('node:timers/promises')
+const { regression } = require('./clients')
+
+const root = path.resolve(__dirname, '../../..')
+const build = path.join(root, 'build/proxy')
+const input = path.join(build, 'input')
+const velocity = path.join(input, 'velocity-4.2.1-SNAPSHOT-36.jar')
+const bridge = path.join(input, 'PackBridge-0.1.0.jar')
+const pack = path.join(input, 'craftov.zip')
+const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
+const host = '127.0.0.1'
+const port = { proxy: 26170, game: 26172, origin: 26173, bridge: 26174 }
+const services = []
+let interrupted = false
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = true })
+
+function listeners (pid) {
+  const args = pid ? ['-p', String(pid), '-iTCP'] : Object.values(port).map(p => '-iTCP:' + p)
+  const result = spawnSync('lsof', ['-nP', '-a', ...args, '-sTCP:LISTEN', '-Fn'], { encoding: 'utf8' })
+  if (result.error || (result.status !== 0 && result.status !== 1) || result.stderr) {
+    throw result.error || Error(result.stderr || 'Cannot inspect local listeners')
+  }
+  return result.stdout.split('\n').filter(s => s.startsWith('n')).map(s => s.slice(1)).sort()
+}
+
+function configure (dir, secret) {
+  const plugins = path.join(dir, 'plugins')
+  fs.mkdirSync(path.join(plugins, 'packbridge'), { recursive: true })
+  fs.mkdirSync(path.join(plugins, 'bStats'))
+  fs.writeFileSync(path.join(plugins, 'bStats/config.txt'), 'enabled=false\n')
+  fs.copyFileSync(bridge, path.join(plugins, path.basename(bridge)))
+  fs.writeFileSync(secret, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
+  fs.writeFileSync(path.join(dir, 'velocity.toml'), `config-version = "2.9"
+bind = "${host}:${port.proxy}"
+online-mode = false
+force-key-authentication = false
+player-info-forwarding-mode = "MODERN"
+forwarding-secret-file = "forwarding.secret"
+[servers]
+craftov-test = "${host}:${port.game}"
+try = ["craftov-test"]
+[forced-hosts]
+[advanced]
+login-ratelimit = 0
+enable-reuse-port = false
+[query]
+enabled = false
+port = ${port.proxy}
+[metrics]
+enabled = false
+`)
+  fs.writeFileSync(path.join(plugins, 'packbridge/config.yml'), `enabled: true
+http:
+  bind: "${host}"
+  port: ${port.bridge}
+  public-url: "http://${host}:${port.bridge}"
+servers:
+  craftov-test:
+    upstream: "http://${host}:${port.origin}"
+`)
+}
+
+async function wait (check, description, timeout = 15000) {
+  const end = Date.now() + timeout
+  while (true) {
+    if (interrupted) throw Error('Interrupted')
+    for (const s of services) {
+      if (s.error) throw s.error
+      if (s.child.exitCode !== null || s.child.signalCode) throw Error(`${s.name} exited. See ${s.log}`)
+    }
+    if (check()) return
+    if (Date.now() > end) throw Error('Timeout waiting for ' + description)
+    await sleep(50)
+  }
+}
+
+async function start (dir, name, args, env, ports, ready) {
+  const log = path.join(dir, name + '.log')
+  const fd = fs.openSync(log, 'wx')
+  const child = spawn('java', ['-Djava.awt.headless=true', '-Djava.net.preferIPv4Stack=true',
+    '-Duser.home=' + dir, '-Djava.io.tmpdir=' + dir, '-Dterminal.jline=false', '-Dterminal.ansi=false', ...args], {
+    cwd: dir, stdio: ['pipe', fd, fd], env: { PATH: process.env.PATH, HOME: dir, LANG: 'en_US.UTF-8', ...env }
+  })
+  fs.closeSync(fd)
+  const service = { name, child, log, read: () => fs.readFileSync(log, 'utf8') }
+  services.push(service)
+  child.on('error', error => { service.error = error })
+  child.stdin.on('error', error => { service.error = error })
+  await wait(() => ready.test(service.read()), `${name} startup (${log})`, 40000)
+  const expected = ports.map(p => `${host}:${p}`).sort()
+  assert.deepEqual(listeners(child.pid), expected, `${name} must own exactly its two loopback listeners`)
+  console.log(name, child.pid, expected.join(' '))
+  return service
+}
+
+async function stop ({ child, name }) {
+  if (!child.pid || child.exitCode !== null || child.signalCode) return
+  child.stdin.write(name === 'velocity' ? 'shutdown\n' : 'stop\n')
+  for (let i = 0; i < 150 && child.exitCode === null && !child.signalCode; i++) {
+    if (i === 100) child.kill('SIGTERM')
+    await sleep(100)
+  }
+  if (child.exitCode === null && !child.signalCode) {
+    await new Promise(resolve => {
+      child.once('exit', resolve)
+      child.kill('SIGKILL')
+    })
+  }
+  if (child.exitCode !== 0) {
+    console.error(`${name} did not stop cleanly`)
+    process.exitCode = 1
+  }
+}
+
+async function main () {
+  assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
+  for (const file of [velocity, bridge, pack, path.join(lib, 'minestom.jar')]) {
+    assert(fs.realpathSync(file) === file, `Expected local input: ${file}`)
+  }
+  assert.deepEqual(listeners(), [], 'Test port already in use')
+  execFileSync('unzip', ['-tq', pack])
+  const sha1 = createHash('sha1').update(fs.readFileSync(pack)).digest('hex')
+  const run = fs.mkdtempSync(path.join(build, 'run-'))
+  console.log('Run directory', run, '\nPack SHA-1', sha1)
+  const proxy = path.join(run, 'proxy')
+  const game = path.join(run, 'game')
+  const secret = path.join(proxy, 'forwarding.secret')
+  fs.mkdirSync(game)
+  try {
+    configure(proxy, secret)
+    const backend = await start(game, 'minestom', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
+      CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret, CRAFTOV_PORT: String(port.game),
+      CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin), CRAFTOV_WAIT_SECONDS: '3'
+    }, [port.game, port.origin], /Done \(.*Craftov 1.21.11/)
+    const gateway = await start(proxy, 'velocity', ['-jar', velocity], {}, [port.proxy, port.bridge], /Done \(/)
+    assert.match(backend.read(), /Velocity mode with modern IP forwarding/)
+    assert.match(gateway.read(), /PackBridge active/)
+    await regression({ host, port, sha1, wait, backend })
+  } finally {
+    try {
+      for (const service of services.reverse()) await stop(service)
+    } finally {
+      fs.rmSync(secret, { force: true })
+    }
+    assert.deepEqual(listeners(), [], 'Listener left after shutdown')
+  }
+  if (!process.exitCode) console.log('PASS proxy regression, both JVMs stopped and ports released')
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1 })

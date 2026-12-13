@@ -6,6 +6,7 @@ import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.ClientLink.Phase;
+import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -14,7 +15,6 @@ import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
@@ -44,6 +44,7 @@ final class Game {
     private final Settings settings;
     private final Worlds worlds;
     private final PackService packs;
+    private final RaidHud hud;
     private final MatchQueue queue;
     private final Map<UUID, Player> online = new HashMap<>();
     private final Map<Player, ClientLink> links = new HashMap<>();
@@ -62,15 +63,19 @@ final class Game {
     private static final class Seat {
         final Raid raid;
         final int squad;
+        final List<UUID> members;
+        final String name;
         Pos resume;
         long expires = Long.MAX_VALUE;
         final RaidExits.Hold hold = new RaidExits.Hold();
         boolean durable;
         final List<ItemRecord> bag = new ArrayList<>();
 
-        Seat(Raid raid, int squad, Pos spawn) {
+        Seat(Raid raid, int squad, Pos spawn, List<UUID> members, String name) {
             this.raid = raid;
             this.squad = squad;
+            this.members = members;
+            this.name = name;
             this.resume = spawn;
         }
     }
@@ -83,6 +88,7 @@ final class Game {
         this.settings = settings;
         this.worlds = worlds;
         this.packs = packs;
+        hud = new RaidHud(packs);
         this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
     }
 
@@ -152,6 +158,7 @@ final class Game {
 
     void quit(Player player) {
         transfers.cancel(player);
+        hud.clear(player);
         tab.quit(player);
         links.remove(player);
         packs.quit(player);
@@ -258,7 +265,7 @@ final class Game {
     private void idle(UUID id, String message) {
         Player player = online.get(id);
         if (player == null) return;
-        player.sendActionBar(Component.empty());
+        hud.clear(player);
         links.get(player).update(player, Phase.LOBBY);
         player.sendMessage(message);
     }
@@ -348,8 +355,9 @@ final class Game {
             raids.put(raid.world(), raid);
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
             for (int i = 0; i < squads.size(); i++) {
-                for (UUID id : squads.get(i).members()) {
-                    Seat seat = new Seat(raid, i + 1, spawns.get(i));
+                List<UUID> members = squads.get(i).members();
+                for (UUID id : members) {
+                    Seat seat = new Seat(raid, i + 1, spawns.get(i), members, online.get(id).getUsername());
                     seats.put(id, seat);
                     accounts.begin(id, raid.world().getUuid().toString(), raid.pool()).whenComplete((ignored, error) -> Server.next(() -> {
                         if (stopping || settling.contains(id) || seats.get(id) != seat) return;
@@ -436,35 +444,50 @@ final class Game {
             return;
         }
         seat.resume = pos;
-        boolean inside = seat.hold.active();
-        RaidExits.Step step = raid.exits().advance(seat.hold, pos, now, accounts.access(id, packedCursor(player)));
-        String hud;
-        if (step == null) {
-            links.get(player).update(player, Phase.RAID);
-            hud = inside ? "已离开撤离区域" : ExitView.nearest(raid.exits(), pos, now) + " · 剩余 " + (raid.end() - now) / 20 + " 秒";
-        } else if (step.blocked() != null) {
-            links.get(player).update(player, Phase.RAID);
-            hud = step.gate().exit.name() + " · " + step.blocked();
-        } else if (step.ready()) {
+        var access = accounts.access(id, packedCursor(player));
+        var update = raid.exits().advance(seat.hold, pos, now, access);
+        var step = update.step();
+        if (step != null && step.ready()) {
             long fee = step.gate().exit.fee();
             finish(id, "撤离成功，已返回大厅。" + (fee > 0 ? " 已支付 ◈" + fee : ""), step.gate(), false);
             return;
-        } else {
+        }
+        if (step != null && step.blocked() == null) {
             links.get(player).update(player, Phase.EXTRACTING);
             var exit = step.gate().exit;
             if (step.started()) {
                 player.playSound(Sound.sound(Key.key("craftov:extract.start"), Sound.Source.MASTER, .9f, 1f));
+                if (exit.fee() > 0) {
+                    player.sendMessage("付费撤离：撤离时扣除 ◈" + exit.fee() + "（余额 ◈" + access.balance() + "）");
+                }
             } else if (step.gate().lever == null && step.ticksLeft() % 20 == 0) {
                 String sound = step.ticksLeft() <= 200 ? "craftov:extract.final" : "craftov:extract.beep";
                 player.playSound(Sound.sound(Key.key(sound), Sound.Source.MASTER, .8f, 1f));
             }
-            if (step.started() && exit.fee() > 0) {
-                player.sendMessage("付费撤离：撤离时扣除 ◈" + exit.fee() + "（余额 ◈" + accounts.access(id, false).balance() + "）");
-            }
-            hud = exit.name() + " · 撤离中 · " + (step.ticksLeft() + 19) / 20 + " 秒";
+        } else {
+            links.get(player).update(player, Phase.RAID);
         }
-        Component line = packs.hud(player, Component.text(hud, NamedTextColor.GOLD));
-        player.sendActionBar(step == null ? ExitView.compass(raid.exits(), pos, now).append(line) : line);
+        String map = raid.pool().map();
+        hud.update(player, new RaidHud.View(worlds.name(map), pos, raid.end() - now, worlds.duration(map) * 20L,
+                ExitView.target(update, settings.switchSeconds()), seat.squad, teammates(seat),
+                ExitView.compass(update, pos)));
+    }
+
+    private List<RaidHud.Mate> teammates(Seat viewer) {
+        // The original squad is immutable. A former member may already be in a different raid.
+        List<RaidHud.Mate> mates = new ArrayList<>(2);
+        for (UUID id : viewer.members) {
+            Seat mate = seats.get(id);
+            if (mate == null || mate == viewer || mate.raid != viewer.raid || mate.squad != viewer.squad
+                    || settling.contains(id)) continue;
+            Player player = online.get(id);
+            if (player == null || !player.isOnline() || player.isRemoved()) {
+                mates.add(new RaidHud.Mate(mate.name, null));
+            } else if (player.getInstance() == viewer.raid.world()) {
+                mates.add(new RaidHud.Mate(mate.name, player.getPosition()));
+            }
+        }
+        return mates;
     }
 
     private boolean packedCursor(Player player) {
@@ -492,7 +515,11 @@ final class Game {
         if (saved == null) {
             settling.remove(id);
             seat.hold.reset();
-            if (previous != null) previous.sendMessage("撤离条件已变化，未扣费。");
+            // The account recheck rejected this exit. Keep both HUD surfaces and the live seat.
+            if (previous != null) {
+                links.get(previous).update(previous, Phase.RAID);
+                previous.sendMessage("撤离条件已变化，未扣费。");
+            }
             return;
         }
         if (gate != null) gate.reserve();
@@ -519,6 +546,7 @@ final class Game {
             if (error != null) LOG.error("Settlement failed for {}", id, error);
         }));
         if (previous != null) {
+            hud.clear(previous);
             transfers.cancel(previous);
             menu.close(previous);
         }

@@ -12,7 +12,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 中的新�
 
 可选的 [Velocity 权限适配器](docs/migration/proxy.md) 读取 LuckPerms 群组和聊天前缀。`/cv identity` 显示群组身份，有 `craftov.admin` 权限时可用 `/cv instances` 查询测试服对局数量。
 
-用 `/cv exits` 查看本局撤离点和开关。常驻、限时、付费、拉闸、禁背包、限员六种条件分别按地图配置生效。地面光圈标明状态，站圈倒计时中离开会重置，成功撤离才扣费。详见[撤离与电闸](docs/migration/exits.md)。
+对局顶部显示地图、剩余时间、当前可用撤离点的方向和距离，进入撤离区后显示读秒。快捷栏上方显示坐标、队友距离与断线状态。用 `/cv exits` 查看本局撤离点和开关。常驻、限时、付费、拉闸、禁背包、限员六种条件分别按地图配置生效。地面光圈标明状态，站圈倒计时中离开会重置，成功撤离才扣费。详见[撤离与电闸](docs/migration/exits.md)。
 
 [启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [大厅性能基线](docs/benchmarks/README.md) · [8 人并发对局、区块回收和复测](docs/benchmarks/raid-272.md)
 

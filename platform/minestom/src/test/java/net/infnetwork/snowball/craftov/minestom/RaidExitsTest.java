@@ -34,17 +34,17 @@ final class RaidExitsTest {
         var raid = raid(new Exit("t", "限时", OTHER, 2, TIMED, 2, 0, 3, 6, "", 0, 1));
         var point = raid.gates.getLast();
         assertEquals(State.WAITING, raid.state(point, 59));
-        assertTrue(ExitView.nearest(raid, OTHER, 59).startsWith("常驻"));
-        assertTrue(ExitView.nearest(raid, OTHER, 60).startsWith("限时"));
-        assertNotNull(raid.advance(hold, OTHER, 59, FREE).blocked());
+        assertEquals(HOME, raid.advance(new Hold(), OTHER, 59, FREE).nearest().gate().exit);
+        assertSame(point, raid.advance(new Hold(), OTHER, 60, FREE).nearest().gate());
+        assertNotNull(raid.advance(hold, OTHER, 59, FREE).step().blocked());
         assertTrue(raid.justOpened(point, 60));
         assertFalse(raid.justOpened(point, 61));
-        assertEquals(40, raid.advance(hold, OTHER, 60, FREE).ticksLeft());
-        assertNull(raid.advance(hold, CENTER.add(5, 0, 0), 75, FREE));
-        assertTrue(raid.advance(hold, OTHER, 80, FREE).started());
-        assertEquals(1, raid.advance(hold, OTHER, 119, FREE).ticksLeft());
+        assertEquals(40, raid.advance(hold, OTHER, 60, FREE).step().ticksLeft());
+        assertNull(raid.advance(hold, CENTER.add(5, 0, 0), 75, FREE).step());
+        assertTrue(raid.advance(hold, OTHER, 80, FREE).step().started());
+        assertEquals(1, raid.advance(hold, OTHER, 119, FREE).step().ticksLeft());
         assertEquals(State.SHUT, raid.state(point, 120));
-        assertFalse(raid.advance(hold, OTHER, 120, FREE).ready());
+        assertFalse(raid.advance(hold, OTHER, 120, FREE).step().ready());
         assertFalse(hold.active());
     }
 
@@ -52,12 +52,12 @@ final class RaidExitsTest {
     void resetOnChangingPointsDisconnectOrLossOfFunds() {
         var raid = raid(new Exit("p", "付费", OTHER, 2, PAID, 1, 100, 0, 0, "", 0, 1));
         raid.advance(hold, CENTER, 0, FREE);
-        assertEquals(20, raid.advance(hold, OTHER, 35, FREE).ticksLeft());
+        assertEquals(20, raid.advance(hold, OTHER, 35, FREE).step().ticksLeft());
         hold.reset();
-        assertEquals(20, raid.advance(hold, OTHER, 55, FREE).ticksLeft());
-        assertNotNull(raid.advance(hold, OTHER, 75, new Access(99, false)).blocked());
-        assertEquals(20, raid.advance(hold, OTHER, 80, FREE).ticksLeft());
-        assertTrue(raid.advance(hold, OTHER, 100, FREE).ready());
+        assertEquals(20, raid.advance(hold, OTHER, 55, FREE).step().ticksLeft());
+        assertNotNull(raid.advance(hold, OTHER, 75, new Access(99, false)).step().blocked());
+        assertEquals(20, raid.advance(hold, OTHER, 80, FREE).step().ticksLeft());
+        assertTrue(raid.advance(hold, OTHER, 100, FREE).step().ready());
     }
 
     @Test
@@ -67,13 +67,13 @@ final class RaidExitsTest {
         var b = raid(exit);
         assertTrue(a.pull(LEVER, 10, 60));
         assertFalse(a.pull(LEVER, 15, 60));
-        assertEquals(1200, a.advance(hold, OTHER, 10, FREE).ticksLeft());
-        assertTrue(a.advance(hold, OTHER, 1210, FREE).ready());
-        assertTrue(a.advance(new Hold(), OTHER, 1210, FREE).ready());
-        assertNull(a.advance(new Hold(), OTHER.add(0, 4, 0), 1210, FREE));
-        assertNotNull(b.advance(new Hold(), OTHER, 1210, FREE).blocked());
+        assertEquals(1200, a.advance(hold, OTHER, 10, FREE).step().ticksLeft());
+        assertTrue(a.advance(hold, OTHER, 1210, FREE).step().ready());
+        assertTrue(a.advance(new Hold(), OTHER, 1210, FREE).step().ready());
+        assertNull(a.advance(new Hold(), OTHER.add(0, 4, 0), 1210, FREE).step());
+        assertNotNull(b.advance(new Hold(), OTHER, 1210, FREE).step().blocked());
         a.endTick(1210);
-        assertNotNull(a.advance(hold, OTHER, 1215, FREE).blocked());
+        assertNotNull(a.advance(hold, OTHER, 1215, FREE).step().blocked());
         assertTrue(a.pull(LEVER, 1216, 60));
     }
 
@@ -84,12 +84,12 @@ final class RaidExitsTest {
         var b = raid(exit);
         var point = a.gates.getLast();
         assertEquals(State.WAITING, a.state(point, 39));
-        a.advance(hold, OTHER, 40, FREE);
-        assertTrue(a.advance(hold, OTHER, 60, FREE).ready());
+        a.advance(hold, OTHER, 40, FREE).step();
+        assertTrue(a.advance(hold, OTHER, 60, FREE).step().ready());
         point.reserve();
         assertThrows(IllegalStateException.class, point::reserve);
         assertEquals(State.SHUT, a.state(point, 60));
-        assertNotNull(a.advance(new Hold(), OTHER, 60, FREE).blocked());
+        assertNotNull(a.advance(new Hold(), OTHER, 60, FREE).step().blocked());
         assertEquals(State.OPEN, b.state(b.gates.getLast(), 60));
         point.release();
         assertEquals(State.OPEN, a.state(point, 61));
@@ -101,11 +101,53 @@ final class RaidExitsTest {
                 new Exit("y", "随机", OTHER, 2, ALWAYS, 1, 0, 0, 0, "", 0, 0))) {
             var raid = raid(exit);
             assertEquals(State.SHUT, raid.state(raid.gates.getLast(), 20));
-            assertNull(raid.advance(hold, OTHER, 0, FREE));
+            assertNull(raid.advance(hold, OTHER, 0, FREE).step());
         }
         var raid = raid(new Exit("light", "禁包", OTHER, 2, NO_BACKPACK, 1, 0, 0, 0, "", 0, 1));
         raid.advance(hold, OTHER, 0, FREE);
-        assertNotNull(raid.advance(hold, OTHER, 20, new Access(100, true)).blocked());
-        assertEquals(20, raid.advance(hold, OTHER, 25, FREE).ticksLeft());
+        assertNotNull(raid.advance(hold, OTHER, 20, new Access(100, true)).step().blocked());
+        assertEquals(20, raid.advance(hold, OTHER, 25, FREE).step().ticksLeft());
+    }
+
+    @Test
+    void nearestUsesPersonalAccessButBlockedCirclesStillExplainWhy() {
+        var raid = raid(new Exit("boat", "船", OTHER, 2, PAID, 6, 100, 0, 0, "", 2, 1));
+        var outside = OTHER.add(-3, 0, 0);
+        var poor = new Access(99, false);
+        var denied = raid.advance(hold, outside, 0, poor);
+        var allowed = raid.advance(hold, outside, 0, FREE);
+        assertSame(denied.points().getLast().window(), allowed.points().getLast().window());
+        assertEquals(HOME, denied.nearest().gate().exit);
+        assertEquals("船", allowed.nearest().gate().exit.name());
+        assertTrue(ExitView.target(allowed, 60).hint().contains("付费 ◈100"));
+        assertTrue(ExitView.target(allowed, 60).hint().contains("余 2/2 人"));
+        var blocked = ExitView.target(raid.advance(hold, OTHER, 5, poor), 60);
+        assertTrue(blocked.blocked());
+        assertTrue(blocked.hint().contains("余额不足"));
+        assertFalse(hold.active());
+        assertEquals(120, ExitView.target(raid.advance(hold, OTHER, 10, FREE), 60).holdLeft());
+        assertTrue(ExitView.target(raid.advance(hold, outside, 15, FREE), 60).hint().contains("已离开"));
+        assertFalse(hold.active());
+    }
+
+    @Test
+    void switchUsesTheSharedDeadlineAndReservationChangesAreVisibleWithinATick() {
+        var raid = raid(new Exit("s", "闸", OTHER, 2, SWITCH, 999, 0, 0, 0, "s", 1, 1));
+        var point = raid.gates.getLast();
+        var outside = OTHER.add(-3, 0, 0);
+        assertEquals(HOME, raid.advance(hold, outside, 10, FREE).nearest().gate().exit);
+        assertTrue(raid.pull(LEVER, 10, 60));
+        var approaching = ExitView.target(raid.advance(hold, outside, 10, FREE), 60);
+        assertEquals("闸", approaching.name());
+        assertTrue(approaching.hint().contains("60秒后出发"));
+        var holding = ExitView.target(raid.advance(hold, OTHER, 910, FREE), 60);
+        assertEquals(300, holding.holdLeft());
+        assertEquals(1200, holding.holdTicks());
+        point.reserve();
+        assertEquals("名额已满", ExitView.target(raid.advance(hold, OTHER, 910, FREE), 60).hint());
+        point.release();
+        assertEquals(300, raid.advance(hold, OTHER, 910, FREE).step().ticksLeft());
+        raid.endTick(1210);
+        assertEquals(State.WAITING, raid.state(point, 1210));
     }
 }

@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Lever;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.kyori.adventure.key.Key;
@@ -16,9 +17,9 @@ import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.packet.server.play.BlockChangePacket;
 import net.minestom.server.network.packet.server.play.ParticlePacket;
 import net.minestom.server.particle.Particle;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /** Vanilla clients see the same markers and departure information without the optional HUD pack. */
@@ -40,20 +41,22 @@ final class ExitView {
         return Math.floorMod(Math.round((yaw - pos.yaw()) / 45), 8);
     }
 
-    // A compact vanilla compass. When two points share a bearing, show the open one.
-    static Component compass(RaidExits exits, Pos pos, long now) {
+    // Show the other bearings without competing with a hold or a personal blocker.
+    static Component compass(RaidExits.Update update, Pos pos) {
+        if (update.step() != null || update.points().size() <= 1) return Component.empty();
         var directions = new RaidExits.State[8];
-        for (var gate : exits.gates) {
-            var state = exits.state(gate, now);
-            if (state == RaidExits.State.SHUT) continue;
-            int index = bearing(pos, gate.exit.center());
-            if (directions[index] != RaidExits.State.OPEN) directions[index] = state;
+        for (var point : update.points()) {
+            if (point.window().state() == RaidExits.State.SHUT) continue;
+            int index = bearing(pos, point.gate().exit.center());
+            if (directions[index] != RaidExits.State.OPEN) {
+                directions[index] = point.blocked() == null ? RaidExits.State.OPEN : RaidExits.State.WAITING;
+            }
         }
         var result = Component.text();
         for (int i = -4; i < 4; i++) {
             int index = Math.floorMod(i, 8);
             if (directions[index] == null) continue;
-            result.append(Component.text("◆" + ARROWS.charAt(index) + " ", directions[index] == RaidExits.State.OPEN
+            result.append(Component.text(" " + ARROWS.charAt(index), directions[index] == RaidExits.State.OPEN
                     ? NamedTextColor.GREEN : NamedTextColor.GRAY));
         }
         return result.build();
@@ -63,30 +66,50 @@ final class ExitView {
         return ARROWS.charAt(bearing(pos, target)) + " " + (int) Math.ceil(pos.distance(target)) + " 米";
     }
 
-    static String nearest(RaidExits exits, Pos pos, long now) {
-        return exits.gates.stream().filter(g -> exits.state(g, now) == RaidExits.State.OPEN)
-                .min(Comparator.comparingDouble(g -> pos.distanceSquared(g.exit.center())))
-                .map(g -> g.exit.name() + " " + direction(pos, g.exit.center())).orElse("暂无已开放的撤离点");
+    static RaidHud.@Nullable Target target(RaidExits.Update update, int switchSeconds) {
+        var step = update.step();
+        var point = step == null ? update.nearest() : step.point();
+        if (point == null) return null;
+        var gate = point.gate();
+        var exit = gate.exit;
+        if (point.blocked() != null) {
+            return new RaidHud.Target(exit.name(), exit.center(), 0, 0, point.blocked(), true);
+        }
+        var hints = new ArrayList<String>();
+        if (update.left()) hints.add("已离开撤离区域");
+        if (exit.fee() > 0) hints.add("付费 ◈" + exit.fee());
+        if (exit.capacity() > 0) hints.add("余 " + gate.remaining() + "/" + exit.capacity() + " 人");
+        if (exit.type() == Type.NO_BACKPACK) hints.add("禁背包");
+        Long until = point.window().departure();
+        if (until != null) {
+            hints.add(step == null ? "电闸 " + Math.ceilDiv(until - point.window().tick(), 20L) + "秒后出发" : "电闸发车");
+        }
+        if (point.window().closesIn() > 0) hints.add(point.window().closesIn() + "秒后关闭");
+        // A late arrival shares the lever's original clock, not the map's individual hold time.
+        long total = (until == null ? exit.seconds() : switchSeconds) * 20L;
+        return new RaidHud.Target(exit.name(), exit.center(), step == null ? 0 : step.ticksLeft(), total,
+                String.join(" · ", hints), false);
     }
 
     static void list(Player player, RaidExits exits, long now, RaidExits.Access access) {
         player.sendMessage("撤离点情报 · 余额 ◈" + access.balance());
         for (var gate : exits.gates) {
             var exit = gate.exit;
-            var status = exits.blocker(gate, now, access);
+            var point = exits.option(gate, now, access);
+            var status = point.blocked();
             String detail = direction(player.getPosition(), exit.center()) + " · " + exit.type().label + " · "
                     + (status == null ? "已开放" : status);
             if (exit.type() != Type.SWITCH) detail += " · 等待 " + exit.seconds() + " 秒";
             if (exit.fee() > 0) detail += " · 费用 ◈" + exit.fee();
             if (exit.capacity() > 0) detail += " · 剩余 " + gate.remaining() + "/" + exit.capacity() + " 人";
-            if (exit.closes() > exits.elapsed(now)) detail += " · " + (exit.closes() - exits.elapsed(now)) + " 秒后关闭";
+            if (point.window().closesIn() > 0) detail += " · " + point.window().closesIn() + " 秒后关闭";
             if (gate.lever != null && gate.available) {
-                var until = exits.departure(gate.lever);
+                var until = point.window().departure();
                 detail += " · " + gate.lever.name() + coords(gate.lever.block());
                 if (until != null) detail += " · " + Math.max(0, (until - now + 19) / 20) + " 秒后出发";
             }
             player.sendMessage(Component.text("◆ " + exit.name() + coords(exit.center()) + " · " + detail,
-                    color(exits.state(gate, now))));
+                    color(point.window().state())));
         }
     }
 

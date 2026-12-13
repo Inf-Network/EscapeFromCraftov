@@ -129,6 +129,21 @@ async function stop ({ child, name }) {
   }
 }
 
+function createEvent (dir) {
+  const { nameToMcOfflineUUID } = require('node:module').createRequire(path.join(root, 'tools/bot/package.json'))('minecraft-protocol/src/datatypes/uuid')
+  const { generateKeyPairSync } = require('node:crypto')
+  const prefix = 'px' + randomBytes(4).toString('hex')
+  const devices = new Map()
+  const roster = path.join(dir, 'roster')
+  for (const suffix of ['MC', 'INF']) {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const uuid = nameToMcOfflineUUID(prefix + suffix)
+    devices.set(prefix + suffix, { uuid, privateKey })
+    fs.appendFileSync(roster, uuid + ' ' + publicKey.export({ type: 'spki', format: 'der' }).toString('base64') + '\n')
+  }
+  return { prefix, devices, roster }
+}
+
 async function main () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
   for (const file of [velocity, bridge, pack, path.join(lib, 'minestom.jar')]) {
@@ -144,11 +159,13 @@ async function main () {
   const secret = path.join(proxy, 'forwarding.secret')
   fs.mkdirSync(game)
   const key = path.join(run, 'bridge-key')
+  const event = process.argv.includes('--competition') ? createEvent(run) : null
   const channel = identity ? { CRAFTOV_BRIDGE_FILE: key } : {}
   if (identity) fs.writeFileSync(key, randomBytes(32), { mode: 0o600, flag: 'wx' })
   try {
     configure(proxy, secret)
     const backend = await start(game, 'minestom', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
+      ...(event ? { CRAFTOV_TOURNAMENT_ROSTER: event.roster } : {}),
       ...channel, CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret, CRAFTOV_PORT: String(port.game),
       CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin), CRAFTOV_WAIT_SECONDS: '3'
     }, [port.game, port.origin], /Done \(.*Craftov 1.21.11/)
@@ -160,7 +177,8 @@ async function main () {
       gateway.child.stdin.write('lpv group default meta setprefix 10 [Local]\n')
       await wait(() => gateway.read().includes('[Local]'), 'temporary LuckPerms prefix')
     }
-    await regression({ host, port, sha1, wait, backend, identity, gateway })
+    await regression({ host, port, sha1, wait, backend, identity, gateway, event })
+    if (event) assert(!fs.existsSync(path.join(game, 'minestom-data')))
   } finally {
     try {
       for (const service of services.reverse()) await stop(service)

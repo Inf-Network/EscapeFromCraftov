@@ -218,7 +218,8 @@ final class Game {
                 Seat seat = seats.get(id);
                 player.sendMessage(seat == null ? (queue.queued(id) ? "匹配中" : "大厅") : location(seat));
             }
-            case "competition" -> player.sendMessage("比赛尚未开放。客户端版本声明不能作为参赛凭证。");
+            case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
+                    ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队");
         }

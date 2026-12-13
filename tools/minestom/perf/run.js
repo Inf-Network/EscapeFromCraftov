@@ -1,0 +1,165 @@
+// One isolated JVM per run. Keep the same probe and workload for both builds.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { spawn, execFileSync, spawnSync } = require('node:child_process')
+const { randomBytes, createHash } = require('node:crypto')
+const { createRequire } = require('node:module')
+const { createInterface } = require('node:readline')
+const { setTimeout: sleep } = require('node:timers/promises')
+const root = path.resolve(__dirname, '../../..')
+const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
+const port = Number(process.env.PORT || 26190)
+const label = process.argv[2]
+assert(['before', 'after'].includes(label) && [26190, 26191].includes(port), 'Usage: [PORT=26190|26191] node tools/minestom/perf/run.js before|after')
+assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
+const lib = path.join(root, label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
+const content = path.join(root, 'build/world-content')
+const jar = path.join(lib, 'minestom.jar')
+for (const file of [jar, content]) assert.equal(fs.realpathSync(file), file)
+for (const id of ['proving', 'rustport', 'chiyuan']) assert(fs.existsSync(path.join(content, 'maps', id + '.yml')))
+const cwd = fs.mkdtempSync(path.join(root, 'build/raid-' + label + '-'))
+const exec = (cmd, ...args) => execFileSync(cmd, args, { cwd, encoding: 'utf8', timeout: 15000 }).trim()
+const classpath = `${cwd}:${lib}/*`
+exec('javac', '-cp', classpath, '-d', cwd, path.join(__dirname, 'RaidProbe.java'))
+const listen = ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']
+assert.equal(spawnSync('lsof', listen).status, 1, 'Port in use')
+const jvm = ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
+if (process.env.PROFILE) jvm.push('-XX:StartFlightRecording=settings=profile,filename=sample.jfr,dumponexit=true')
+const report = { label, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
+const child = spawn('java', [...jvm, '-cp', classpath, 'RaidProbe'], {
+  cwd, env: { PATH: process.env.PATH, LANG: 'en_US.UTF-8', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
+    CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: content }
+})
+console.log(cwd, child.pid)
+const log = fs.createWriteStream(path.join(cwd, 'server.log'))
+child.stderr.pipe(log, { end: false })
+child.stdout.pipe(log, { end: false })
+const bots = []
+const tag = 'load' + randomBytes(4).toString('hex')
+const ticks = []
+const raids = new Map()
+let ready, failure
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
+child.on('error', error => { failure = error })
+child.stdin.on('error', error => { failure = error })
+createInterface({ input: child.stdout }).on('line', line => {
+  const [kind, id, time] = line.split(' ')
+  if (kind === 'probe') ready = true
+  if (kind === 'tick') ticks.push(line.split(' ').slice(1).map(Number))
+  if (kind === 'open') raids.set(id, { start: Number(time), arrivals: [] })
+  if (kind === 'spawn') raids.get(id).arrivals.push(Number(time) - raids.get(id).start)
+  if (kind === 'close') raids.delete(id)
+})
+function live () {
+  if (failure) throw failure
+  if (child.exitCode !== null || child.signalCode) throw Error('Server exited')
+}
+async function wait (fn, what) {
+  const end = performance.now() + 25000
+  while (true) {
+    live()
+    if (fn()) return
+    if (performance.now() > end) throw Error(`Timeout: ${what}, ${ticks.at(-1)}`)
+    await sleep(25)
+  }
+}
+const round = n => Math.round(n * 100) / 100
+const average = values => values.reduce((a, b) => a + b, 0) / values.length
+function sample () {
+  const [rss, time] = exec('ps', '-p', child.pid, '-o', 'rss=,time=').split(/\s+/)
+  return { t: performance.now(), rss: Number(rss) / 1024, cpu: time.split(':').reduce((a, b) => a * 60 + Number(b), 0) }
+}
+async function phase (name, seconds, count, moving = false) {
+  const start = ticks.length
+  const rows = [sample()]
+  for (let i = 0; i < seconds * 2; i++) {
+    live()
+    if (moving) {
+      for (const bot of bots) {
+        bot.setControlState('forward', i % 2 === 0)
+        bot.setControlState('back', i % 2 === 1)
+      }
+    }
+    await sleep(rows[0].t + (i + 1) * 500 - performance.now())
+    if (i % 2) rows.push(sample())
+  }
+  for (const bot of bots) bot.clearControlStates()
+  live()
+  const last = rows.at(-1)
+  const window = ticks.slice(start)
+  const times = window.map(row => row[1]).sort((a, b) => a - b)
+  assert(window.length && window.every(([, , online, active, playing, , , refs]) => online === 8 && active === count && refs === count && playing === (count ? 8 : 0)), name)
+  const summary = { name, ticks: times.length, rssMiB: round(average(rows.map(s => s.rss))),
+    cpuPct: round(100000 * (last.cpu - rows[0].cpu) / (last.t - rows[0].t)),
+    p95: round(times[Math.ceil(0.95 * times.length) - 1]), max: round(times.at(-1)),
+    online: 8, raids: count, entities: window.at(-1)[5], chunks: window.at(-1)[6] }
+  report.phases.push(summary)
+  console.log(JSON.stringify(summary))
+}
+async function join (i) {
+  const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + i, auth: 'offline', version: '1.21.11', viewDistance: 8, logErrors: false })
+  bots.push(bot)
+  for (const event of ['end', 'kicked', 'error']) bot.on(event, e => { failure ||= Error(`${bot.username} ${event} ${e}`) })
+  const lines = []
+  bot.on('messagestr', (text, type) => { if (type !== 'game_info') lines.push(text) })
+  bot.command = async (command, expect) => {
+    const cursor = lines.length
+    if (command) bot.chat('/' + command)
+    await wait(() => lines.slice(cursor).some(s => s.includes(expect)), `${bot.username} ${command} -> ${expect}`)
+  }
+  await bot.command('', 'Craftov 迁移测试')
+}
+const pools = ['rustport NORMAL', 'rustport CONFIDENTIAL', 'chiyuan SECRET', 'proving NORMAL']
+async function roundTrip (name, concurrent) {
+  const n = concurrent ? 4 : 1
+  const start = performance.now()
+  const first = ticks.length
+  await Promise.all(bots.map((bot, i) => bot.command(i % 2 ? '' : 'cv queue ' + pools[concurrent ? i / 2 : 0], '行动 #')))
+  const clientMs = round(performance.now() - start)
+  assert.equal(raids.size, n)
+  const launches = Array.from(raids.values(), r => {
+    assert.equal(r.arrivals.length, 8 / n)
+    return round(Math.max(...r.arrivals))
+  })
+  const launchMaxTick = round(Math.max(...ticks.slice(first).map(r => r[1])))
+  await sleep(1500)
+  await phase(name, 10, n, true)
+  const leave = performance.now()
+  await Promise.all(bots.map(bot => bot.command('cv leave', '已放弃')))
+  await wait(() => raids.size === 0 && ticks.at(-1)[3] === 0, 'close all raids')
+  const closeMs = round(performance.now() - leave)
+  const launch = { clientMs, launches, launchMaxTick, closeMs }
+  Object.assign(report.phases.at(-1), launch)
+  console.log(JSON.stringify(launch))
+}
+async function run () {
+  await wait(() => ready && ticks.length, 'probe')
+  assert.equal(exec('lsof', ...listen).replace(/\nf\d+/g, ''), `p${child.pid}\nn127.0.0.1:${port}`)
+  await Promise.all(Array.from({ length: 8 }, (_, i) => join(i)))
+  for (let i = 0; i < 8; i += 2) {
+    await bots[i].command('party invite ' + bots[i + 1].username, '已发出邀请')
+    await bots[i + 1].command('party accept', '已加入小队')
+  }
+  await sleep(2000)
+  await phase('lobby', 5, 0)
+  await roundTrip('same', false)
+  await roundTrip('parallel', true)
+  await roundTrip('repeat', true)
+  await phase('released', 15, 0)
+  child.stdin.write('list\n')
+  exec('jcmd', child.pid, 'GC.run')
+  await sleep(1000)
+  const heap = exec('jcmd', child.pid, 'GC.heap_info').match(/heap.*?used (\d+)K/)
+  assert(heap, 'Expected G1 heap usage')
+  report.liveMiB = round(Number(heap[1]) / 1024)
+  report.postGcRssMiB = round(sample().rss)
+  console.log('Live MiB', report.liveMiB, 'RSS after GC', report.postGcRssMiB)
+  fs.writeFileSync(path.join(cwd, 'report.json'), JSON.stringify(report, null, 2) + '\n')
+}
+run().catch(error => { console.error(error); process.exitCode = 1 }).finally(async () => {
+  for (const bot of bots) bot.quit()
+  child.stdin.write('stop\n')
+  for (let i = 0; i < 120 && child.exitCode === null && !child.signalCode; i++) await sleep(100)
+  if (child.exitCode !== 0) { child.kill('SIGKILL'); process.exitCode = 1 }
+})

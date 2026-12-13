@@ -12,7 +12,8 @@ const root = path.resolve(__dirname, '../..')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26222
+const port = Number(process.env.PORT || 26222)
+assert([26222, 26223].includes(port))
 const lifecycle = process.argv.includes('--lifecycle')
 const prefix = 'ops' + randomBytes(4).toString('hex')
 const clients = []
@@ -53,7 +54,7 @@ async function start () {
     })
   }
   // A port collision must fail before any client connects.
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26222 maps=\[.*proving.*\]/m.test(stdout), 'own server', 45000)
+  await wait(() => stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=[`) && line.includes('proving')), 'own server', 45000)
 }
 
 function message (bot, pattern, from = 0) {

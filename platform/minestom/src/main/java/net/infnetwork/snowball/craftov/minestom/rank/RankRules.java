@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.rank;
 
+import net.infnetwork.snowball.craftov.minestom.rewards.SeasonPass;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -22,7 +23,6 @@ public final class RankRules {
     private final int minLevel;
     private final double extractXp;
     private final long minGear;
-    private final String season;
 
     private RankRules() {
         try (var input = RankRules.class.getResourceAsStream("/content/config.yml")) {
@@ -34,7 +34,6 @@ public final class RankRules {
             minLevel = ((Number) rank.get("min-level")).intValue();
             extractXp = ((Number) rank.get("extract-xp")).doubleValue();
             minGear = ((Number) rank.get("extract-xp-min-gear")).longValue();
-            season = ((Map<?, ?>) data.get("season")).get("id").toString();
             ((Map<?, ?>) data.get("tiers")).forEach((id, raw) -> {
                 var tier = (Map<?, ?>) raw;
                 tiers.put(id.toString(), new Tier(tier.get("name").toString(), ((Number) tier.get("loot-shift")).intValue(),
@@ -93,18 +92,21 @@ public final class RankRules {
     /** Called only during settlement. All rewards belong in the very same profile write. */
     public void apply(Profile profile, Score score) {
         profile.rankPoints = Math.addExact(profile.rankPoints, score.delta());
-        if (score.xp() == 0) return;
-        if (!season.equals(profile.seasonId)) {
-            profile.seasonId = season;
-            profile.seasonXp = 0;
-            profile.seasonClaimed = new java.util.LinkedHashSet<>();
-        }
-        profile.seasonXp = Math.addExact(profile.seasonXp, score.xp());
-        profile.xp = Math.addExact(profile.xp, score.xp());
+        grantXp(profile, score.xp());
+    }
+
+    /** Contracts may level a player before settlement. Include that reward in the void ledger. */
+    public void grantXp(Profile profile, long xp) {
+        if (xp <= 0) return;
+        SeasonPass.sync(profile);
+        profile.seasonXp = Math.addExact(profile.seasonXp, xp);
+        profile.xp = Math.addExact(profile.xp, xp);
         while (profile.level < MAX_LEVEL && profile.xp >= nextLevel(profile.level)) {
             profile.xp -= nextLevel(profile.level);
             profile.level++;
-            profile.money = Math.addExact(profile.money, 5000L * profile.level);
+            long reward = 5000L * profile.level;
+            profile.money = Math.addExact(profile.money, reward);
+            profile.earnedInRaid(reward);
         }
     }
 }

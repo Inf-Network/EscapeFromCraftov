@@ -67,6 +67,7 @@ final class DeploymentPolicyTest {
     private Profile load(Accounts accounts) {
         Profile p = accounts.load(id, "Fixture").join();
         accounts.attach(p);
+        TestContracts.prepare(p);
         p.loadout.put(5, new ItemRecord("gramophone", 1));
         p.autoInsure = true;
         return p;

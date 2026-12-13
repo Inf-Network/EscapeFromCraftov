@@ -7,6 +7,10 @@ import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.minestom.rank.RankView;
+import net.infnetwork.snowball.craftov.minestom.rewards.CollectionBook;
+import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
+import net.infnetwork.snowball.craftov.minestom.rewards.SeasonPass;
+import net.infnetwork.snowball.craftov.minestom.trader.Trader;
 import net.kyori.adventure.text.Component;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
@@ -24,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -38,6 +43,8 @@ final class Accounts {
     private final long compensation;
     private final LootCatalog catalog;
     private final DeploymentPolicy policy;
+    private final CollectionBook book;
+    private final DailyTasks daily;
     private final Map<String, Set<UUID>> insured = new HashMap<>();
     private record PendingReturn(UUID owner, String raid) {}
     private final Map<PendingReturn, Long> deadlines = new HashMap<>();
@@ -53,6 +60,12 @@ final class Accounts {
     }
 
     Accounts(ProfileStore store, long compensation, LootCatalog catalog, DeploymentPolicy policy) {
+        this(store, compensation, catalog, policy, DailyTasks.practice());
+    }
+
+    Accounts(ProfileStore store, long compensation, LootCatalog catalog, DeploymentPolicy policy, DailyTasks daily) {
+        this.daily = daily;
+        this.book = new CollectionBook(catalog);
         this.policy = policy;
         this.catalog = catalog;
         this.compensation = compensation;
@@ -117,6 +130,36 @@ final class Accounts {
         Profile p = lobbyProfile(id);
         if (p == null) return CompletableFuture.failedFuture(new IllegalStateException("No active lobby profile"));
         return trade.commit(p, store, this);
+    }
+
+    CollectionBook collection() { return book; }
+    DailyTasks tasks() { return daily; }
+
+    /** Called before the regular lobby save and before taking the deployment snapshot. */
+    synchronized void prepareRewards(UUID id) {
+        Profile p = lobbyProfile(id);
+        if (p == null) return;
+        daily.refresh(p);
+        SeasonPass.sync(p);
+    }
+
+    synchronized List<Profile.TaskState> raidTasks(UUID id) {
+        Profile p = profiles.get(id);
+        if (closed || p == null || p.deployment == null) return List.of();
+        daily.refresh(p);
+        return p.tasks.stream().map(Profile.TaskState::copy).toList();
+    }
+
+    synchronized Trader.Result rerollInRaid(UUID id, int index, long day, String kind) {
+        Profile p = profiles.get(id);
+        if (closed || p == null || p.deployment == null) return new Trader.Result(false, "行动已结束。");
+        return daily.reroll(p, index, day, kind);
+    }
+
+    synchronized List<String> task(UUID id, DailyTasks.Kind kind) {
+        Profile p = profiles.get(id);
+        if (closed || p == null || p.deployment == null) return List.of();
+        return daily.event(p, kind);
     }
 
     synchronized void release(UUID id) { profiles.remove(id); }
@@ -207,6 +250,7 @@ final class Accounts {
         Profile p = profiles.get(id);
         var cost = policy.quote(p, pool.tier());
         if (cost.rejection() != null) throw new IllegalStateException(cost.rejection());
+        prepareRewards(id);
         RaidRecovery.begin(p, raid, pool.map(), pool.tier(), false, cost.entry(), cost.charged());
         if (cost.charged() > 0) policy.insure(bag, id, raid);
         return store.save(p);
@@ -232,6 +276,18 @@ final class Accounts {
     synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
             boolean packedCursor, boolean cancelled, Cargo bag, @Nullable RaidProgress result,
             @Nullable PersonalLuck personal, int alongside, long tick) {
+        return settle(id, raid, exit, packedCursor, cancelled, bag, result, personal, alongside, tick, new Receipt());
+    }
+
+    /** Only published by Game on a successful write, never on a rejected or failed settlement. */
+    static final class Receipt {
+        final List<String> messages = new ArrayList<>();
+        List<String> found = List.of();
+    }
+
+    synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
+            boolean packedCursor, boolean cancelled, Cargo bag, @Nullable RaidProgress result,
+            @Nullable PersonalLuck personal, int alongside, long tick, Receipt receipt) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
         if (p == null || !raid.equals(p.activeRaid) || p.deployment == null || !raid.equals(p.deployment.raid)) {
@@ -261,6 +317,10 @@ final class Accounts {
         var season = p.seasonId;
         var claimed = p.seasonClaimed;
         var reports = p.reports;
+        var tasks = p.tasks;
+        long taskDay = p.taskDay;
+        var collected = p.collected;
+        var milestones = p.collectionRewards;
         Runnable restore = () -> {
             p.money = money;
             p.level = level;
@@ -271,6 +331,10 @@ final class Accounts {
             p.seasonXp = seasonXp;
             p.seasonClaimed = claimed;
             p.reports = reports;
+            p.tasks = tasks;
+            p.taskDay = taskDay;
+            p.collected = collected;
+            p.collectionRewards = milestones;
             p.loadout = loadout;
             p.secure = secure;
             p.mailbox = mailbox;
@@ -300,6 +364,13 @@ final class Accounts {
             var progress = result != null ? result : new RaidProgress(deployment.map,
                     exit == null ? "行动失败" : "撤离成功 · " + exit.name(), false, false, 0);
             progress.settle(p, deployment, haul, exit != null);
+            if (exit != null) {
+                p.tasks = new ArrayList<>(tasks.stream().map(Profile.TaskState::copy).toList());
+                p.collected = new LinkedHashSet<>(collected);
+                p.collectionRewards = new LinkedHashSet<>(milestones);
+                daily.extraction(p, deployment.map, haul.profit(), receipt.messages);
+                receipt.found = book.register(p, mailbox.size(), receipt.messages);
+            }
             if (personal != null) {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
                         exit == null ? 0 : exit.fee(), alongside, tick, now, pending);

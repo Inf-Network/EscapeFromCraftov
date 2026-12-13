@@ -42,6 +42,7 @@ final class LuckSettlementTest {
         accounts = new Accounts(root, 5000, CATALOG);
         p = accounts.load(id, "Ada").join();
         accounts.attach(p);
+        TestContracts.prepare(p);
     }
 
     @AfterEach void close() { accounts.shutdown(); }

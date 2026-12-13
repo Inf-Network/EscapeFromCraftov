@@ -19,8 +19,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /** One raid's physical search points and their lazily rolled contents. Terrain is never modified. */
 public final class Crates {
@@ -40,13 +42,16 @@ public final class Crates {
     }
 
     private record Search(String name, CratePoint point, Crate crate) {}
+    private final Consumer<UUID> firstSearch;
     private final Map<Entity, Search> points = new HashMap<>();
     private final CrateMenu menu;
     private final LootCatalog catalog;
     private record Pending(Entity hit, SearchClock clock, @Nullable Operator operator, BooleanSupplier active, Runnable open) {}
     private final Map<Player, Pending> pending = new LinkedHashMap<>();
 
-    public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu) {
+    public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
+                  Consumer<UUID> firstSearch) {
+        this.firstSearch = firstSearch;
         this.catalog = catalog;
         this.menu = menu;
         for (CratePoint point : locations) {
@@ -109,15 +114,21 @@ public final class Crates {
 
     private void show(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
                       BooleanSupplier active, Runnable refresh) {
-        var view = search.crate().view(luck, search.point().type(), search.point().zone(),
-                ThreadLocalRandom.current(), System.currentTimeMillis());
+        var opened = search.crate().open(luck, search.point().type(), search.point().zone(),
+                ThreadLocalRandom.current(), System.currentTimeMillis(),
+                view -> display(p, hit, search, bag, luck, active, refresh, view));
+        if (opened != null && opened.firstDisplay()) firstSearch.accept(p.getUuid());
+    }
+
+    private boolean display(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
+                            BooleanSupplier active, Runnable refresh, Crate.View view) {
         var contents = view.items();
         if (contents.isEmpty()) {
             menu.close(p);
             p.sendMessage("箱子已空。");
-            return;
+            return true;
         }
-        menu.show(p, search.name(), contents, index -> {
+        return menu.show(p, search.name(), contents, index -> {
             if (!active.getAsBoolean() || !nearby(p, hit)) {
                 menu.close(p);
                 return;

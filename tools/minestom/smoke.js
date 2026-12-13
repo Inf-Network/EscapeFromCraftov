@@ -8,8 +8,8 @@ const assert = require('node:assert/strict')
 const fromBot = createRequire(path.resolve(__dirname, '../bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const port = Number(process.env.PORT || 26144)
-assert([26144, 26142, 26211, 26214].includes(port))
-const practice = port === 26144 || (port === 26214 && !process.argv.includes('--exported')) ||
+assert([26144, 26142, 26211, 26214, 26223].includes(port))
+const practice = port === 26144 || ([26214, 26223].includes(port) && !process.argv.includes('--exported')) ||
   (port === 26211 && process.argv.includes('--practice'))
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const root = 'cv' + randomBytes(4).toString('hex')

@@ -29,6 +29,52 @@ final class PersonalLuckTest {
         return session.settle(p, p.deployment, 0, extracted, 0, 0, 120, NOW);
     }
 
+    @Test void aPausedClockAndRejectedWindowCannotConsumeTheFirstSearchOrGuaranteedAward() {
+        p.luck.jackpots.put("master_chip", 1000);
+        p.luck.pity.put("GOLD", 12);
+        var session = start(p);
+        var clock = box.clock(CATALOG, "crate");
+        assertFalse(clock.advance(1, null));
+        assertNull(box.open(session, "crate", 0, rng, NOW, view -> fail("still searching")));
+        assertEquals(0, session.searches());
+        for (int tick = 100; tick < 200 && !clock.ready(); tick++) clock.advance(tick, null);
+        assertTrue(clock.ready());
+        assertNull(box.open(session, "crate", 0, rng, NOW, view -> {
+            assertEquals("master_chip", view.items().getLast().id);
+            assertEquals(0, session.searches());
+            return false;
+        }));
+        var cancelled = finish(session, false);
+        assertEquals(0, session.searches());
+        assertEquals(12, cancelled.pity.get("GOLD"));
+        assertEquals(1000, cancelled.jackpots.get("master_chip"));
+        assertEquals(0, cancelled.quota);
+
+        var first = box.view(session, "crate", 0, rng, NOW);
+        var again = box.view(session, "crate", 0, rng, NOW);
+        assertTrue(first.firstDisplay());
+        assertFalse(again.firstDisplay());
+        assertSame(first.items().getLast(), again.items().getLast());
+        assertEquals(1, session.searches());
+        var settled = finish(session, false);
+        assertEquals(0, settled.jackpots.get("master_chip"));
+        assertEquals(900_000, settled.quota);
+    }
+
+    @Test void preRolledEmptyCrateCountsOnlyForItsFirstViewer() {
+        var empty = new Crate(List::of);
+        var first = start(p);
+        var next = start(new Profile(UUID.randomUUID(), "other"));
+        assertTrue(empty.clock(CATALOG, "crate").ready());
+        assertNull(empty.open(first, "crate", 0, rng, NOW, view -> false));
+        assertTrue(empty.view(first, "crate", 0, rng, NOW).firstDisplay());
+        assertFalse(empty.view(first, "crate", 0, rng, NOW).firstDisplay());
+        assertFalse(empty.view(next, "crate", 0, rng, NOW).firstDisplay());
+        assertEquals(1, first.searches());
+        assertEquals(0, next.searches());
+        assertEquals(1, finish(first, false).pity.get("GOLD"));
+    }
+
     @Test void sharedRollRemainsIntactAndPrivateRewardsAreNotReplayed() {
         p.luck.jackpots.put("master_chip", 1000);
         var first = start(p);

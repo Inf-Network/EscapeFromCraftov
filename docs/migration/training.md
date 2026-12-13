@@ -51,3 +51,7 @@ node tools/minestom/training-test.js --smoke
 补充回归用 Mineflayer 验证两个练习区的双向 Tab、聊天、进退提示、频道命令拒绝和非对局状态，并检查开菜单中断聚焦、屏蔽点击、关闭后恢复和两种退出路径的空动作栏包。`PracticeSocialTest` 用本地内存连接、临时身份和带频道权限的消息帧验证进出期间的收发、频道清理和延迟公告。该测试没有启动 Velocity 或接入外部频道。
 
 与干员、任务和 INF HUD 集成后，练习期间仅保存指引进度，集齐六步后在回到大厅或重新登录时领取一次奖励。正式撤离可同时完成引导和每日任务，结算成功后分别提示。练习不发送正式行动 HUD，也不消耗干员技能冷却。本地通过 `node tools/minestom/training-test.js`、`PORT=26224 node tools/minestom/operator-test.js`（含 `--lifecycle`）和 `PORT=26224 node tools/minestom/rewards-test.js` 串行验证。异常恢复前后使用相同地图，避免换图使每日任务正常刷新而影响比对。
+
+## 练习期间的交易
+
+练习期间不会开放交易行，但先前上架的物品仍可成交。卖家收到货款时保留练习区的借用物品，返回大厅后再从最新档案恢复原配装。交易写入结束前的指引进度会等成交完成再保存。`node tools/minestom/market-test.js` 会在独立目录用两个账号检查这个场景。

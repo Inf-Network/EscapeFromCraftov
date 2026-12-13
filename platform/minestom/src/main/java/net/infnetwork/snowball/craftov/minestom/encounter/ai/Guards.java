@@ -85,6 +85,7 @@ public final class Guards {
         private final Pos home;
         private final double radius;
         private final String name;
+        private final String kind;
         private final EntityType type;
         private final Group group;
         private final boolean lookout;
@@ -101,6 +102,7 @@ public final class Guards {
             this.home = home;
             this.radius = radius;
             this.name = name;
+            this.kind = kind;
             this.grade = grade;
             this.group = group;
             this.lookout = kind.equals("sniper");
@@ -334,6 +336,7 @@ public final class Guards {
             npc.body = null;
             try {
                 access.defeated(source, target, npc.boss);
+                access.remains(target, npc.name, npc.kind, npc.grade, Math.clamp(rules.tierGear() + layout.gear(), 0, 3));
             } finally {
                 target.remove();
             }

@@ -180,6 +180,12 @@ final class Game {
             if (boss) credit(user.getUuid(), DailyTasks.Kind.BOSS_KILL);
             user.sendMessage("已击败敌方守卫。");
         }
+        @Override public void remains(Entity npc, String name, String kind, int grade, int baseGrade) {
+            Crates containers = crates.get(world());
+            if (containers == null || npc.getInstance() != world()) return;
+            containers.leave(npc.getPosition(), name + " 的遗物",
+                    catalog.guardLoot(kind, grade, baseGrade, tier(), ThreadLocalRandom.current()));
+        }
         @Override public void eliminated(UUID id, @Nullable UUID source, String cause) {
             Seat seat = seats.get(id);
             if (seat == null || seat.raid != raid || settling.contains(id)) return;

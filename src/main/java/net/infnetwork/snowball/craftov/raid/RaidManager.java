@@ -150,13 +150,17 @@ public final class RaidManager implements Listener {
         return byWorld.containsKey(world);
     }
 
-    /** Whether the player may handle a weapon at all: aim, reload, and (see {@link #canAttack}) use it. */
+    /**
+     * Whether the player may handle a weapon at all: aim, reload, and (see {@link #canAttack}) use it.
+     * Any mode but spectator will do: raids put players in adventure mode, but staff may switch to
+     * survival or creative mid-raid and must keep their guns working.
+     */
     public boolean canFire(Player player) {
         if (plugin.lobby().inRange(player)) {
             return true;
         }
         RaidPlayer rp = session(player);
-        return rp != null && rp.state == RaidPlayer.State.ALIVE && player.getGameMode() == GameMode.ADVENTURE
+        return rp != null && rp.state == RaidPlayer.State.ALIVE && player.getGameMode() != GameMode.SPECTATOR
                 && player.getWorld().getName().startsWith(WorldService.RAID_PREFIX)
                 && !plugin.downed().isReviving(player);
     }

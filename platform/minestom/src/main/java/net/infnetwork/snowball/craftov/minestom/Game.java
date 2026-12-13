@@ -965,6 +965,19 @@ final class Game {
         Settlements(Executor tick) { this.tick = tick; }
         boolean contains(UUID id) { return pending.contains(id); }
 
+        boolean startRaid(UUID id, SeatLifecycle life, RaidExits.@Nullable Gate gate,
+                          Supplier<@Nullable CompletableFuture<Void>> write, Consumer<@Nullable Throwable> complete) {
+            if (!life.pending()) return start(id, gate, write, complete);
+            if (gate == null || gate.lever == null) return false;
+            // The shared departure disappears at endTick. Claim this place and freeze the seat
+            // now, but wait for every outstanding credit before taking the settlement snapshot.
+            return start(id, gate, () -> {
+                var ready = new CompletableFuture<Void>();
+                life.defer(() -> ready.complete(null));
+                return ready.thenCompose(ignored -> write.get());
+            }, complete);
+        }
+
         boolean start(UUID id, RaidExits.@Nullable Gate gate, Supplier<@Nullable CompletableFuture<Void>> write,
                       Consumer<@Nullable Throwable> complete) {
             if (!pending.add(id)) return false;
@@ -1000,8 +1013,8 @@ final class Game {
             if (seat.raid.extracted().contains(id)) return 1;
             Player mate = online.get(id);
             Seat other = seats.get(id);
-            if (other != null && other.raid == seat.raid && !other.life.waiting() && mate != null && mate.isOnline()
-                    && (!settling.contains(id) || other.extracting)
+            if (other != null && other.raid == seat.raid && mate != null && mate.isOnline()
+                    && (other.extracting || !other.life.waiting() && !settling.contains(id))
                     && mate.getInstance() == seat.raid.world() && player.getInstance() == seat.raid.world()
                     && player.getPosition().distanceSquared(mate.getPosition()) <= 256) return 1;
         }
@@ -1011,27 +1024,29 @@ final class Game {
     private void finish(UUID id, String message, RaidExits.@Nullable Gate gate, boolean cancelled) {
         Seat seat = seats.get(id);
         if (seat == null || settling.contains(id) || seat.life.waiting()) return;
-        if (seat.life.pending()) {
-            // An exit is rechecked on the next heartbeat, including occupancy and fees. Other
-            // terminal outcomes keep their cause and are submitted after dependent writes.
-            if (gate == null) seat.life.defer(() -> finish(id, message, null, cancelled));
-            return;
-        }
         Player previous = online.get(id);
         String outcome = gate == null ? message : "撤离成功 · " + gate.exit.name();
         var progress = new RaidProgress(worlds.name(seat.raid.pool().map()), outcome, seat.ranked, seat.missing,
                 (int) ((now - seat.started) / 20));
         boolean started;
         try {
-            started = settling.start(id, gate, () -> accounts.settle(id, seat.raid.world().getUuid().toString(),
-                    gate == null ? null : gate.exit, previous != null && packedCursor(previous), cancelled, seat.bag,
-                    progress, seat.luck, gate != null && previous != null ? alongside(previous, seat) : 0, now),
+            long finishedAt = now;
+            boolean packed = previous != null && packedCursor(previous);
+            int mates = gate != null && previous != null ? alongside(previous, seat) : 0;
+            started = settling.startRaid(id, seat.life, gate, () -> accounts.settle(id, seat.raid.world().getUuid().toString(),
+                    gate == null ? null : gate.exit, packed, cancelled, seat.bag, progress, seat.luck, mates, finishedAt),
                     error -> settled(id, seat, gate, message, cancelled, error));
         } catch (RuntimeException error) {
             settled(id, seat, gate, message, cancelled, error);
             return;
         }
         if (!started) {
+            if (seat.life.pending()) {
+                // Personal exits recheck live eligibility on the next heartbeat. Other terminal
+                // outcomes keep their cause until all dependent writes have completed.
+                if (gate == null) seat.life.defer(() -> finish(id, message, null, cancelled));
+                return;
+            }
             seat.hold.reset();
             // The account recheck rejected this exit. Keep both HUD surfaces and the live seat.
             if (previous != null) {

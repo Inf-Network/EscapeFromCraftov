@@ -8,6 +8,7 @@ import net.infnetwork.snowball.craftov.minestom.trader.Trader;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.MarketBook;
+import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,11 +20,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -171,6 +177,66 @@ final class MarketAccountsTest {
         assertEquals(2, owner.mailbox.size());
         assertEquals(older.extraJson, owner.mailbox.getFirst().extraJson);
         assertEquals(2, owner.mailbox.getLast().amount);
+    }
+
+    @Test void sharedDepartureKeepsItsLastPlaceAcrossASaleAndDisconnect() throws Exception {
+        var lever = new ExitLayout.Lever("s", "电闸", new BlockVec(2, 65, 1));
+        var home = new ExitLayout.Exit("home", "常驻", Pos.ZERO, 2, ExitLayout.Type.ALWAYS, 1, 0, 0, 0, "", 0, 1);
+        var train = new ExitLayout.Exit("train", "末班车", Pos.ZERO, 2, ExitLayout.Type.SWITCH, 5, 0, 0, 2, "s", 1, 1);
+        var raid = new RaidExits(new ExitLayout(List.of(home, train), Map.of(lever.block(), lever)), 0, new Random(1));
+        var ticks = new LinkedBlockingQueue<Runnable>();
+        var settling = new Game.Settlements(ticks::add);
+        var life = new SeatLifecycle();
+        var writes = new AtomicInteger();
+        accounts.begin(seller, "raid", pool).join();
+        var bag = accounts.cargo(seller, true);
+        assertTrue(raid.pull(lever, 0, 1));
+        life.reserve();
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        var sale = heldPurchase(entered, proceed);
+        var gate = raid.gates.getLast();
+        try {
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            var access = accounts.access(seller, bag, false);
+            var step = raid.advance(new RaidExits.Hold(), Pos.ZERO, 20, access).step();
+            assertTrue(step.ready());
+            assertSame(gate, step.gate());
+            assertTrue(settling.startRaid(seller, life, step.gate(), () -> {
+                writes.incrementAndGet();
+                return accounts.settle(seller, "raid", step.gate().exit, false, false, bag);
+            }, error -> assertNull(error)));
+            assertTrue(settling.contains(seller));
+            assertTrue(life.waiting());
+            assertTrue(gate.full());
+            assertNotNull(raid.option(gate, 20, access).blocked());
+            assertFalse(settling.startRaid(seller, life, gate, () -> fail(), error -> fail()));
+            raid.endTick(20);
+            life.disconnect(21, 1);
+            assertNull(raid.departure(lever));
+            assertTrue(life.expired(50));
+            assertEquals(0, writes.get());
+        } finally {
+            proceed.countDown();
+        }
+        assertNull(sale.join().refusal());
+        life.confirm(false, () -> fail());
+        assertEquals(1, writes.get());
+        assertThrows(IllegalStateException.class, () -> life.confirm(false, () -> fail()));
+        assertFalse(settling.startRaid(seller, life, gate, () -> fail(), error -> fail()));
+        ticks.poll(3, TimeUnit.SECONDS).run();
+        assertFalse(settling.contains(seller));
+        assertEquals(0, gate.remaining());
+        assertTrue(ticks.isEmpty());
+        accounts.shutdown();
+        accounts = new Accounts(root, 5000, CATALOG);
+        var after = accounts.load(seller, "seller").join();
+        assertEquals(1465, after.money);
+        assertEquals(1, after.stat("extracts"));
+        assertEquals(1, after.stat("market_sales"));
+        assertEquals(1, after.reports.size());
+        assertEquals("撤离成功 · 末班车", after.reports.getFirst().outcome);
+        assertTrue(after.mail.isEmpty());
     }
 
     @Test void shutdownWaitsForThePayoutBeforeVoidingTheRaid() throws Exception {

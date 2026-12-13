@@ -246,6 +246,17 @@ async function exercise () {
   assert.equal(listing(), undefined)
   await stop()
   console.log('PASS single mailbox return, live raid sale and shutdown compensation without duplicate gear')
+
+  // An unreadable market without a pending commit is isolated from ordinary logins.
+  const file = path.join(dir, 'market.json')
+  fs.writeFileSync(file, '{broken')
+  await start()
+  seller = await login('S')
+  await ask(seller, 'mine', '交易行暂停开放')
+  assert.equal(profile(seller).money, after.money)
+  await stop()
+  assert.equal(fs.readFileSync(file, 'utf8'), '{broken')
+  console.log('PASS corrupt market remains untouched, regular accounts still load')
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })

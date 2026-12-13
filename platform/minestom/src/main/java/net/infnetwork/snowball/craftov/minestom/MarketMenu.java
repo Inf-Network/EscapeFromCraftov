@@ -30,6 +30,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
@@ -45,15 +47,24 @@ final class MarketMenu {
     private final LootCatalog catalog;
     private final MarketRules rules;
     private MarketBook book;
+    private final boolean disabled;
 
-    MarketMenu(Game game, LootCatalog catalog, MarketBook book) {
+    MarketMenu(Game game, LootCatalog catalog, CompletableFuture<MarketBook> loaded) {
         this.game = game;
         this.catalog = catalog;
         this.rules = new MarketRules(catalog);
-        this.book = book;
+        // A corrupt book disables market activity without replacing a seller's escrow. A
+        // pending journal is stricter: ProfileStore has to recover it before opening at all.
+        try {
+            book = loaded.join();
+        } catch (CompletionException error) {
+            System.getLogger(MarketMenu.class.getName()).log(System.Logger.Level.ERROR,
+                    "Market closed: repair market.json before restart", error);
+        }
+        disabled = book == null;
     }
 
-    long listedValue(UUID id) { return rules.listedValue(book, id); }
+    long listedValue(UUID id) { return disabled ? Long.MAX_VALUE : rules.listedValue(book, id); }
 
     void install() {
         MinecraftServer.getGlobalEventHandler().addListener(InventoryPreClickEvent.class, event -> {
@@ -81,6 +92,10 @@ final class MarketMenu {
     }
 
     void command(Player player, String[] args) {
+        if (disabled) {
+            player.sendMessage("交易行暂停开放，数据读取失败。");
+            return;
+        }
         Profile actor = game.marketProfile(player);
         if (actor == null) {
             player.sendMessage("交易行只在大厅未排队时开放，请等待当前操作完成。");
@@ -171,6 +186,7 @@ final class MarketMenu {
 
     /** Each ten-second round rolls each eligible listing independently, then commits per seller. */
     void tick() {
+        if (disabled) return;
         long now = System.currentTimeMillis();
         var selected = new HashMap<UUID, Map<String, Double>>();
         for (Listing l : book.listings.values()) {

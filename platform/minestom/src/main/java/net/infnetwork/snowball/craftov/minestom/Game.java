@@ -199,7 +199,7 @@ final class Game {
         menu = new CrateMenu(catalog);
         equipment = new CargoMenu(catalog, this::editable, this::save, packs::loaded);
         this.accounts = accounts;
-        market = new MarketMenu(this, catalog, accounts.market().join());
+        market = new MarketMenu(this, catalog, accounts.market());
         trades = new TradeMenu(catalog, equipment, player -> {
             Cargo cargo = editable(player);
             return cargo != null && !cargo.inRaid() ? accounts.lobbyProfile(player.getUuid()) : null;

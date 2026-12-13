@@ -175,9 +175,10 @@ final class TradeMenu {
             }
             if (tab == Tab.SERVICE) {
                 long remaining = trader.remaining(profile, System.currentTimeMillis());
+                long assets = trader.assets(profile);
                 setItemStack(10, icon("craftov:ui/icon_freekit", "免费补给",
                         "战备 " + money(trader.gear(profile)) + " / " + money(trader.maxGear),
-                        "总资产 " + money(trader.assets(profile)) + " / " + money(trader.maxAssets),
+                        assets == Long.MAX_VALUE ? "交易行资产暂不可用" : "总资产 " + money(assets) + " / " + money(trader.maxAssets),
                         remaining > 0 ? "剩余冷却 " + Math.ceilDiv(remaining, 1000) + " 秒" : "点击领取 · 补给本身不能变现"));
                 setItemStack(12, icon("craftov:ui/icon_mail", "系统邮件", "未读 " + Letters.unread(profile) + " 封"));
                 setItemStack(14, icon("craftov:ui/icon_stash", "仓库与配装"));

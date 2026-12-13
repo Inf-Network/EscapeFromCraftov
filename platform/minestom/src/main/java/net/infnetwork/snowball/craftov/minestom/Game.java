@@ -256,7 +256,7 @@ final class Game {
 
     private void failure(Player player, Throwable error) {
         LOG.error("Profile failed for {}", player.getUuid(), error);
-        player.kick(Component.text("测试档案读写失败，已停止本次操作。"));
+        player.kick(Component.text("测试档案读写失败，已停止本次操作。请联系管理员排查，写入失败需修复后重启服务。"));
     }
 
     private void enter(Player player) {

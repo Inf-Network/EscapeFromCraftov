@@ -77,16 +77,26 @@ final class RewardSettlementTest {
         assertFalse(claim(1).result().changed());
     }
 
-    @Test void claimFailureRestoresTierAndMailboxAndAllowsRetry() throws IOException {
+    @Test void claimFailureRejectsReloadUntilRestartAndPreservesTheLastCommit() throws IOException {
         p.seasonXp = 3000;
         accounts.save(id, accounts.cargo(id, false)).join();
         Files.createFile(journal());
         assertThrows(CompletionException.class, () -> accounts.trade(id, claim(3)).join());
         assertTrue(p.seasonClaimed.isEmpty());
         assertTrue(p.mailbox.isEmpty());
+        // A kick releases the lobby profile. The player cannot retry using that object.
+        accounts.release(id);
         Files.delete(journal());
+        var rejected = assertThrows(CompletionException.class, () -> accounts.load(id, "Tester").join());
+        assertTrue(rejected.getCause().getMessage().contains("Unsaved profile"));
+        assertNull(accounts.lobbyProfile(id));
+        close();
+        open();
+        assertTrue(p.seasonClaimed.isEmpty());
+        assertTrue(p.mailbox.isEmpty());
         accounts.trade(id, claim(3)).join();
         assertEquals(2, p.mailbox.size());
+        assertFalse(claim(3).result().changed());
     }
 
     @Test void searchAndKillSurviveDeathButCollectionAndExitDoNot() throws IOException {

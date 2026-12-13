@@ -37,7 +37,7 @@ async function start (exported = false) {
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5',
-    TZ: 'UTC', JAVA_OPTS: '-Duser.timezone=UTC', CRAFTOV_CONTENT: exported ? 'exported' : 'content'
+    TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: exported ? 'exported' : 'content'
   } })
   const run = { child, log: '', stdout: '' }
   server = run
@@ -169,6 +169,37 @@ async function terminal () {
   console.log('PASS terminal buttons, stale/foreign clicks, reroll and money/item claim replay, queue exclusion, restart')
 }
 
+async function failedClaim () {
+  const bot = await login('f')
+  // This acknowledged write also puts the login migration behind us in the writer FIFO.
+  await bot.ask('season claim 1', '已领取通行证第 1 级')
+  const before = fs.readFileSync(file('f'))
+  const token = button(await page(bot, '/cv season', '赛季通行证'), '领取第 3 级')
+  const journal = file('f') + '.unsaved'
+  fs.writeFileSync(journal, 'private test only', { flag: 'wx' })
+  bot.chat(token)
+  await wait(() => !clients.has(bot), 'failed claim disconnect')
+  assert.match(bot.failure?.message, /档案读写失败/)
+  assert(!bot.lines.some(line => line.includes('已领取通行证第 3 级')))
+  assert.deepEqual(fs.readFileSync(file('f')), before)
+  fs.unlinkSync(journal)
+  // Restoring the filesystem cannot clear the writer's failed UUID in this process.
+  await assert.rejects(login('f'), /档案读写失败/)
+  assert.match(server.log, /Unsaved profile:/)
+  assert.deepEqual(fs.readFileSync(file('f')), before)
+  await stop()
+  await start()
+  const back = await login('f')
+  assert.deepEqual(back.profile(), JSON.parse(before))
+  back.chat(token)
+  await back.ask('status', '大厅')
+  assert.deepEqual(back.profile().seasonClaimed, [1])
+  await twice(back, '/cv season claim 3', '已领取通行证第 3 级')
+  assert.deepEqual(back.profile().seasonClaimed, [1, 3])
+  assert.deepEqual(back.profile().mailbox.map(i => [i.id, i.amount]), [['medkit_s', 1], ['medkit_s', 1]])
+  console.log('PASS failed claim kicked, same-process reload refused after repair, restart restored last commit and granted once')
+}
+
 async function deploy (bot, map = 'proving') {
   await bot.ask(`queue ${map} NORMAL`, `· ${map} · 小队`)
   assert(bot.profile().activeRaid)
@@ -280,13 +311,14 @@ async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-rewards-'))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
-  seed('a'); seed('b')
+  seed('a'); seed('b'); seed('f')
   seed('c', { tasks: [task('SEARCH', 2, 1800), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 1, 16000, { done: true, progress: 1 })],
     collected: ['gold_crown', 'star_crystal', 'gramophone'], secure: [{ id: 'pocket_watch', amount: 1 }] })
   seed('d', { level: 1, xp: 799, tasks: [task('SEARCH', 1, 900), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)] })
   seed('e', { tasks: [task('EXTRACT_MAP', 1, 12000, { map: 'rustport', mapName: '锈港' }), task('SEARCH', 8, 7200), task('PLAYER_KILL', 2, 32000)] })
   await start()
   await terminal()
+  await failedClaim()
   await extraction()
   await interrupt(false)
   await start()

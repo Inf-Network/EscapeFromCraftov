@@ -404,6 +404,11 @@ public final class Cargo {
     }
 
     public Haul settle(Profile p, boolean extracted) {
+        return settle(p, extracted, () -> 0L);
+    }
+
+    /** Value foreign gear only after routing overflow, before any profit consumer sees the haul. */
+    public Haul settle(Profile p, boolean extracted, java.util.function.LongSupplier handed) {
         if (!raid || p.activeRaid == null) throw new IllegalStateException("No active deployment");
         p.secure = new ArrayList<>();
         copyHome(secure, p.secure);
@@ -417,7 +422,8 @@ public final class Cargo {
             copyHome(mailbox, p.mailbox);
             p.addStat("extracts", 1);
             long out = Math.addExact(appraisal(p.loadout.values()), appraisal(p.secure));
-            profit = Math.addExact(out, appraisal(mailbox)) - Math.addExact(initialGear, initialSecure);
+            long kept = Math.subtractExact(Math.addExact(out, appraisal(mailbox)), handed.getAsLong());
+            profit = Math.subtractExact(kept, Math.addExact(initialGear, initialSecure));
         } else p.addStat("deaths", 1);
         var haul = new Haul(initialGear, profit, extracted ? 0 : appraisal(slots.values()));
         if (extracted) p.addStat("extracted_value", haul.extractedValue());

@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
+import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
 import net.minestom.server.coordinate.Pos;
@@ -140,6 +141,43 @@ final class SalvageTest {
         assertNull(drops.getFirst().contents);
         assertEquals(2, drops.getLast().amount);
         assertNull(owner.claims.getFirst().item.contents);
+    }
+
+    @Test void foreignSingletonAndMergedGoldCannotBuyRankXpOrAnExtractionTask() {
+        owner.autoInsure = false;
+        owner.loadout.put(3, ITEMS.create("gold_bar", 1));
+        owner.loadout.put(4, ITEMS.create("lion_statue", 1));
+        carrier.loadout.put(3, ITEMS.create("gold_bar", 1));
+        TestContracts.prepare(carrier);
+        var task = carrier.tasks.getFirst();
+        task.kind = "EXTRACT_VALUE";
+        task.target = 30000;
+        var receiver = deploy(carrier);
+        var drops = lose(owner, deploy(owner));
+        for (var item : drops) assertTrue(receiver.accept(item, -1));
+        assertEquals(2, receiver.at(3).amount);
+        var result = new RaidProgress("map", "out", true, false, 10);
+        accounts.settle(carrier.uuid, "r", HOME, false, false, receiver, result, null, 0, 10).join();
+        var report = carrier.reports.getFirst();
+        assertEquals(0, report.profit);
+        assertEquals(0, report.rankDelta);
+        assertEquals(150, report.xp); // Only the base exit credit from the receiver's own gear.
+        assertEquals(0, carrier.stat("extracted_value"));
+        assertFalse(carrier.tasks.getFirst().done);
+        assertEquals(2, carrier.loadout.get(3).amount);
+    }
+
+    @Test void onlyMissingUnitsAreExcludedAndNewFindsRemainProfitable() {
+        owner.loadout.clear();
+        owner.loadout.put(3, ITEMS.create("gold_bar", 1));
+        owner.secure.add(ITEMS.create("gold_bar", 1));
+        var receiver = deploy(carrier);
+        assertTrue(receiver.accept(lose(owner, deploy(owner)).getFirst(), -1));
+        assertTrue(receiver.accept(ITEMS.create("gold_bar", 1), -1));
+        assertTrue(receiver.protect(3));
+        accounts.settle(carrier.uuid, "r", HOME, false, false, receiver).join();
+        assertEquals(68000, carrier.reports.getFirst().profit);
+        assertEquals(68000, carrier.stat("extracted_value"));
     }
 
     @Test void failedDeathCannotExposeASearchableCopy() throws IOException {

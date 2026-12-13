@@ -47,6 +47,7 @@ final class Accounts {
     private final DeploymentPolicy policy;
     private final CollectionBook book;
     private final DailyTasks daily;
+    private final Map<String, RaidOwnership> ownership = new HashMap<>();
     private final Map<String, Set<UUID>> insured = new HashMap<>();
     private record PendingReturn(UUID owner, String raid) {}
     private final Map<PendingReturn, Long> deadlines = new HashMap<>();
@@ -270,6 +271,7 @@ final class Accounts {
     }
 
     synchronized void closeRaid(String raid) {
+        ownership.remove(raid);
         Set<UUID> owners = insured.remove(raid);
         if (owners == null) return;
         long now = System.currentTimeMillis();
@@ -334,6 +336,7 @@ final class Accounts {
         if (cost.rejection() != null) throw new IllegalStateException(cost.rejection());
         prepareRewards(id);
         RaidRecovery.begin(p, raid, pool.map(), pool.tier(), false, cost.entry(), cost.charged());
+        ownership.computeIfAbsent(raid, ignored -> new RaidOwnership(catalog)).begin(id, bag);
         if (cost.charged() > 0) policy.insure(bag, id, raid);
         return store.save(p);
     }
@@ -450,7 +453,8 @@ final class Accounts {
             if (exit != null && Guide.RULES.advance(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT) && p.tutorialDone) {
                 receipt.messages.add("新手指引完成！奖励 ◈" + Guide.RULES.reward);
             }
-            var haul = bag.settle(p, exit != null);
+            var field = ownership.get(raid);
+            var haul = bag.settle(p, exit != null, () -> field == null ? 0 : field.handed(id, p, mailbox.size()));
             var progress = result != null ? result : new RaidProgress(deployment.map,
                     exit == null ? "行动失败" : "撤离成功 · " + exit.name(), false, false, 0);
             progress.settle(p, deployment, haul, exit != null);
@@ -469,6 +473,7 @@ final class Accounts {
                 synchronized (Accounts.this) {
                     if (error != null) restore.run();
                     else {
+                        if (exit == null && field != null) field.lost(id, p.secure);
                         receipt.remains = remains;
                         if (returns && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
                     }

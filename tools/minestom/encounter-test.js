@@ -1,0 +1,321 @@
+// node tools/minestom/encounter-test.js after :platform:minestom:installDist.
+// Four vanilla clients, two parties, one bundled proving ground. Read only the profiles this run creates.
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { randomBytes } = require('node:crypto')
+const fs = require('node:fs')
+const { createRequire } = require('node:module')
+const os = require('node:os')
+const path = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
+
+const root = path.resolve(__dirname, '../..')
+const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
+const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
+const port = 26188
+const prefix = 'enc' + randomBytes(4).toString('hex')
+const clients = []
+const opened = new WeakSet()
+let cwd, child, closed, stopping, failure
+let log = ''
+
+async function wait (check, what, timeout = 12000) {
+  const deadline = Date.now() + timeout
+  while (true) {
+    if (failure) throw failure
+    if (!stopping && (closed || child.exitCode != null || child.signalCode != null)) throw Error('Minestom exited')
+    const result = check()
+    if (result) return result
+    if (Date.now() >= deadline) throw Error(`Timeout waiting for ${what}`)
+    await sleep(25)
+  }
+}
+
+async function start () {
+  fs.accessSync(launcher, fs.constants.X_OK)
+  cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-encounter-'))
+  child = spawn(launcher, [], { cwd, env: {
+    PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
+    LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
+    CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '5', CRAFTOV_CONTENT: path.join(cwd, 'content')
+  } })
+  child.once('error', error => { failure = error })
+  child.stdin.on('error', error => { failure = error })
+  child.once('close', () => { closed = true })
+  let stdout = ''
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', text => {
+      log = (log + text).slice(-6000)
+      if (stream === child.stdout) stdout = (stdout + text).slice(-6000)
+    })
+  }
+  // A port collision must fail before any client connects.
+  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26188 maps=\[proving\]/m.test(stdout), 'own practice server', 45000)
+}
+
+function message (bot, pattern, from = 0) {
+  return wait(() => bot.lines.slice(from).find(line => pattern.test(line)), `${bot.username} ${pattern}`)
+}
+
+async function login (suffix) {
+  const username = prefix + suffix
+  const bot = mineflayer.createBot({ host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', username, viewDistance: 'tiny' })
+  clients.push(bot)
+  bot.lines = []
+  bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
+  bot.on('windowOpen', window => opened.add(window))
+  bot.on('error', error => { if (!stopping) failure ??= error })
+  bot.on('kicked', reason => { if (!stopping) failure ??= Error(`${username} kicked: ${JSON.stringify(reason)}`) })
+  bot.once('end', () => {
+    bot.ended = true
+    if (!stopping) failure ??= Error(`${username} disconnected`)
+  })
+  bot.ask = (command, pattern) => {
+    const from = bot.lines.length
+    bot.chat(command)
+    return message(bot, pattern, from)
+  }
+  await message(bot, /独立测试档案/)
+  assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
+  bot.file = path.join(cwd, 'minestom-data', 'players', bot._client.uuid + '.json')
+  return bot
+}
+
+function profile (bot) {
+  const saved = JSON.parse(fs.readFileSync(bot.file, 'utf8'))
+  assert.equal(saved.uuid, bot._client.uuid)
+  assert.equal(saved.name, bot.username)
+  return saved
+}
+
+async function vitals (bot) {
+  const line = await bot.ask('/cv vitals', /生命\s*\d+(?:\.\d+)?\s*\/\s*100/)
+  const hp = Number(line.match(/生命\s*(\d+(?:\.\d+)?)/)[1])
+  assert(hp >= 0 && hp <= 100, line)
+  assert.match(line, /倒地|正常/)
+  return { hp, down: line.includes('倒地') }
+}
+
+const distance = (pos, x, z) => Math.hypot(pos.x - x, pos.z - z)
+const inExit = pos => distance(pos, 8.5, 8.5) <= 2 && Math.abs(pos.y - 65) < 4
+
+async function deploy (a, b, c, d) {
+  for (const [leader, mate] of [[a, b], [c, d]]) {
+    await leader.ask(`/party invite ${mate.username}`, /已发出邀请/)
+    await mate.ask('/party accept', /已加入小队/)
+  }
+  for (const leader of [a, c]) await leader.ask('/cv queue proving NORMAL', /已加入匹配/)
+  const roster = await Promise.all([a, b, c, d].map(async (bot, i) => {
+    const line = await message(bot, /行动 #\d+ · proving · 小队 \d+/)
+    const [, raid, squad] = line.match(/行动 #(\d+) · proving · 小队 (\d+)/)
+    assert.equal(Number(squad), i < 2 ? 1 : 2, line)
+    await wait(() => bot.entity && distance(bot.entity.position, 8.5, i < 2 ? 13.5 : 3.5) < 0.3, `${bot.username} spawn`)
+    bot.start = profile(bot)
+    assert(bot.start.activeRaid && bot.start.deployment.raid === bot.start.activeRaid)
+    return raid
+  }))
+  assert.equal(new Set(roster).size, 1)
+  assert.equal(new Set(clients.map(bot => bot.start.activeRaid)).size, 1)
+  assert.equal(new Set(clients.map(bot => bot.file)).size, 4)
+}
+
+// The two squads share their respective spawn blocks. Separate them before any interaction.
+async function walk (bot, x, z, entering = false) {
+  const pos = bot.entity.position
+  const leaving = inExit(pos)
+  await bot.look(Math.atan2(pos.x - x, pos.z - z), 0, true)
+  bot.setControlState('forward', true)
+  try {
+    await wait(() => {
+      if (!entering && !leaving) assert(!inExit(bot.entity.position), `${bot.username} crossed the exit`)
+      return distance(bot.entity.position, x, z) < 0.32
+    }, `${bot.username} walking to ${x},${z}`, 5000)
+  } finally {
+    bot.clearControlStates()
+  }
+  await sleep(260)
+  assert.equal(inExit(bot.entity.position), entering, `${bot.username} at ${bot.entity.position}`)
+}
+
+async function nearby (bot, target, limit = 2.95) {
+  return wait(() => {
+    const other = bot.entities[target.entity.id]
+    if (other?.uuid !== target._client.uuid || other.position.distanceTo(target.entity.position) > 0.25) return false
+    const range = other.position.distanceTo(bot.entity.position)
+    return range > 0.8 && range < limit && other
+  }, `${bot.username} next to ${target.username}`, 4000)
+}
+
+async function primary (bot, target) {
+  const other = await nearby(bot, target)
+  await bot.lookAt(target.entity.position.offset(0, 1.3, 0), true)
+  // Give the normal movement updates time to deliver the new view direction.
+  await sleep(120)
+  bot.attack(other)
+  await sleep(500)
+}
+
+async function protectItem (bot) {
+  const bag = () => wait(() => opened.has(bot.currentWindow) && bot.currentWindow, `${bot.username} bag`)
+  bot.chat('/cv bag')
+  const page = await bag()
+  assert(JSON.stringify(page.title).includes('行动背包'))
+  assert.equal(page.slots[4]?.componentMap.get('item_model')?.data, 'craftov:medkit_s')
+  await bot.clickWindow(4, 0, 0)
+  await wait(() => page !== bot.currentWindow, 'bag refreshed after protecting item')
+  const refreshed = await bag()
+  assert(JSON.stringify(refreshed.title).includes('行动背包'))
+  assert(!refreshed.slots[4])
+  await bot.closeWindow(refreshed)
+  assert.deepEqual(profile(bot).secure, bot.start.secure, 'raid inventory persisted before settlement')
+}
+
+function active (bot) {
+  const saved = profile(bot)
+  assert.equal(saved.activeRaid, bot.start.activeRaid, `${bot.username} left the raid early`)
+  assert.equal(saved.deployment.raid, saved.activeRaid)
+  assert.equal(saved.stats.deaths ?? 0, 0)
+  assert.equal(saved.stats.extracts ?? 0, 0)
+}
+
+async function settled (bot, extracted) {
+  const saved = await wait(() => {
+    const p = profile(bot)
+    return !p.activeRaid && !p.deployment && p
+  }, `${bot.username} settlement`)
+  await wait(() => distance(bot.entity.position, 0.5, 18.5) < 1, `${bot.username} back in lobby`)
+  await bot.ask('/cv status', /^大厅$/)
+  assert.equal(saved.stats.raids, 1)
+  assert.equal(saved.stats.extracts ?? 0, extracted ? 1 : 0)
+  assert.equal(saved.stats.deaths ?? 0, extracted ? 0 : 1)
+  assert.deepEqual(saved.stash, bot.start.stash)
+  if (extracted) {
+    assert(bot.start.loadout[0].uid)
+    assert.equal(saved.loadout[0]?.uid, bot.start.loadout[0].uid, 'wrong player inventory')
+    assert.deepEqual(saved.secure, bot.start.secure)
+  } else {
+    assert.deepEqual(saved.loadout, {})
+    assert.deepEqual(saved.secure, [...bot.start.secure, bot.start.loadout[4]])
+  }
+  bot.result = saved
+}
+
+async function extract (bot, x, z) {
+  const from = bot.lines.length
+  await walk(bot, x, z, true)
+  await message(bot, /撤离成功/, from)
+  await settled(bot, true)
+}
+
+async function downAtExit (rival, target) {
+  const initial = await vitals(target)
+  assert(!initial.down && initial.hp > 0)
+  // Use the east lip of the ring. Step back out between pairs of actions so a healthy
+  // player cannot finish the three-second hold while we wait for the next cooldown.
+  for (let pass = 0; pass < 8; pass++) {
+    await walk(target, 9.65, 9.1, true)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await primary(rival, target)
+      const state = await vitals(target)
+      if (pass === 0 && attempt === 0) assert(state.hp < initial.hp, 'opposing player lost no health')
+      if (state.down) {
+        assert(inExit((await nearby(rival, target)).position), 'downed outside the exit')
+        return
+      }
+    }
+    await walk(target, 11.55, 9.5)
+  }
+  throw Error('No downed state observed')
+}
+
+async function rescue (mate, target) {
+  const other = await nearby(mate, target, 2.2)
+  const from = target.lines.length
+  await mate.activateEntityAt(other, other.position.offset(0, 0.3, 0))
+  const deadline = Date.now() + 15000
+  while (true) {
+    const state = await vitals(target)
+    if (!state.down) {
+      assert(state.hp > 0, 'revived player has no health')
+      break
+    }
+    assert(Date.now() < deadline, 'right-click rescue did not complete')
+    await sleep(400)
+  }
+  active(target)
+  await message(target, /撤离成功/, from)
+  await settled(target, true)
+}
+
+async function exercise () {
+  const [a, b, c, d] = await Promise.all(['A', 'B', 'C', 'D'].map(login))
+  await deploy(a, b, c, d)
+  // A and B approach from the south. C and D start north of the exit.
+  await walk(a, 11.55, 13.5)
+  await walk(b, 10.65, 10.4)
+  await walk(c, 10.55, 3.5)
+  const friendly = await vitals(d)
+  assert(!friendly.down && friendly.hp > 0)
+  await primary(c, d)
+  assert.deepEqual(await vitals(d), friendly, 'teammate health changed')
+  await walk(c, 11.55, 3.5)
+  await walk(c, 11.55, 7.5)
+  await walk(a, 11.55, 9.5)
+  await downAtExit(c, a)
+  assert.deepEqual(await vitals(d), friendly)
+  console.log('PASS same raid, two distinct squads, friendly protection and opposing player downed')
+
+  // A real successful hold by D proves at least one full server-side timer elapsed for A.
+  const checkPosition = () => {
+    if (!inExit(a.entity.position)) failure ??= Error('Downed player left the exit during the control hold')
+  }
+  a.on('move', checkPosition)
+  try {
+    await extract(d, 7.6, 7.6)
+  } finally {
+    a.off('move', checkPosition)
+  }
+  assert(inExit((await nearby(b, a)).position), 'teammate sees downed player outside the exit')
+  assert((await vitals(a)).down, 'downed player recovered without rescue')
+  for (const player of [a, b, c]) active(player)
+  await rescue(b, a)
+  console.log('PASS downed player cannot extract, teammate rescue restores extraction')
+
+  // B is now the only remaining member of the first squad. Mark B's secure inventory
+  // through the ordinary bag UI, then let the game settle the elimination.
+  await protectItem(b)
+  await walk(c, 11.55, 8.75)
+  for (let i = 0; i < 16 && profile(b).activeRaid; i++) await primary(c, b)
+  await settled(b, false)
+  active(c)
+  await extract(c, 9.65, 8.75)
+  assert.equal(profile(c).stats.kills, 1, 'exactly one confirmed opposing elimination')
+  for (const player of clients) assert.deepEqual(profile(player), player.result, `${player.username} settled twice`)
+  console.log('PASS three separate extractions, one elimination, protected item retained only by its owner')
+}
+
+async function run () {
+  await start()
+  await exercise()
+  stopping = true
+  for (const bot of clients) bot.quit()
+  await wait(() => clients.every(bot => bot.ended), 'logout')
+  child.stdin.end('stop\n')
+  await wait(() => closed, 'clean shutdown', 30000)
+  assert.equal(child.exitCode, 0)
+  for (const bot of clients) assert.deepEqual(profile(bot), bot.result, 'shutdown changed a settled profile')
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
+run().catch(error => {
+  process.exitCode = 1
+  console.error(error, clients.map(bot => [bot.username, bot.entity?.position, bot.lines.slice(-12)]), log)
+}).finally(async () => {
+  stopping = true
+  for (const bot of clients) if (!bot.ended) bot.quit()
+  if (child && !closed) {
+    if (child.pid && child.exitCode == null && child.signalCode == null) child.kill('SIGKILL')
+    await new Promise(resolve => child.once('close', resolve))
+  }
+  if (cwd) fs.rmSync(cwd, { recursive: true, force: true })
+})

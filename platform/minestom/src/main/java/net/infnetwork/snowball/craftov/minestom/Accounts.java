@@ -65,6 +65,11 @@ final class Accounts {
 
     synchronized void release(UUID id) { profiles.remove(id); }
 
+    synchronized void score(UUID id, String counter) {
+        Profile p = profiles.get(id);
+        if (!closed && p != null && p.deployment != null) p.statInRaid(counter, 1);
+    }
+
     synchronized String summary(UUID id) {
         Profile p = profiles.get(id);
         return "测试档案 · 行动 " + p.stat("raids") + " 次 · 撤离 " + p.stat("extracts") + " 次 · 邮件 " + p.mail.size() + " 封";

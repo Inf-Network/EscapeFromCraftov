@@ -1,0 +1,112 @@
+package net.infnetwork.snowball.craftov.minestom.encounter;
+
+import net.infnetwork.snowball.craftov.minestom.encounter.ai.Guards;
+import net.infnetwork.snowball.craftov.minestom.encounter.items.ItemActions;
+import net.infnetwork.snowball.craftov.minestom.encounter.movement.Endurance;
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
+import net.minestom.server.entity.Entity;
+import net.minestom.server.entity.Player;
+import org.jspecify.annotations.Nullable;
+
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/** A single instance's simulation, persistent across a short disconnect and discarded at settlement. */
+public final class Actions {
+    private final RaidAccess access;
+    private final Vitals vitals;
+    private final Guards guards;
+    private final Endurance endurance;
+    private final ItemActions items;
+    private final Map<UUID, Long> lastAction = new HashMap<>();
+
+    public Actions(RaidAccess access, Path content) {
+        this.access = access;
+        vitals = new Vitals(access);
+        endurance = new Endurance(access);
+        items = new ItemActions(access);
+        guards = new Guards(access, content);
+    }
+
+    public void tick(long now) {
+        vitals.tick(now);
+        items.tick(now);
+        endurance.tick(now);
+        guards.tick(now);
+    }
+
+    public boolean boosted(UUID id) { return vitals.boosted(id); }
+    public boolean downed(UUID id) { return vitals.downed(id); }
+    public String status(Player player) { return vitals.status(player); }
+
+    public void hit(Player victim, @Nullable UUID source, double points, String cause) {
+        if (!access.active(victim) || points <= 0 || !Double.isFinite(points)) return;
+        if (source != null && access.allies(source, victim.getUuid())) return;
+        vitals.hit(victim, source, points, cause);
+    }
+
+    private boolean ready(Player user) {
+        return access.active(user) && !downed(user.getUuid()) && user.getOpenInventory() == null;
+    }
+
+    public void cast(Player player, double points, double range) {
+        if (!ready(player) || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
+        Entity target = player.getLineOfSightEntity(range, e -> e instanceof Player p ? access.active(p) : guards.owns(e));
+        if (target instanceof Player other) access.hit(other, player.getUuid(), points, "交战");
+        else if (target != null) guards.hit(player, target, points);
+    }
+
+    public void primary(Player player, long tick) {
+        // One physical click can produce both a hand animation and an entity attack.
+        if (!ready(player) || lastAction.getOrDefault(player.getUuid(), -1L) == tick) return;
+        lastAction.put(player.getUuid(), tick);
+        items.primary(player);
+    }
+
+    public void secondary(Player player) {
+        // Self-recovery is the one use action available while downed. Vitals owns that rule.
+        if (access.active(player) && player.getOpenInventory() == null && !vitals.use(player)
+                && !downed(player.getUuid())) items.secondary(player);
+    }
+
+    public void switched(Player player) {
+        items.switched(player);
+        vitals.switched(player);
+    }
+
+    public boolean selfRevive(Player player) {
+        return access.active(player) && downed(player.getUuid()) && vitals.selfRevive(player);
+    }
+
+    public void assist(Player player, Player target) {
+        if (!ready(player) || !access.active(target) || !access.allies(player.getUuid(), target.getUuid())) return;
+        vitals.assist(player, target);
+    }
+
+    public void drop(Player player) { if (ready(player)) items.dropKey(player); }
+    public void release(Player player) { items.release(player); }
+
+    public void disconnect(UUID id) {
+        lastAction.remove(id);
+        items.remove(id);
+        endurance.remove(id);
+        vitals.disconnect(id);
+    }
+
+    public void remove(UUID id) {
+        lastAction.remove(id);
+        items.remove(id);
+        endurance.remove(id);
+        vitals.remove(id);
+    }
+
+    public void close() {
+        guards.close();
+        vitals.close();
+        endurance.close();
+        items.close();
+        lastAction.clear();
+    }
+}

@@ -10,6 +10,8 @@ Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、�
 
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手物资和基础掉落表。大厅右键第 9 格或输入 `/cv stash` 打开仓库，按 `E` 选择并移动物品。局内右键搜箱，使用 `/cv bag` 查看背包，`/cv secure` 存取安全箱。撤离保留配装和携带物资，试用物资不能带出。放弃或超时只保留安全箱。大厅用 `/cv mailbox` 领取暂存物品。详见[仓库、配装与行动背包](docs/migration/cargo.md)。
 
+局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。
+
 可选的 [Velocity 权限适配器](docs/migration/proxy.md) 读取 LuckPerms 群组和聊天前缀。`/cv identity` 显示群组身份，有 `craftov.admin` 权限时可用 `/cv instances` 查询测试服对局数量。
 
 对局顶部显示地图、剩余时间、当前可用撤离点的方向和距离，进入撤离区后显示读秒。快捷栏上方显示坐标、队友距离与断线状态。用 `/cv exits` 查看本局撤离点和开关。常驻、限时、付费、拉闸、禁背包、限员六种条件分别按地图配置生效。地面光圈标明状态，站圈倒计时中离开会重置，成功撤离才扣费。详见[撤离与电闸](docs/migration/exits.md)。

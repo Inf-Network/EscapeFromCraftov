@@ -90,3 +90,7 @@ PORT=26216 PROFILE=build/ticks.jfc node tools/minestom/perf/run.js after
 "$JAVA_HOME/bin/jfr" print --events jdk.ExecutionSample,jdk.ObjectAllocationSample,jdk.FileRead \
   --stack-depth 40 --json "$run_dir/sample.jfr" | python3 tools/minestom/perf/profile.py "$run_dir/server.log"
 ```
+
+## 与成长、排位和保险合并后的核对
+
+`29bd342e` 合入后，在 26216 端口打开 `CHECK_ADMISSION=1` 重新验证。3 轮合计 24 人次均核对了实际扣费、入场快照和结算余额。客户端分别看到 7、8、7 个守卫，固定标记的稳定期位置更新为 0。9 场活动全部销毁，回到大厅后最后 100 tick 持续保持 501 个预热区块。脚本会在守卫缺失、优化版继续发送静止标记、每轮结束仍有席位或最终未恢复预热规模时失败。该轮包含额外费用核对，不计入前面的对照表。

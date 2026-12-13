@@ -47,12 +47,14 @@ const ticks = []
 const raids = new Map()
 const visibleGuards = new Set()
 let markerUpdates = 0
+let emptyConfirmations = 0
 let ready, failure
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
 child.on('error', error => { failure = error })
 child.stdin.on('error', error => { failure = error })
 createInterface({ input: child.stdout }).on('line', line => {
   const [kind, id, time] = line.split(' ')
+  if (line.includes('在线 8 · 活动对局 0 · 保留席位 0')) emptyConfirmations++
   if (kind === 'probe') ready = true
   if (kind === 'Done') report.startupMs = Math.round(Number(line.match(/\(([\d.]+)s\)/)[1]) * 1000)
   if (kind === 'tick') ticks.push(line.split(' ').slice(1).map(Number))
@@ -179,6 +181,8 @@ async function roundTrip (name, concurrent) {
   const launchMaxTick = round(Math.max(...ticks.slice(first).map(r => r[1])))
   await sleep(1500)
   await phase(name, 10, n, true)
+  assert(visibleGuards.size > 0, `${name} had no visible guards`)
+  if (label === 'after') assert.equal(markerUpdates, 0, `${name} streamed stationary markers`)
   if (quotes) {
     for (const [i, bot] of bots.entries()) {
       const { map, tier, fee, remaining } = quotes[i]
@@ -192,6 +196,9 @@ async function roundTrip (name, concurrent) {
   await Promise.all(bots.map(bot => bot.command('cv leave', '已放弃')))
   await wait(() => raids.size === 0 && ticks.at(-1)[3] === 0, 'close all raids')
   const closeMs = round(performance.now() - leave)
+  const checkpoint = emptyConfirmations
+  child.stdin.write('list\n')
+  await wait(() => emptyConfirmations > checkpoint, 'all seats released after ' + name)
   if (quotes) {
     for (const [i, bot] of bots.entries()) {
       const saved = bot.profile()
@@ -217,6 +224,8 @@ async function run () {
   await roundTrip('parallel', true)
   await roundTrip('repeat', true)
   await phase('released', 15, 0)
+  const warm = report.phases[0].chunks
+  assert(ticks.slice(-100).every(tick => tick[6] === warm), 'last 100 ticks must hold only the warm map set')
   child.stdin.write('list\n')
   exec('jcmd', child.pid, 'GC.run')
   await sleep(1000)

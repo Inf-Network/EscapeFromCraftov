@@ -17,7 +17,13 @@ def collect(folder):
     assert len(ticks) >= 290, folder
     warm = record['phases'][0]['chunks']
     last = next((tick for tick in ticks if int(tick[7]) == warm), None)
-    record['warmAgainMs'] = int(last[1]) - int(ticks[0][1]) if last else None
+    assert last and all(int(tick[7]) == warm for tick in ticks[-100:]), folder
+    record['warmAgainMs'] = int(last[1]) - int(ticks[0][1])
+    for phase in record['phases']:
+        if phase.get('raids') and 'visibleGuards' in phase:
+            assert phase['visibleGuards'] > 0, folder
+            if record['label'] == 'after':
+                assert phase['markerUpdates'] == 0, folder
     record['final5sP95'] = round(sorted(float(row[2]) for row in ticks[-100:])[94], 3)
     return record
 

@@ -135,6 +135,25 @@ final class CargoTest {
         assertEquals(8 * CATALOG.value("laptop"), p.stat("extracted_value"));
     }
 
+    @Test void legacyPackedGearKeepsUnknownDataAndRemovesNestedTrialsExactlyOnce() {
+        ItemRecord legacy = new ItemRecord("pack_1", 1);
+        ItemRecord nested = new ItemRecord("rig_1", 1);
+        ItemRecord sample = new ItemRecord("bandage", 2);
+        sample.test = true;
+        ItemRecord kept = new ItemRecord("hemostat", 1);
+        kept.extraJson = "{\"future\":true}";
+        nested.contents = List.of(sample, kept);
+        legacy.contents = List.of(nested, new ItemRecord("knife_tactical", 1));
+        p.stash.add(legacy);
+        for (int i = 0; i < 2; i++) new Cargo(CATALOG, p, false).saveLobby(p);
+        assertTrue(p.knives.contains("knife_tactical"));
+        assertEquals(3, p.stashUsed());
+        var rig = p.stash.getFirst().contents.getFirst();
+        assertEquals(1, rig.contents.size());
+        assertEquals("hemostat", rig.contents.getFirst().id);
+        assertEquals(kept.extraJson, rig.contents.getFirst().extraJson);
+    }
+
     @Test void stashMergeAndOverflowClaimsAreAtomic() {
         p.stashCapacity = 1;
         p.stash.add(new ItemRecord("screws", 4));

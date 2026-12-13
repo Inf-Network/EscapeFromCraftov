@@ -6,7 +6,9 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -23,6 +25,7 @@ public final class Cargo {
     private final int stashLimit;
     private final int secureLimit;
     private final String knife;
+    private final Set<String> unlocked = new HashSet<>();
     private final boolean raid;
     private final long initialValue;
 
@@ -31,8 +34,7 @@ public final class Cargo {
         this.raid = raid;
         stashLimit = p.stashCapacity;
         secureLimit = 1 + 2 * Math.clamp(p.secureTier, 1, 4);
-        knife = p.knife != null && p.knives.contains(p.knife) && catalog.category(p.knife) == Category.MELEE
-                ? p.knife : "knife_starter";
+        unlocked.addAll(p.knives);
         if (!raid) {
             copyHome(p.stash, stash);
             copyHome(p.mailbox, mailbox);
@@ -42,6 +44,8 @@ public final class Cargo {
             ItemRecord kept = persistent(item);
             if (kept != null) slots.put(slot, kept);
         });
+        knife = p.knife != null && unlocked.contains(p.knife) && catalog.category(p.knife) == Category.MELEE
+                ? p.knife : "knife_starter";
         normalize();
         initialValue = value();
     }
@@ -114,7 +118,12 @@ public final class Cargo {
     }
 
     private @Nullable ItemRecord persistent(ItemRecord item) {
-        if (item.isTest() || catalog.category(item.id) == Category.MELEE) return null;
+        if (item.isTest()) return null;
+        if (catalog.category(item.id) == Category.MELEE) {
+            // Legacy physical knives represent an unlock. Never turn a trial item into one.
+            if (!item.id.equals("knife_starter")) unlocked.add(item.id);
+            return null;
+        }
         ItemRecord kept = item.copy();
         kept.uninsure();
         if (kept.contents != null) {
@@ -341,6 +350,7 @@ public final class Cargo {
 
     public void saveLobby(Profile p) {
         if (raid || p.activeRaid != null) throw new IllegalStateException("Cannot save a raid as a lobby loadout");
+        p.knives.addAll(unlocked);
         p.loadout = new TreeMap<>(slots);
         p.secure = new ArrayList<>(secure);
         p.stash = new ArrayList<>(stash);

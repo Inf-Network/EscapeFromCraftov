@@ -95,6 +95,7 @@ public final class Worlds {
     public Set<String> maps() { return maps.keySet(); }
     public int groups(String map) { return spawns(map).size(); }
     public List<Pos> spawns(String map) { return require(map).spawns(); }
+    public ExitLayout exits(String map) { return require(map).exits(); }
     public Pos exit(String map) { return require(map).exit(); }
     public double radius(String map) { return require(map).radius(); }
     public int holdSeconds(String map) { return require(map).holdSeconds(); }

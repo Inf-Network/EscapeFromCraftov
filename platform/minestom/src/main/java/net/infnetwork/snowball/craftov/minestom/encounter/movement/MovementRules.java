@@ -1,13 +1,9 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.movement;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.ContentTables;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -22,7 +18,7 @@ final class MovementRules {
     private final double penalty, overloadPenalty, maxPenalty;
 
     private MovementRules() {
-        var stamina = section("config.yml", "stamina");
+        var stamina = section(ContentTables.CONFIG, "stamina");
         sprintDrain = number(stamina, "sprint-drain", 0.2);
         jumpCost = number(stamina, "jump-cost", 3.5);
         regen = number(stamina, "regen", 0.6);
@@ -36,24 +32,15 @@ final class MovementRules {
         maxPenalty = Math.min(1, number(stamina, "max-penalty", 0.5));
 
         var table = new HashMap<String, Double>();
-        section("items.yml", "items").forEach((id, raw) -> {
+        section(ContentTables.ITEMS, "items").forEach((id, raw) -> {
             if (raw instanceof Map<?, ?> item) table.put(id.toString(), number(item, "weight", defaultKg(item)));
         });
         weights = Map.copyOf(table);
     }
 
-    private static Map<?, ?> section(String file, String key) {
-        String path = "/content/" + file;
-        try (var input = MovementRules.class.getResourceAsStream(path)) {
-            if (input == null) throw new IllegalStateException("Missing resource " + path);
-            LoaderOptions options = new LoaderOptions();
-            options.setAllowDuplicateKeys(false);
-            Map<?, ?> data = new Yaml(new SafeConstructor(options)).load(input);
-            if (data.get(key) instanceof Map<?, ?> section) return section;
-            throw new IllegalStateException("Missing " + key + " in " + path);
-        } catch (IOException e) {
-            throw new UncheckedIOException(path, e);
-        }
+    private static Map<?, ?> section(Map<String, Object> data, String key) {
+        if (data.get(key) instanceof Map<?, ?> section) return section;
+        throw new IllegalStateException("Missing content section " + key);
     }
 
     private static double number(Map<?, ?> section, String key, double fallback) {

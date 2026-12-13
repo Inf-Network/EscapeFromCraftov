@@ -27,6 +27,9 @@ public final class Crates {
             super(type);
             setNoGravity(true);
             setHasPhysics(false);
+            // New viewers always get the spawn position. Keep the first correction but do not
+            // resend identical position and velocity every second for the rest of this raid.
+            setSynchronizationTicks(Integer.MAX_VALUE);
         }
 
         @Override protected void movementTick() {}

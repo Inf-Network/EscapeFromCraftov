@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
+import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
 import net.infnetwork.snowball.craftov.minestom.encounter.ai.Guards;
 import net.infnetwork.snowball.craftov.minestom.encounter.items.ItemActions;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Endurance;
@@ -8,7 +9,6 @@ import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -22,12 +22,12 @@ public final class Actions {
     private final ItemActions items;
     private final Map<UUID, Long> lastAction = new HashMap<>();
 
-    public Actions(RaidAccess access, Path content) {
+    public Actions(RaidAccess access, GuardLayout layout) {
         this.access = access;
         vitals = new Vitals(access);
         endurance = new Endurance(access);
         items = new ItemActions(access);
-        guards = new Guards(access, content);
+        guards = new Guards(access, layout);
     }
 
     public void tick(long now) {

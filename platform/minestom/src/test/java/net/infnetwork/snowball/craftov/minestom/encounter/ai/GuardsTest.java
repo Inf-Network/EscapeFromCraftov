@@ -254,7 +254,8 @@ final class GuardsTest {
         assumeTrue(Files.isDirectory(CONTENT));
         var worlds = new Worlds(CONTENT);
         for (String id : List.of("proving", "rustport", "chiyuan")) {
-            var layout = GuardLayout.load(CONTENT, id);
+            var layout = worlds.guards(id);
+            assertEquals(GuardLayout.load(CONTENT, id), layout);
             var session = new Session(worlds.open(id));
             try {
                 for (var post : layout.posts()) {
@@ -292,12 +293,12 @@ final class GuardsTest {
         var worlds = new Worlds(CONTENT);
         var a = new Session(worlds.open("proving"));
         var b = new Session(worlds.open("proving"));
-        var first = new Guards(a, CONTENT);
-        var second = new Guards(b, CONTENT);
+        var first = new Guards(a, worlds.guards(a.map()));
+        var second = new Guards(b, worlds.guards(b.map()));
         try {
             a.player.move(new Pos(47.5, 65, 21.5));
             b.player.move(a.player.getPosition());
-            for (var post : GuardLayout.load(CONTENT, "proving").posts()) a.world.loadChunk(post.pos()).join();
+            for (var post : worlds.guards("proving").posts()) a.world.loadChunk(post.pos()).join();
             for (int i = 0; i < 60; i++) {
                 first.tick(i);
                 second.tick(i);

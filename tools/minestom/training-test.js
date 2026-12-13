@@ -62,6 +62,11 @@ async function login (suffix) {
   bots.push(b)
   b.lines = []
   b.pages = []
+  b.states = []
+  b._client.on('custom_payload', p => {
+    if (p.channel === 'craftov:hello') b._client.write('custom_payload', { channel: p.channel, data: Buffer.from([1]) })
+    if (p.channel === 'craftov:state') b.states.push(p.data[0])
+  })
   b._client.on('show_dialog', p => b.pages.push(simplify(p.dialog.data)))
   b.on('messagestr', (line, type) => { if (type !== 'game_info') b.lines.push(line) })
   b.on('error', e => { if (e.code !== 'ECONNRESET') console.error(e) })
@@ -119,6 +124,34 @@ async function count (n) {
     return log.slice(from).includes(`活动对局 0 · 保留席位 0 · 练习实例 ${n}`)
   }, `registered practice instances ${n}`)
 }
+async function tabs (players, isolated) {
+  for (const viewer of players) for (const target of players) {
+    const expected = viewer === target || (!isolated.includes(viewer) && !isolated.includes(target))
+    await wait(() => viewer.players[target.username]?.listed === expected,
+      `${viewer.username} sees ${target.username} listed=${expected}`)
+  }
+}
+async function privacy (a, b, mode, label) {
+  await tabs([a, b], [a])
+  await a.ask('/ac privateAdmin', '练习期间无法使用跨服频道')
+  await a.ask('/sc', '练习期间无法使用跨服频道')
+  await a.ask('/bc privateBuild', '练习期间无法使用跨服频道')
+  await a.ask('/party leave', '练习期间无法操作小队')
+  const marker = mode + randomBytes(3).toString('hex')
+  const late = await login(mode)
+  await tabs([a, b, late], [a])
+  await wait(() => b.lines.some(l => l.includes('[+] ' + late.username)), 'lobby join notice')
+  b.chat('public' + marker)
+  await wait(() => late.lines.some(l => l.includes('public' + marker)), 'lobby delivery')
+  a.chat('private' + marker)
+  await a.ask('/cv status', label)
+  late.quit()
+  await wait(() => b.lines.some(l => l.includes('[-] ' + late.username)), 'lobby quit notice')
+  assert(!a.lines.some(l => l.includes(marker) || l.includes(late.username)))
+  assert(![b, late].some(bot => bot.lines.some(l => l.includes('private' + marker))))
+  assert(!a.states.some(state => state === 2 || state === 3), 'practice reported as a raid')
+  console.log('PASS private tab, lobby chat, notices, channel commands and non-raid state:', mode)
+}
 async function rangeTargets (a) {
   const find = (x, z) => Object.values(a.entities).find(e => Math.abs(e.position.x - x) < 0.1 && e.position.z === z)
   const fixed = await wait(() => find(4.5, -18), 'fixed target')
@@ -157,6 +190,7 @@ async function course (a, b) {
   console.log('PASS two solo instances, real map, separate gates, targets and crate actions')
   await b.ask('/cv leave', '原配装已恢复')
   await b.ask('/cv training', '训练场正在重置')
+  await privacy(a, b, 'course', '训练行动')
   await walk(a, 30.5, 10.5)
   await walk(a, 30.5, 5.5)
   for (const [i, target] of targets(a).entries()) {
@@ -199,6 +233,7 @@ async function exercise () {
   await a.page(button(menu, '新手指引'), '新手指引')
   await a.ask(button(await a.page('/cv', '战术终端'), '个人靶场'), '已进入个人靶场')
   await count(1)
+  await privacy(a, b, 'range', '个人靶场')
   await rangeTargets(a)
   await a.ask('/cv secure', '练习期间不可用')
   await a.ask('/cv trader', '练习期间不可用')
@@ -209,8 +244,15 @@ async function exercise () {
   assert.deepEqual(holdings(a), before)
   await a.ask(button(await a.page('/cv range', '个人靶场'), '返回大厅'), '原配装已恢复')
   await count(0)
+  await tabs([a, b], [])
+  a.chat('backInLobby')
+  await wait(() => b.lines.some(l => l.includes('[大厅]') && l.includes('backInLobby')), 'restored lobby chat')
   console.log('PASS briefing, terminal, range, muted progress and blocked profile actions')
   await course(a, b)
+  await tabs([a, b], [])
+  assert(!a.states.some(state => state === 2 || state === 3))
+  const arrivals = () => b.lines.filter(l => l.includes('[+] ' + a.username)).length
+  const beforeQuit = arrivals()
   await wait(() => a.read().tutorialDone, 'guide reward')
   assert.equal(a.read().tutorialMask, 63)
   assert.equal(a.read().money, cash + 20000)
@@ -234,6 +276,9 @@ async function exercise () {
   await final.ask('/cv status', '大厅')
   await count(0)
   assert.deepEqual(final.read(), saved)
+  await tabs([final, b], [])
+  assert.equal(arrivals(), beforeQuit + 2, 'reconnect must announce exactly once per new lobby login')
+  assert(!b.lines.some(l => l.includes('[-] ' + a.username)), 'private disconnect leaked into lobby')
   console.log('PASS one bonus, unchanged holdings, range and course disconnect/reconnect')
   await final.ask('/cv range', '已进入个人靶场')
   await b.ask('/cv training', '已进入训练行动')

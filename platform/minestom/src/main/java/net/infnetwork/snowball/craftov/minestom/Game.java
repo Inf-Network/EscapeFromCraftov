@@ -210,7 +210,7 @@ final class Game {
         this.settings = settings;
         this.worlds = worlds;
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values());
-        parties = new Parties(online, this::busy, network::name);
+        parties = new Parties(online, this::busy, this::practicing, network::name);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);
         hud = new RaidHud(packs);
@@ -398,7 +398,9 @@ final class Game {
     }
 
     void party(Player player, String[] args) {
-        if (links.containsKey(player)) player.sendMessage(parties.command(player, args, now));
+        if (!links.containsKey(player)) return;
+        if (practicing(player)) player.sendMessage("练习期间无法操作小队。");
+        else player.sendMessage(parties.command(player, args, now));
     }
 
     boolean canUseTerminal(Player player) {
@@ -412,7 +414,7 @@ final class Game {
 
     String terminalName(UUID id) {
         var member = online.get(id);
-        return member == null ? "离线队员" : network.name(member);
+        return member == null || practicing(member) ? "离线队员" : network.name(member);
     }
 
     DeploymentPolicy.Quote terminalQuote(Player p, String tier) {
@@ -455,6 +457,7 @@ final class Game {
         equipment.close(p);
         var session = new Practice(this, p, training ? course : null, catalog, equipment, now);
         network.leaveLobby(p);
+        parties.clearInvitations(id);
         practice.put(id, session);
         lobby.remove(id);
         refreshTab = true;

@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.item;
 
+import net.infnetwork.snowball.craftov.profile.ProfileRecord;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -10,7 +11,7 @@ import java.util.Objects;
  * Serializable item instance used by stash, market, presets and nested container contents.
  * Fields are public and mutable so Gson can map them directly.
  */
-public final class ItemRecord {
+public final class ItemRecord extends ProfileRecord {
     public String id;
     public int amount = 1;
     /** Unique instance id for guns, so the in-memory magazine can find its stack again. */
@@ -42,7 +43,7 @@ public final class ItemRecord {
     /**
      * Proving-ground armory item (true, else null so Gson leaves it out). Only exists inside a raid:
      * packed in a rig or backpack, or kept while its owner is disconnected. Never persisted, see
-     * {@link ItemFactory#toRecord}.
+     * {@code ItemFactory.toRecord} on Paper.
      */
     public @Nullable Boolean test;
 
@@ -56,6 +57,7 @@ public final class ItemRecord {
 
     public ItemRecord copy() {
         ItemRecord copy = new ItemRecord(id, amount);
+        copy.extraJson = extraJson;
         copy.uid = uid;
         copy.ammo = ammo;
         copy.ammoType = ammoType;
@@ -90,6 +92,7 @@ public final class ItemRecord {
     /** Two records stack when everything but the amount matches. */
     public boolean stacksWith(ItemRecord other) {
         return Objects.equals(id, other.id)
+                && Objects.equals(extraJson, other.extraJson)
                 && uid == null && other.uid == null
                 && Objects.equals(ammo, other.ammo)
                 && Objects.equals(ammoType, other.ammoType)

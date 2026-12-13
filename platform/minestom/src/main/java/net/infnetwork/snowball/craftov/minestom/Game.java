@@ -21,6 +21,9 @@ import java.util.*;
 final class Game {
     private static final Logger LOG = LoggerFactory.getLogger(Game.class);
     private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
+    private final Accounts accounts;
+    private final Map<UUID, Player> loading = new HashMap<>();
+    private final Set<UUID> settling = new HashSet<>();
     private final Settings settings;
     private final Worlds worlds;
     private final PackService packs;
@@ -45,6 +48,7 @@ final class Game {
         Pos resume;
         long expires = Long.MAX_VALUE;
         long extracting = -1;
+        boolean durable;
 
         Seat(Raid raid, int squad, Pos spawn) {
             this.raid = raid;
@@ -53,7 +57,8 @@ final class Game {
         }
     }
 
-    Game(Settings settings, Worlds worlds, PackService packs) {
+    Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts) {
+        this.accounts = accounts;
         this.settings = settings;
         this.worlds = worlds;
         this.packs = packs;
@@ -65,7 +70,7 @@ final class Game {
     }
 
     private boolean busy(UUID id) {
-        return seats.containsKey(id) || queue.queued(id) || transfers.busy(online.get(id));
+        return settling.contains(id) || seats.containsKey(id) || queue.queued(id) || transfers.busy(online.get(id));
     }
 
     void join(Player player) {
@@ -74,16 +79,43 @@ final class Game {
         UUID id = player.getUuid();
         Player old = online.get(id);
         if (old != null) quit(old);
+        loading.put(id, player);
+        // A settling profile is no longer a valid reconnect snapshot. Resume login only after
+        // the write callback has either released it or reported failure to this connection.
+        if (settling.contains(id)) return;
+        accounts.load(id, player.getUsername()).whenComplete((profile, error) -> Server.next(() -> {
+            if (!loading.remove(id, player) || stopping || !player.isOnline() || player.isRemoved()) return;
+            if (error != null) {
+                failure(player, error);
+                return;
+            }
+            if (settling.contains(id)) {
+                loading.put(id, player);
+                return;
+            }
+            accounts.attach(profile);
+            enter(player);
+        }));
+    }
+
+    private void failure(Player player, Throwable error) {
+        LOG.error("Profile failed for {}", player.getUuid(), error);
+        player.kick(Component.text("测试档案读写失败，已停止本次操作。"));
+    }
+
+    private void enter(Player player) {
+        refreshTab = true;
+        UUID id = player.getUuid();
         online.put(id, player);
         ClientLink link = new ClientLink();
         links.put(player, link);
         link.offer(player);
         packs.join(player);
-        player.sendMessage("Craftov 迁移测试 · 进度不保存 · /cv 查看地图与指令");
+        player.sendMessage("Craftov 迁移测试 · 独立测试档案 · /cv 查看地图与指令");
         Seat seat = seats.get(id);
-        if (seat != null && now < Math.min(seat.expires, seat.raid.end())) {
+        if (seat != null && !settling.contains(id) && now < Math.min(seat.expires, seat.raid.end())) {
             seat.expires = Long.MAX_VALUE;
-            deploy(player, seat);
+            if (seat.durable) deploy(player, seat);
         }
     }
 
@@ -98,11 +130,13 @@ final class Game {
         links.remove(player);
         packs.quit(player);
         UUID id = player.getUuid();
+        loading.remove(id, player);
         if (!online.remove(id, player)) return;
         cancel(id);
         Seat seat = seats.get(id);
         if (seat == null) {
             parties.leave(id);
+            if (!settling.contains(id)) accounts.release(id);
         } else {
             seat.expires = now + settings.reconnectSeconds() * 20L;
             seat.extracting = -1;
@@ -126,6 +160,7 @@ final class Game {
                 else if (!cancel(id)) player.sendMessage("你已在大厅。");
             }
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
+            case "profile" -> player.sendMessage(accounts.summary(id));
             case "status" -> {
                 Seat seat = seats.get(id);
                 player.sendMessage(seat == null ? (queue.queued(id) ? "匹配中" : "大厅") : location(seat));
@@ -197,7 +232,10 @@ final class Game {
         }
     }
 
-    void shutdown() { stopping = true; }
+    void shutdown() {
+        stopping = true;
+        accounts.shutdown();
+    }
 
     void tick() {
         if (stopping) return;
@@ -254,13 +292,23 @@ final class Game {
                 for (UUID id : squads.get(i).members()) {
                     Seat seat = new Seat(raid, i + 1, spawns.get(i));
                     seats.put(id, seat);
-                    deploy(online.get(id), seat);
+                    accounts.begin(id, raid.world().getUuid().toString(), raid.pool()).whenComplete((ignored, error) -> Server.next(() -> {
+                        if (stopping || settling.contains(id) || seats.get(id) != seat) return;
+                        if (error != null) {
+                            LOG.error("Deployment snapshot failed for {}", id, error);
+                            finish(id, "部署存档失败，行动作废。", false, true);
+                            return;
+                        }
+                        seat.durable = true;
+                        Player current = online.get(id);
+                        if (current != null && current.isOnline()) deploy(current, seat);
+                    }));
                 }
             }
         } catch (RuntimeException error) {
             LOG.error("Failed to open {}", map, error);
             for (Squad squad : squads) for (UUID id : squad.members()) {
-                if (seats.containsKey(id)) finish(id, "地图加载失败，本局作废。");
+                if (seats.containsKey(id)) finish(id, "地图加载失败，本局作废。", false, true);
                 else idle(id, "地图加载失败，本局作废。");
             }
         }
@@ -279,18 +327,19 @@ final class Game {
             links.get(player).update(player, Phase.RAID);
         }, error -> {
             LOG.warn("Deployment failed", error);
-            finish(player.getUuid(), "部署失败，返回大厅。");
+            finish(player.getUuid(), "部署失败，返回大厅。", false, true);
         });
     }
 
     private void advance(UUID id, Seat seat) {
+        if (settling.contains(id)) return;
         Raid raid = seat.raid;
         if (now >= raid.end() || now >= seat.expires) {
             finish(id, "行动超时。");
             return;
         }
         Player player = online.get(id);
-        if (player == null || player.getInstance() != raid.world()) return;
+        if (player == null || !player.isOnline() || player.isRemoved() || player.getInstance() != raid.world()) return;
         Pos pos = player.getPosition();
         if (pos.y() < -32) {
             finish(id, "离开地图，行动结束。");
@@ -303,7 +352,7 @@ final class Game {
             if (seat.extracting < 0) seat.extracting = now;
             long left = seat.extracting + raid.hold() - now;
             if (left <= 0) {
-                finish(id, "撤离成功，已返回大厅。");
+                finish(id, "撤离成功，已返回大厅。", true, false);
                 return;
             }
             links.get(player).update(player, Phase.EXTRACTING);
@@ -317,12 +366,37 @@ final class Game {
     }
 
     private void finish(UUID id, String message) {
-        if (seats.remove(id) == null) return;
-        Player player = online.get(id);
-        if (player == null) {
-            parties.leave(id);
-            return;
-        }
+        finish(id, message, false, false);
+    }
+
+    private void finish(UUID id, String message, boolean extracted, boolean cancelled) {
+        Seat seat = seats.get(id);
+        if (seat == null || !settling.add(id)) return;
+        Player previous = online.get(id);
+        if (previous != null) transfers.cancel(previous);
+        accounts.settle(id, extracted, cancelled).whenComplete((ignored, error) -> Server.next(() -> {
+            settling.remove(id);
+            seats.remove(id, seat);
+            if (stopping) return;
+            Player current = online.get(id);
+            if (current == null) {
+                parties.leave(id);
+                accounts.release(id);
+            } else if (error != null) {
+                failure(current, error);
+            } else {
+                home(id, current, message);
+            }
+            Player waiting = loading.remove(id);
+            if (waiting != null && waiting.isOnline()) {
+                if (error == null) join(waiting);
+                else failure(waiting, error);
+            }
+            if (error != null) LOG.error("Settlement failed for {}", id, error);
+        }));
+    }
+
+    private void home(UUID id, Player player, String message) {
         transfers.cancel(player);
         refreshTab = true;
         if (player.isRemoved() || !player.isOnline()) return;

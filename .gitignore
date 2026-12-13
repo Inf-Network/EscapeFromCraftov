@@ -38,3 +38,5 @@ tools/shots/out/
 tools/art/.cache/
 # Bot suite runs (tools/bot/suite.js)
 tools/bot/out/
+# Isolated Minestom test profiles and writer lock
+minestom-data/

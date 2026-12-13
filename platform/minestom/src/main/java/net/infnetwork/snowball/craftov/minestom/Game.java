@@ -445,6 +445,7 @@ final class Game {
         if (session != null) session.close();
         Seat beforeQuit = seats.get(id);
         if (beforeQuit != null) {
+            if (player.getInstance() == beforeQuit.raid.world()) beforeQuit.resume = player.getPosition();
             Actions match = actions.get(beforeQuit.raid.world());
             if (match != null) match.disconnect(id);
         }
@@ -1411,6 +1412,9 @@ final class Game {
             return;
         }
         seat.extracting = gate != null;
+        if (previous != null && previous.getInstance() == seat.raid.world() && previous.getPosition().y() >= -32) {
+            seat.resume = previous.getPosition();
+        }
         Actions match = actions.get(seat.raid.world());
         if (match != null) match.remove(id);
         if (previous != null) {
@@ -1425,6 +1429,10 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
+        if (gate == null && error == null && !cancelled && !seat.receipt.remains.isEmpty()) {
+            var containers = crates.get(seat.raid.world());
+            if (containers != null) containers.leave(seat.resume, seat.name + " 的遗留物资", seat.receipt.remains);
+        }
         if (gate != null && error == null) {
             seat.raid.extracted().add(id);
             for (String name : seat.receipt.found) {

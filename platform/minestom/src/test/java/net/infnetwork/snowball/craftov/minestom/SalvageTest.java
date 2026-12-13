@@ -1,0 +1,127 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.storage.ProfileStore;
+import net.minestom.server.coordinate.Pos;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletionException;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class SalvageTest {
+    private static final Pool POOL = new Pool("proving", "NORMAL");
+    private static final ExitLayout.Exit HOME = new ExitLayout.Exit("home", "出口", Pos.ZERO, 2,
+            ExitLayout.Type.ALWAYS, 3, 0, 0, 0, "", 0, 1);
+    private static final LootCatalog ITEMS = new LootCatalog();
+    @TempDir Path root;
+    private Accounts accounts;
+    private Profile owner, carrier;
+
+    private void open() throws IOException {
+        var policy = new DeploymentPolicy(ITEMS, Map.of("tiers", Map.of("NORMAL", Map.of()),
+                "insurance", Map.of("loss-chance", 0, "return-minutes", 0)));
+        accounts = new Accounts(ProfileStore.open(root, 5000), 5000, ITEMS, policy);
+    }
+
+    private Profile player() {
+        Profile p = accounts.load(UUID.randomUUID(), "Player").join();
+        accounts.attach(p);
+        p.loadout.clear();
+        p.secure.clear();
+        p.autoInsure = true;
+        return p;
+    }
+
+    @BeforeEach void start() throws IOException {
+        open();
+        owner = player();
+        owner.loadout.put(Cargo.PACK, ITEMS.create("pack_1", 1));
+        owner.secure.add(ITEMS.create("pocket_watch", 1));
+        carrier = player();
+    }
+    @AfterEach void close() { accounts.shutdown(); }
+
+    private Cargo deploy(Profile p) {
+        Cargo bag = accounts.cargo(p.uuid, true);
+        accounts.begin(p.uuid, "r", POOL, bag).join();
+        return bag;
+    }
+    private List<ItemRecord> lose(Profile p, Cargo bag) {
+        var receipt = new Accounts.Receipt();
+        accounts.settle(p.uuid, "r", null, false, false, bag, null, null, 0, 0, receipt).join();
+        return receipt.remains;
+    }
+    private Cargo take() {
+        var bag = deploy(owner);
+        var sample = ITEMS.create("bandage", 1);
+        sample.test = true;
+        assertTrue(bag.accept(sample, -1));
+        var result = lose(owner, bag);
+        assertEquals(1, result.size());
+        assertEquals("pack_1", result.getFirst().id);
+        assertEquals("pocket_watch", owner.secure.getFirst().id);
+        assertEquals(1, owner.claims.size());
+        assertTrue(owner.loadout.isEmpty());
+        var carried = deploy(carrier);
+        assertTrue(carried.accept(result.getFirst(), -1));
+        return carried;
+    }
+
+    @Test void anotherLossKeepsTheTicketAndThirdPlayerCanExtractItOnce() throws IOException {
+        var carried = take();
+        String uid = owner.claims.getFirst().item.uid;
+        var second = lose(carrier, carried);
+        assertTrue(carrier.claims.isEmpty());
+        var third = player();
+        var bag = deploy(third);
+        assertTrue(bag.accept(second.getFirst(), -1));
+        accounts.settle(third.uuid, "r", HOME, false, false, bag).join();
+        assertTrue(owner.claims.isEmpty());
+        assertNull(third.loadout.get(Cargo.PACK).insured);
+        assertEquals(uid, third.loadout.get(Cargo.PACK).uid);
+        assertThrows(CompletionException.class, () -> accounts.settle(third.uuid, "r", HOME, false, false, bag).join());
+        accounts.closeRaid("r");
+        assertEquals(0, accounts.deliver(owner.uuid, accounts.cargo(owner.uuid, false)));
+        close(); open();
+        assertTrue(accounts.load(owner.uuid, "Owner").join().claims.isEmpty());
+        assertEquals(uid, accounts.load(third.uuid, "Third").join().loadout.get(Cargo.PACK).uid);
+    }
+
+    @Test void voidedCarrierLosesTheFindAndOwnerRecoversExactlyOnce() throws IOException {
+        take();
+        close(); open();
+        Profile a = accounts.load(owner.uuid, "Owner").join();
+        accounts.attach(a);
+        var lobby = accounts.cargo(a.uuid, false);
+        assertEquals(1, accounts.deliver(a.uuid, lobby));
+        assertEquals(0, accounts.deliver(a.uuid, lobby));
+        var b = accounts.load(carrier.uuid, "Other").join();
+        assertTrue(b.loadout.isEmpty());
+        assertEquals(1, b.mail.size());
+    }
+
+    @Test void failedDeathCannotExposeASearchableCopy() throws IOException {
+        var bag = deploy(owner);
+        var receipt = new Accounts.Receipt();
+        var marker = Files.createFile(root.resolve("minestom-data/players/" + owner.uuid + ".json.unsaved"));
+        assertThrows(CompletionException.class, () -> accounts.settle(owner.uuid, "r", null, false, false, bag,
+                null, null, 0, 0, receipt).join());
+        assertTrue(receipt.remains.isEmpty());
+        assertEquals("r", owner.activeRaid);
+        assertTrue(owner.claims.isEmpty());
+        Files.delete(marker);
+    }
+}

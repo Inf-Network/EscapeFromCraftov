@@ -365,6 +365,7 @@ final class Accounts {
     static final class Receipt {
         final List<String> messages = new ArrayList<>();
         List<String> found = List.of();
+        List<ItemRecord> remains = List.of();
     }
 
     synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
@@ -437,6 +438,8 @@ final class Accounts {
             // Roll once. Only the new returns offset this loss, never previously pending claims.
             List<Profile.Claim> pending = exit == null && deployment.premium > 0
                     ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current()) : List.of();
+            var remains = exit == null ? Salvage.remains(catalog, bag, id, raid, pending) : List.<ItemRecord>of();
+            var recovered = Salvage.recovered(bag, id, raid, exit != null);
             boolean returns = !pending.isEmpty();
             if (returns) {
                 p.claims = new ArrayList<>(claims);
@@ -462,12 +465,17 @@ final class Accounts {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
                         exit == null ? 0 : exit.fee(), alongside, tick, now, pending);
             }
-            return store.save(p).whenComplete((ignored, error) -> {
+            var write = store.settle(p, raid, recovered, this).whenComplete((ignored, error) -> {
                 synchronized (Accounts.this) {
                     if (error != null) restore.run();
-                    else if (returns && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
+                    else {
+                        receipt.remains = remains;
+                        if (returns && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
+                    }
                 }
             });
+            lastExchange = write.handle((ignored, error) -> null);
+            return write;
         } catch (RuntimeException error) {
             restore.run();
             return CompletableFuture.failedFuture(error);

@@ -5,6 +5,8 @@ import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.Vec;
+import net.minestom.server.coordinate.Pos;
+import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
@@ -44,6 +46,8 @@ public final class Crates {
     private record Search(String name, CratePoint point, Crate crate) {}
     private final Consumer<UUID> firstSearch;
     private final Map<Entity, Search> points = new HashMap<>();
+    private final Instance instance;
+    private final Map<Entity, Entity> salvage = new HashMap<>();
     private final CrateMenu menu;
     private final LootCatalog catalog;
     private record Pending(Entity hit, SearchClock clock, @Nullable Operator operator, BooleanSupplier active, Runnable open) {}
@@ -51,29 +55,42 @@ public final class Crates {
 
     public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
                   Consumer<UUID> firstSearch) {
+        this.instance = instance;
         this.firstSearch = firstSearch;
         this.catalog = catalog;
         this.menu = menu;
         for (CratePoint point : locations) {
             var def = catalog.container(point.type());
             if (def == null) continue;
-            Entity hit = new Marker(EntityType.INTERACTION);
-            var meta = (InteractionMeta) hit.getEntityMeta();
-            meta.setWidth(def.width());
-            meta.setHeight(def.height());
-            hit.setBoundingBox(def.width(), def.height(), def.width());
-            hit.setInstance(instance, point.pos());
-            points.put(hit, new Search(def.name(), point, new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
-                    ThreadLocalRandom.current()))));
-            if (def.model().isBlank() || def.model().equals("none")) continue;
-            Entity model = new Marker(EntityType.ITEM_DISPLAY);
-            var visual = (ItemDisplayMeta) model.getEntityMeta();
-            visual.setItemStack(ItemStack.of(Material.CHEST).with(DataComponents.ITEM_MODEL, def.model()));
-            visual.setDisplayContext(ItemDisplayMeta.DisplayContext.FIXED);
-            visual.setScale(new Vec(def.scale(), def.scale(), def.scale()));
-            visual.setViewRange(1.2f);
-            model.setInstance(instance, point.pos().add(0, 0.5, 0));
+            add(point, def, def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
+                    ThreadLocalRandom.current())), false);
         }
+    }
+
+    /** A prefilled body is shared and never rolls a second reward or a search objective. */
+    public void leave(Pos pos, String name, List<ItemRecord> contents) {
+        var def = catalog.container("body_bag");
+        if (def == null || contents.isEmpty()) return;
+        add(new CratePoint("body_bag", pos.withView(0, 0), 0), def, name, new Crate(() -> contents), true);
+    }
+
+    private void add(CratePoint point, LootCatalog.Container def, String name, Crate crate, boolean body) {
+        Entity hit = new Marker(EntityType.INTERACTION);
+        var meta = (InteractionMeta) hit.getEntityMeta();
+        meta.setWidth(def.width());
+        meta.setHeight(def.height());
+        hit.setBoundingBox(def.width(), def.height(), def.width());
+        hit.setInstance(instance, point.pos());
+        points.put(hit, new Search(name, point, crate));
+        if (!body && (def.model().isBlank() || def.model().equals("none"))) return;
+        Entity model = new Marker(EntityType.ITEM_DISPLAY);
+        var visual = (ItemDisplayMeta) model.getEntityMeta();
+        visual.setItemStack(body ? ItemStack.of(Material.CHEST) : ItemStack.of(Material.CHEST).with(DataComponents.ITEM_MODEL, def.model()));
+        visual.setDisplayContext(ItemDisplayMeta.DisplayContext.FIXED);
+        visual.setScale(new Vec(body ? 0.65 : def.scale()));
+        visual.setViewRange(1.2f);
+        model.setInstance(instance, point.pos().add(0, body ? 0.25 : 0.5, 0));
+        if (body) salvage.put(hit, model);
     }
 
     private boolean nearby(Player p, Entity hit) {
@@ -117,7 +134,7 @@ public final class Crates {
         var opened = search.crate().open(luck, search.point().type(), search.point().zone(),
                 ThreadLocalRandom.current(), System.currentTimeMillis(),
                 view -> display(p, hit, search, bag, luck, active, refresh, view));
-        if (opened != null && opened.firstDisplay()) firstSearch.accept(p.getUuid());
+        if (opened != null && opened.firstDisplay() && !salvage.containsKey(hit)) firstSearch.accept(p.getUuid());
     }
 
     private boolean display(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
@@ -125,6 +142,12 @@ public final class Crates {
         var contents = view.items();
         if (contents.isEmpty()) {
             menu.close(p);
+            Entity model = salvage.remove(hit);
+            if (model != null) {
+                points.remove(hit);
+                hit.remove();
+                model.remove();
+            }
             p.sendMessage("箱子已空。");
             return true;
         }

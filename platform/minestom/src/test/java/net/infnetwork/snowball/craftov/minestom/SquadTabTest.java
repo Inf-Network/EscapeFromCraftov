@@ -36,6 +36,29 @@ final class SquadTabTest {
     private final BiPredicate<Player, Player> separate = (viewer, other) -> false;
 
     @Test
+    void nicknameChangesAreSentOnlyToCurrentViewers() {
+        var online = List.of(a, b);
+        var label = net.kyori.adventure.text.Component.text("昵称");
+        java.util.function.Function<Player, net.kyori.adventure.text.Component> display = p ->
+                p == b ? label : net.kyori.adventure.text.Component.text(p.getUsername());
+        var first = ((Connection) a.getPlayerConnection()).packets;
+        var second = ((Connection) b.getPlayerConnection()).packets;
+        tab.names(online, separate, display);
+        assertTrue(first.isEmpty());
+        assertEquals(1, second.size());
+        tab.names(online, (v, t) -> true, display);
+        assertEquals(1, first.size());
+        var name = assertInstanceOf(PlayerInfoUpdatePacket.class, first.getFirst());
+        assertEquals(Set.of(PlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME), name.actions());
+        assertEquals(label, name.entries().getFirst().displayName());
+        tab.names(online, separate, display);
+        assertEquals(2, first.size());
+        assertNull(((PlayerInfoUpdatePacket) first.getLast()).entries().getFirst().displayName());
+        assertEquals(1, second.size());
+        assertNull(b.getDisplayName());
+    }
+
+    @Test
     void lobbySeesEveryoneAndSquadsSeeOnlyThemselvesUntilTheyReturn() {
         Player enemy = connect("Charlie");
         Player lobby = connect("Delta");

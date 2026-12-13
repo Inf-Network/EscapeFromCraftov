@@ -14,10 +14,21 @@ public final class Crate {
     private final Supplier<List<ItemRecord>> roll;
     private @Nullable List<ItemRecord> contents;
     private int revision;
+    private @Nullable SearchClock clock;
+    private boolean presented;
 
     public Crate(Supplier<List<ItemRecord>> roll) { this.roll = roll; }
 
     public int revision() { return revision; }
+
+    SearchClock clock(LootCatalog catalog, String type) {
+        if (clock == null) {
+            // Preparing the base roll must not issue a private award or count a discovery.
+            clock = catalog.rolled(type) ? new SearchClock(search().stream().mapToInt(catalog::searchTime).toArray())
+                    : new SearchClock();
+        }
+        return clock;
+    }
 
     public List<ItemRecord> search() {
         if (contents == null) contents = new ArrayList<>(roll.get());
@@ -27,11 +38,14 @@ public final class Crate {
     /** A private reward is never inserted into the mutable list shared by the whole match. */
     public final class View {
         private final int expected = revision;
+        private final boolean first;
+        private boolean displayed;
         private final @Nullable PersonalLuck owner;
         private final @Nullable ItemRecord personal;
         private final List<ItemRecord> items;
 
-        private View(List<ItemRecord> base, @Nullable PersonalLuck owner, @Nullable ItemRecord personal) {
+        private View(boolean first, List<ItemRecord> base, @Nullable PersonalLuck owner, @Nullable ItemRecord personal) {
+            this.first = first;
             this.owner = owner;
             this.personal = personal;
             if (personal == null) items = base;
@@ -43,10 +57,11 @@ public final class Crate {
         }
 
         public List<ItemRecord> items() { return items; }
+        boolean firstDisplay() { return displayed && first; }
         public boolean stale() { return expected != revision; }
 
         public boolean transfer(int index, Predicate<ItemRecord> accept) {
-            if (stale() || index < 0 || index >= items.size()) return false;
+            if (!displayed || stale() || index < 0 || index >= items.size()) return false;
             ItemRecord selected = items.get(index);
             if (owner != null && selected == personal) return owner.take(Crate.this, selected, accept);
             return Crate.this.transfer(expected, index, accept);
@@ -54,10 +69,22 @@ public final class Crate {
     }
 
     public View view(@Nullable PersonalLuck owner, String type, int zone, RandomGenerator random, long now) {
-        boolean fresh = contents == null;
+        return java.util.Objects.requireNonNull(open(owner, type, zone, random, now, view -> true));
+    }
+
+    /** The search clock can roll contents long before any player sees a result. */
+    @Nullable View open(@Nullable PersonalLuck owner, String type, int zone, RandomGenerator random, long now,
+                        Predicate<View> display) {
+        if (clock != null && !clock.ready()) return null;
         List<ItemRecord> base = search();
-        ItemRecord personal = owner == null ? null : owner.offer(this, type, zone, base, fresh, random, now);
-        return new View(base, owner, personal);
+        boolean first = !presented && revision == 0;
+        var offer = owner == null ? null : owner.prepare(this, type, zone, base, first, random, now);
+        var view = new View(first, base, owner, offer == null ? null : offer.item());
+        if (!display.test(view)) return null;
+        if (offer != null) offer.commit().run();
+        view.displayed = true;
+        presented = true;
+        return view;
     }
 
     public boolean take(int expected, int index, List<ItemRecord> bag) {

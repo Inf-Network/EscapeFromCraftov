@@ -261,7 +261,13 @@ async function exercise () {
   await walk(c, 11.55, 3.5)
   await walk(c, 11.55, 7.5)
   await walk(a, 11.55, 9.5)
+  const bars = new Set()
+  a._client.on('boss_bar', packet => {
+    if (packet.action === 1) bars.delete(packet.entityUUID)
+    else bars.add(packet.entityUUID)
+  })
   await downAtExit(c, a)
+  await wait(() => bars.size === 0, 'native progress bar cleared after downing')
   assert.deepEqual(await vitals(d), friendly)
   console.log('PASS same raid, two distinct squads, friendly protection and opposing player downed')
 

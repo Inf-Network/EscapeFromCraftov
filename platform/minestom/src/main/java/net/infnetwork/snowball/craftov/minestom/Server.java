@@ -9,6 +9,8 @@ import net.minestom.server.command.builder.Command;
 import net.minestom.server.command.builder.arguments.ArgumentStringArray;
 import net.minestom.server.entity.PlayerHand;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
+import net.infnetwork.snowball.craftov.storage.ProfileStore;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.*;
@@ -56,7 +58,10 @@ public final class Server {
         }
         LootCatalog catalog = new LootCatalog();
         Path dataRoot = roster.isEmpty() ? Path.of(".") : Path.of("competition");
-        Accounts accounts = new Accounts(dataRoot, Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000")), catalog);
+        long compensation = Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000"));
+        var daily = DailyTasks.forWorlds(worlds);
+        Accounts accounts = new Accounts(ProfileStore.open(dataRoot, compensation), compensation, catalog,
+                new DeploymentPolicy(catalog), daily);
         Game game;
         try {
             game = new Game(settings, worlds, packs, accounts, catalog);
@@ -81,6 +86,9 @@ public final class Server {
                 next(() -> game.social(event.getPlayer(), event.getIdentifier(), event.getMessage()));
             } else if (event.getIdentifier().equals("craftov:hello") && ClientLink.supported(event.getMessage())) {
                 next(() -> game.hello(event.getPlayer()));
+            } else if (event.getIdentifier().equals("craftov:hud_ack") && event.getMessage().length == 1) {
+                int version = event.getMessage()[0];
+                next(() -> game.hudAck(event.getPlayer(), version));
             } else if (!roster.isEmpty() && event.getIdentifier().equals("craftov:proof") && event.getMessage().length == 64) {
                 next(() -> competition.prove(event.getPlayer(), event.getMessage()));
             }
@@ -113,6 +121,9 @@ public final class Server {
         events.addListener(PlayerPacketEvent.class, event -> {
             if (event.getPacket() instanceof ClientPlayerActionPacket packet) {
                 switch (packet.status()) {
+                    case SWAP_ITEM_HAND -> {
+                        if (event.getPlayer().isSneaking()) input(game, event.getPlayer(), Game.Input.SKILL);
+                    }
                     case DROP_ITEM, DROP_ITEM_STACK -> input(game, event.getPlayer(), Game.Input.DROP);
                     case UPDATE_ITEM_STATE -> input(game, event.getPlayer(), Game.Input.RELEASE);
                     default -> { }

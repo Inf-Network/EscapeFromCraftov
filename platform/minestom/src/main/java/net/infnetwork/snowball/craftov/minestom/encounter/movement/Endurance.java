@@ -62,6 +62,21 @@ public final class Endurance implements AutoCloseable {
         }
     }
 
+    public int percent(UUID id) {
+        State state = states.get(id);
+        return state == null ? MAX : (int) Math.ceil(state.stamina);
+    }
+
+    public boolean exhausted(UUID id) {
+        State state = states.get(id);
+        return state != null && state.exhausted;
+    }
+
+    public boolean overloaded(UUID id) {
+        State state = states.get(id);
+        return state != null && state.overloaded;
+    }
+
     public void remove(UUID id) {
         State state = states.remove(id);
         if (state != null) state.restore();
@@ -131,7 +146,7 @@ public final class Endurance implements AutoCloseable {
                 overloaded = heavy;
             }
             if ((tired || heavy) && player.isSprinting()) player.setSprinting(false);
-            if (downed || stamina >= MAX) hideBar();
+            if (downed || stamina >= MAX || access.drawsHud(player)) hideBar();
             else if (changed || shown < 0 || now >= nextBar) {
                 nextBar = now + 5;
                 int percent = (int) Math.ceil(stamina);

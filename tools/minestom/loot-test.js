@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26182)
-assert([26182, 26214].includes(port))
+assert([26182, 26214, 26223].includes(port))
 const username = 'loot' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -342,9 +342,20 @@ async function raid (before, bringHome) {
       xp -= Math.round(800 * level ** 1.25)
       reward += 5000 * ++level
     }
+    assert.equal(saved.reports[0].levelReward ?? 0, reward)
+    // Task grants follow the raid's own level reward and are separate from the report XP.
+    for (const [i, task] of saved.tasks.entries()) {
+      if (!task.done || before.tasks[i].done) continue
+      assert(success && ['EXTRACT', 'EXTRACT_VALUE'].includes(task.kind))
+      xp += task.xp
+      reward += task.reward
+      while (level < 60 && xp >= Math.round(800 * level ** 1.25)) {
+        xp -= Math.round(800 * level ** 1.25)
+        reward += 5000 * ++level
+      }
+    }
     assert.equal(saved.level, level)
     assert.equal(saved.xp, xp)
-    assert.equal(saved.reports[0].levelReward ?? 0, reward)
     unchanged(saved, { ...before, money: before.money + reward })
     assert.equal(saved.stats.raids, active.stats.raids)
     assert.equal(saved.stats.extracts ?? 0, (before.stats.extracts ?? 0) + Number(success))

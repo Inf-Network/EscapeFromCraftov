@@ -203,6 +203,7 @@ final class Practice implements RaidAccess {
             }
             case RELEASE -> items.release(owner);
             case SWITCH -> items.switched(owner);
+            case SKILL -> { /* Practice never spends a raid cooldown. */ }
         }
     }
 

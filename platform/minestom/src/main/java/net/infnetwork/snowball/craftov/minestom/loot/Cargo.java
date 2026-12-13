@@ -54,6 +54,15 @@ public final class Cargo {
 
     public boolean inRaid() { return raid; }
     public String knife() { return knife; }
+    /** Apply the game wear to the raid copy only. A void raid restores the pre-deployment copy. */
+    public void wearArmor(double points, double factor) {
+        if (!raid || points <= 0 || !Double.isFinite(points) || factor <= 0 || !Double.isFinite(factor)) return;
+        var item = at(ARMOR);
+        if (item == null || catalog.category(item.id) != Category.ARMOR) return;
+        double before = item.dura == null ? catalog.durability(item.id) : item.dura;
+        if (before > 0) item.dura = Math.max(0, before - points * catalog.armorWear() * factor);
+    }
+
     public @Nullable ItemRecord at(int slot) { return slots.get(slot); }
     public List<ItemRecord> stash() { return List.copyOf(stash); }
     public List<ItemRecord> secure() { return List.copyOf(secure); }

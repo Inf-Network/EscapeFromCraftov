@@ -59,6 +59,7 @@ final class LuckInsuranceTest {
         accounts = new Accounts(store, 5000, ITEMS, policy);
         p = accounts.load(id, "Fixture").join();
         accounts.attach(p);
+        TestContracts.prepare(p);
         p.loadout.clear();
         var helmet = new ItemRecord("helmet_6", 1);
         helmet.uid = "current";

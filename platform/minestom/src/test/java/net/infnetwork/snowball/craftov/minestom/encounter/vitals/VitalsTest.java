@@ -1,10 +1,17 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.vitals;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
+import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
+import net.infnetwork.snowball.craftov.minestom.operator.Skills;
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
@@ -51,6 +58,10 @@ final class VitalsTest implements RaidAccess {
     }
 
     private static final class Actor extends Player {
+        final List<String> messages = new ArrayList<>();
+        @Override public void sendMessage(Component message) {
+            messages.add(PlainTextComponentSerializer.plainText().serialize(message));
+        }
         boolean visible = true;
         Pos feet = new Pos(0, 65, 0);
         Actor(UUID id, Instance world) {
@@ -68,6 +79,9 @@ final class VitalsTest implements RaidAccess {
     private final Map<UUID, Cargo> cargo = new HashMap<>();
     private final Set<UUID> team = new HashSet<>();
     private final List<UUID> lost = new ArrayList<>();
+    private final Map<UUID, Operator> operators = new HashMap<>();
+    @Override public Operator operator(UUID id) { return operators.get(id); }
+    @Override public String name(Player player) { return player == runner ? "雨天" : "雪夜"; }
     private UUID credit;
     private int syncs;
     private final Vitals vitals = new Vitals(this, new Random() {
@@ -499,5 +513,121 @@ final class VitalsTest implements RaidAccess {
         assertEquals(0, plan.remaining());
         assertEquals(0, plan.after().bleed());
         assertNull(plan.after().source());
+    }
+
+    @Test void engineerReducesWearOnTheRaidCopyOnly() {
+        var p = new Profile(id, "Runner");
+        CATALOG.starter(p);
+        double before = p.loadout.get(Cargo.ARMOR).dura;
+        var bag = new Cargo(CATALOG, p, true);
+        cargo.put(id, bag);
+        var actions = new Actions(this, GuardLayout.EMPTY, new Cooldowns());
+        try {
+            operators.put(id, Operator.ENGINEER);
+            actions.hit(runner, id, 20, "同队");
+            actions.hit(runner, SOURCE, 20, "交战");
+            assertEquals(before - 4.5, bag.at(Cargo.ARMOR).dura);
+            operators.put(id, Operator.RECON);
+            actions.hit(runner, null, 20, "守卫");
+            assertEquals(before - 10.5, bag.at(Cargo.ARMOR).dura);
+            assertEquals(before, p.loadout.get(Cargo.ARMOR).dura);
+        } finally {
+            actions.close();
+        }
+    }
+
+    @Test void pulseOnlyReachesStandingSquadMembersIncludingTheBoundary() {
+        operators.put(id, Operator.MEDIC);
+        var near = join(UUID.randomUUID());
+        var far = join(UUID.randomUUID());
+        var down = join(UUID.randomUUID());
+        var enemy = join(UUID.randomUUID());
+        team.remove(enemy.getUuid());
+        near.feet = runner.feet.add(8, 0, 0);
+        far.feet = runner.feet.add(8.01, 0, 0);
+        for (var p : players()) hit(p, null, 40, "事件");
+        hit(down, null, 60, "事件");
+        var cooldowns = new Cooldowns();
+        var skills = new Skills(this, cooldowns, vitals, e -> false);
+        skills.use(runner, 100);
+        skills.use(runner, 101);
+        assertEquals("生命 90/100 · 正常", vitals.status(runner));
+        assertEquals(vitals.status(runner), vitals.status(near));
+        assertEquals("生命 60/100 · 正常", vitals.status(far));
+        assertEquals(vitals.status(far), vitals.status(enemy));
+        assertEquals("生命 1/100 · 倒地", vitals.status(down));
+        operators.put(down.getUuid(), Operator.MEDIC);
+        skills.use(down, 110);
+        assertEquals(0, cooldowns.left(down.getUuid(), 110));
+        detach(id);
+        skills.use(runner, 1400);
+        assertEquals(0, cooldowns.left(id, 1400));
+        skills.close();
+    }
+
+    @Test void medicSavesPoolAndCompletesRescueAtTheFirstWholeTick() {
+        operators.put(id, Operator.MEDIC);
+        var mate = join(UUID.randomUUID());
+        var kit = give("medkit_s", 1);
+        kit.dura = 30.0;
+        hit(runner, null, 12, "事件");
+        assertTrue(vitals.use(runner));
+        vitals.tick(60);
+        assertEquals(20.0, kit.dura, .00001);
+        assertEquals("生命 100/100 · 正常", vitals.status(runner));
+        hit(mate, null, 100, "事件");
+        assertTrue(vitals.assist(runner, mate));
+        vitals.tick(126);
+        assertTrue(downed(mate.getUuid()));
+        vitals.tick(127);
+        assertFalse(downed(mate.getUuid()));
+    }
+
+    @Test void pulseRemovesBothBleedsAndCreditButNotFractures() {
+        var wounds = new Wounds();
+        wounds.add(CHEST, HEAVY_BLEED, SOURCE);
+        wounds.add(LEFT_LEG, LIGHT_BLEED, SOURCE);
+        wounds.add(LEFT_LEG, FRACTURE, SOURCE);
+        wounds.clearBleeds();
+        assertNull(wounds.source());
+        assertEquals(0, wounds.bleed());
+        assertEquals(1, wounds.legs());
+    }
+
+    @Test void squadMessagesUseDisplayNamesWithoutChangingIdentity() {
+        Actor mate = join(UUID.randomUUID());
+        Actor enemy = join(UUID.randomUUID());
+        team.remove(enemy.getUuid());
+        operators.put(id, Operator.MEDIC);
+        var skills = new Skills(this, new Cooldowns(), vitals, e -> false);
+        skills.use(runner, 1);
+        assertTrue(mate.messages.contains("雨天 的急救脉冲 +30"));
+        hit(mate, null, 100, "事件");
+        assertTrue(vitals.assist(runner, mate));
+        assertTrue(runner.messages.stream().anyMatch(line -> line.contains("队友 雪夜 倒地")));
+        assertTrue(runner.messages.stream().anyMatch(line -> line.contains("正在救援 雪夜")));
+        assertTrue(enemy.messages.isEmpty());
+        assertEquals("Runner", runner.getUsername());
+        assertEquals(id, runner.getUuid());
+        skills.close();
+    }
+
+    @Test void rushFollowsTheSeatButOnlyItsCooldownFollowsTheAccount() {
+        operators.put(id, Operator.VANGUARD);
+        var clocks = new Cooldowns();
+        var skills = new Skills(this, clocks, vitals, e -> false);
+        skills.use(runner, 10);
+        skills.disconnect(id);
+        assertTrue(skills.sprinting(id, 169));
+        assertFalse(skills.sprinting(id, 170));
+        skills.close();
+        assertFalse(skills.sprinting(id, 20));
+        operators.put(id, Operator.MEDIC);
+        var next = new Skills(this, clocks, vitals, e -> false);
+        next.use(runner, 809);
+        assertEquals(1, clocks.left(id, 809));
+        next.use(runner, 810);
+        assertEquals(60, clocks.left(id, 810));
+        next.close();
     }
 }

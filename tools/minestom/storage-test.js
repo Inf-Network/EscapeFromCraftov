@@ -13,7 +13,8 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const host = '127.0.0.1'
-const port = 26146
+const port = Number(process.env.PORT || 26146)
+assert([26146, 26223].includes(port))
 const username = 'store' + randomBytes(5).toString('hex')
 let cwd, server, client, uuid, interrupted
 
@@ -61,7 +62,7 @@ async function start () {
   // If the port is occupied, our own child must fail before any bot can connect.
   await wait(() => {
     running()
-    return /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26146 maps=/m.test(current.stdout)
+    return current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`))
   }, `our Minestom on ${host}:${port}`, 45000)
 }
 
@@ -132,7 +133,7 @@ function profile () {
   return saved
 }
 
-let openingBalance
+let openingBalance, firstExitBonus = 0
 
 function checkSettled (saved, mail, extracts = 0) {
   assert.equal(saved.activeRaid ?? null, null)
@@ -140,7 +141,7 @@ function checkSettled (saved, mail, extracts = 0) {
   assert.equal(saved.luck.deployed ?? null, null)
   assert.equal(saved.stats.raids ?? 0, extracts)
   assert.equal(saved.stats.extracts ?? 0, extracts)
-  assert.equal(saved.money, openingBalance, 'unclaimed compensation must stay in mail')
+  assert.equal(saved.money, openingBalance + extracts * firstExitBonus, 'unclaimed compensation must stay in mail')
   assert.deepEqual(saved.mail, mail, 'mail changed or was delivered twice')
 }
 
@@ -214,6 +215,8 @@ async function run () {
   await interruptedRaid(mail, true)
 
   await deploy(mail)
+  // The only contract a new account can complete just by walking home is one extraction.
+  firstExitBonus = profile().tasks.find(t => t.kind === 'EXTRACT' && t.target === 1)?.reward ?? 0
   const { bot } = client
   const { x, z } = bot.entity.position
   await bot.look(Math.atan2(x - 8.5, z - 8.5), 0, true)

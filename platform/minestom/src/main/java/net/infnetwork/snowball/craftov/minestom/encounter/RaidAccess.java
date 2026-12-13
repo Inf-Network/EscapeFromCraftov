@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.minestom.server.entity.Player;
@@ -23,10 +24,15 @@ public interface RaidAccess {
     @Nullable Cargo inventory(UUID id);
     void sync(Player player);
     boolean downed(UUID id);
+    default @Nullable Operator operator(UUID id) { return null; }
+    default boolean rushing(UUID id) { return false; }
+    default boolean blocked(Entity from, Entity to) { return false; }
+    default boolean drawsHud(Player player) { return false; }
     default boolean boosted(UUID id) { return false; }
     void hit(Player victim, @Nullable UUID source, double points, String cause);
     void cast(Player user, double points, double range);
     default void rescued(Player helper) {}
     void defeated(Player user, Entity npc);
+    default void defeated(Player user, Entity npc, boolean boss) { defeated(user, npc); }
     void eliminated(UUID id, @Nullable UUID source, String cause);
 }

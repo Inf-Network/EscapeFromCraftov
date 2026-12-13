@@ -37,6 +37,7 @@ final class RankSettlementTest {
         accounts = new Accounts(root, 5000, CATALOG);
         p = accounts.load(id, "Tester").join();
         accounts.attach(p);
+        TestContracts.prepare(p);
     }
 
     @AfterEach void close() { accounts.shutdown(); }
@@ -94,12 +95,13 @@ final class RankSettlementTest {
     @Test void failedWriteRollsBackEverythingAndRestartVoidsOnce() throws IOException {
         p.level = 3;
         p.xp = RankRules.nextLevel(3) - 1;
-        p.seasonId = "previous";
-        p.seasonXp = 100;
-        p.seasonClaimed.add(1);
         var reports = p.reports;
         long money = p.money;
         accounts.begin(id, "r", POOL).join();
+        // Emulate a season rollover between deployment and the rejected settlement.
+        p.seasonId = "previous";
+        p.seasonXp = 100;
+        p.seasonClaimed.add(1);
         accounts.score(id, "kills");
         var cargo = accounts.cargo(id, true);
         var journal = Files.createFile(root.resolve("minestom-data/players/" + id + ".json.unsaved"));

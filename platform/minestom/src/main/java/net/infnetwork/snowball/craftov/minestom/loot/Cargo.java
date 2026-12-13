@@ -166,6 +166,16 @@ public final class Cargo {
         return result;
     }
 
+    /** Respect the requested position first, then route old layouts through normal carry rules. */
+    public boolean placePreset(int slot, ItemRecord item) {
+        if (raid || item.isTest() || item.hasContents() || !unlocked(slot)) return false;
+        if (!slots.containsKey(slot) && fits(slot, item)) {
+            slots.put(slot, item.copy());
+            return true;
+        }
+        return accept(item, -1);
+    }
+
     /** A failed pickup must not partially top up the player while leaving the whole stack in the crate. */
     public boolean accept(ItemRecord source, int held) {
         return accept(source, held, false);

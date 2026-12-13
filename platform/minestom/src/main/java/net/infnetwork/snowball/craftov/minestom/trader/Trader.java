@@ -85,7 +85,11 @@ public final class Trader {
     }
 
     public long price(String id, boolean right) {
-        return Math.multiplyExact(Math.round(catalog.value(id) * buyRate), quantity(id, right));
+        return cost(id, quantity(id, right));
+    }
+
+    public long cost(String id, int amount) {
+        return Math.multiplyExact(Math.round(catalog.value(id) * buyRate), amount);
     }
 
     /** Round the worn unit price first and apply the trade multiplier once to the entire record. */

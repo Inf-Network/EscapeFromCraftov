@@ -26,6 +26,7 @@ import java.util.*;
 final class Game {
     private static final Logger LOG = LoggerFactory.getLogger(Game.class);
     private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
+    private final NetworkIdentity identity = new NetworkIdentity();
     private final Accounts accounts;
     private final LootCatalog catalog;
     private final CrateMenu menu;
@@ -66,7 +67,7 @@ final class Game {
         }
     }
 
-    Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts, LootCatalog catalog) {
+    Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts, LootCatalog catalog) throws java.io.IOException {
         this.catalog = catalog;
         menu = new CrateMenu(catalog);
         menu.install();
@@ -123,12 +124,17 @@ final class Game {
         links.put(player, link);
         link.offer(player);
         packs.join(player);
+        identity.refresh(player);
         player.sendMessage("Craftov 迁移测试 · 独立测试档案 · /cv 查看地图与指令");
         Seat seat = seats.get(id);
         if (seat != null && !settling.contains(id) && now < Math.min(seat.expires, seat.raid.end())) {
             seat.expires = Long.MAX_VALUE;
             if (seat.durable) deploy(player, seat);
         }
+    }
+
+    void identity(Player player, byte[] packet) {
+        if (links.containsKey(player)) identity.accept(player, packet, now);
     }
 
     void hello(Player player) {
@@ -141,6 +147,7 @@ final class Game {
         tab.quit(player);
         links.remove(player);
         packs.quit(player);
+        identity.quit(player);
         UUID id = player.getUuid();
         loading.remove(id, player);
         if (!online.remove(id, player)) return;
@@ -181,6 +188,8 @@ final class Game {
                 if (seat == null || seat.bag.isEmpty()) player.sendMessage("行动背包为空。");
                 else menu.preview(player, "行动背包", seat.bag);
             }
+            case "identity" -> player.sendMessage(identity.status(player, now));
+            case "instances" -> player.sendMessage(identity.admin(player, now) ? summary() : "没有查看对局统计的权限。");
             case "profile" -> player.sendMessage(accounts.summary(id));
             case "status" -> {
                 Seat seat = seats.get(id);
@@ -247,7 +256,7 @@ final class Game {
         if (!links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
         Seat from = seats.get(player.getUuid());
         if (source != (from == null ? worlds.lobby() : from.raid.world())) return;
-        Component line = Component.text((from == null ? "[大厅] " : "[小队] ") + player.getUsername() + " » " + message);
+        Component line = Component.text((from == null ? "[大厅] " : "[小队] ") + identity.prefix(player, now) + player.getUsername() + " » " + message);
         for (Player recipient : online.values()) {
             if (recipient.getInstance() == source && visible(player, recipient)) recipient.sendMessage(line);
         }
@@ -273,6 +282,7 @@ final class Game {
                 }
                 raids.values().removeIf(this::closeIfIdle);
             }
+            if (now % 400 == 0) online.values().forEach(identity::refresh);
             if (refreshTab) {
                 refreshTab = false;
                 tab.refresh(online.values(), (viewer, target) ->

@@ -1,0 +1,47 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.18.1'
+}
+
+group = 'net.infnetwork.snowball.craftov'
+version = '1.0.0'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+test { useJUnitPlatform() }
+
+base { archivesName = "inf-client-${minecraft_version}" }
+
+def metadata = [version: version, minecraft: minecraft_version, loader: loader_version, fabric: fabric_version]
+processResources {
+    inputs.properties(metadata)
+    filesMatching('fabric.mod.json') { expand(metadata) }
+}
+
+jar { from('../LICENSE') }
+
+// Only the production (intermediary) jar belongs in the launcher instance.
+tasks.register('mrpack', Zip) {
+    inputs.properties(metadata)
+    archiveExtension = 'mrpack'
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    from('src/pack') { expand(metadata) }
+    from(remapJar.archiveFile) { into 'overrides/mods' }
+}
+assemble.dependsOn 'mrpack'

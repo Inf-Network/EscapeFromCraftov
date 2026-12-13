@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "game": "minecraft",
+  "versionId": "${version}",
+  "name": "INF · Craftov ${minecraft}",
+  "summary": "INF 客户端 · 服务器同步状态与平滑视野",
+  "dependencies": {
+    "minecraft": "${minecraft}",
+    "fabric-loader": "${loader}"
+  },
+  "files": [
+    {
+      "path": "mods/fabric-api-${fabric}.jar",
+      "hashes": {
+        "sha1": "e5805026aba354802b6117cc69ec483650909a73",
+        "sha512": "23758d496268e905b228311dd61fe1c5409323f5ae703d618bce47f50553d1bd882aec218a831079ebf98702646a5f1e12a2c50746a6a1e04c0ddccd8f267487"
+      },
+      "env": { "client": "required", "server": "unsupported" },
+      "downloads": [
+        "https://cdn.modrinth.com/data/P7dR8mSH/versions/aBAd8A8F/fabric-api-0.141.7%2B1.21.11.jar"
+      ],
+      "fileSize": 2426111
+    }
+  ]
+}

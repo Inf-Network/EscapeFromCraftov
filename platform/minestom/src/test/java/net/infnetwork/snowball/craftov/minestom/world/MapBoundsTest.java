@@ -61,6 +61,32 @@ final class MapBoundsTest {
         worlds.close(raid);
     }
 
+    @Test void exportedBoundsIncludeEveryExitAndLever() {
+        Path root = Path.of("../../build/world-content");
+        assumeTrue(Files.isDirectory(root));
+        Worlds worlds = new Worlds(root);
+        int exits = 0, switches = 0;
+        for (String id : worlds.maps()) {
+            var raid = worlds.open(id);
+            try {
+                var layout = worlds.exits(id);
+                assertEquals(layout.primary().center(), worlds.exit(id));
+                for (var exit : layout.points()) {
+                    assertFalse(blocked(raid, exit.center()), id + "/" + exit.id());
+                    exits++;
+                }
+                for (var lever : layout.switches().values()) {
+                    assertFalse(blocked(raid, lever.block().asPos()), id + "/" + lever.id());
+                    switches++;
+                }
+            } finally {
+                worlds.close(raid);
+            }
+        }
+        assertEquals(19, exits);
+        assertEquals(3, switches);
+    }
+
     private static boolean blocked(Instance world, Pos position) {
         Player player = new Player(new PlayerConnection() {
             @Override public void sendPacket(SendablePacket packet) {}

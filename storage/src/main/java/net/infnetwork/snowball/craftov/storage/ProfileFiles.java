@@ -39,11 +39,11 @@ final class ProfileFiles implements AutoCloseable {
         }
     }
 
-    private static void requireLocal(Path path) throws IOException {
+    static void requireLocal(Path path) throws IOException {
         if (Files.isSymbolicLink(path)) throw new IOException("Refusing linked profile path: " + path);
     }
 
-    private Path file(UUID uuid) throws IOException {
+    Path file(UUID uuid) throws IOException {
         Path path = players.resolve(uuid + ".json");
         requireLocal(players.getParent());
         requireLocal(players);
@@ -61,8 +61,14 @@ final class ProfileFiles implements AutoCloseable {
     }
 
     void write(UUID uuid, String json) throws IOException {
-        Path path = file(uuid);
-        Path temp = Files.createTempFile(players, uuid + ".", ".tmp");
+        replace(file(uuid), json);
+    }
+
+    Path data() { return players.getParent(); }
+
+    static void replace(Path path, String json) throws IOException {
+        requireLocal(path);
+        Path temp = Files.createTempFile(path.getParent(), path.getFileName() + ".", ".tmp");
         try {
             try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
                 ByteBuffer bytes = StandardCharsets.UTF_8.encode(json);

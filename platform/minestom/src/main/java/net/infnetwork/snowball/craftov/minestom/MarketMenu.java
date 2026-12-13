@@ -1,0 +1,332 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Category;
+import net.infnetwork.snowball.craftov.minestom.market.MarketRules;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.storage.MarketBook;
+import net.infnetwork.snowball.craftov.storage.MarketBook.Listing;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.Player;
+import net.minestom.server.event.inventory.InventoryPreClickEvent;
+import net.minestom.server.inventory.Inventory;
+import net.minestom.server.inventory.InventoryType;
+import net.minestom.server.inventory.click.Click;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
+
+import static net.infnetwork.snowball.craftov.minestom.trader.Trader.money;
+
+/** Snapshot windows for the shared market. Every mutation rechecks the durable listing or stash record. */
+final class MarketMenu {
+    private static final Category[] TABS = {null, Category.WEAPON, Category.AMMO, Category.ARMOR,
+            Category.HELMET, Category.MEDICAL, Category.VALUABLE, Category.COLLECTIBLE};
+    private static final String[] LABELS = {"全部", "主装备", "弹药", "护甲", "头盔", "医疗", "物资", "收藏品"};
+    private static final int PAGE = 36;
+    private final Game game;
+    private final LootCatalog catalog;
+    private final MarketRules rules;
+    private MarketBook book;
+    private final boolean disabled;
+
+    MarketMenu(Game game, LootCatalog catalog, CompletableFuture<MarketBook> loaded) {
+        this.game = game;
+        this.catalog = catalog;
+        this.rules = new MarketRules(catalog);
+        // A corrupt book disables market activity without replacing a seller's escrow. A
+        // pending journal is stricter: ProfileStore has to recover it before opening at all.
+        try {
+            book = loaded.join();
+        } catch (CompletionException error) {
+            System.getLogger(MarketMenu.class.getName()).log(System.Logger.Level.ERROR,
+                    "Market closed: repair market.json before restart", error);
+        }
+        disabled = book == null;
+    }
+
+    long listedValue(UUID id) { return disabled ? Long.MAX_VALUE : rules.listedValue(book, id); }
+
+    void install() {
+        MinecraftServer.getGlobalEventHandler().addListener(InventoryPreClickEvent.class, event -> {
+            Player player = event.getPlayer();
+            if (!(player.getOpenInventory() instanceof Page page) || page.owner != this) return;
+            event.setCancelled(true);
+            Click click = event.getClick();
+            if (event.getInventory() != page || !(click instanceof Click.Left || click instanceof Click.Right)) return;
+            Server.next(() -> {
+                if (player.getOpenInventory() != page || page.used || !player.getInventory().getCursorItem().isAir()) return;
+                if (game.marketProfile(player) != page.actor || page.actor.stash != page.stash) {
+                    close(player);
+                    return;
+                }
+                Runnable action = page.buttons.get(click.slot());
+                if (action == null) return;
+                page.used = true;
+                action.run();
+            });
+        });
+    }
+
+    void close(Player player) {
+        if (player.getOpenInventory() instanceof Page page && page.owner == this) player.closeInventory();
+    }
+
+    void command(Player player, String[] args) {
+        if (disabled) {
+            player.sendMessage("交易行暂停开放，数据读取失败。");
+            return;
+        }
+        Profile actor = game.marketProfile(player);
+        if (actor == null) {
+            player.sendMessage("交易行只在大厅未排队时开放，请等待当前操作完成。");
+            return;
+        }
+        close(player);
+        try {
+            String sub = args.length < 2 ? "browse" : args[1].toLowerCase(Locale.ROOT);
+            switch (sub) {
+                case "browse" -> browse(player, actor, 0, "", 0);
+                case "search" -> browse(player, actor, 0, args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "", 0);
+                case "mine" -> offers(player, actor, null, 0);
+                case "list" -> {
+                    if (args.length == 2) stash(player, actor, 0);
+                    else if (args.length == 4) {
+                        int index = Integer.parseInt(args[2]) - 1;
+                        if (index < 0 || index >= actor.stash.size()) throw new NumberFormatException();
+                        list(player, actor, index, actor.stash.get(index), Long.parseLong(args[3]), null);
+                    } else help(player);
+                }
+                case "buy", "cancel" -> {
+                    Listing listing = args.length == 3 ? book.listings.get(args[2]) : null;
+                    if (listing == null) player.sendMessage("商品不存在或已下架");
+                    else select(player, actor, listing, sub.equals("cancel"), null);
+                }
+                default -> help(player);
+            }
+        } catch (NumberFormatException bad) {
+            help(player);
+        }
+    }
+
+    private static void help(Player p) {
+        p.sendMessage("/cv market list <仓库序号> <整组售价> · search <物品名或ID> · mine · buy <挂单ID> · cancel <挂单ID>");
+    }
+
+    private void list(Player p, Profile actor, int index, ItemRecord item, long price, @Nullable Page source) {
+        ItemRecord expected = item.copy();
+        UUID seller = actor.uuid;
+        submit(p, Set.of(seller), (draft, profiles) -> rules.list(draft, profiles.get(seller), index, expected, price,
+                System.currentTimeMillis()), source, result -> {
+            p.sendMessage("已上架「" + catalog.name(expected.id) + "」×" + expected.amount + "，售价 " + money(price)
+                    + "，手续费 " + money(rules.fee(price)));
+            if (actor.level < rules.minimumLevel()) p.sendMessage("等级 " + rules.minimumLevel() + " 前仅系统买家可购买，系统最高收购价 "
+                    + money(rules.virtualPrice(expected)));
+        });
+    }
+
+    private void select(Player p, Profile actor, Listing listing, boolean cancel, @Nullable Page source) {
+        UUID id = actor.uuid;
+        UUID seller = listing.seller;
+        if (cancel || id.equals(seller)) {
+            if (cancel && id.equals(seller)) {
+                submit(p, Set.of(id), (draft, profiles) -> rules.cancel(draft, profiles.get(id), listing.id), source,
+                        result -> p.sendMessage("已下架，物品已退回暂存箱。"));
+            } else {
+                p.sendMessage(cancel ? "只能撤销自己的挂单" : "不能购买自己的商品");
+                if (source != null) source.used = false;
+            }
+            return;
+        }
+        submit(p, Set.of(id, seller), (draft, profiles) -> rules.buy(draft, profiles.get(id), profiles.get(seller),
+                listing.id, System.currentTimeMillis()), source, result -> {
+            p.sendMessage("购入「" + catalog.name(listing.item.id) + "」×" + listing.item.amount + "，已存入仓库，支付 " + money(listing.price));
+            game.marketNotice(seller, "交易行「" + catalog.name(listing.item.id) + "」成交，税后入账 " + money(rules.payout(listing.price)));
+        });
+    }
+
+    private void submit(Player p, Set<UUID> ids, MarketBook.Order order, @Nullable Page page, Consumer<MarketBook.Result> success) {
+        if (!game.exchange(ids, order, result -> {
+            publish(result);
+            if (result.refusal() == null) success.accept(result);
+            else p.sendMessage(result.refusal());
+            Profile current = game.marketProfile(p);
+            if (page != null && current != null && p.getOpenInventory() == page) {
+                if (ids.size() == 1) offers(p, current, null, 0);
+                else browse(p, current, 0, "", 0);
+            }
+        })) {
+            p.sendMessage("交易双方当前有其他操作，请稍后重试。");
+            if (page != null) page.used = false;
+        }
+    }
+
+    private void publish(MarketBook.Result result) {
+        if (result.book() != null && result.book().revision > book.revision) book = result.book();
+    }
+
+    /** Each ten-second round rolls each eligible listing independently, then commits per seller. */
+    void tick() {
+        if (disabled) return;
+        long now = System.currentTimeMillis();
+        var selected = new HashMap<UUID, Map<String, Double>>();
+        for (Listing l : book.listings.values()) {
+            double roll = ThreadLocalRandom.current().nextDouble();
+            if (l.expires > now && rules.allowed(l.item) && roll >= rules.virtualChance(book, l, now)) continue;
+            selected.computeIfAbsent(l.seller, k -> new java.util.LinkedHashMap<>()).put(l.id, roll);
+        }
+        selected.forEach((id, draws) -> game.exchange(Set.of(id), (draft, profiles) -> {
+            int count = 0;
+            long time = System.currentTimeMillis();
+            for (var entry : draws.entrySet()) {
+                if (rules.process(draft, profiles.get(id), entry.getKey(), time, entry.getValue()) == null) count++;
+            }
+            return count == 0 ? "本轮无变更" : null;
+        }, result -> {
+            publish(result);
+            if (result.refusal() == null) game.marketNotice(id, "交易行挂单已更新，系统收购款已入账，过期物品已退回暂存箱。");
+        }));
+    }
+
+    private void browse(Player player, Profile actor, int tab, String query, int page) {
+        var groups = new TreeMap<String, List<Listing>>();
+        long now = System.currentTimeMillis();
+        for (var l : book.listings.values()) {
+            String id = l.item.id;
+            if (now >= l.expires || !rules.allowed(l.item) || (tab != 0 && catalog.category(id) != TABS[tab])) continue;
+            if (!id.contains(query) && !catalog.name(id).toLowerCase(Locale.ROOT).contains(query)) continue;
+            groups.computeIfAbsent(id, ignored -> new ArrayList<>()).add(l);
+        }
+        var ids = List.copyOf(groups.keySet());
+        var window = new Page(player, actor, "交易行 · " + (query.isBlank() ? LABELS[tab] : query));
+        window.rows(ids.size(), page, next -> browse(player, actor, tab, query, next), (slot, index) -> {
+            String id = ids.get(index);
+            var listings = groups.get(id);
+            long lowest = listings.stream().mapToLong(MarketMenu::unit).min().orElseThrow();
+            window.button(slot, icon(catalog.model(id), catalog.name(id), "最低单价 " + money(lowest) + " · 在售 " + listings.size() + " 组",
+                    "参考单价 " + money(rules.unitAnchor(id)),
+                    book.reference.containsKey(id) ? "玩家成交均价 " + money(Math.round(rules.reference(book, id))) : "暂无玩家成交均价",
+                    "点击查看挂单"), () -> offers(player, actor, id, 0));
+        });
+        player.openInventory(window);
+    }
+
+    private static long unit(Listing l) { return l.price / l.item.amount; }
+
+    private void offers(Player p, Profile actor, @Nullable String itemId, int page) {
+        var listings = book.listings.values().stream().filter(l -> itemId == null ? l.seller.equals(actor.uuid)
+                : l.item.id.equals(itemId) && rules.allowed(l.item) && l.expires > System.currentTimeMillis())
+                .sorted(Comparator.comparingLong(MarketMenu::unit)).toList();
+        var window = new Page(p, actor, itemId == null ? "我的上架" : "交易行 · " + catalog.name(itemId));
+        window.rows(listings.size(), page, next -> offers(p, actor, itemId, next), (slot, index) -> {
+            var l = listings.get(index);
+            String hint = itemId == null ? "点击撤单 · 手续费不退" : "点击购买 · 双方等级需达到 " + rules.minimumLevel();
+            window.button(slot, icon(catalog.model(l.item.id), catalog.name(l.item.id) + " ×" + l.item.amount,
+                    "卖家 " + l.sellerName, "整组 " + money(l.price) + " · 单价 " + money(unit(l)),
+                    "剩余 " + Math.max(0, Math.ceilDiv(l.expires - System.currentTimeMillis(), 60_000L)) + " 分钟",
+                    "挂单 " + l.id, hint), () -> select(p, actor, l, itemId == null, window));
+        });
+        p.openInventory(window);
+    }
+
+    private void stash(Player p, Profile actor, int page) {
+        var window = new Page(p, actor, "交易行 · 从仓库上架");
+        window.rows(actor.stash.size(), page, next -> stash(p, actor, next), (slot, index) -> {
+            var item = actor.stash.get(index);
+            var price = actor.level < rules.minimumLevel() ? rules.virtualPrice(item) : rules.anchor(item);
+            window.button(slot, icon(catalog.model(item.id), (index + 1) + " · " + catalog.name(item.id) + " ×" + item.amount,
+                    rules.allowed(item) ? "点击设置整组售价" : "该物品无法上架"), () -> price(p, actor, index, price));
+        });
+        p.openInventory(window);
+    }
+
+    private void price(Player p, Profile actor, int index, long requested) {
+        var item = actor.stash.get(index);
+        long anchor = rules.anchor(item);
+        long price = Math.clamp(requested, 1, rules.ceiling(item));
+        var window = new Page(p, actor, "整组定价 · " + catalog.name(item.id));
+        var history = book.history.getOrDefault(item.id, List.of());
+        window.setItemStack(4, icon(catalog.model(item.id), catalog.name(item.id) + " ×" + item.amount));
+        window.setItemStack(13, icon("craftov:ui/icon_value", "售价 " + money(price),
+                "手续费 " + money(rules.fee(price)), "税后入账 " + money(rules.payout(price)),
+                "最高售价 " + money(rules.ceiling(item)), "近期成交 " + history.subList(Math.max(0, history.size() - 3), history.size())));
+        for (int delta : new int[]{-10, -1, 1, 10}) {
+            long step = Math.max(1, Math.round(price * Math.abs(delta) / 100.0));
+            int slot = switch (delta) { case -10 -> 10; case -1 -> 11; case 1 -> 15; default -> 16; };
+            window.button(slot, icon("craftov:ui/arrow_" + (delta > 0 ? "right" : "left"), (delta > 0 ? "+" : "") + delta + "%"),
+                    () -> price(p, actor, index, price + Long.signum(delta) * step));
+        }
+        if (rules.virtualPrice(item) > 0) window.button(20, icon("craftov:ui/icon_value", "系统收购价 " + money(rules.virtualPrice(item))),
+                () -> price(p, actor, index, rules.virtualPrice(item)));
+        for (int i = 0; i < 3; i++) {
+            long value = Math.round(anchor * new double[]{0.9, 1, 1.2}[i]);
+            window.button(21 + i, icon("craftov:ui/icon_value", "参考价 ×" + new String[]{"0.9", "1", "1.2"}[i] + " · " + money(value)),
+                    () -> price(p, actor, index, value));
+        }
+        window.button(26, icon("craftov:ui/icon_start", "确认上架", "整组 " + money(price)), () -> list(p, actor, index, item, price, window));
+        p.openInventory(window);
+    }
+
+    private static ItemStack icon(String model, String name, String... lines) {
+        var lore = new ArrayList<Component>();
+        for (String line : lines) lore.add(Component.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+        return ItemStack.builder(Material.PAPER).set(DataComponents.ITEM_MODEL, model)
+                .customName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false)).lore(lore).build();
+    }
+
+    private final class Page extends Inventory {
+        private final MarketMenu owner = MarketMenu.this;
+        private final Profile actor;
+        private final List<ItemRecord> stash;
+        private final Map<Integer, Runnable> buttons = new HashMap<>();
+        private boolean used;
+
+        Page(Player p, Profile actor, String title) {
+            super(InventoryType.CHEST_6_ROW, Component.text(title, NamedTextColor.GOLD));
+            this.actor = actor;
+            stash = actor.stash;
+            for (int tab = 0; tab < TABS.length; tab++) {
+                int index = tab;
+                button(45 + tab, icon("craftov:ui/tab_market", LABELS[tab]), () -> browse(p, actor, index, "", 0));
+            }
+            button(40, icon("craftov:ui/icon_market", "从仓库上架", "余额 " + money(actor.money)), () -> stash(p, actor, 0));
+            button(41, icon("craftov:ui/icon_value", "按名称或物品 ID 搜索", "/cv market search <关键词>"), () -> { help(p); used = false; });
+            button(53, icon("craftov:ui/icon_mail", "我的上架", "点击挂单撤回暂存箱"), () -> offers(p, actor, null, 0));
+        }
+
+        private void button(int slot, ItemStack icon, Runnable action) {
+            setItemStack(slot, icon);
+            buttons.put(slot, action);
+        }
+
+        private void rows(int size, int page, java.util.function.IntConsumer change,
+                          java.util.function.BiConsumer<Integer, Integer> show) {
+            int current = Math.clamp(page, 0, Math.max(0, (size - 1) / PAGE));
+            for (int i = 0; i < PAGE && i + current * PAGE < size; i++) show.accept(i, i + current * PAGE);
+            if (size == 0) setItemStack(22, icon("craftov:ui/icon_market", "暂无商品"));
+            if (current > 0) button(36, icon("craftov:ui/arrow_left", "上一页"), () -> change.accept(current - 1));
+            if ((current + 1) * PAGE < size) button(44, icon("craftov:ui/arrow_right", "下一页"), () -> change.accept(current + 1));
+        }
+
+        @Override public void update(Player p) { CargoMenu.syncWindow(this, p); }
+    }
+}

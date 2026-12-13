@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
+import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
@@ -17,6 +18,7 @@ import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
+import net.infnetwork.snowball.craftov.storage.MarketBook;
 import net.infnetwork.snowball.craftov.storage.RaidRecovery;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -50,6 +52,8 @@ final class Accounts {
     private final Map<PendingReturn, Long> deadlines = new HashMap<>();
     private final Set<PendingReturn> submitting = new HashSet<>();
     private boolean closed;
+    private boolean stoppingMarket;
+    private CompletableFuture<?> lastExchange = CompletableFuture.completedFuture(null);
 
     Accounts(Path root, long compensation, LootCatalog catalog) throws IOException {
         this(ProfileStore.open(root, compensation), compensation, catalog);
@@ -130,6 +134,68 @@ final class Accounts {
         Profile p = lobbyProfile(id);
         if (p == null) return CompletableFuture.failedFuture(new IllegalStateException("No active lobby profile"));
         return trade.commit(p, store, this);
+    }
+
+    CompletableFuture<MarketBook> market() { return store.market(); }
+
+    synchronized CompletableFuture<MarketBook.Result> exchange(Set<UUID> ids, MarketBook.Order order) {
+        if (closed || stoppingMarket) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
+        var live = new HashMap<UUID, Profile>();
+        for (UUID id : ids) if (profiles.containsKey(id)) live.put(id, profiles.get(id));
+        var before = new HashMap<UUID, MarketBefore>();
+        var write = store.exchange(ids, live, (book, drafts) -> {
+            for (UUID id : live.keySet()) before.put(id, new MarketBefore(drafts.get(id)));
+            return order.apply(book, drafts);
+        }, committed -> {
+            synchronized (Accounts.this) {
+                live.forEach((id, session) -> before.get(id).merge(session, committed.get(id)));
+            }
+        });
+        // The profile FIFO finishes earlier exchanges before this one. Keep only a barrier.
+        lastExchange = write.handle((result, failure) -> null);
+        return write;
+    }
+
+    /** Compare the two durable drafts, never the draft and a seller still earning raid rewards. */
+    private record MarketBefore(long money, long sales, long income, long day, long daily,
+                                List<ItemRecord> stash, int mailbox, Set<String> knives) {
+        MarketBefore(Profile p) {
+            this(p.money, p.stat("market_sales"), p.stat("market_income"), p.marketDay, p.marketIncome,
+                    List.copyOf(p.stash), p.mailbox.size(), Set.copyOf(p.knives));
+        }
+
+        void merge(Profile live, Profile after) {
+            // Market proceeds must never enter deployment.earned or the reversible raid stats.
+            live.money = Math.addExact(live.money, Math.subtractExact(after.money, money));
+            long sold = after.stat("market_sales") - sales;
+            long received = after.stat("market_income") - income;
+            if (sold != 0) live.addStat("market_sales", sold);
+            if (received != 0) live.addStat("market_income", received);
+            if (day != after.marketDay || daily != after.marketIncome) {
+                long gain = after.marketIncome - (day == after.marketDay ? daily : 0);
+                live.marketIncome = Math.addExact(live.marketDay == after.marketDay ? live.marketIncome : 0, gain);
+                live.marketDay = after.marketDay;
+            }
+            // One lobby order removes one stack or appends one purchase. Keep all other live
+            // records, including their extensions. Renew the list to invalidate stale windows.
+            if (stash.size() != after.stash.size()) {
+                var updated = new ArrayList<>(live.stash);
+                if (stash.size() > after.stash.size()) {
+                    int index = 0;
+                    while (index < after.stash.size() && stash.get(index) == after.stash.get(index)) index++;
+                    updated.remove(index);
+                } else updated.add(after.stash.getLast().copy());
+                live.stash = updated;
+            }
+            // Reward claims check mailbox identity before committing their own draft. Retain
+            // live deliveries but invalidate any draft made before these returns arrived.
+            if (after.mailbox.size() > mailbox) {
+                var updated = new ArrayList<>(live.mailbox);
+                for (int i = mailbox; i < after.mailbox.size(); i++) updated.add(after.mailbox.get(i).copy());
+                live.mailbox = updated;
+            }
+            for (String knife : after.knives) if (!knives.contains(knife)) live.knives.add(knife);
+        }
     }
 
     CollectionBook collection() { return book; }
@@ -406,6 +472,14 @@ final class Accounts {
 
     void shutdown() {
         // A failed save callback takes the account lock. Never hold it while joining the I/O worker.
+        CompletableFuture<?> barrier;
+        synchronized (this) {
+            if (stoppingMarket) return;
+            stoppingMarket = true;
+            barrier = lastExchange;
+        }
+        // A pending payout must precede the final void snapshot of an active seller.
+        barrier.join();
         if (!stopAccepting()) return;
         try {
             store.close();

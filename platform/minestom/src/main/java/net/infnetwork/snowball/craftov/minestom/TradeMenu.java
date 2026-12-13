@@ -30,6 +30,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.UUID;
+import java.util.function.ToLongFunction;
 
 import static net.infnetwork.snowball.craftov.minestom.trader.Trader.money;
 
@@ -48,8 +50,13 @@ final class TradeMenu {
     private final Submit submit;
 
     TradeMenu(LootCatalog catalog, CargoMenu equipment, Function<Player, @Nullable Profile> current, Submit submit) {
+        this(catalog, equipment, current, submit, ignored -> 0);
+    }
+
+    TradeMenu(LootCatalog catalog, CargoMenu equipment, Function<Player, @Nullable Profile> current, Submit submit,
+              ToLongFunction<UUID> listed) {
         this.catalog = catalog;
-        this.trader = new Trader(catalog);
+        this.trader = new Trader(catalog, listed);
         this.letters = new Letters(catalog);
         this.equipment = equipment;
         this.current = current;
@@ -168,9 +175,10 @@ final class TradeMenu {
             }
             if (tab == Tab.SERVICE) {
                 long remaining = trader.remaining(profile, System.currentTimeMillis());
+                long assets = trader.assets(profile);
                 setItemStack(10, icon("craftov:ui/icon_freekit", "免费补给",
                         "战备 " + money(trader.gear(profile)) + " / " + money(trader.maxGear),
-                        "总资产 " + money(trader.assets(profile)) + " / " + money(trader.maxAssets),
+                        assets == Long.MAX_VALUE ? "交易行资产暂不可用" : "总资产 " + money(assets) + " / " + money(trader.maxAssets),
                         remaining > 0 ? "剩余冷却 " + Math.ceilDiv(remaining, 1000) + " 秒" : "点击领取 · 补给本身不能变现"));
                 setItemStack(12, icon("craftov:ui/icon_mail", "系统邮件", "未读 " + Letters.unread(profile) + " 封"));
                 setItemStack(14, icon("craftov:ui/icon_stash", "仓库与配装"));

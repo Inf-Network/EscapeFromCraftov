@@ -15,6 +15,18 @@ final class IdentityWireTest {
     private final Request request = new Request(UUID.randomUUID(), UUID.randomUUID());
     private final Identity snapshot = new Identity("vip", "[队员] ", false);
 
+    @Test void staffChannelsStaySeparateFromAdministratorStatus() {
+        var verified = new Identity("group", "[VIP]", false,
+                IdentityWire.Channel.BUILD.bit() | IdentityWire.Channel.STAFF.bit() | IdentityWire.MUTED);
+        Identity received = wire.readReply(wire.reply(request, verified), request).orElseThrow();
+        assertTrue(received.muted());
+        assertTrue(received.allows(IdentityWire.Channel.BUILD));
+        assertTrue(received.allows(IdentityWire.Channel.STAFF));
+        assertFalse(received.allows(IdentityWire.Channel.ADMIN));
+        assertFalse(received.admin());
+        assertFalse(snapshot.allows(IdentityWire.Channel.BUILD));
+    }
+
     @Test void bindsTheCurrentRequestAccountAndServer() {
         byte[] reply = wire.reply(request, snapshot);
         assertEquals(snapshot, wire.readReply(reply, request).orElseThrow());

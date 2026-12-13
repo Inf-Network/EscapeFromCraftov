@@ -169,6 +169,8 @@ public final class ProfileStore implements AutoCloseable {
                 }
                 market.settle(before, after);
                 synchronized (monitor) {
+                    // A snapshot taken before settlement cannot put the raid marker back.
+                    loaded.put(id, new WeakReference<>(player));
                     claims.forEach((owner, keys) -> {
                         var ref = loaded.get(owner);
                         Profile live = ref == null ? null : ref.get();

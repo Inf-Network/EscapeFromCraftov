@@ -474,7 +474,9 @@ final class Accounts {
                     }
                 }
             });
-            lastExchange = write.handle((ignored, error) -> null);
+            // Only foreign claims need to merge before closing the owners' next deployments.
+            // Ordinary writes drain through store.close(), outside the account lock.
+            if (!recovered.isEmpty()) lastExchange = write.handle((ignored, error) -> null);
             return write;
         } catch (RuntimeException error) {
             restore.run();

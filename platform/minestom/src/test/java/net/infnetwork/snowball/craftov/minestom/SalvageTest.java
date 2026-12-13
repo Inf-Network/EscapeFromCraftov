@@ -113,6 +113,35 @@ final class SalvageTest {
         assertEquals(1, b.mail.size());
     }
 
+    @Test void voidingTheOwnersNextRaidDoesNotRestoreTheAlreadyExtractedReturn() throws IOException {
+        Cargo carried = take();
+        owner.loadout.put(3, ITEMS.create("bandage", 1));
+        accounts.begin(owner.uuid, "later", POOL).join();
+        var write = accounts.settle(carrier.uuid, "r", HOME, false, false, carried);
+        close();
+        write.join();
+        open();
+        var saved = accounts.load(owner.uuid, "Owner").join();
+        assertEquals("bandage", saved.loadout.get(3).id);
+        assertEquals(1, saved.mail.size());
+        assertTrue(saved.claims.isEmpty());
+        assertTrue(saved.mailbox.isEmpty());
+        assertEquals("pack_1", accounts.load(carrier.uuid, "Other").join().loadout.get(Cargo.PACK).id);
+    }
+
+    @Test void onlyRealInventoryCellsCanMoveToTheSharedBag() {
+        var bag = deploy(owner);
+        var mixed = bag.at(Cargo.PACK);
+        var trial = ITEMS.create("bandage", 1);
+        trial.test = true;
+        mixed.contents = List.of(trial, ITEMS.create("screws", 2), ITEMS.create("knife_starter", 1));
+        var drops = lose(owner, bag);
+        assertEquals(List.of("pack_1", "screws"), drops.stream().map(item -> item.id).toList());
+        assertNull(drops.getFirst().contents);
+        assertEquals(2, drops.getLast().amount);
+        assertNull(owner.claims.getFirst().item.contents);
+    }
+
     @Test void failedDeathCannotExposeASearchableCopy() throws IOException {
         var bag = deploy(owner);
         var receipt = new Accounts.Receipt();

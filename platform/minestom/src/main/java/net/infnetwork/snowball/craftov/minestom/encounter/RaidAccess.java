@@ -23,6 +23,7 @@ public interface RaidAccess {
     @Nullable Cargo inventory(UUID id);
     void sync(Player player);
     boolean downed(UUID id);
+    default boolean drawsHud(Player player) { return false; }
     default boolean boosted(UUID id) { return false; }
     void hit(Player victim, @Nullable UUID source, double points, String cause);
     void cast(Player user, double points, double range);

@@ -9,6 +9,10 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.infnetwork.snowball.craftov.client.InfPayloads.Hello;
 import net.infnetwork.snowball.craftov.client.InfPayloads.State;
+import net.infnetwork.snowball.craftov.client.InfPayloads.Display;
+import net.infnetwork.snowball.craftov.client.InfPayloads.HudAck;
+import net.infnetwork.snowball.craftov.client.InfPayloads.HudOffer;
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,17 +24,28 @@ public final class InfClient implements ClientModInitializer {
     private static final Logger LOG = LogUtils.getLogger();
     private static final InfSession SESSION = new InfSession();
 
+    private static final HudMotion HUD = new HudMotion();
+
+    private static void reset() {
+        SESSION.reset();
+        HUD.reset();
+    }
+
     @Override
     public void onInitializeClient() {
         PayloadTypeRegistry.playS2C().register(Hello.TYPE, Hello.CODEC);
         PayloadTypeRegistry.playC2S().register(Hello.TYPE, Hello.CODEC);
         PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
+        PayloadTypeRegistry.playS2C().register(HudOffer.TYPE, HudOffer.CODEC);
+        PayloadTypeRegistry.playS2C().register(Display.TYPE, Display.CODEC);
+        PayloadTypeRegistry.playC2S().register(HudAck.TYPE, HudAck.CODEC);
         CompetitionClient.install();
 
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> SESSION.reset());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SESSION.reset());
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> reset());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
         ClientPlayNetworking.registerGlobalReceiver(Hello.TYPE, (hello, context) -> {
             // A non-Fabric server can speak v1 without advertising minecraft:register.
+            HUD.reset();
             if (SESSION.hello(hello.version())) {
                 context.responseSender().sendPacket(hello);
                 LOG.debug("Replied to craftov:hello {}", hello.version());
@@ -38,7 +53,18 @@ public final class InfClient implements ClientModInitializer {
         });
         ClientPlayNetworking.registerGlobalReceiver(State.TYPE, (state, context) -> {
             SESSION.state(state.phase());
+            HUD.phase(SESSION.phase(), System.nanoTime());
             LOG.debug("Received craftov:state {} -> {}", state.phase(), SESSION.phase());
+        });
+        ClientPlayNetworking.registerGlobalReceiver(HudOffer.TYPE, (offer, context) -> {
+            if (HUD.offer(offer.version(), System.nanoTime())) {
+                context.responseSender().sendPacket(new HudAck(HudFrame.VERSION));
+                LOG.debug("Enabled INF HUD v{}", HudFrame.VERSION);
+            }
+        });
+        ClientPlayNetworking.registerGlobalReceiver(Display.TYPE, (payload, context) -> {
+            int ack = HUD.receive(payload.bytes(), System.nanoTime());
+            if (ack >= 0) context.responseSender().sendPacket(new HudAck(ack));
         });
         HudElementRegistry.attachElementAfter(VanillaHudElements.BOSS_BAR,
                 Identifier.fromNamespaceAndPath("inf_client", "phase"), (graphics, delta) -> drawPhase(graphics));
@@ -56,11 +82,18 @@ public final class InfClient implements ClientModInitializer {
         Minecraft game = Minecraft.getInstance();
         if (phase == null || game.player == null || game.getDebugOverlay().showDebugScreen()) return;
 
+        if (game.screen != null) return;
+        long now = System.nanoTime();
+        HudFrame sample = HUD.current(now);
+        if (sample != null) {
+            RaidOverlay.draw(graphics, game.font, sample, HUD, now, !game.player.getActiveEffects().isEmpty());
+            return;
+        }
         Font font = game.font;
         int right = graphics.guiWidth() - 8;
         int divider = right - 14 - font.width(phase.label);
         int left = divider - 22 - font.width("INF");
-        int top = game.player.getActiveEffects().isEmpty() ? 8 : 58;
+        int top = (game.player.getActiveEffects().isEmpty() ? 8 : 58) - Math.round(6 * (1 - HUD.entrance(now)));
         graphics.fill(left, top, right, top + 18, 0xD3101923);
         for (int i = 0; i < 3; i++) {
             int x = left + 5 + i * 3;

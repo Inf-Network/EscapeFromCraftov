@@ -134,7 +134,7 @@ final class Game {
     }
 
     void identity(Player player, byte[] packet) {
-        if (links.containsKey(player)) identity.accept(player, packet, now);
+        if (links.containsKey(player)) identity.accept(player, packet);
     }
 
     void hello(Player player) {
@@ -188,8 +188,8 @@ final class Game {
                 if (seat == null || seat.bag.isEmpty()) player.sendMessage("行动背包为空。");
                 else menu.preview(player, "行动背包", seat.bag);
             }
-            case "identity" -> player.sendMessage(identity.status(player, now));
-            case "instances" -> player.sendMessage(identity.admin(player, now) ? summary() : "没有查看对局统计的权限。");
+            case "identity" -> player.sendMessage(identity.status(player));
+            case "instances" -> player.sendMessage(identity.admin(player) ? summary() : "没有查看对局统计的权限。");
             case "profile" -> player.sendMessage(accounts.summary(id));
             case "status" -> {
                 Seat seat = seats.get(id);
@@ -256,7 +256,7 @@ final class Game {
         if (!links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
         Seat from = seats.get(player.getUuid());
         if (source != (from == null ? worlds.lobby() : from.raid.world())) return;
-        Component line = Component.text((from == null ? "[大厅] " : "[小队] ") + identity.prefix(player, now) + player.getUsername() + " » " + message);
+        Component line = Component.text((from == null ? "[大厅] " : "[小队] ") + identity.prefix(player) + player.getUsername() + " » " + message);
         for (Player recipient : online.values()) {
             if (recipient.getInstance() == source && visible(player, recipient)) recipient.sendMessage(line);
         }

@@ -15,9 +15,11 @@ import java.util.UUID;
 /** Optional signed identity from the proxy. Missing or stale replies grant no administrative access. */
 final class NetworkIdentity {
     private final @Nullable IdentityWire wire;
-    private final Map<Player, Request> pending = new IdentityHashMap<>();
+    private final Map<Player, Pending> pending = new IdentityHashMap<>();
     private final Map<Player, Snapshot> cache = new IdentityHashMap<>();
-    private record Snapshot(Identity identity, long expiry) {}
+    private record Pending(Request request, long start) {}
+    private static final long MAX_AGE = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+    private record Snapshot(Identity identity, long start) {}
 
     NetworkIdentity() throws IOException {
         String path = System.getenv("CRAFTOV_BRIDGE_FILE");
@@ -27,16 +29,16 @@ final class NetworkIdentity {
     void refresh(Player player) {
         if (wire == null || !player.isOnline()) return;
         Request query = new Request(player.getUuid(), UUID.randomUUID());
-        pending.put(player, query);
+        pending.put(player, new Pending(query, System.nanoTime()));
         player.sendPluginMessage(IdentityWire.CHANNEL, wire.request(query));
     }
 
-    void accept(Player player, byte[] packet, long now) {
-        Request expected = pending.get(player);
-        if (wire == null || expected == null) return;
-        wire.readReply(packet, expected).ifPresent(identity -> {
+    void accept(Player player, byte[] packet) {
+        Pending expected = pending.get(player);
+        if (wire == null || expected == null || System.nanoTime() - expected.start >= MAX_AGE) return;
+        wire.readReply(packet, expected.request).ifPresent(identity -> {
             pending.remove(player);
-            cache.put(player, new Snapshot(identity, now + 600));
+            cache.put(player, new Snapshot(identity, expected.start));
         });
     }
 
@@ -45,24 +47,24 @@ final class NetworkIdentity {
         cache.remove(player);
     }
 
-    private @Nullable Identity current(Player player, long now) {
+    private @Nullable Identity current(Player player) {
         Snapshot record = cache.get(player);
-        return record == null || record.expiry <= now ? null : record.identity;
+        return record == null || System.nanoTime() - record.start >= MAX_AGE ? null : record.identity;
     }
 
-    boolean admin(Player player, long now) {
-        Identity identity = current(player, now);
+    boolean admin(Player player) {
+        Identity identity = current(player);
         return identity != null && identity.admin();
     }
 
-    String status(Player player, long now) {
-        Identity identity = current(player, now);
+    String status(Player player) {
+        Identity identity = current(player);
         if (identity == null) return "尚未收到群组身份，使用普通玩家权限。";
         return "群组身份 · " + identity.group() + " · " + (identity.admin() ? "管理员" : "普通玩家");
     }
 
-    String prefix(Player player, long now) {
-        Identity identity = current(player, now);
+    String prefix(Player player) {
+        Identity identity = current(player);
         if (identity == null) return "";
         String label = identity.prefix().replaceAll("(?i)[&§][0-9a-fk-orx]|<[^<>]{1,64}>", "").strip();
         return label.isEmpty() ? "" : label + " ";

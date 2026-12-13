@@ -25,17 +25,21 @@ public final class CraftovBridge {
     @Inject public CraftovBridge(ProxyServer proxy) throws IOException {
         this.proxy = proxy;
         this.backend = System.getenv().getOrDefault("CRAFTOV_BRIDGE_BACKEND", "craftov-test");
-        this.wire = new IdentityWire(Path.of(Objects.requireNonNull(System.getenv("CRAFTOV_BRIDGE_FILE"),
-                "Missing CRAFTOV_BRIDGE_FILE")), backend);
+        String path = System.getenv("CRAFTOV_BRIDGE_FILE");
+        wire = path == null ? null : new IdentityWire(Path.of(path), backend);
     }
 
     @Subscribe public void initialize(ProxyInitializeEvent event) {
+        if (wire == null) {
+            System.getLogger("Craftov").log(System.Logger.Level.WARNING, "No CRAFTOV_BRIDGE_FILE, skipping proxy identities");
+            return;
+        }
         proxy.getChannelRegistrar().register(channel);
     }
 
     @Subscribe(order = PostOrder.FIRST)
     public void handle(PluginMessageEvent event) {
-        if (!channel.equals(event.getIdentifier())) return;
+        if (wire == null || !channel.equals(event.getIdentifier())) return;
         event.setResult(PluginMessageEvent.ForwardResult.handled());
         if (!(event.getSource() instanceof ServerConnection source)
                 || !backend.equals(source.getServerInfo().getName())) return;

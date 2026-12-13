@@ -12,6 +12,7 @@ import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
+import net.infnetwork.snowball.craftov.storage.MarketBook;
 import net.infnetwork.snowball.craftov.storage.RaidRecovery;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -42,6 +43,8 @@ final class Accounts {
     private final Map<PendingReturn, Long> deadlines = new HashMap<>();
     private final Set<PendingReturn> submitting = new HashSet<>();
     private boolean closed;
+    private boolean stoppingMarket;
+    private CompletableFuture<?> lastExchange = CompletableFuture.completedFuture(null);
 
     Accounts(Path root, long compensation, LootCatalog catalog) throws IOException {
         this(ProfileStore.open(root, compensation), compensation, catalog);
@@ -99,6 +102,38 @@ final class Accounts {
         Profile p = lobbyProfile(id);
         if (p == null) return CompletableFuture.failedFuture(new IllegalStateException("No active lobby profile"));
         return trade.commit(p, store, this);
+    }
+
+    CompletableFuture<MarketBook> market() { return store.market(); }
+
+    synchronized CompletableFuture<MarketBook.Result> exchange(Set<UUID> ids, MarketBook.Order order) {
+        if (closed || stoppingMarket) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
+        var live = new HashMap<UUID, Profile>();
+        for (UUID id : ids) if (profiles.containsKey(id)) live.put(id, profiles.get(id));
+        var write = store.exchange(ids, live, order).thenApply(result -> {
+            if (result.refusal() == null) synchronized (Accounts.this) {
+                for (var entry : live.entrySet()) {
+                    UUID id = entry.getKey();
+                    Profile prior = entry.getValue();
+                    Profile next = result.parties().get(id);
+                    if (profiles.get(id) != prior) continue;
+                    // A seller can be in a raid. Preserve live progress that hasn't reached a
+                    // settlement yet. The market owns only its own two cumulative counters.
+                    if (prior.deployment != null) {
+                        next.deployment = prior.deployment;
+                        next.luck = prior.luck;
+                        prior.stats.forEach((key, value) -> {
+                            if (!key.equals("market_sales") && !key.equals("market_income")) next.stats.put(key, value);
+                        });
+                    }
+                    attach(next);
+                }
+            }
+            return result;
+        });
+        // The profile FIFO finishes earlier exchanges before this one. Keep only a barrier.
+        lastExchange = write.handle((result, failure) -> null);
+        return write;
     }
 
     synchronized void release(UUID id) { profiles.remove(id); }
@@ -317,6 +352,14 @@ final class Accounts {
 
     void shutdown() {
         // A failed save callback takes the account lock. Never hold it while joining the I/O worker.
+        CompletableFuture<?> barrier;
+        synchronized (this) {
+            if (stoppingMarket) return;
+            stoppingMarket = true;
+            barrier = lastExchange;
+        }
+        // A pending payout must precede the final void snapshot of an active seller.
+        barrier.join();
         if (!stopAccepting()) return;
         try {
             store.close();

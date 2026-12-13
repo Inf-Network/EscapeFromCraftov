@@ -15,6 +15,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.ToLongFunction;
 
 /** Paper trader prices and placement rules. Each operation is evaluated on a lobby draft. */
 public final class Trader {
@@ -43,8 +45,12 @@ public final class Trader {
     public final long maxGear;
     public final long maxAssets;
     private final long cooldown;
+    private final ToLongFunction<UUID> listed;
 
-    public Trader(LootCatalog catalog) {
+    public Trader(LootCatalog catalog) { this(catalog, ignored -> 0); }
+
+    public Trader(LootCatalog catalog, ToLongFunction<UUID> listed) {
+        this.listed = listed;
         this.catalog = catalog;
         try (var input = Trader.class.getResourceAsStream("/content/config.yml")) {
             if (input == null) throw new IllegalStateException("Missing config.yml");
@@ -120,7 +126,7 @@ public final class Trader {
             for (var record : records) total = Math.addExact(total, value(record, false));
         }
         for (var claim : p.claims) total = Math.addExact(total, value(claim.item, false));
-        return total;
+        return Math.addExact(total, listed.applyAsLong(p.uuid));
     }
 
     public Result buy(Profile p, String id, boolean right) {

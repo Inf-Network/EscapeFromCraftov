@@ -366,6 +366,7 @@ final class Game {
         UUID id = player.getUuid();
         Seat seat = seats.get(id);
         var match = actions.get(seat.raid.world());
+        crates.get(seat.raid.world()).cancel(player);
         terminal.raid(player, seat.operator, cooldowns.left(id, now), match.downed(id), match.status(player),
                 seat.members.stream().map(this::terminalName).toList(), location(seat));
     }
@@ -655,6 +656,7 @@ final class Game {
             for (var entry : actions.entrySet()) {
                 try {
                     entry.getValue().tick(now);
+                    crates.get(entry.getKey()).tick(now);
                 } catch (RuntimeException error) {
                     LOG.error("Updating raid {}", entry.getKey().getUuid(), error);
                 }
@@ -859,7 +861,8 @@ final class Game {
         }
         Crates worldCrates = crates.get(seat.raid.world());
         if (worldCrates == null) return;
-        worldCrates.search(player, target, seat.bag, seat.luck, () -> editable(player) == seat.bag,
+        worldCrates.search(player, target, seat.bag, seat.luck, seat.operator,
+                () -> canUseRaidTerminal(player) && editable(player) == seat.bag,
                 () -> equipment.render(player, seat.bag));
     }
 

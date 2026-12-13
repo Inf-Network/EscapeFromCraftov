@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.loot;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.cosmetic.Looks;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Category;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import org.jspecify.annotations.Nullable;
@@ -24,7 +25,7 @@ public final class Cargo {
     private final List<ItemRecord> mailbox = new ArrayList<>();
     private final int stashLimit;
     private final int secureLimit;
-    private final String knife;
+    private final Looks.Display look;
     private final Set<String> unlocked = new HashSet<>();
     private final boolean raid;
     private final long initialGear;
@@ -45,15 +46,15 @@ public final class Cargo {
             ItemRecord kept = persistent(item);
             if (kept != null) slots.put(slot, kept);
         });
-        knife = p.knife != null && unlocked.contains(p.knife) && catalog.category(p.knife) == Category.MELEE
-                ? p.knife : "knife_starter";
+        look = Looks.STANDARD.display(p, catalog);
         normalize();
         initialGear = raid ? appraisal(slots.values()) : 0;
         initialSecure = raid ? appraisal(secure) : 0;
     }
 
     public boolean inRaid() { return raid; }
-    public String knife() { return knife; }
+    public String knife() { return look.form(); }
+    public Looks.Display look() { return look; }
     /** Apply the game wear to the raid copy only. A void raid restores the pre-deployment copy. */
     public void wearArmor(double points, double factor) {
         if (!raid || points <= 0 || !Double.isFinite(points) || factor <= 0 || !Double.isFinite(factor)) return;

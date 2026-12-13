@@ -10,12 +10,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-/** Read the two bundled game tables once at catalog startup, before the first raid tick. */
+/** Read the bundled game tables once at catalog startup, before the first raid tick. */
 public final class ContentTables {
     private ContentTables() {}
 
     public static final Map<String, Object> CONFIG = read("config.yml");
     public static final Map<String, Object> ITEMS = read("items.yml");
+
+    public static final Map<String, Object> SKINS = read("skins.yml");
 
     private static Map<String, Object> read(String file) {
         String path = "/content/" + file;

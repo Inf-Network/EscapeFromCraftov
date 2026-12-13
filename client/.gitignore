@@ -1,2 +1,4 @@
 /run/
 /logs/
+inf-event/
+*.infkey

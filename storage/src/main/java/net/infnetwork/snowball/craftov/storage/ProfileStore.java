@@ -96,6 +96,27 @@ public final class ProfileStore implements AutoCloseable {
         });
     }
 
+    /**
+     * Closing an old instance must not serialize the mutable account of its owner. They may
+     * already have started a new raid or a transaction. Patch only the most recent durable file
+     * on the same writer that orders settlement, disconnect and the next load.
+     */
+    public CompletableFuture<Void> closeClaims(UUID uuid, String raid, long readyAt) {
+        return submit(() -> {
+            Profile committed = files.read(uuid);
+            if (committed == null) throw new IOException("No committed claim owner: " + uuid);
+            boolean changed = false;
+            for (var claim : committed.claims) {
+                if (!raid.equals(claim.waitingFor)) continue;
+                claim.waitingFor = null;
+                claim.readyAt = readyAt;
+                changed = true;
+            }
+            if (changed) files.write(uuid, ProfileJson.write(committed));
+            return null;
+        });
+    }
+
     /** Wait for everything already queued and surface any profile still awaiting a successful retry. */
     public CompletableFuture<Void> flush() {
         return submit(() -> {

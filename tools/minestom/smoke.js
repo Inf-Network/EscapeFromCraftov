@@ -98,6 +98,10 @@ async function run () {
       if (map.startsWith('chiyuan')) await late.ask('/cv queue chiyuan NORMAL', '无效地图')
       await late.ask('/cv leave', '已放弃')
       await sleep(500)
+      if (map.startsWith('chiyuan')) {
+        await late.ask('/cv queue ' + map, '战备值')
+        continue // The dedicated fee suite enters Chiyuan with an eligible account.
+      }
       await late.ask('/cv queue ' + map, '已加入匹配')
       await late.expect('· ' + map.split(' ')[0] + ' · 小队')
       await sleep(500)

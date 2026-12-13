@@ -56,6 +56,10 @@ public final class Cargo {
     public List<ItemRecord> stash() { return List.copyOf(stash); }
     public List<ItemRecord> secure() { return List.copyOf(secure); }
     public List<ItemRecord> mailbox() { return List.copyOf(mailbox); }
+    public void arrival(ItemRecord item) {
+        if (raid) throw new IllegalStateException("Cannot deliver in raid");
+        mailbox.add(item.copy());
+    }
     public int stashLimit() { return stashLimit; }
     public int secureLimit() { return secureLimit; }
     public int secureUsed() { return secure.stream().mapToInt(catalog::secureCells).sum(); }

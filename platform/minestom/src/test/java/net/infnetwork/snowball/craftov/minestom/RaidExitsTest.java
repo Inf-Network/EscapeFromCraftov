@@ -34,6 +34,8 @@ final class RaidExitsTest {
         var raid = raid(new Exit("t", "限时", OTHER, 2, TIMED, 2, 0, 3, 6, "", 0, 1));
         var point = raid.gates.getLast();
         assertEquals(State.WAITING, raid.state(point, 59));
+        assertTrue(ExitView.nearest(raid, OTHER, 59).startsWith("常驻"));
+        assertTrue(ExitView.nearest(raid, OTHER, 60).startsWith("限时"));
         assertNotNull(raid.advance(hold, OTHER, 59, FREE).blocked());
         assertTrue(raid.justOpened(point, 60));
         assertFalse(raid.justOpened(point, 61));

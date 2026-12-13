@@ -82,7 +82,14 @@ public final class Server {
         // A shared map must remain immutable, including interactions with the template containers.
         events.addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
-        events.addListener(PlayerBlockInteractEvent.class, event -> event.setCancelled(true));
+        events.addListener(PlayerBlockInteractEvent.class, event -> {
+            event.setCancelled(true);
+            event.setBlockingItemUse(true);
+            if (event.getHand() != PlayerHand.MAIN) return;
+            var source = event.getInstance();
+            var block = event.getBlockPosition();
+            next(() -> game.pull(event.getPlayer(), source, block));
+        });
         events.addListener(PlayerEntityInteractEvent.class, event -> {
             if (event.getHand() == PlayerHand.MAIN) next(() -> game.search(event.getPlayer(), event.getTarget()));
         });

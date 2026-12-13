@@ -37,6 +37,10 @@ public final class DailyTasks {
     private final Clock clock;
     private final RandomGenerator random;
 
+    public static DailyTasks practice() {
+        return new DailyTasks(Map.of(), false, false, Clock.systemDefaultZone(), ThreadLocalRandom.current());
+    }
+
     public static DailyTasks forWorlds(Worlds worlds) {
         var maps = new java.util.LinkedHashMap<String, String>();
         boolean guards = false, bosses = false;

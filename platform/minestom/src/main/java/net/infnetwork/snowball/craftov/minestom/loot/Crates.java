@@ -68,11 +68,13 @@ public final class Crates {
         return !hit.isRemoved() && hit.getInstance() == p.getInstance() && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
     }
 
-    public void search(Player p, Entity hit, Cargo bag, @Nullable PersonalLuck luck, BooleanSupplier active, Runnable refresh) {
+    public void search(Player p, Entity hit, Cargo bag, @Nullable PersonalLuck luck, BooleanSupplier active, Runnable refresh, Runnable firstSearch) {
         Search search = points.get(hit);
         if (search == null || !active.getAsBoolean() || !nearby(p, hit)) return;
+        boolean fresh = !search.crate().generated();
         var view = search.crate().view(luck, search.point().type(), search.point().zone(),
                 ThreadLocalRandom.current(), System.currentTimeMillis());
+        if (fresh) firstSearch.run();
         var contents = view.items();
         if (contents.isEmpty()) {
             menu.close(p);
@@ -90,7 +92,7 @@ public final class Crates {
                 refresh.run();
                 p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
             } else p.sendMessage("没有合适的空位，物资仍在箱内。");
-            search(p, hit, bag, luck, active, refresh);
+            search(p, hit, bag, luck, active, refresh, firstSearch);
         });
     }
 }

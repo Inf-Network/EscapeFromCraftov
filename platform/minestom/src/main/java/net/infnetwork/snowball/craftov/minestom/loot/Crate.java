@@ -18,6 +18,7 @@ public final class Crate {
     public Crate(Supplier<List<ItemRecord>> roll) { this.roll = roll; }
 
     public int revision() { return revision; }
+    public boolean generated() { return contents != null; }
 
     public List<ItemRecord> search() {
         if (contents == null) contents = new ArrayList<>(roll.get());

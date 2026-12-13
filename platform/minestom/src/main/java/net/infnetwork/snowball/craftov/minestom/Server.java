@@ -9,6 +9,8 @@ import net.minestom.server.command.builder.Command;
 import net.minestom.server.command.builder.arguments.ArgumentStringArray;
 import net.minestom.server.entity.PlayerHand;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
+import net.infnetwork.snowball.craftov.storage.ProfileStore;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.*;
@@ -56,7 +58,10 @@ public final class Server {
         }
         LootCatalog catalog = new LootCatalog();
         Path dataRoot = roster.isEmpty() ? Path.of(".") : Path.of("competition");
-        Accounts accounts = new Accounts(dataRoot, Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000")), catalog);
+        long compensation = Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000"));
+        var daily = DailyTasks.forWorlds(worlds);
+        Accounts accounts = new Accounts(ProfileStore.open(dataRoot, compensation), compensation, catalog,
+                new DeploymentPolicy(catalog), daily);
         Game game;
         try {
             game = new Game(settings, worlds, packs, accounts, catalog);

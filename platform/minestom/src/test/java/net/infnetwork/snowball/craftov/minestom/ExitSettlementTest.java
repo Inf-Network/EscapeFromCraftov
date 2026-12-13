@@ -48,6 +48,7 @@ final class ExitSettlementTest {
         accounts = new Accounts(store, 1234, CATALOG);
         p = accounts.load(id, "runner").join();
         accounts.attach(p);
+        TestContracts.prepare(p);
     }
 
     @AfterEach

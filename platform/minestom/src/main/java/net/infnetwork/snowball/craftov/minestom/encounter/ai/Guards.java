@@ -329,7 +329,7 @@ public final class Guards {
             living.remove(target);
             npc.body = null;
             try {
-                access.defeated(source, target);
+                access.defeated(source, target, npc.boss);
             } finally {
                 target.remove();
             }

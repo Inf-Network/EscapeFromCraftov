@@ -11,6 +11,7 @@ import java.util.Collection;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
+import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
 import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
@@ -137,9 +138,12 @@ final class Game {
         @Override public void rescued(Player helper) {
             if (active(helper)) accounts.score(helper.getUuid(), "revives");
         }
-        @Override public void defeated(Player user, Entity npc) {
+        @Override public void defeated(Player user, Entity npc) { defeated(user, npc, false); }
+        @Override public void defeated(Player user, Entity npc, boolean boss) {
             if (!active(user)) return;
             accounts.score(user.getUuid(), "ai_kills");
+            credit(user.getUuid(), DailyTasks.Kind.AI_KILL);
+            if (boss) credit(user.getUuid(), DailyTasks.Kind.BOSS_KILL);
             user.sendMessage("已击败敌方守卫。");
         }
         @Override public void eliminated(UUID id, @Nullable UUID source, String cause) {
@@ -168,6 +172,7 @@ final class Game {
         final String name;
         Pos resume;
         final SeatLifecycle life = new SeatLifecycle();
+        final Accounts.Receipt receipt = new Accounts.Receipt();
         final RaidExits.Hold hold = new RaidExits.Hold();
         boolean durable;
         boolean extracting;
@@ -266,6 +271,7 @@ final class Game {
         if (seat != null && !settling.contains(id) && !seat.life.expired(now) && now < seat.raid.end()) {
             if (seat.durable) deploy(player, seat);
         } else if (seat == null) {
+            accounts.prepareRewards(id);
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
             int arrived = accounts.deliver(id, cargo);
@@ -772,6 +778,12 @@ final class Game {
         source.sendMessage(Component.text(lever.name() + " 已拉下 · " + settings.switchSeconds() + " 秒后撤离，区域内的人一同离开"));
     }
 
+    private void credit(UUID id, DailyTasks.Kind event) {
+        var messages = accounts.task(id, event);
+        Player player = online.get(id);
+        if (player != null) messages.forEach(player::sendMessage);
+    }
+
     void search(Player player, Entity target) {
         UUID id = player.getUuid();
         Seat seat = seats.get(id);
@@ -784,7 +796,7 @@ final class Game {
         Crates worldCrates = crates.get(seat.raid.world());
         if (worldCrates == null) return;
         worldCrates.search(player, target, seat.bag, seat.luck, () -> editable(player) == seat.bag,
-                () -> equipment.render(player, seat.bag));
+                () -> equipment.render(player, seat.bag), () -> credit(id, DailyTasks.Kind.SEARCH));
     }
 
     private void deploy(Player player, Seat seat) {
@@ -957,7 +969,7 @@ final class Game {
         try {
             started = settling.start(id, gate, () -> accounts.settle(id, seat.raid.world().getUuid().toString(),
                     gate == null ? null : gate.exit, previous != null && packedCursor(previous), cancelled, seat.bag,
-                    progress, seat.luck, gate != null && previous != null ? alongside(previous, seat) : 0, now),
+                    progress, seat.luck, gate != null && previous != null ? alongside(previous, seat) : 0, now, seat.receipt),
                     error -> settled(id, seat, gate, message, cancelled, error));
         } catch (RuntimeException error) {
             settled(id, seat, gate, message, cancelled, error);
@@ -985,12 +997,22 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
-        if (gate != null && error == null) seat.raid.extracted().add(id);
+        if (gate != null && error == null) {
+            seat.raid.extracted().add(id);
+            for (String name : seat.receipt.found) {
+                for (Player viewer : worlds.lobby().getPlayers()) {
+                    if (canUseTerminal(viewer) && !viewer.getUuid().equals(id)) {
+                        viewer.sendMessage("★ " + seat.name + " 成功带出收藏品「" + name + "」！");
+                    }
+                }
+            }
+        }
         Award award = seat.award;
         if (award != null && seats.get(award.id()) == award.seat()) {
             Seat scorer = award.seat();
             scorer.life.confirm(error == null, () -> {
                 accounts.score(award.id(), "kills");
+                credit(award.id(), DailyTasks.Kind.PLAYER_KILL);
                 Player player = online.get(award.id());
                 if (player != null) player.sendMessage("已击败 " + seat.name + "。");
             });
@@ -1004,6 +1026,10 @@ final class Game {
         } else {
             if (seat.luck != null && seat.luck.boostGranted() > 0) {
                 current.sendMessage("接下来 " + seat.luck.boostGranted() + " 局可获得金色和红色物资概率补偿。");
+            }
+            if (gate != null) {
+                for (String name : seat.receipt.found) current.sendMessage("收藏室新收录 · " + name);
+                seat.receipt.messages.forEach(current::sendMessage);
             }
             home(id, current, message, cancelled ? null : accounts.report(id, 1, true));
             if (gate != null) current.playSound(Sound.sound(Key.key("craftov:extract.success"), Sound.Source.MASTER, 1f, 1f));

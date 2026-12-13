@@ -108,4 +108,46 @@ final class RaidExitsTest {
         assertNotNull(raid.advance(hold, OTHER, 20, new Access(100, true)).step().blocked());
         assertEquals(20, raid.advance(hold, OTHER, 25, FREE).step().ticksLeft());
     }
+
+    @Test
+    void nearestUsesPersonalAccessButBlockedCirclesStillExplainWhy() {
+        var raid = raid(new Exit("boat", "船", OTHER, 2, PAID, 6, 100, 0, 0, "", 2, 1));
+        var outside = OTHER.add(-3, 0, 0);
+        var poor = new Access(99, false);
+        var denied = raid.advance(hold, outside, 0, poor);
+        var allowed = raid.advance(hold, outside, 0, FREE);
+        assertSame(denied.points().getLast().window(), allowed.points().getLast().window());
+        assertEquals(HOME, denied.nearest().gate().exit);
+        assertEquals("船", allowed.nearest().gate().exit.name());
+        assertTrue(ExitView.target(allowed, 60).hint().contains("付费 ◈100"));
+        assertTrue(ExitView.target(allowed, 60).hint().contains("余 2/2 人"));
+        var blocked = ExitView.target(raid.advance(hold, OTHER, 5, poor), 60);
+        assertTrue(blocked.blocked());
+        assertTrue(blocked.hint().contains("余额不足"));
+        assertFalse(hold.active());
+        assertEquals(120, ExitView.target(raid.advance(hold, OTHER, 10, FREE), 60).holdLeft());
+        assertTrue(ExitView.target(raid.advance(hold, outside, 15, FREE), 60).hint().contains("已离开"));
+        assertFalse(hold.active());
+    }
+
+    @Test
+    void switchUsesTheSharedDeadlineAndReservationChangesAreVisibleWithinATick() {
+        var raid = raid(new Exit("s", "闸", OTHER, 2, SWITCH, 999, 0, 0, 0, "s", 1, 1));
+        var point = raid.gates.getLast();
+        var outside = OTHER.add(-3, 0, 0);
+        assertEquals(HOME, raid.advance(hold, outside, 10, FREE).nearest().gate().exit);
+        assertTrue(raid.pull(LEVER, 10, 60));
+        var approaching = ExitView.target(raid.advance(hold, outside, 10, FREE), 60);
+        assertEquals("闸", approaching.name());
+        assertTrue(approaching.hint().contains("60秒后出发"));
+        var holding = ExitView.target(raid.advance(hold, OTHER, 910, FREE), 60);
+        assertEquals(300, holding.holdLeft());
+        assertEquals(1200, holding.holdTicks());
+        point.reserve();
+        assertEquals("名额已满", ExitView.target(raid.advance(hold, OTHER, 910, FREE), 60).hint());
+        point.release();
+        assertEquals(300, raid.advance(hold, OTHER, 910, FREE).step().ticksLeft());
+        raid.endTick(1210);
+        assertEquals(State.WAITING, raid.state(point, 1210));
+    }
 }

@@ -13,7 +13,7 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const port = Number(process.env.PORT || 26222)
-assert([26222, 26223].includes(port))
+assert([26222, 26223, 26224].includes(port))
 const lifecycle = process.argv.includes('--lifecycle')
 const prefix = 'ops' + randomBytes(4).toString('hex')
 const clients = []
@@ -72,7 +72,7 @@ async function login (suffix) {
   bot.page = async (command, title) => {
     const count = bot.pages.length
     bot.chat(command)
-    await wait(() => bot.pages.length > count, title)
+    await wait(() => bot.pages.length > count && !bot.pages.at(-1).title.text.startsWith('新手指引'), title)
     const page = bot.pages.at(-1)
     assert(page.title.text.includes(title), page.title.text)
     return page

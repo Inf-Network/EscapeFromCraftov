@@ -120,7 +120,7 @@ async function exercise () {
   let seller = await login('S'), buyer = await login('B'), rival = await login('C')
   const low = await login('L')
   seller.chat('/cv')
-  const dialog = await wait(() => seller.dialogs[0], 'terminal')
+  const dialog = await wait(() => seller.dialogs.find(d => d.actions?.some(b => b.label === '交易行')), 'terminal')
   const action = dialog.actions.find(b => b.label === '交易行')?.action.command
   assert(action)
   await page(seller, () => seller.chat(action), '交易行')
@@ -236,7 +236,7 @@ async function exercise () {
   await stop()
   await start()
   seller = await login('S')
-  const after = profile(seller)
+  let after = profile(seller)
   assert(!after.activeRaid && !after.deployment)
   assert.equal(after.money, startMoney + 475)
   assert.equal(after.stats.market_sales, 4)
@@ -246,6 +246,36 @@ async function exercise () {
   assert.equal(listing(), undefined)
   await stop()
   console.log('PASS single mailbox return, live raid sale and shutdown compensation without duplicate gear')
+
+  // A live sale must not replace the borrowed items in a practice instance.
+  seed(seller, [stack])
+  await start()
+  seller = await login('S')
+  buyer = await login('B')
+  await ask(seller, 'list 1 500', '已上架')
+  const practiceOrder = listing().id
+  const original = profile(seller)
+  const rangeMark = seller.lines.length
+  seller.chat('/cv range')
+  await message(seller, '已进入个人靶场', rangeMark)
+  const terminal = () => seller.inventory.slots[44]
+  await wait(() => terminal()?.name === 'compass', 'borrowed practice compass')
+  await ask(buyer, 'buy ' + practiceOrder, '已存入仓库')
+  await wait(() => profile(seller).money === original.money + 475, 'practice seller payment')
+  await sleep(500)
+  assert.equal(terminal().name, 'compass', 'market callback replaced the practice inventory')
+  assert.deepEqual(profile(seller).loadout, original.loadout)
+  const leaveMark = seller.lines.length
+  seller.chat('/cv leave')
+  await message(seller, '原配装已恢复', leaveMark)
+  await wait(() => terminal()?.name !== 'compass', 'real inventory after practice')
+  after = profile(seller)
+  assert.equal(after.money, original.money + 475)
+  assert.equal(after.stats.market_sales, original.stats.market_sales + 1)
+  assert.deepEqual(after.loadout, original.loadout)
+  assert.equal(after.activeRaid ?? null, null)
+  await stop()
+  console.log('PASS a live sale during private practice keeps the temporary inventory and the correct payout')
 
   // An unreadable market without a pending commit is isolated from ordinary logins.
   const file = path.join(dir, 'market.json')

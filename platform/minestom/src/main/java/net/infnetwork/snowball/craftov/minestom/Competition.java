@@ -100,6 +100,9 @@ final class Competition {
     }
 
     void configure(AsyncPlayerConfigurationEvent event) {
+        // Minestom broadcasts the initial profile before the game can apply the viewer's
+        // roster. Start unlisted so a late login never flashes in a private Tab list.
+        event.getPlayer().setListed(false);
         event.setSpawningInstance(holding);
         event.getPlayer().setRespawnPoint(home);
         event.getPlayer().setGameMode(roster.isEmpty() ? GameMode.ADVENTURE : GameMode.SPECTATOR);

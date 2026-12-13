@@ -32,12 +32,7 @@ public record RaidProgress(String map, String outcome, boolean ranked, boolean m
         report.kills = kills;
         report.aiKills = guards;
         report.extractedValue = haul.extractedValue();
-        if (extracted) {
-            report.profit = haul.profit();
-            // PaperDefaults infers these two guide steps from an extraction report on load.
-            // Record them with the result so the first restart does not change the profile.
-            p.tutorialMask |= (1 << 3) | (1 << 4);
-        }
+        if (extracted) report.profit = haul.profit();
         if (p.money > balance) report.levelReward = p.money - balance;
         report.lostValue = haul.lost();
         report.xp = score.xp();

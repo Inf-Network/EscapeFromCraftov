@@ -26,6 +26,8 @@ import net.infnetwork.snowball.craftov.storage.MarketBook;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import java.net.InetSocketAddress;
 import net.infnetwork.snowball.craftov.minestom.trader.Letters;
+import net.infnetwork.snowball.craftov.minestom.world.PracticeWorld;
+import net.infnetwork.snowball.craftov.minestom.world.PracticeWorld.Course;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -62,7 +64,7 @@ import java.util.function.Supplier;
 final class Game {
     private static final Logger LOG = LoggerFactory.getLogger(Game.class);
     private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
-    private final NetworkIdentity identity = new NetworkIdentity();
+    private final NetworkIdentity identity;
     private final Cooldowns cooldowns = new Cooldowns();
     private final LobbyNetwork network;
     private final Accounts accounts;
@@ -71,8 +73,12 @@ final class Game {
     private final CargoMenu equipment;
     private final TerminalMenu terminal;
     private final TradeMenu trades;
+    private final @Nullable Course course;
+    private final Map<UUID, Practice> practice = new HashMap<>();
+    private final Map<UUID, Long> cooldown = new HashMap<>();
     private final MarketMenu market;
     private final Set<UUID> exchanging = new HashSet<>();
+    private final Map<UUID, java.util.EnumSet<Guide.Step>> deferredGuide = new HashMap<>();
     private final RewardsMenu rewards;
     private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
@@ -225,6 +231,12 @@ final class Game {
     }
 
     Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts, LootCatalog catalog) throws java.io.IOException {
+        this(settings, worlds, packs, accounts, catalog, System.getenv());
+    }
+
+    Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts, LootCatalog catalog,
+         Map<String, String> environment) throws java.io.IOException {
+        identity = new NetworkIdentity(environment);
         this.catalog = catalog;
         menu = new CrateMenu(catalog);
         equipment = new CargoMenu(catalog, this::editable, this::save, packs::loaded);
@@ -235,12 +247,11 @@ final class Game {
             return cargo != null && !cargo.inRaid() ? accounts.lobbyProfile(player.getUuid()) : null;
         }, this::submitTrade, market::listedValue);
         equipment.connect(trades);
+        course = Guide.RULES.training ? Course.load(settings.content()) : null;
         this.settings = settings;
         this.worlds = worlds;
-        network = new LobbyNetwork(settings, identity, player -> online.get(player.getUuid()) == player
-                && !seats.containsKey(player.getUuid()) && player.getInstance() == worlds.lobby()
-                && !transfers.busy(player), online.values());
-        parties = new Parties(online, this::busy, network::name);
+        network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
+        parties = new Parties(online, this::busy, this::practicing, network::name);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);
         rewards = new RewardsMenu(accounts, catalog, terminal, this::editable, this::submitTrade);
@@ -257,11 +268,12 @@ final class Game {
     }
 
     String summary() {
-        return "在线 " + online.size() + " · 活动对局 " + raids.size() + " · 保留席位 " + seats.size();
+        return "在线 " + online.size() + " · 活动对局 " + raids.size() + " · 保留席位 " + seats.size()
+                + " · 练习实例 " + PracticeWorld.count();
     }
 
     private boolean busy(UUID id) {
-        return exchanging.contains(id) || settling.contains(id) || seats.containsKey(id) || queue.queued(id) || transfers.busy(online.get(id));
+        return practice.containsKey(id) || exchanging.contains(id) || settling.contains(id) || seats.containsKey(id) || queue.queued(id) || transfers.busy(online.get(id));
     }
 
     void join(Player player) {
@@ -310,6 +322,7 @@ final class Game {
             if (seat.durable) deploy(player, seat);
         } else if (seat == null) {
             accounts.prepareRewards(id);
+            progress(player);
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
             int arrived = accounts.deliver(id, cargo);
@@ -325,9 +338,60 @@ final class Game {
             }
             int unread = profile == null ? 0 : Letters.unread(profile);
             if (unread > 0) player.sendMessage("你有 " + unread + " 封未读系统邮件 · /cv mail");
+            if (profile != null && Guide.RULES.active(profile)) {
+                if (!profile.briefed && Guide.RULES.briefing) terminal.guide(player, profile, 0);
+                else remind(player);
+            }
             // Persist the migration of older slot layouts before this loadout can deploy.
             save(player, cargo);
         }
+    }
+
+    private void remind(Player player) {
+        var profile = accounts.lobbyProfile(player.getUuid());
+        var step = profile == null ? null : Guide.RULES.next(profile);
+        if (step != null) player.sendActionBar(Component.text("新手指引 · " + step.hint));
+    }
+
+    void progress(Player player, Guide.Step... steps) {
+        UUID id = player.getUuid();
+        // A market commit rotates the save token. Record practice progress after that write,
+        // even when the player's transfer back to the lobby has already started.
+        if (exchanging.contains(id)) {
+            var deferred = deferredGuide.computeIfAbsent(id, ignored -> java.util.EnumSet.noneOf(Guide.Step.class));
+            deferred.addAll(List.of(steps));
+            return;
+        }
+        var profile = accounts.lobbyProfile(id);
+        boolean active = profile != null && Guide.RULES.active(profile);
+        var write = accounts.guide(id, practicing(player), steps);
+        boolean reward = active && profile.tutorialDone;
+        write.whenComplete((ignored, error) -> {
+            if (error != null || reward) Server.next(() -> {
+                if (online.get(id) != player) return;
+                if (error != null) failure(player, error);
+                else player.sendMessage("新手指引完成！奖励 ◈" + Guide.RULES.reward);
+            });
+        });
+    }
+
+    private void guide(Player p, String[] args) {
+        var profile = accounts.lobbyProfile(p.getUuid());
+        if (!canUseTerminal(p) || queued(p) || profile == null) {
+            p.sendMessage("请先回到大厅并退出匹配。");
+        } else if (args.length == 1) {
+            terminal.guide(p, profile, 0);
+        } else if (args.length == 2 && (args[1].equalsIgnoreCase("start") || args[1].equalsIgnoreCase("skip"))) {
+            boolean muted = args[1].equalsIgnoreCase("skip");
+            accounts.briefing(p.getUuid(), muted).whenComplete((ignored, error) -> Server.next(() -> {
+                if (online.get(p.getUuid()) != p) return;
+                if (error != null) failure(p, error);
+                else {
+                    p.sendMessage(muted ? "已跳过指引，仍会记录进度。" : "已开启新手指引。");
+                    remind(p);
+                }
+            }));
+        } else p.sendMessage("/cv guide [start|skip]");
     }
 
     void identity(Player player, byte[] packet) {
@@ -348,7 +412,9 @@ final class Game {
     }
 
     void channel(Player p, net.infnetwork.snowball.craftov.core.network.IdentityWire.@Nullable Channel channel, String[] args) {
-        if (links.containsKey(p)) network.select(p, channel, args);
+        if (!links.containsKey(p)) return;
+        if (practicing(p)) p.sendMessage("练习期间无法使用跨服频道。");
+        else network.select(p, channel, args);
     }
 
     void hudAck(Player player, int version) {
@@ -375,6 +441,8 @@ final class Game {
         UUID id = player.getUuid();
         loading.remove(id, player);
         if (online.get(id) != player) return;
+        var session = practice.remove(id);
+        if (session != null) session.close();
         Seat beforeQuit = seats.get(id);
         if (beforeQuit != null) {
             Actions match = actions.get(beforeQuit.raid.world());
@@ -394,7 +462,9 @@ final class Game {
     }
 
     void party(Player player, String[] args) {
-        if (links.containsKey(player)) player.sendMessage(parties.command(player, args, now));
+        if (!links.containsKey(player)) return;
+        if (practicing(player)) player.sendMessage("练习期间无法操作小队。");
+        else player.sendMessage(parties.command(player, args, now));
     }
 
     boolean canUseTerminal(Player player) {
@@ -408,7 +478,7 @@ final class Game {
 
     String terminalName(UUID id) {
         var member = online.get(id);
-        return member == null ? "离线队员" : network.name(member);
+        return member == null || practicing(member) ? "离线队员" : network.name(member);
     }
 
     DeploymentPolicy.Quote terminalQuote(Player p, String tier) {
@@ -435,14 +505,78 @@ final class Game {
 
     void useTerminal(Player p, Instance source) {
         if (p.getInstance() != source || p.getHeldSlot() != Cargo.TERMINAL) return;
-        if (canUseTerminal(p)) terminal.main(p);
+        var session = practice.get(p.getUuid());
+        if (session != null) session.menu();
+        else if (canUseTerminal(p)) terminal.main(p);
         else if (canUseRaidTerminal(p)) raidTerminal(p);
+    }
+
+    Guide.@Nullable Step nextStep(Player player) {
+        var profile = accounts.lobbyProfile(player.getUuid());
+        return profile == null ? null : Guide.RULES.next(profile);
+    }
+
+    boolean trainingOffered(Player player) {
+        var profile = accounts.lobbyProfile(player.getUuid());
+        return course != null && profile != null && Guide.RULES.active(profile);
+    }
+
+    private void practice(Player p, boolean training) {
+        UUID id = p.getUuid();
+        if (!canUseTerminal(p)) {
+            p.sendMessage("请先回到大厅。");
+            return;
+        }
+        if (training && course == null) {
+            p.sendMessage("训练场暂时不可用。");
+            return;
+        }
+        if (training && cooldown.getOrDefault(id, 0L) > now) {
+            p.sendMessage("训练场正在重置，" + (cooldown.get(id) - now + 19) / 20 + " 秒后再开始。");
+            return;
+        }
+        cancel(id);
+        equipment.close(p);
+        var session = new Practice(this, p, training ? course : null, catalog, equipment, now);
+        network.leaveLobby(p);
+        parties.clearInvitations(id);
+        practice.put(id, session);
+        lobby.remove(id);
+        refreshTab = true;
+        transfers.go(p, session.world, session.spawn(), session.warm(), () -> {
+            if (practice.get(id) != session || stopping) return;
+            try {
+                session.arrive();
+                if (training) cooldown.put(id, now + Guide.RULES.cooldown);
+            } catch (RuntimeException error) {
+                LOG.warn("Preparing practice", error);
+                end(session, false, "练习加载失败");
+            }
+        }, error -> {
+            LOG.warn("Practice transfer failed", error);
+            end(session, false, "练习加载失败");
+        });
+    }
+
+    void end(Practice session, boolean success, String message) {
+        Player p = session.owner;
+        UUID id = p.getUuid();
+        if (!practice.remove(id, session)) return;
+        transfers.cancel(p);
+        session.close();
+        if (success) progress(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT);
+        home(id, p, message + " · 试用物资已归还，原配装已恢复。", null);
     }
 
     void command(Player player, String[] args) {
         if (stopping || !links.containsKey(player)) return;
         UUID id = player.getUuid();
         String sub = args.length == 0 ? "menu" : args[0].toLowerCase(Locale.ROOT);
+        var session = practice.get(id);
+        if (session != null) {
+            session.command(sub, args);
+            return;
+        }
         if (sub.equals("ui")) {
             if (args.length == 2) terminal.press(player, args[1]);
             return;
@@ -462,6 +596,14 @@ final class Game {
             return;
         }
         switch (sub) {
+            case "range", "training" -> practice(player, sub.equals("training"));
+            case "guide" -> guide(player, args);
+            case "fov" -> {
+                if (args.length == 2 && args[1].equalsIgnoreCase("ok") && canUseTerminal(player) && !queued(player)) {
+                    progress(player, Guide.Step.FOV);
+                    player.sendMessage("已确认 FOV 特效。");
+                } else player.sendMessage("请检查辅助功能中的 FOV 特效，回到大厅用 /cv fov ok 确认。");
+            }
             case "skill" -> {
                 Actions match = actions.get(player.getInstance());
                 if (match == null || !canUseRaidTerminal(player)) player.sendMessage("技能只能在行动中使用。");
@@ -536,6 +678,7 @@ final class Game {
             case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+                    + "\n/cv guide 新手指引 · /cv training 训练行动 · /cv range 个人靶场"
                     + "\n/cv tasks 每日任务 · /cv season 赛季通行证 · /cv collection 收藏室"
                     + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
                     + "\n/cv trader 商人 · /cv market 交易行 · /cv kit 免费补给 · /cv mail 系统邮件"
@@ -581,9 +724,16 @@ final class Game {
             for (UUID id : ids) {
                 Seat seat = seats.get(id);
                 Player current = online.get(id);
+                var deferred = deferredGuide.remove(id);
+                if (deferred != null && error == null) {
+                    var steps = deferred.toArray(Guide.Step[]::new);
+                    if (current != null) progress(current, steps);
+                    else accounts.guide(id, true, steps);
+                }
                 if (seat != null) seat.life.confirm(false, () -> {});
                 else if (current == null) accounts.release(id);
-                else if (error == null && result.refusal() == null) {
+                else if (error == null && result.refusal() == null && socialLobby(current)) {
+                    // Practice and pending transfers own their projection until actual lobby arrival.
                     Cargo cargo = accounts.cargo(id, false);
                     lobby.put(id, cargo);
                     equipment.close(current);
@@ -735,7 +885,20 @@ final class Game {
         player.sendMessage(message);
     }
 
+    // The ticket starts before the player leaves the lobby. The reverse transfer outlives
+    // the session, so keep the private world isolated until the player actually arrives.
+    private boolean practicing(Player player) {
+        return practice.containsKey(player.getUuid()) || player.getInstance() instanceof PracticeWorld;
+    }
+
+    private boolean socialLobby(Player player) {
+        UUID id = player.getUuid();
+        return online.get(id) == player && !seats.containsKey(id) && !practice.containsKey(id)
+                && player.getInstance() == worlds.lobby() && !transfers.busy(player);
+    }
+
     private boolean listed(Player viewer, Player target) {
+        if (practicing(viewer) || practicing(target)) return viewer == target;
         return !seats.containsKey(viewer.getUuid()) || visible(viewer, target);
     }
 
@@ -748,12 +911,14 @@ final class Game {
     void chat(Player player, Instance source, String message) {
         if (!links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
         Seat from = seats.get(player.getUuid());
-        if (source != (from == null ? worlds.lobby() : from.raid.world())) return;
+        if (from == null ? !socialLobby(player) : source != from.raid.world()) return;
         if (network.blocked(player) || from == null && network.selected(player, message)) return;
         Component line = Component.text((from == null ? "[大厅] " : "[小队] ")
                 + identity.prefix(player) + network.name(player) + " » " + message);
         for (Player recipient : online.values()) {
-            if (recipient.getInstance() == source && visible(player, recipient)) recipient.sendMessage(line);
+            if (from == null ? socialLobby(recipient) : recipient.getInstance() == source && visible(player, recipient)) {
+                recipient.sendMessage(line);
+            }
         }
     }
 
@@ -777,6 +942,8 @@ final class Game {
                     LOG.warn("Invalid action for {}", intent.player().getUuid(), error);
                 }
             }
+            if (!practice.isEmpty()) tickPractice();
+            if (now % 200 == 0) cooldown.values().removeIf(until -> until <= now);
             for (var entry : actions.entrySet()) {
                 try {
                     entry.getValue().tick(now);
@@ -818,6 +985,9 @@ final class Game {
                     }
                 }
             }
+            if (now % 900 == 0) {
+                for (Player p : online.values()) if (canUseTerminal(p) && !queued(p) && p.getOpenInventory() == null) remind(p);
+            }
             network.tick(now);
             if (now % 400 == 0) online.values().forEach(identity::refresh);
             if (refreshTab) {
@@ -827,6 +997,17 @@ final class Game {
             }
         } catch (RuntimeException error) {
             LOG.error("Craftov tick failed", error);
+        }
+    }
+
+    private void tickPractice() {
+        for (var session : List.copyOf(practice.values())) {
+            try {
+                session.tick(now);
+            } catch (RuntimeException error) {
+                LOG.warn("Practice failed", error);
+                end(session, false, "练习异常结束");
+            }
         }
     }
 
@@ -942,8 +1123,16 @@ final class Game {
         Player player = intent.player();
         Input input = intent.action();
         if (intent.source() != player.getInstance() || online.get(player.getUuid()) != player) return;
-        if (input != Input.SWITCH && input != Input.RELEASE && (player.getHeldSlot() != intent.slot()
-                || player.getItemInMainHand() != intent.item())) return;
+        boolean held = input != Input.SWITCH && input != Input.RELEASE;
+        if (held && player.getHeldSlot() != intent.slot()) return;
+        var session = practice.get(player.getUuid());
+        if (session != null && session.world == intent.source()) {
+            // A release earlier in this tick can replace the display stack. The course's
+            // trial slot is fixed, and ItemActions checks the authoritative cargo again.
+            if (input == Input.DROP || !held || player.getItemInMainHand() == intent.item()) session.input(input);
+            return;
+        }
+        if (held && player.getItemInMainHand() != intent.item()) return;
         Actions match = actions.get(intent.source());
         if (match == null) return;
         switch (input) {
@@ -958,6 +1147,12 @@ final class Game {
 
     void pull(Player player, Instance source, BlockVec block) {
         UUID id = player.getUuid();
+        var session = practice.get(id);
+        if (!stopping && session != null && session.owner == player && session.world == source) {
+            if (player.getHeldSlot() == Cargo.TERMINAL) session.menu();
+            else session.interact(block);
+            return;
+        }
         Seat seat = seats.get(id);
         if (stopping || seat == null || !seat.durable || settling.contains(id) || online.get(id) != player
                 || !player.isOnline() || player.isRemoved() || player.getInstance() != source
@@ -1008,6 +1203,7 @@ final class Game {
             if (!seat.life.reconnecting() && seat.luck != null && seat.luck.boostAtDeploy() > 0) {
                 player.sendMessage("补偿局 · 搜索时更容易额外出现金色和红色物资，还剩 " + seat.luck.boostAtDeploy() + " 局。");
             }
+            if (!seat.life.reconnecting()) progress(player, Guide.Step.DEPLOY);
             seat.life.arrived();
             equipment.render(player, seat.bag);
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
@@ -1282,12 +1478,14 @@ final class Game {
         transfers.cancel(player);
         refreshTab = true;
         if (player.isRemoved() || !player.isOnline()) return;
-        Cargo cargo = accounts.cargo(id, false);
-        lobby.put(id, cargo);
-        equipment.render(player, cargo);
         Runnable arrived = () -> {
             if (online.get(id) != player) return;
+            Cargo cargo = accounts.cargo(id, false);
+            lobby.put(id, cargo);
+            equipment.render(player, cargo);
+            refreshTab = true;
             idle(id, message);
+            progress(player);
             if (report != null) player.sendMessage(report);
         };
         if (player.getInstance() == worlds.lobby()) {

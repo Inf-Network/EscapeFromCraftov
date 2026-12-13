@@ -79,6 +79,43 @@ final class RankSettlementTest {
         assertNull(p.deployment);
     }
 
+    @Test void practiceCompletionWaitsForLobbyAndSurvivesReconnectOnce() throws IOException {
+        long before = p.money;
+        p.tutorialMask = 39;
+        accounts.guide(id, true, Guide.Step.DEPLOY, Guide.Step.EXTRACT).join();
+        assertEquals(63, p.tutorialMask);
+        assertFalse(p.tutorialDone);
+        assertEquals(before, p.money);
+        assertNull(p.deployment);
+        assertTrue(p.tasks.stream().noneMatch(t -> t.done || t.progress != 0));
+        close();
+        open();
+        assertEquals(63, p.tutorialMask);
+        accounts.guide(id, false).join();
+        accounts.guide(id, false, Guide.Step.TERMINAL).join();
+        assertTrue(p.tutorialDone);
+        assertEquals(before + Guide.RULES.reward, p.money);
+        close();
+        open();
+        accounts.guide(id, false).join();
+        assertEquals(before + Guide.RULES.reward, p.money);
+        assertTrue(p.mail.isEmpty());
+        assertTrue(p.reports.isEmpty());
+    }
+
+    @Test void failedExtractionAlsoRestoresTheGuideReward() throws IOException {
+        p.tutorialMask = 47;
+        long money = p.money;
+        accounts.begin(id, "r", POOL).join();
+        var cargo = accounts.cargo(id, true);
+        var journal = Files.createFile(root.resolve("minestom-data/players/" + id + ".json.unsaved"));
+        assertThrows(CompletionException.class, () -> accounts.settle(id, "r", EXIT, false, false, cargo, WIN).join());
+        assertEquals(47, p.tutorialMask);
+        assertFalse(p.tutorialDone);
+        assertEquals(money, p.money);
+        Files.delete(journal);
+    }
+
     @Test void failedWriteRollsBackEverythingAndRestartVoidsOnce() throws IOException {
         p.level = 3;
         p.xp = RankRules.nextLevel(3) - 1;

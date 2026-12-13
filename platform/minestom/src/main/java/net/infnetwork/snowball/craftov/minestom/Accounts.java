@@ -93,6 +93,7 @@ final class Accounts {
                     policy.closed(profile, entry.getKey().raid(), entry.getValue());
                 }
             }
+            if (profile.tutorialMask == 0 && profile.stat("extracts") > 0) profile.tutorialDone = true;
             profiles.put(profile.uuid, profile);
         }
     }
@@ -111,6 +112,21 @@ final class Accounts {
     synchronized @Nullable Profile lobbyProfile(UUID id) {
         Profile p = profiles.get(id);
         return closed || p == null || p.activeRaid != null || p.deployment != null ? null : p;
+    }
+
+    synchronized CompletableFuture<Void> guide(UUID id, boolean practice, Guide.Step... steps) {
+        Profile p = profiles.get(id);
+        if (closed || p == null) return CompletableFuture.completedFuture(null);
+        boolean changed = practice ? Guide.RULES.record(p, steps) : Guide.RULES.advance(p, steps);
+        return changed ? store.save(p) : CompletableFuture.completedFuture(null);
+    }
+
+    synchronized CompletableFuture<Void> briefing(UUID id, boolean muted) {
+        Profile p = lobbyProfile(id);
+        if (p == null || p.briefed && p.guideMuted == muted) return CompletableFuture.completedFuture(null);
+        p.guideMuted = muted;
+        p.briefed = true;
+        return store.save(p);
     }
 
     synchronized CompletableFuture<Void> select(UUID id, Operator op) {
@@ -379,6 +395,7 @@ final class Accounts {
         var luckSnapshot = oldLuck.deployed;
         long money = p.money;
         int level = p.level, points = p.rankPoints, tutorial = p.tutorialMask;
+        boolean tutorialDone = p.tutorialDone;
         long xp = p.xp, seasonXp = p.seasonXp;
         var season = p.seasonId;
         var claimed = p.seasonClaimed;
@@ -393,6 +410,7 @@ final class Accounts {
             p.xp = xp;
             p.rankPoints = points;
             p.tutorialMask = tutorial;
+            p.tutorialDone = tutorialDone;
             p.seasonId = season;
             p.seasonXp = seasonXp;
             p.seasonClaimed = claimed;
@@ -426,6 +444,9 @@ final class Accounts {
             }
             // Settle the bag once. The report uses its haul, while luck also accounts for fees
             // and the exact return batch above. All three belong to the same atomic save.
+            if (exit != null && Guide.RULES.advance(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT) && p.tutorialDone) {
+                receipt.messages.add("新手指引完成！奖励 ◈" + Guide.RULES.reward);
+            }
             var haul = bag.settle(p, exit != null);
             var progress = result != null ? result : new RaidProgress(deployment.map,
                     exit == null ? "行动失败" : "撤离成功 · " + exit.name(), false, false, 0);

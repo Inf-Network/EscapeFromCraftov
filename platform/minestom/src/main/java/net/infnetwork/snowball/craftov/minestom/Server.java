@@ -182,12 +182,20 @@ public final class Server {
     private static void command(Command cmd, BiConsumer<Player, String[]> handler) {
         var rest = new ArgumentStringArray("args");
         cmd.setDefaultExecutor((sender, context) -> {
-            if (sender instanceof Player player) next(() -> handler.accept(player, new String[0]));
+            if (sender instanceof Player player) dispatch(player, handler, new String[0]);
         });
         cmd.addSyntax((sender, context) -> {
-            if (sender instanceof Player player) next(() -> handler.accept(player, context.get(rest)));
+            if (sender instanceof Player player) dispatch(player, handler, context.get(rest));
         }, rest);
         MinecraftServer.getCommandManager().register(cmd);
+    }
+
+    private static void dispatch(Player player, BiConsumer<Player, String[]> handler, String[] args) {
+        // A command typed in a private world must not be replayed in a lobby channel.
+        var source = player.getInstance();
+        next(() -> {
+            if (player.getInstance() == source) handler.accept(player, args);
+        });
     }
 
     private static void input(Game game, Player player, Game.Input input) {

@@ -105,7 +105,7 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Map<String, Object>> entries(Map<String, Object> data, String key) {
+    static List<Map<String, Object>> entries(Map<String, Object> data, String key) {
         return (List<Map<String, Object>>) data.getOrDefault(key, List.of());
     }
 
@@ -113,12 +113,12 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
         return data.get("name") instanceof String name && !name.isBlank() ? name.strip() : fallback;
     }
 
-    private static Pos position(Map<String, Object> data) {
+    static Pos position(Map<String, Object> data) {
         return new Pos(number(data.get("x")), number(data.get("y")), number(data.get("z")),
                 (float) number(data.getOrDefault("yaw", 0)), 0);
     }
 
-    private static double number(Object value) {
+    static double number(Object value) {
         double n = value instanceof Number num ? num.doubleValue() : Double.parseDouble(String.valueOf(value));
         if (!Double.isFinite(n)) throw new IllegalArgumentException("Non-finite map coordinate or value");
         return n;

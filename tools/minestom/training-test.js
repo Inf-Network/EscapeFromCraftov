@@ -1,0 +1,398 @@
+// After installDist and npm ci in tools/bot. All test data lives under this worktree's build/.
+const fs = require('node:fs')
+const path = require('node:path')
+const { spawn, spawnSync } = require('node:child_process')
+const { createRequire } = require('node:module')
+const { randomBytes } = require('node:crypto')
+const { setTimeout: sleep } = require('node:timers/promises')
+const assert = require('node:assert/strict')
+const root = path.resolve(__dirname, '../..')
+const fromBot = createRequire(path.resolve(root, 'tools/bot/package.json'))
+const mineflayer = fromBot('mineflayer')
+const { Vec3 } = fromBot('vec3')
+const { simplify } = fromBot('prismarine-nbt')
+const port = 26224, host = '127.0.0.1'
+const tag = 'Tr' + randomBytes(4).toString('hex')
+const content = path.join(root, 'build/world-content')
+const bots = []
+let cwd, server, log, stopped
+
+function listener () {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  return result.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+async function wait (check, what, timeout = 10000) {
+  const end = Date.now() + timeout
+  while (true) {
+    const result = check()
+    if (result) return result
+    if (Date.now() >= end || stopped) throw Error(`Timeout waiting for ${what}`)
+    await sleep(35)
+  }
+}
+async function start (exported = true) {
+  assert.deepEqual(listener(), [], '26224 busy')
+  log = ''
+  stopped = false
+  server = spawn(path.join(root, 'platform/minestom/build/install/craftov/bin/craftov'), [], { cwd, env: {
+    PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true -Dminestom.chunk-view-distance=6',
+    HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
+    CRAFTOV_CONTENT: exported ? content : 'none', CRAFTOV_WAIT_SECONDS: '3'
+  } })
+  server.once('close', () => { stopped = true })
+  for (const stream of [server.stdout, server.stderr]) stream.setEncoding('utf8').on('data', chunk => { log += chunk })
+  const maps = await wait(() => log.match(/^Done .*127\.0\.0\.1:26224 maps=\[(.*)\]/m), 'own server', 45000)
+  assert.equal(maps[1], exported ? 'chiyuan, proving, rustport' : 'proving')
+  assert.deepEqual(listener(), [`p${server.pid}`, `n${host}:${port}`])
+}
+async function stop (crash = false) {
+  if (!server || stopped) return
+  if (crash) server.kill('SIGKILL')
+  else server.stdin.end('stop\n')
+  for (let i = 0; i < 200 && !stopped; i++) await sleep(100)
+  if (!stopped) { server.kill('SIGKILL'); throw Error('shutdown timeout') }
+  if (!crash) assert.equal(server.exitCode, 0)
+  assert.doesNotMatch(log, /\bERROR\b|Exception|Practice failed|Preparing practice/)
+  assert.deepEqual(listener(), [])
+}
+async function login (suffix) {
+  const username = tag + suffix
+  const b = mineflayer.createBot({ host, port, username, version: '1.21.11', auth: 'offline', viewDistance: 6, logErrors: false })
+  bots.push(b)
+  b.lines = []
+  b.pages = []
+  b.states = []
+  b.hudFrames = 0
+  b.hudOffers = 0
+  b.bars = []
+  b.views = []
+  b._client.on('abilities', packet => b.views.push(packet.walkingSpeed))
+  b._client.on('action_bar', packet => {
+    const value = simplify(packet.text)
+    b.bars.push(typeof value === 'string' ? value : value.text)
+  })
+  b._client.on('custom_payload', p => {
+    if (p.channel === 'craftov:hello') b._client.write('custom_payload', { channel: p.channel, data: Buffer.from([1]) })
+    if (p.channel === 'craftov:hud_offer') {
+      b.hudOffers++
+      b._client.write('custom_payload', { channel: 'craftov:hud_ack', data: Buffer.from([1]) })
+    }
+    if (p.channel === 'craftov:hud') b.hudFrames++
+    if (p.channel === 'craftov:state') b.states.push(p.data[0])
+  })
+  b._client.on('show_dialog', p => b.pages.push(simplify(p.dialog.data)))
+  b.on('messagestr', (line, type) => { if (type !== 'game_info') b.lines.push(line) })
+  b.on('error', e => { if (e.code !== 'ECONNRESET') console.error(e) })
+  b.on('kicked', reason => b.lines.push(JSON.stringify(reason)))
+  b.read = () => {
+    const file = path.join(cwd, 'minestom-data/players', b._client.uuid + '.json')
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : null
+  }
+  b.ask = async (cmd, text) => {
+    const from = b.lines.length
+    b.chat(cmd)
+    return wait(() => b.lines.slice(from).find(s => s.includes(text)), text)
+  }
+  b.page = async (cmd, title) => {
+    const from = b.pages.length
+    if (typeof cmd === 'function') await cmd()
+    else b.chat(cmd)
+    return wait(() => b.pages.slice(from).find(p => p.title.text.includes(title)), title)
+  }
+  await wait(() => b.lines.some(s => s.includes('独立测试档案')) && b.read()?.receivedStarter, username)
+  return b
+}
+function button (page, label) {
+  const cmd = page.actions?.find(x => x.label === label)?.action.command
+  assert(cmd, `missing ${label} on ${JSON.stringify(page)}`)
+  return cmd
+}
+function holdings (b) {
+  const { tutorialMask, tutorialDone, briefed, guideMuted, money, ...rest } = b.read()
+  assert(!rest.activeRaid && !rest.deployment && !rest.luck?.deployed)
+  return rest
+}
+const block = (b, x, y, z) => b.blockAt(new Vec3(x, y, z))
+async function walk (b, x, z) {
+  const pos = b.entity.position
+  await b.look(Math.atan2(pos.x - x, pos.z - z), 0, true)
+  b.setControlState('forward', true)
+  try {
+    await wait(() => Math.hypot(b.entity.position.x - x, b.entity.position.z - z) < 0.35, `walk to ${x},${z}`, 15000)
+  } finally { b.clearControlStates() }
+  await sleep(300)
+}
+async function use (b, slot) {
+  b.setQuickBarSlot(slot)
+  await sleep(250)
+  b.activateItem()
+  await sleep(200)
+  b.deactivateItem()
+}
+async function count (n) {
+  const from = log.length
+  let next = 0
+  await wait(() => {
+    if (Date.now() > next) { server.stdin.write('list\n'); next = Date.now() + 250 }
+    return log.slice(from).includes(`活动对局 0 · 保留席位 0 · 练习实例 ${n}`)
+  }, `registered practice instances ${n}`)
+}
+async function tabs (players, isolated) {
+  for (const viewer of players) for (const target of players) {
+    const expected = viewer === target || (!isolated.includes(viewer) && !isolated.includes(target))
+    await wait(() => Number(viewer.players[target.username]?.listed) === Number(expected),
+      `${viewer.username} sees ${target.username} listed=${expected}`)
+  }
+}
+async function privacy (a, b, mode, label) {
+  await tabs([a, b], [a])
+  await a.ask('/ac privateAdmin', '练习期间无法使用跨服频道')
+  await a.ask('/sc', '练习期间无法使用跨服频道')
+  await a.ask('/bc privateBuild', '练习期间无法使用跨服频道')
+  await a.ask('/party leave', '练习期间无法操作小队')
+  for (const cmd of ['skill', 'operator medic', 'tasks reroll 1', 'season claim 1', 'collection']) {
+    await a.ask('/cv ' + cmd, '练习期间不可用')
+  }
+  assert.equal(a.hudOffers, 1)
+  assert.equal(a.hudFrames, 0, 'private session leaked raid HUD')
+  const marker = mode + randomBytes(3).toString('hex')
+  const late = await login(mode)
+  await tabs([a, b, late], [a])
+  await wait(() => b.lines.some(l => l.includes('[+] ' + late.username)), 'lobby join notice')
+  b.chat('public' + marker)
+  await wait(() => late.lines.some(l => l.includes('public' + marker)), 'lobby delivery')
+  a.chat('private' + marker)
+  await a.ask('/cv status', label)
+  late.quit()
+  await wait(() => b.lines.some(l => l.includes('[-] ' + late.username)), 'lobby quit notice')
+  assert(!a.lines.some(l => l.includes(marker) || l.includes(late.username)))
+  assert(![b, late].some(bot => bot.lines.some(l => l.includes('private' + marker))))
+  assert(!a.states.some(state => state === 2 || state === 3), 'practice reported as a raid')
+  console.log('PASS private tab, lobby chat, notices, channel commands and non-raid state:', mode)
+}
+async function rangeTargets (a) {
+  const find = (x, z) => Object.values(a.entities).find(e => Math.abs(e.position.x - x) < 0.1 && e.position.z === z)
+  const fixed = await wait(() => find(4.5, -18), 'fixed target')
+  const reset = await wait(() => find(14.5, -18), 'reset target')
+  const moving = await wait(() => Object.values(a.entities).find(e => e.name === 'husk' && e.position.x > 20), 'moving target')
+  const start = moving.position.x
+  await wait(() => Math.abs(moving.position.x - start) > 0.5, 'moving lane')
+  await sleep(600)
+  await a.lookAt(fixed.position.offset(0, 1.2, 0), true)
+  const normal = a.views.at(-1)
+  a.activateItem()
+  await wait(() => a.views.at(-1) > normal, 'focused view')
+  const page = await a.page('/cv range', '个人靶场')
+  assert.equal(a.views.at(-1), normal, 'opening a dialog must immediately release focus')
+  const from = a.lines.length, views = a.views.length
+  await sleep(800)
+  a.activateItem()
+  a.swingArm('right')
+  await sleep(350)
+  a.deactivateItem()
+  assert(!a.views.slice(views).some(v => v > normal), 'dialog allowed focus')
+  assert(!a.lines.slice(from).some(s => s.includes('命中固定靶')), 'dialog allowed primary action')
+  a.chat(page.exit_action.action.command)
+  await sleep(900)
+  console.log('PASS menu cancels focus and blocks actions until closed')
+  for (const t of [fixed, reset, reset, reset]) {
+    const from = a.lines.length
+    await a.lookAt(t.position.offset(0, 1.2, 0), true)
+    await sleep(180)
+    a.swingArm('right')
+    await wait(() => a.lines.slice(from).some(s => s.includes(t === fixed ? '命中固定靶' : '命中复位靶')), 'range interaction')
+  }
+  await wait(() => reset.position.y < 64, 'target down')
+  await wait(() => reset.position.y === 65, 'target back up')
+  console.log('PASS stationary, resetting and moving targets')
+}
+async function course (a, b) {
+  const first = await a.page('/cv deploy', '部署行动')
+  await Promise.all([a.ask(button(first, '训练行动'), '已进入训练行动'), b.ask('/cv training', '已进入训练行动')])
+  await count(2)
+  const targets = bot => Object.values(bot.entities).filter(e => e.name === 'husk').sort((x, y) => x.position.x - y.position.x)
+  await wait(() => targets(a).length === 3 && targets(b).length === 3, 'private entities')
+  assert(!targets(a).some(x => b.entities[x.id]))
+  assert.equal(block(a, 15, 65, 10).name, 'iron_bars')
+  await walk(a, 9, 10.5)
+  const crate = await a.page(() => a.activateBlock(block(a, 11, 65, 10)), '训练物资箱')
+  const claim = button(crate, '领取全部')
+  await a.ask(claim, '虚拟目标 0/3')
+  await wait(() => block(a, 15, 65, 10)?.name === 'air', 'first gate')
+  assert.equal(block(b, 15, 65, 10).name, 'iron_bars')
+  b.chat(claim)
+  await b.ask('/cv status', '搜索前方物资箱')
+  console.log('PASS two solo instances, real map, separate gates, targets and crate actions')
+  await b.ask('/cv leave', '原配装已恢复')
+  await b.ask('/cv training', '训练场正在重置')
+  await privacy(a, b, 'course', '训练行动')
+  await walk(a, 30.5, 10.5)
+  await walk(a, 30.5, 5.5)
+  for (const [i, target] of targets(a).entries()) {
+    const from = a.lines.length
+    await a.lookAt(target.position.offset(0, 1.2, 0), true)
+    for (let n = 0; n < 6; n++) { a.activateItem(); await sleep(120) }
+    a.swingArm('right')
+    await sleep(160)
+    a.deactivateItem()
+    await wait(() => a.lines.slice(from).some(s => s.includes(i === 2 ? '按 Q 补充' : `虚拟目标 ${i + 1}/3`)), `target ${i}`)
+  }
+  a._client.write('block_dig', { status: 4, location: new Vec3(0, 0, 0), face: 1, sequence: 1 })
+  await wait(() => block(a, 45, 65, 10)?.name === 'air', 'second gate')
+  console.log('PASS three distinct focused game interactions and refill')
+  await walk(a, 30.5, 10.5)
+  await walk(a, 53.5, 10.5)
+  await a.ask('/cv vitals', '模拟受创')
+  await use(a, 4)
+  await use(a, 5)
+  await wait(() => block(a, 60, 65, 10)?.name === 'air', 'third gate')
+  await walk(a, 65.5, 10.5)
+  await walk(a, 65.5, 7.5)
+  await a.activateBlock(block(a, 65, 66, 5))
+  await wait(() => a.lines.some(s => s.includes('绿色撤离区')), 'lever')
+  await walk(a, 74.5, 10.5)
+  const beforeExit = a.bars.length
+  await wait(() => a.lines.some(s => s.includes('训练撤离成功')), 'departure', 13000)
+  assert(a.bars.slice(beforeExit).includes(''), 'course did not clear action bar')
+  await a.ask('/cv status', '大厅')
+  await count(0)
+  console.log('PASS simulated recovery, original lever countdown and successful extraction')
+}
+async function exercise () {
+  const a = await login('A')
+  const b = await login('B')
+  const before = holdings(a), cash = a.read().money, second = holdings(b)
+  const intro = await wait(() => a.pages[0], 'auto briefing')
+  await a.ask(button(intro, '跳过指引'), '已跳过')
+  await b.ask('/cv guide start', '已开启')
+  await a.ask('/cv queue training', '无效地图')
+  const menu = await a.page('/cv', '战术终端')
+  await a.page(button(menu, '新手指引'), '新手指引')
+  await a.ask(button(await a.page('/cv', '战术终端'), '个人靶场'), '已进入个人靶场')
+  await count(1)
+  await privacy(a, b, 'range', '个人靶场')
+  await rangeTargets(a)
+  await a.ask('/cv secure', '练习期间不可用')
+  await a.ask('/cv trader', '练习期间不可用')
+  await a.ask('/cv fov ok', '已确认')
+  const range = await a.page(() => use(a, 8), '个人靶场')
+  await a.ask(button(range, '试装配件'), '已试装配件')
+  await wait(() => a.read().tutorialMask === 39, 'four steps')
+  assert.equal(a.read().money, cash)
+  assert.deepEqual(holdings(a), before)
+  const beforeExit = a.bars.length
+  await a.ask(button(await a.page('/cv range', '个人靶场'), '返回大厅'), '原配装已恢复')
+  assert(a.bars.slice(beforeExit).includes(''), 'range did not clear action bar')
+  await count(0)
+  await tabs([a, b], [])
+  a.chat('backInLobby')
+  await wait(() => b.lines.some(l => l.includes('[大厅]') && l.includes('backInLobby')), 'restored lobby chat')
+  console.log('PASS briefing, terminal, range, muted progress and blocked profile actions')
+  await course(a, b)
+  await tabs([a, b], [])
+  assert(!a.states.some(state => state === 2 || state === 3))
+  const arrivals = () => b.lines.filter(l => l.includes('[+] ' + a.username)).length
+  const beforeQuit = arrivals()
+  await wait(() => a.read().tutorialDone, 'guide reward')
+  assert.equal(a.read().tutorialMask, 63)
+  assert.equal(a.read().money, cash + 20000)
+  assert.deepEqual(holdings(a), before)
+  assert.deepEqual(holdings(b), second)
+  assert(!b.read().tutorialMask)
+  const completed = await a.page('/cv deploy', '部署行动')
+  assert(!completed.actions.some(x => x.label === '训练行动'))
+  await a.ask('/cv range', '已进入个人靶场')
+  const saved = a.read()
+  a.quit()
+  await sleep(450)
+  const again = await login('A')
+  await again.ask('/cv status', '大厅')
+  await count(0)
+  assert.deepEqual(again.read(), saved)
+  await again.ask('/cv training', '已进入训练行动')
+  again.quit()
+  await sleep(450)
+  const final = await login('A')
+  await final.ask('/cv status', '大厅')
+  await count(0)
+  assert.deepEqual(final.read(), saved)
+  await tabs([final, b], [])
+  assert.equal(arrivals(), beforeQuit + 2, 'reconnect must announce exactly once per new lobby login')
+  assert(!b.lines.some(l => l.includes('[-] ' + a.username)), 'private disconnect leaked into lobby')
+  console.log('PASS one bonus, unchanged holdings, range and course disconnect/reconnect')
+  await final.ask('/cv range', '已进入个人靶场')
+  await b.ask('/cv training', '已进入训练行动')
+  const other = b.read()
+  await stop()
+  await start()
+  const rangeRestart = await login('A')
+  assert.deepEqual(rangeRestart.read(), saved)
+  const restarted = await login('B')
+  assert.deepEqual(restarted.read(), other)
+  await restarted.ask('/cv training', '已进入训练行动')
+  await stop(true)
+  // Map-specific daily contracts are replaced if a restart removes their map. Compare
+  // every profile field with the same map set before testing the empty installation.
+  await start()
+  const recovered = await login('B')
+  assert.deepEqual(recovered.read(), other)
+  await stop()
+  await start(false)
+  const old = await login('F')
+  await old.ask('/cv training', '训练场暂时不可用')
+  await old.ask('/cv operator medic', '已选择干员 白鸮')
+  const original = old.read()
+  await old.ask('/cv range', '已进入个人靶场')
+  old.setControlState('sneak', true)
+  await sleep(250)
+  old._client.write('block_dig', { status: 6, location: new Vec3(0, 0, 0), face: 0, sequence: 0 })
+  await sleep(250)
+  old.setControlState('sneak', false)
+  await old.ask('/cv leave', '原配装已恢复')
+  assert.equal(old.hudFrames, 0)
+  assert.deepEqual(old.read(), { ...original, tutorialMask: original.tutorialMask | 2 })
+  console.log('PASS normal stop, abrupt process loss, no compensation and no-template fallback')
+  await old.ask('/cv queue proving', '行动 #')
+  await wait(() => old.hudFrames > 0 && old.states.at(-1) === 2, 'negotiated raid HUD')
+  const raid = await old.page('/cv', '行动终端')
+  await old.ask(button(raid, '释放技能'), '技能 · 急救脉冲')
+  await old.ask('/cv leave', '已放弃')
+  await wait(() => old.states.at(-1) === 0, 'returned to lobby')
+  const frames = old.hudFrames
+  await old.ask('/cv range', '已进入个人靶场')
+  await sleep(600)
+  assert.equal(old.hudFrames, frames)
+  await old.ask('/cv leave', '原配装已恢复')
+  console.log('PASS private range to raid to range, INF HUD and operator terminal')
+}
+async function smoke (exported) {
+  const bot = spawn(process.execPath, [path.join(__dirname, 'smoke.js'), ...(exported ? ['--exported'] : [])], {
+    cwd, stdio: 'inherit', env: { PATH: process.env.PATH, PORT: String(port), SERVER_DIR: cwd }
+  })
+  const code = await new Promise(resolve => bot.once('exit', resolve))
+  assert.equal(code, 0, 'deployment smoke failed')
+}
+async function run () {
+  assert(fs.statSync(path.join(root, '.git')).isFile(), 'use a linked worktree')
+  fs.accessSync(path.join(content, 'maps/training.yml'))
+  cwd = fs.mkdtempSync(path.join(root, 'build/training-'))
+  try {
+    await start()
+    if (process.argv.includes('--smoke')) {
+      await smoke(true)
+      await stop()
+      await start(false)
+      await smoke(false)
+    } else await exercise()
+  } finally {
+    for (const b of bots) b.quit()
+    await stop()
+    if (stopped) fs.rmSync(cwd, { recursive: true, force: true })
+  }
+}
+run().catch(error => {
+  console.error(error, log?.slice(-1800))
+  for (const b of bots) console.error(b.username, b.entity?.position, b.lines.slice(-6))
+  process.exitCode = 1
+})

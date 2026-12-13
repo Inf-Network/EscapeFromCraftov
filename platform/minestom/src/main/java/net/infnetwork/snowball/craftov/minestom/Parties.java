@@ -19,8 +19,11 @@ final class Parties {
     private final Map<UUID, Player> online;
     private final Predicate<UUID> busy;
     private final Function<Player, String> display;
+    private final Predicate<Player> privateSession;
 
-    Parties(Map<UUID, Player> online, Predicate<UUID> busy, Function<Player, String> display) {
+    Parties(Map<UUID, Player> online, Predicate<UUID> busy, Predicate<Player> privateSession,
+            Function<Player, String> display) {
+        this.privateSession = privateSession;
         this.display = display;
         this.online = online;
         this.busy = busy;
@@ -50,7 +53,8 @@ final class Parties {
         }
         if (!self.equals(group.getFirst())) return "只有队长可以邀请或移除队员。";
         if (args.length == 2) {
-            List<Player> matches = online.values().stream().filter(p -> p.getUsername().equalsIgnoreCase(args[1])
+            List<Player> matches = online.values().stream().filter(privateSession.negate())
+                    .filter(p -> p.getUsername().equalsIgnoreCase(args[1])
                     || display.apply(p).equalsIgnoreCase(args[1])).toList();
             if (matches.size() != 1) return "请选择一名名称明确的在线玩家。";
             Player target = matches.getFirst();
@@ -74,9 +78,13 @@ final class Parties {
         return "/party invite <玩家> | accept | leave | kick <玩家>";
     }
 
-    void leave(UUID member) {
+    void clearInvitations(UUID member) {
         invites.remove(member);
         invites.values().removeIf(invitation -> invitation.leader().equals(member));
+    }
+
+    void leave(UUID member) {
+        clearInvitations(member);
         List<UUID> group = parties.remove(member);
         if (group != null) assign(group.stream().filter(id -> !id.equals(member)).toList());
     }
@@ -86,7 +94,7 @@ final class Parties {
             if (roster.size() > 1) parties.put(id, roster);
             else parties.remove(id);
             Player member = online.get(id);
-            if (member != null) member.sendMessage("当前小队人数 " + roster.size() + "/3");
+            if (member != null && !privateSession.test(member)) member.sendMessage("当前小队人数 " + roster.size() + "/3");
         }
     }
 }

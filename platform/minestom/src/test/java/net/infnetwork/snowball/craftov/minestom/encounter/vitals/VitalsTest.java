@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.vitals;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
+import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -504,6 +506,27 @@ final class VitalsTest implements RaidAccess {
         assertEquals(0, plan.remaining());
         assertEquals(0, plan.after().bleed());
         assertNull(plan.after().source());
+    }
+
+    @Test void engineerReducesWearOnTheRaidCopyOnly() {
+        var p = new Profile(id, "Runner");
+        CATALOG.starter(p);
+        double before = p.loadout.get(Cargo.ARMOR).dura;
+        var bag = new Cargo(CATALOG, p, true);
+        cargo.put(id, bag);
+        var actions = new Actions(this, GuardLayout.EMPTY, new Cooldowns());
+        try {
+            operators.put(id, Operator.ENGINEER);
+            actions.hit(runner, id, 20, "同队");
+            actions.hit(runner, SOURCE, 20, "交战");
+            assertEquals(before - 4.5, bag.at(Cargo.ARMOR).dura);
+            operators.put(id, Operator.RECON);
+            actions.hit(runner, null, 20, "守卫");
+            assertEquals(before - 10.5, bag.at(Cargo.ARMOR).dura);
+            assertEquals(before, p.loadout.get(Cargo.ARMOR).dura);
+        } finally {
+            actions.close();
+        }
     }
 
     @Test void pulseOnlyReachesStandingSquadMembersIncludingTheBoundary() {

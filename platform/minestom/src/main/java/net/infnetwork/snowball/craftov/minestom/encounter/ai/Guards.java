@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.ai;
 
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.Pos;
@@ -302,7 +303,10 @@ public final class Guards {
         body.refreshPosition(pos.withLookAt(target.getPosition()));
         if (!target.getUuid().equals(npc.focus)) {
             npc.focus = target.getUuid();
-            npc.nextHit = now + rules.reaction();
+            // The lightweight guard has a single reaction clock. Give a sprinting vanguard
+            // the extra acquisition time once, never again while the guard retains focus.
+            boolean elusive = target.isSprinting() && access.operator(target.getUuid()) == Operator.VANGUARD;
+            npc.nextHit = now + (elusive ? Math.round(rules.reaction() * 1.5) : rules.reaction());
         } else if (now >= npc.nextHit && present(target) && !access.downed(target.getUuid())) {
             npc.nextHit = now + 40;
             if (random.nextDouble() < rules.accuracy()) {

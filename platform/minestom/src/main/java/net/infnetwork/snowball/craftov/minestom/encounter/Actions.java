@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
 import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.operator.Skills;
 import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
 import net.infnetwork.snowball.craftov.minestom.encounter.ai.Guards;
@@ -53,6 +54,12 @@ public final class Actions {
     public void hit(Player victim, @Nullable UUID source, double points, String cause) {
         if (!access.active(victim) || points <= 0 || !Double.isFinite(points)) return;
         if (source != null && access.allies(source, victim.getUuid())) return;
+        // Use only direct encounter hits, never the periodic effects managed inside Vitals.
+        UUID id = victim.getUuid();
+        var bag = access.inventory(id);
+        if (bag != null && !downed(id) && !cause.equals("坠落")) {
+            bag.wearArmor(points, access.operator(id) == Operator.ENGINEER ? .75 : 1);
+        }
         vitals.hit(victim, source, points, cause);
     }
 

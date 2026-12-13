@@ -161,7 +161,7 @@ async function extract (bot) {
 async function exercise () {
   fixtures()
   await start()
-  let [a, b] = await Promise.all(['A', 'B'].map(connect))
+  let [a, b, insured] = await Promise.all(['A', 'B', 'C'].map(connect))
   await stop()
   seed(a, p => {
     p.luck.jackpots.master_chip = 1000
@@ -206,11 +206,38 @@ async function exercise () {
   await stop()
 
   seed(a, p => { p.luck.jackpots.master_chip = 1000 })
+  // Default insurance RNG, real rates. Credit exactly the accepted returns, never the old claim.
+  const prices = { rig_1: 2000, armor_5: 130000, helmet_6: 220000 }
+  const premium = 2000 * .08 + 130000 * .12 + 220000 * .16
+  seed(insured, p => {
+    p.loadout = { 37: { id: 'rig_1', amount: 1 }, 38: { id: 'armor_5', amount: 1 }, 39: { id: 'helmet_6', amount: 1 } }
+    p.claims = [{ item: { id: 'armor_6', amount: 1 }, readyAt: Date.now() + 86400000 }]
+  })
   await start()
-  a = await connect('A')
-  await deploy(a)
+  ;[a, insured] = await Promise.all(['A', 'C'].map(connect))
+  insured.chat('/cv insurance on')
+  await message(insured, '自动投保已开启')
+  const [current, joined] = await Promise.all([deploy(a), deploy(insured)])
+  assert.equal(joined, current)
+  assert.equal(profile(insured).deployment.premium, premium)
   await search(a)
+  await leave(insured)
+  const settled = profile(insured)
+  assert.equal(settled.money, 150000 - premium)
+  assert.equal(settled.claims[0].item.id, 'armor_6')
+  const pending = settled.claims.slice(1)
+  assert(pending.every(c => c.waitingFor === current && c.readyAt > Date.now() && prices[c.item.id]))
+  assert.equal(new Set(pending.map(c => c.item.id)).size, pending.length)
+  const returned = pending.reduce((sum, c) => sum + prices[c.item.id], 0)
+  const net = -352000 - premium + returned
+  assert.equal(settled.luck.raids.length, 1)
+  assert.equal(settled.luck.raids[0].raid, current)
+  assert.equal(settled.luck.raids[0].net, net)
+  assert.equal(settled.luck.boostRaids, net <= -200000 ? 3 : 0)
   await leave(a)
+  await wait(() => profile(insured).claims.every(c => !c.waitingFor), 'claim deadlines on raid close')
+  assert.deepEqual(profile(insured).luck, settled.luck)
+  console.log('PASS only new claims offset net once at standard rates', { premium, returned, net })
   assert.equal(profile(a).luck.quota, 900000)
   assert.equal(profile(a).luck.raids.length, 2)
   console.log('PASS unkept jackpot refunded exactly once')
@@ -218,7 +245,9 @@ async function exercise () {
 
   // Accelerate only the qualifying timer and the individual chance. Shared loot remains unchanged.
   await start(true)
-  ;[a, b] = await Promise.all(['A', 'B'].map(connect))
+  ;[a, b, insured] = await Promise.all(['A', 'B', 'C'].map(connect))
+  assert.deepEqual(profile(insured).luck, settled.luck, 'restarting must not credit claims twice')
+  assert.equal(profile(insured).claims.length, settled.claims.length)
   await Promise.all([deploy(a), deploy(b)])
   const paid = await search(a)
   const boost = await search(b)

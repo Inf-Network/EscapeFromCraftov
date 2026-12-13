@@ -25,7 +25,7 @@ public final class LegacyLooks {
         p.presets.removeIf(java.util.Objects::isNull);
         for (var plan : p.presets) {
             plan.slots.entrySet().removeIf(entry -> {
-                if (!Looks.STANDARD.forms().contains(entry.getValue())) return false;
+                if (entry.getValue() == null || !Looks.STANDARD.forms().contains(entry.getValue())) return false;
                 plan.amounts.remove(entry.getKey());
                 return true;
             });
@@ -56,7 +56,7 @@ public final class LegacyLooks {
 
     private static void strip(Collection<ItemRecord> records, Collection<ItemRecord> found) {
         records.removeIf(item -> {
-            if (item == null) return true;
+            if (item == null || item.id == null) return false;
             if (Looks.STANDARD.forms().contains(item.id)) {
                 if (!item.isTest() && item.amount > 0) found.add(item);
                 return true;

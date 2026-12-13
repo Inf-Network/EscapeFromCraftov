@@ -16,7 +16,6 @@ public final class ContentTables {
 
     public static final Map<String, Object> CONFIG = read("config.yml");
     public static final Map<String, Object> ITEMS = read("items.yml");
-
     public static final Map<String, Object> SKINS = read("skins.yml");
 
     private static Map<String, Object> read(String file) {

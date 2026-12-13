@@ -95,7 +95,8 @@ public final class Presets {
                 ItemRecord source = reserve.get(found);
                 var part = source.copy();
                 part.amount = Math.min(source.amount, want);
-                if (!bag.placePreset(slot, part)) {
+                // Never duplicate a unique instance id by splitting a malformed legacy stack.
+                if ((part.amount != source.amount && source.uid != null) || !bag.placePreset(slot, part)) {
                     missing.add(catalog.name(id));
                     continue;
                 }
@@ -108,7 +109,7 @@ public final class Presets {
                 }
             } else {
                 long cost = trader.cost(id, want);
-                if (!catalog.shop().contains(id) || cost <= 0 || p.money - spent < cost
+                if (!catalog.shop().contains(id) || cost <= 0 || p.money < spent || p.money - spent < cost
                         || !bag.placePreset(slot, catalog.create(id, want))) missing.add(catalog.name(id));
                 else spent = Math.addExact(spent, cost);
             }

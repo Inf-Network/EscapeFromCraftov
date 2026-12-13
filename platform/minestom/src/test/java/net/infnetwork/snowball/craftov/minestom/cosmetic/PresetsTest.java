@@ -81,4 +81,24 @@ final class PresetsTest {
         assertEquals(1, p.loadout.size());
         assertEquals(1, p.stash.size());
     }
+
+    @Test void neverClonesAUniqueIdOrBuysForInvalidCells() {
+        var unique = new ItemRecord("bandage", 2);
+        unique.uid = "one-legacy-instance";
+        p.stash.add(unique);
+        p.money = 50000;
+        var plan = new Profile.Preset("旧版");
+        plan.slots.put(3, "bandage");
+        plan.slots.put(-1, "medkit_s");
+        plan.slots.put(8, "medkit_s");
+        plan.slots.put(42, "medkit_s");
+        plan.slots.put(5, "medkit_s");
+        plan.amounts.put(5, -1);
+        p.presets.add(plan);
+        presets.apply(p, 0);
+        assertEquals(50000, p.money);
+        assertEquals(List.of(unique), p.stash);
+        assertEquals(2, unique.amount);
+        assertTrue(p.loadout.isEmpty());
+    }
 }

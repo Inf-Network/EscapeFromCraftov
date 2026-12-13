@@ -1,12 +1,16 @@
 // Exercise the isolated Minestom host, never the Paper or public server.
+const path = require('node:path')
+const fs = require('node:fs')
 const { createRequire } = require('node:module')
 const { randomBytes } = require('node:crypto')
 const { setTimeout: sleep } = require('node:timers/promises')
 const assert = require('node:assert/strict')
-const fromBot = createRequire(require('node:path').resolve(__dirname, '../bot/package.json'))
+const fromBot = createRequire(path.resolve(__dirname, '../bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const port = Number(process.env.PORT || 26144)
-assert([26144, 26142, 26211].includes(port))
+assert([26144, 26142, 26211, 26214].includes(port))
+const practice = port === 26144 || (port === 26214 && !process.argv.includes('--exported'))
+const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const root = 'cv' + randomBytes(4).toString('hex')
 const clients = []
 async function wait (check, what, timeout = 12000) {
@@ -65,7 +69,7 @@ async function checkTerminal (a, b) {
   const first = await page(a, button(main, '开始行动'), '部署行动')
   const old = button(first, '开始匹配')
   assert(old)
-  if (port !== 26144) {
+  if (!practice) {
     const hot = await page(a, button(first, '赤渊地热站'), '机密')
     assert.equal(button(hot, '常规'), undefined)
     await page(a, button(hot, '绝密'), '绝密')
@@ -83,6 +87,14 @@ async function checkTerminal (a, b) {
   console.log('PASS terminal, deployment selection, stale and foreign dialog clicks')
 }
 async function run () {
+  // Both members need Lv.3. Seed only brand-new random accounts before their very first login.
+  const data = path.resolve(process.env.SERVER_DIR || process.cwd(), 'minestom-data')
+  assert(fs.existsSync(path.join(data, 'profiles.lock')), 'Set SERVER_DIR to this local Minestom working directory')
+  for (const suffix of ['a', 'b']) {
+    const name = root + suffix
+    const uuid = nameToMcOfflineUUID(name)
+    fs.writeFileSync(path.join(data, 'players', uuid + '.json'), JSON.stringify({ uuid, name, level: 3 }), { flag: 'wx' })
+  }
   const a = await login('a', true)
   const b = await login('b', false)
   const c = await login('c', false)
@@ -117,7 +129,7 @@ async function run () {
   await late.ask('/cv queue proving', '已加入匹配')
   assert.notEqual(raid(await late.expect('行动 #')), raid(roster[0]))
   console.log('PASS fixed roster, party chat, mixed ranking, reconnect, separate late match')
-  if (port === 26144) {
+  if (practice) {
     const { x, z } = a.entity.position
     await a.look(Math.atan2(x - 8.5, z - 8.5), 0, true)
     a.setControlState('forward', true)

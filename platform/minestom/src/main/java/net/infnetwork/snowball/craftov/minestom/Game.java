@@ -150,23 +150,6 @@ final class Game {
         }
     }
 
-    private @Nullable Cargo editable(Player player) {
-        UUID id = player.getUuid();
-        if (stopping || online.get(id) != player || !player.isOnline() || settling.contains(id)
-                || transfers.busy(player) || queue.queued(id)) return null;
-        Seat seat = seats.get(id);
-        if (seat == null) return inLobby(id) ? lobby.get(id) : null;
-        return seat.durable && player.getInstance() == seat.raid.world() ? seat.bag : null;
-    }
-
-    private void save(Player player, Cargo cargo) {
-        accounts.save(player.getUuid(), cargo).whenComplete((ignored, error) -> {
-            if (error != null) Server.next(() -> {
-                if (online.get(player.getUuid()) == player) failure(player, error);
-            });
-        });
-    }
-
     void hello(Player player) {
         ClientLink link = links.get(player);
         if (link != null) link.accept(player);
@@ -385,6 +368,23 @@ final class Game {
         Pos exit = seat.raid.exit();
         return "行动 #" + seat.raid.number() + " · " + seat.raid.pool().map() + " · 小队 " + seat.squad
                 + " · 常驻撤离点 " + exit.blockX() + " " + exit.blockY() + " " + exit.blockZ();
+    }
+
+    private @Nullable Cargo editable(Player player) {
+        UUID id = player.getUuid();
+        if (stopping || online.get(id) != player || !player.isOnline() || settling.contains(id)
+                || transfers.busy(player) || queue.queued(id)) return null;
+        Seat seat = seats.get(id);
+        if (seat == null) return inLobby(id) ? lobby.get(id) : null;
+        return seat.durable && player.getInstance() == seat.raid.world() ? seat.bag : null;
+    }
+
+    private void save(Player player, Cargo cargo) {
+        accounts.save(player.getUuid(), cargo).whenComplete((ignored, error) -> {
+            if (error != null) Server.next(() -> {
+                if (online.get(player.getUuid()) == player) failure(player, error);
+            });
+        });
     }
 
     void search(Player player, Entity target) {

@@ -134,14 +134,40 @@ final class RankSettlementTest {
         assertEquals(2, p.secure.getFirst().amount);
     }
 
+    @Test void wearAndConsumptionChangeTheReportAndLifetimeTotalByTheSameAmount() throws IOException {
+        p.loadout.clear();
+        var kit = new ItemRecord("medkit_s", 1);
+        kit.dura = 120.0;
+        p.loadout.put(3, kit);
+        p.addStat("extracted_value", 777);
+        accounts.begin(id, "worn", POOL).join();
+        var cargo = accounts.cargo(id, true);
+        cargo.at(3).dura = 60.0;
+        var armor = new ItemRecord("armor_2", 1);
+        armor.dura = 30.0;
+        assertTrue(cargo.accept(armor, -1));
+        accounts.settle(id, "worn", EXIT, false, false, cargo, WIN).join();
+        close();
+        open();
+        // Half-worn armor is worth 5,000. Half the original medkit was spent (1,750).
+        var report = p.reports.getFirst();
+        assertEquals(3250, report.profit);
+        assertEquals(3250, report.extractedValue);
+        assertEquals(777 + 3250, p.stat("extracted_value"));
+        assertEquals(0, report.rankDelta);
+    }
+
     @Test void signedProfitAndReportHistorySurviveOnlySettledRaids() {
         p.level = 3;
         p.loadout.put(3, new ItemRecord("gold_bar", 1));
+        p.addStat("extracted_value", 1234);
         accounts.begin(id, "r", POOL).join();
         var cargo = accounts.cargo(id, true);
         assertTrue(cargo.consume(3, cargo.at(3), 1));
         accounts.settle(id, "r", EXIT, false, false, cargo, WIN).join();
         assertEquals(-68000, p.reports.getFirst().profit);
+        assertEquals(0, p.reports.getFirst().extractedValue);
+        assertEquals(1234, p.stat("extracted_value"));
         assertEquals(-5, p.reports.getFirst().rankDelta);
         for (int i = 1; i <= 21; i++) {
             String key = "r" + i;

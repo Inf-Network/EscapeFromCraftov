@@ -27,7 +27,6 @@ public final class Cargo {
     private final String knife;
     private final Set<String> unlocked = new HashSet<>();
     private final boolean raid;
-    private final long initialValue;
     private final long initialGear;
     private final long initialSecure;
 
@@ -49,7 +48,6 @@ public final class Cargo {
         knife = p.knife != null && unlocked.contains(p.knife) && catalog.category(p.knife) == Category.MELEE
                 ? p.knife : "knife_starter";
         normalize();
-        initialValue = value();
         initialGear = raid ? appraisal(slots.values()) : 0;
         initialSecure = raid ? appraisal(secure) : 0;
     }
@@ -370,19 +368,6 @@ public final class Cargo {
         p.mailbox = new ArrayList<>(mailbox);
     }
 
-    private long value() {
-        long total = 0;
-        for (ItemRecord item : slots.values()) total += value(item);
-        for (ItemRecord item : secure) total += value(item);
-        return total;
-    }
-
-    private long value(ItemRecord item) {
-        long result = item.isTest() || item.isKit() ? 0 : catalog.value(item.id) * item.amount;
-        if (item.contents != null) for (ItemRecord child : item.contents) result += value(child);
-        return result;
-    }
-
     private long appraisal(Iterable<ItemRecord> records) {
         long value = 0;
         for (ItemRecord item : records) value = Math.addExact(value, catalog.gearValue(item));
@@ -390,7 +375,10 @@ public final class Cargo {
     }
 
     /** The safe container contributes to profit but is neither qualifying gear nor a death loss. */
-    public record Haul(long gear, long profit, long lost) {}
+    public record Haul(long gear, long profit, long lost) {
+        /** A loss affects ranking but never takes back value credited for earlier raids. */
+        public long extractedValue() { return Math.max(0, profit); }
+    }
 
     public Haul settle(Profile p, boolean extracted) {
         if (!raid || p.activeRaid == null) throw new IllegalStateException("No active deployment");
@@ -405,15 +393,13 @@ public final class Cargo {
             slots.forEach((slot, item) -> p.loadout.put(slot, persistent(item)));
             copyHome(mailbox, p.mailbox);
             p.addStat("extracts", 1);
-            long gained = value() - initialValue;
-            for (ItemRecord overflow : mailbox) gained += value(overflow);
-            // Preserve the catalog-price statistic used by the existing cargo and loot screens.
-            p.addStat("extracted_value", Math.max(0, gained));
             long out = Math.addExact(appraisal(p.loadout.values()), appraisal(p.secure));
             profit = Math.addExact(out, appraisal(mailbox)) - Math.addExact(initialGear, initialSecure);
         } else p.addStat("deaths", 1);
+        var haul = new Haul(initialGear, profit, extracted ? 0 : appraisal(slots.values()));
+        if (extracted) p.addStat("extracted_value", haul.extractedValue());
         p.luck.deployed = null;
         p.leaveRaid();
-        return new Haul(initialGear, profit, extracted ? 0 : appraisal(slots.values()));
+        return haul;
     }
 }

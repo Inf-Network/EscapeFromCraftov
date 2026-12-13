@@ -31,7 +31,7 @@ public record RaidProgress(String map, String outcome, boolean ranked, boolean m
         report.seconds = seconds;
         report.kills = kills;
         report.aiKills = guards;
-        report.extractedValue = Math.max(0, haul.profit());
+        report.extractedValue = haul.extractedValue();
         if (extracted) {
             report.profit = haul.profit();
             // PaperDefaults infers these two guide steps from an extraction report on load.

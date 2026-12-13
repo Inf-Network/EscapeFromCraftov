@@ -80,6 +80,35 @@ final class PersonalLuckTest {
         assertEquals(1, finish(session, false).pity.get("GOLD"));
     }
 
+    @Test void delayedPickupOfPrivateAwardPreservesLaterPity() {
+        p.luck.pity.put("GOLD", 29);
+        var session = start(p);
+        var first = box.view(session, "crate", 0, rng, NOW);
+        assertEquals(2, first.items().size());
+        assertTrue(CATALOG.countsAs(first.items().getLast(), GOLD));
+        assertFalse(first.transfer(1, item -> false));
+        new Crate(List::of).view(session, "crate", 0, rng, NOW);
+        var again = box.view(session, "crate", 0, rng, NOW);
+        assertTrue(again.transfer(1, item -> true));
+        assertFalse(first.transfer(1, item -> true));
+        assertEquals(1, finish(session, false).pity.get("GOLD"));
+        assertEquals(2, session.searches());
+    }
+
+    @Test void delayedPickupOfSharedFindPreservesLaterPityForEachPlayer() {
+        var natural = new Crate(() -> List.of(new ItemRecord("helmet_6", 1)));
+        var session = start(p);
+        var other = start(new Profile(UUID.randomUUID(), "other"));
+        natural.view(session, "crate", 0, rng, NOW);
+        var old = natural.view(other, "crate", 0, rng, NOW);
+        box.view(session, "crate", 0, rng, NOW);
+        var again = natural.view(session, "crate", 0, rng, NOW);
+        assertTrue(again.transfer(0, item -> true));
+        assertFalse(old.transfer(0, item -> true));
+        assertEquals(1, finish(session, false).pity.get("RED"));
+        assertEquals(2, session.searches());
+    }
+
     @Test void onlyOneJackpotPerRaidAndUnkeptRewardsReturnHalf() {
         p.luck.jackpots.putAll(Map.of("master_chip", 1000, "gold_crown", 1000));
         var session = start(p);

@@ -49,9 +49,7 @@ public final class Crate {
             if (stale() || index < 0 || index >= items.size()) return false;
             ItemRecord selected = items.get(index);
             if (owner != null && selected == personal) return owner.take(Crate.this, selected, accept);
-            if (!Crate.this.transfer(expected, index, accept)) return false;
-            if (owner != null) owner.found(selected);
-            return true;
+            return Crate.this.transfer(expected, index, accept);
         }
     }
 

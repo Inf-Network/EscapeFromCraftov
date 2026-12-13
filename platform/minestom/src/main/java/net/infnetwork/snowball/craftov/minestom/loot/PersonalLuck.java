@@ -119,7 +119,8 @@ public final class PersonalLuck {
         return null;
     }
 
-    void found(ItemRecord item) {
+    // Delayed pickup must preserve progress earned at another crate since this first reveal.
+    private void found(ItemRecord item) {
         for (Rarity rarity : PRIORITY) {
             if (catalog.countsAs(item, rarity)) working.pity.put(rarity.name(), 0);
         }
@@ -132,7 +133,6 @@ public final class PersonalLuck {
     boolean take(Crate crate, ItemRecord expected, Predicate<ItemRecord> accept) {
         if (offers.get(crate) != expected || !accept.test(expected)) return false;
         offers.put(crate, null);
-        found(expected);
         return true;
     }
 

@@ -57,7 +57,7 @@ import java.util.function.Supplier;
 final class Game {
     private static final Logger LOG = LoggerFactory.getLogger(Game.class);
     private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
-    private final NetworkIdentity identity = new NetworkIdentity();
+    private final NetworkIdentity identity;
     private final LobbyNetwork network;
     private final Accounts accounts;
     private final LootCatalog catalog;
@@ -197,6 +197,12 @@ final class Game {
     }
 
     Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts, LootCatalog catalog) throws java.io.IOException {
+        this(settings, worlds, packs, accounts, catalog, System.getenv());
+    }
+
+    Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts, LootCatalog catalog,
+         Map<String, String> environment) throws java.io.IOException {
+        identity = new NetworkIdentity(environment);
         this.catalog = catalog;
         menu = new CrateMenu(catalog);
         equipment = new CargoMenu(catalog, this::editable, this::save, packs::loaded);
@@ -209,7 +215,7 @@ final class Game {
         course = Guide.RULES.training ? Course.load(settings.content()) : null;
         this.settings = settings;
         this.worlds = worlds;
-        network = new LobbyNetwork(settings, identity, this::socialLobby, online.values());
+        network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
         parties = new Parties(online, this::busy, this::practicing, network::name);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);

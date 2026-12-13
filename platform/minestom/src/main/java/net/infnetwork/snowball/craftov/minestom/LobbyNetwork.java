@@ -36,14 +36,15 @@ final class LobbyNetwork {
     private final int port;
     private boolean muted;
 
-    LobbyNetwork(Settings settings, NetworkIdentity identity, Predicate<Player> lobby, Collection<Player> online) {
+    LobbyNetwork(Settings settings, NetworkIdentity identity, Predicate<Player> lobby, Collection<Player> online,
+                 Map<String, String> environment) {
         this.identity = identity;
         this.lobby = lobby;
         this.online = online;
         port = settings.port();
-        boolean connected = settings.auth() instanceof Auth.Velocity && System.getenv("CRAFTOV_BRIDGE_FILE") != null;
-        enabled = connected && Boolean.parseBoolean(System.getenv("CRAFTOV_NETWORK_CHAT"));
-        meta = connected && Boolean.parseBoolean(System.getenv("CRAFTOV_META"));
+        boolean connected = settings.auth() instanceof Auth.Velocity && environment.get("CRAFTOV_BRIDGE_FILE") != null;
+        enabled = connected && Boolean.parseBoolean(environment.get("CRAFTOV_NETWORK_CHAT"));
+        meta = connected && Boolean.parseBoolean(environment.get("CRAFTOV_META"));
     }
 
     String name(Player player) {

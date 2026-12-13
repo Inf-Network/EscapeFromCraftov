@@ -21,9 +21,9 @@ final class NetworkIdentity {
     private static final long MAX_AGE = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
     private record Snapshot(Identity identity, long start) {}
 
-    NetworkIdentity() throws IOException {
-        String path = System.getenv("CRAFTOV_BRIDGE_FILE");
-        wire = path == null ? null : new IdentityWire(Path.of(path), System.getenv().getOrDefault("CRAFTOV_BRIDGE_BACKEND", "craftov-test"));
+    NetworkIdentity(Map<String, String> environment) throws IOException {
+        String path = environment.get("CRAFTOV_BRIDGE_FILE");
+        wire = path == null ? null : new IdentityWire(Path.of(path), environment.getOrDefault("CRAFTOV_BRIDGE_BACKEND", "craftov-test"));
     }
 
     void refresh(Player player) {

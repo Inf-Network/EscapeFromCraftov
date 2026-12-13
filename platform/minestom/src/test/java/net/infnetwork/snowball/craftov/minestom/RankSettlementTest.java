@@ -78,6 +78,19 @@ final class RankSettlementTest {
         assertNull(p.deployment);
     }
 
+    @Test void failedExtractionAlsoRestoresTheGuideReward() throws IOException {
+        p.tutorialMask = 47;
+        long money = p.money;
+        accounts.begin(id, "r", POOL).join();
+        var cargo = accounts.cargo(id, true);
+        var journal = Files.createFile(root.resolve("minestom-data/players/" + id + ".json.unsaved"));
+        assertThrows(CompletionException.class, () -> accounts.settle(id, "r", EXIT, false, false, cargo, WIN).join());
+        assertEquals(47, p.tutorialMask);
+        assertFalse(p.tutorialDone);
+        assertEquals(money, p.money);
+        Files.delete(journal);
+    }
+
     @Test void failedWriteRollsBackEverythingAndRestartVoidsOnce() throws IOException {
         p.level = 3;
         p.xp = RankRules.nextLevel(3) - 1;

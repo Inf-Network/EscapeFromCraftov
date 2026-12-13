@@ -50,7 +50,7 @@ final class DeploymentPolicy {
         this(catalog, config());
     }
 
-    private static Map<String, Object> config() {
+    static Map<String, Object> config() {
         try (var input = DeploymentPolicy.class.getResourceAsStream("/content/config.yml")) {
             return new Yaml(new SafeConstructor(new LoaderOptions())).load(Objects.requireNonNull(input));
         } catch (IOException e) {

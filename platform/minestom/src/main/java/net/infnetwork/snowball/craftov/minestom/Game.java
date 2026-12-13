@@ -274,9 +274,53 @@ final class Game {
             var profile = accounts.lobbyProfile(id);
             int unread = profile == null ? 0 : Letters.unread(profile);
             if (unread > 0) player.sendMessage("你有 " + unread + " 封未读系统邮件 · /cv mail");
+            if (profile != null && Guide.RULES.active(profile)) {
+                if (!profile.briefed && Guide.RULES.briefing) terminal.guide(player, profile, 0);
+                else remind(player);
+            }
             // Persist the migration of older slot layouts before this loadout can deploy.
             save(player, cargo);
         }
+    }
+
+    private void remind(Player player) {
+        var profile = accounts.lobbyProfile(player.getUuid());
+        var step = profile == null ? null : Guide.RULES.next(profile);
+        if (step != null) player.sendActionBar(Component.text("新手指引 · " + step.hint));
+    }
+
+    void progress(Player player, Guide.Step... steps) {
+        UUID id = player.getUuid();
+        var profile = accounts.lobbyProfile(id);
+        boolean active = profile != null && Guide.RULES.active(profile);
+        var write = accounts.guide(id, steps);
+        boolean reward = active && profile.tutorialDone;
+        write.whenComplete((ignored, error) -> {
+            if (error != null || reward) Server.next(() -> {
+                if (online.get(id) != player) return;
+                if (error != null) failure(player, error);
+                else player.sendMessage("新手指引完成！奖励 ◈" + Guide.RULES.reward);
+            });
+        });
+    }
+
+    private void guide(Player p, String[] args) {
+        var profile = accounts.lobbyProfile(p.getUuid());
+        if (!canUseTerminal(p) || queued(p) || profile == null) {
+            p.sendMessage("请先回到大厅并退出匹配。");
+        } else if (args.length == 1) {
+            terminal.guide(p, profile, 0);
+        } else if (args.length == 2 && (args[1].equalsIgnoreCase("start") || args[1].equalsIgnoreCase("skip"))) {
+            boolean muted = args[1].equalsIgnoreCase("skip");
+            accounts.briefing(p.getUuid(), muted).whenComplete((ignored, error) -> Server.next(() -> {
+                if (online.get(p.getUuid()) != p) return;
+                if (error != null) failure(p, error);
+                else {
+                    p.sendMessage(muted ? "已跳过指引，仍会记录进度。" : "已开启新手指引。");
+                    remind(p);
+                }
+            }));
+        } else p.sendMessage("/cv guide [start|skip]");
     }
 
     void identity(Player player, byte[] packet) {
@@ -365,6 +409,13 @@ final class Game {
             return;
         }
         switch (sub) {
+            case "guide" -> guide(player, args);
+            case "fov" -> {
+                if (args.length == 2 && args[1].equalsIgnoreCase("ok") && canUseTerminal(player) && !queued(player)) {
+                    progress(player, Guide.Step.FOV);
+                    player.sendMessage("已确认 FOV 特效。");
+                } else player.sendMessage("请检查辅助功能中的 FOV 特效，回到大厅用 /cv fov ok 确认。");
+            }
             case "revive" -> {
                 Actions match = actions.get(player.getInstance());
                 if (match == null || !match.selfRevive(player)) player.sendMessage("当前无法自救。");
@@ -618,6 +669,9 @@ final class Game {
                     }
                 }
             }
+            if (now % 900 == 0) {
+                for (Player p : online.values()) if (canUseTerminal(p) && !queued(p) && p.getOpenInventory() == null) remind(p);
+            }
             if (now % 400 == 0) online.values().forEach(identity::refresh);
             if (refreshTab) {
                 refreshTab = false;
@@ -796,6 +850,7 @@ final class Game {
             if (!seat.life.reconnecting() && seat.luck != null && seat.luck.boostAtDeploy() > 0) {
                 player.sendMessage("补偿局 · 搜索时更容易额外出现金色和红色物资，还剩 " + seat.luck.boostAtDeploy() + " 局。");
             }
+            if (!seat.life.reconnecting()) progress(player, Guide.Step.DEPLOY);
             seat.life.arrived();
             equipment.render(player, seat.bag);
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");

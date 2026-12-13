@@ -393,8 +393,12 @@ final class Game {
         Seat seat = seats.get(id);
         var match = actions.get(seat.raid.world());
         crates.get(seat.raid.world()).cancel(player);
+        // The original signup can include someone who has already joined another match.
+        var names = new ArrayList<String>();
+        names.add(seat.name);
+        for (var mate : teammates(seat)) names.add(mate.name() + (mate.position() == null ? "（离线）" : ""));
         terminal.raid(player, seat.operator, cooldowns.left(id, now), match.downed(id), match.status(player),
-                seat.members.stream().map(this::terminalName).toList(), location(seat));
+                names, location(seat));
     }
 
     void useTerminal(Player p, Instance source) {

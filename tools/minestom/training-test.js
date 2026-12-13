@@ -63,6 +63,13 @@ async function login (suffix) {
   b.lines = []
   b.pages = []
   b.states = []
+  b.bars = []
+  b.views = []
+  b._client.on('abilities', packet => b.views.push(packet.walkingSpeed))
+  b._client.on('action_bar', packet => {
+    const value = simplify(packet.text)
+    b.bars.push(typeof value === 'string' ? value : value.text)
+  })
   b._client.on('custom_payload', p => {
     if (p.channel === 'craftov:hello') b._client.write('custom_payload', { channel: p.channel, data: Buffer.from([1]) })
     if (p.channel === 'craftov:state') b.states.push(p.data[0])
@@ -127,7 +134,7 @@ async function count (n) {
 async function tabs (players, isolated) {
   for (const viewer of players) for (const target of players) {
     const expected = viewer === target || (!isolated.includes(viewer) && !isolated.includes(target))
-    await wait(() => viewer.players[target.username]?.listed === expected,
+    await wait(() => Number(viewer.players[target.username]?.listed) === Number(expected),
       `${viewer.username} sees ${target.username} listed=${expected}`)
   }
 }
@@ -160,6 +167,23 @@ async function rangeTargets (a) {
   const start = moving.position.x
   await wait(() => Math.abs(moving.position.x - start) > 0.5, 'moving lane')
   await sleep(600)
+  await a.lookAt(fixed.position.offset(0, 1.2, 0), true)
+  const normal = a.views.at(-1)
+  a.activateItem()
+  await wait(() => a.views.at(-1) > normal, 'focused view')
+  const page = await a.page('/cv range', '个人靶场')
+  assert.equal(a.views.at(-1), normal, 'opening a dialog must immediately release focus')
+  const from = a.lines.length, views = a.views.length
+  await sleep(800)
+  a.activateItem()
+  a.swingArm('right')
+  await sleep(350)
+  a.deactivateItem()
+  assert(!a.views.slice(views).some(v => v > normal), 'dialog allowed focus')
+  assert(!a.lines.slice(from).some(s => s.includes('命中固定靶')), 'dialog allowed primary action')
+  a.chat(page.exit_action.action.command)
+  await sleep(900)
+  console.log('PASS menu cancels focus and blocks actions until closed')
   for (const t of [fixed, reset, reset, reset]) {
     const from = a.lines.length
     await a.lookAt(t.position.offset(0, 1.2, 0), true)
@@ -216,7 +240,9 @@ async function course (a, b) {
   await a.activateBlock(block(a, 65, 66, 5))
   await wait(() => a.lines.some(s => s.includes('绿色撤离区')), 'lever')
   await walk(a, 74.5, 10.5)
+  const beforeExit = a.bars.length
   await wait(() => a.lines.some(s => s.includes('训练撤离成功')), 'departure', 13000)
+  assert(a.bars.slice(beforeExit).includes(''), 'course did not clear action bar')
   await a.ask('/cv status', '大厅')
   await count(0)
   console.log('PASS simulated recovery, original lever countdown and successful extraction')
@@ -242,7 +268,9 @@ async function exercise () {
   await a.ask(button(range, '试装配件'), '已试装配件')
   await wait(() => a.read().tutorialMask === 39, 'four steps')
   assert.deepEqual(holdings(a), before)
+  const beforeExit = a.bars.length
   await a.ask(button(await a.page('/cv range', '个人靶场'), '返回大厅'), '原配装已恢复')
+  assert(a.bars.slice(beforeExit).includes(''), 'range did not clear action bar')
   await count(0)
   await tabs([a, b], [])
   a.chat('backInLobby')

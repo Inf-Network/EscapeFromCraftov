@@ -132,7 +132,7 @@ final class Practice implements RaidAccess {
             game.end(this, false, "练习结束");
             return;
         }
-        items.tick(now);
+        if (visible == null) items.tick(now);
         if (course == null) {
             for (Target target : targets) target.advance(now);
         } else if (hits == 3 && refilled && !injured && owner.getPosition().x() >= 51) {
@@ -155,7 +155,7 @@ final class Practice implements RaidAccess {
     }
 
     void interact(BlockVec block) {
-        if (course == null || !active(owner) || !near(block)) return;
+        if (visible != null || course == null || !active(owner) || !near(block)) return;
         if (block.equals(course.crate().asBlockVec()) && !looted) {
             var page = new TerminalDialog(null, "训练物资箱");
             page.button("领取全部", "试用补充物资、绷带和夹板", () -> {
@@ -187,7 +187,7 @@ final class Practice implements RaidAccess {
     }
 
     void input(Game.Input action) {
-        if (!active(owner)) return;
+        if (visible != null || !active(owner)) return;
         switch (action) {
             case PRIMARY -> { if (course == null || looted && hits < 3) items.primary(owner); }
             case SECONDARY -> {
@@ -242,7 +242,6 @@ final class Practice implements RaidAccess {
         page.info(List.of(Component.text(objective())), "", null);
         if (course == null) {
             page.button("试装配件", "仅对当前试用物品生效", () -> {
-                items.switched(owner);
                 bag.at(0).optic = "optic_reddot";
                 sync(owner);
                 game.progress(owner, Guide.Step.MODULE);
@@ -263,6 +262,9 @@ final class Practice implements RaidAccess {
     }
 
     private void show(TerminalDialog page) {
+        // Vanilla dialogs do not count as inventories for ItemActions. Cancel the old
+        // hand before presenting either the equipment menu or the supply crate.
+        items.switched(owner);
         visible = page;
         owner.showDialog(page.build("关闭", () -> {}));
     }
@@ -277,6 +279,7 @@ final class Practice implements RaidAccess {
         try {
             hide();
             items.close();
+            if (owner.isOnline()) owner.sendActionBar(Component.empty());
         } finally {
             world.close();
         }

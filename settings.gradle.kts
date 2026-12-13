@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Craftov"
+
+include(":core")

@@ -14,6 +14,7 @@ java {
 }
 
 dependencies {
+    implementation(project(":core"))
     compileOnly(libs.paper.api)
     compileOnly(libs.betterhud) { isTransitive = false }
     // Bundled with Paper; used to keep trigger capture cells from being overwritten (see Nms).
@@ -39,7 +40,11 @@ tasks.processResources {
     }
 }
 
+val sharedCore = configurations.create("sharedCore") { isTransitive = false }
+dependencies.add(sharedCore.name, project(":core"))
 tasks.jar {
+    dependsOn(sharedCore)
+    from({ sharedCore.map { zipTree(it) } }) { include("net/infnetwork/**") }
     archiveBaseName.set("Craftov")
     archiveClassifier.set("")
 }

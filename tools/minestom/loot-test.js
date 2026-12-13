@@ -12,7 +12,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26182
+const port = Number(process.env.PORT || 26182)
+assert([26182, 26214].includes(port))
 const username = 'loot' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -55,7 +56,7 @@ async function start () {
     })
   }
   // A port collision must fail before the bot attempts to connect.
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26182 maps=/m.test(current.stdout), 'own server', 45000)
+  await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   bot = session
   session.lines = []
@@ -310,7 +311,18 @@ async function raid (before, bringHome) {
     if (success) await extract()
     else await command('leave', '已放弃本次行动')
     const saved = profile()
-    unchanged(saved, before)
+    // A valuable random roll can cross several levels. Only the exact level rewards may change cash.
+    let xp = before.xp + saved.reports[0].xp
+    let level = before.level
+    let reward = 0
+    while (level < 60 && xp >= Math.round(800 * level ** 1.25)) {
+      xp -= Math.round(800 * level ** 1.25)
+      reward += 5000 * ++level
+    }
+    assert.equal(saved.level, level)
+    assert.equal(saved.xp, xp)
+    assert.equal(saved.reports[0].levelReward ?? 0, reward)
+    unchanged(saved, { ...before, money: before.money + reward })
     assert.equal(saved.stats.raids, active.stats.raids)
     assert.equal(saved.stats.extracts ?? 0, (before.stats.extracts ?? 0) + Number(success))
     assert.equal(saved.stats.deaths ?? 0, (before.stats.deaths ?? 0) + Number(!success))

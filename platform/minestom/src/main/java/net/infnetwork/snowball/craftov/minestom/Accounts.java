@@ -130,7 +130,7 @@ final class Accounts {
         var deployment = p.deployment;
         var luck = p.luck.deployed;
         long money = p.money;
-        int level = p.level, points = p.rankPoints;
+        int level = p.level, points = p.rankPoints, tutorial = p.tutorialMask;
         long xp = p.xp, seasonXp = p.seasonXp;
         var season = p.seasonId;
         var claimed = p.seasonClaimed;
@@ -140,6 +140,7 @@ final class Accounts {
             p.level = level;
             p.xp = xp;
             p.rankPoints = points;
+            p.tutorialMask = tutorial;
             p.seasonId = season;
             p.seasonXp = seasonXp;
             p.seasonClaimed = claimed;

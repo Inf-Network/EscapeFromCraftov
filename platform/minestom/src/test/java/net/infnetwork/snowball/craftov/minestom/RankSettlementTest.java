@@ -54,8 +54,11 @@ final class RankSettlementTest {
         var save = accounts.settle(id, "r", EXIT, false, false, cargo, WIN);
         assertThrows(CompletionException.class, () -> accounts.settle(id, "r", EXIT, false, false, cargo, WIN).join());
         save.join();
+        int guide = p.tutorialMask;
+        assertEquals(24, guide);
         close();
         open();
+        assertEquals(guide, p.tutorialMask);
         assertEquals(4, p.level);
         assertEquals(money - 5000 + 20000, p.money);
         assertEquals(314, p.xp);
@@ -89,6 +92,7 @@ final class RankSettlementTest {
         var journal = Files.createFile(root.resolve("minestom-data/players/" + id + ".json.unsaved"));
         assertThrows(CompletionException.class, () -> accounts.settle(id, "r", EXIT, false, false, cargo, WIN).join());
         assertSame(reports, p.reports);
+        assertEquals(0, p.tutorialMask);
         assertEquals("r", p.activeRaid);
         assertEquals(1000, p.rankPoints);
         assertEquals(3, p.level);

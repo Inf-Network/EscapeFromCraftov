@@ -32,6 +32,14 @@ public final class Cargo {
     private final long initialSecure;
 
     public Cargo(LootCatalog catalog, Profile p, boolean raid) {
+        this(catalog, p, raid, Looks.STANDARD.display(p, catalog));
+    }
+
+    public static Cargo practice(LootCatalog catalog, Looks.Display look) {
+        return new Cargo(catalog, new Profile(), true, look);
+    }
+
+    private Cargo(LootCatalog catalog, Profile p, boolean raid, Looks.Display display) {
         this.catalog = catalog;
         this.raid = raid;
         stashLimit = p.stashCapacity;
@@ -46,7 +54,7 @@ public final class Cargo {
             ItemRecord kept = persistent(item);
             if (kept != null) slots.put(slot, kept);
         });
-        look = Looks.STANDARD.display(p, catalog);
+        look = display;
         normalize();
         initialGear = raid ? appraisal(slots.values()) : 0;
         initialSecure = raid ? appraisal(secure) : 0;

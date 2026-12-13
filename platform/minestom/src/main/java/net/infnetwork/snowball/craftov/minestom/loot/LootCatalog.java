@@ -65,6 +65,7 @@ public final class LootCatalog {
     private final List<String> kit;
     private final long money;
     private final double armorWear;
+    private final double legacyRate;
     private final LuckRules luck;
     private final Map<Rarity, Integer> searchTimes = new EnumMap<>(Rarity.class);
 
@@ -90,6 +91,7 @@ public final class LootCatalog {
 
         Map<String, Object> config = ContentTables.CONFIG;
         // The current encounter model reports only damage that reached the player's health pool.
+        legacyRate = number(section(config, "trader"), "sell-multiplier", .55).doubleValue();
         armorWear = number(section(section(config, "combat"), "armor"), "wear-penetrated", .3).doubleValue();
         var seconds = section(section(config, "search"), "seconds");
         for (var rarity : Rarity.values()) {
@@ -118,6 +120,11 @@ public final class LootCatalog {
 
     public boolean backpackModel(@Nullable String model) {
         return model != null && items.values().stream().anyMatch(item -> item.category == Category.BACKPACK && item.model.equals(model));
+    }
+
+    /** Only the one-time migration pays for redundant legacy copies. Trade quotes stay zero. */
+    public long legacyRefund(String id, int copies) {
+        return category(id) == Category.MELEE ? Math.round(Math.multiplyExact(value(id), copies) * legacyRate) : 0;
     }
 
     public boolean known(String id) { return items.containsKey(id); }

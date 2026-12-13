@@ -540,7 +540,7 @@ final class Game {
         }
         cancel(id);
         equipment.close(p);
-        var session = new Practice(this, p, training ? course : null, catalog, equipment, now);
+        var session = new Practice(this, p, training ? course : null, catalog, equipment, now, lobby.get(id).look());
         network.leaveLobby(p);
         parties.clearInvitations(id);
         practice.put(id, session);

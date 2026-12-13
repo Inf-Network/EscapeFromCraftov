@@ -14,7 +14,7 @@ import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.network.packet.server.SendablePacket;
-import net.minestom.server.network.packet.server.play.BlockChangePacket;
+import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.minestom.server.network.packet.server.play.ParticlePacket;
 import net.minestom.server.particle.Particle;
 import org.jspecify.annotations.Nullable;
@@ -117,7 +117,7 @@ final class ExitView {
         return " (" + p.blockX() + " " + p.blockY() + " " + p.blockZ() + ")";
     }
 
-    static void tick(Instance world, RaidExits exits, long now, int range) {
+    static void tick(Instance world, RaidExits exits, RaidBlocks blocks, long now, int range) {
         for (var gate : exits.gates) {
             if (exits.justOpened(gate, now)) {
                 world.playSound(Sound.sound(Key.key("craftov:extract.open"), Sound.Source.MASTER, .9f, 1f));
@@ -129,17 +129,8 @@ final class ExitView {
         for (var lever : exits.switches.values()) {
             Long until = exits.departure(lever);
             if (until == null) continue;
-            if (now >= until || now % 20 == 0) power(world, lever, now < until);
+            if (now >= until) blocks.power(lever.block(), false);
         }
-    }
-
-    // Chunk resends and reconnects can restore the unpowered template, so refresh active levers.
-    static void power(Instance world, Lever lever, boolean active) {
-        if (world.getChunkAt(lever.block()) == null) return;
-        var block = world.getBlock(lever.block());
-        if (block.getProperty("powered") == null) return;
-        var packet = new BlockChangePacket(lever.block(), block.withProperty("powered", Boolean.toString(active)));
-        for (Player player : world.getPlayers()) player.sendPacket(packet);
     }
 
     private static void draw(Instance world, RaidExits exits, RaidExits.Gate gate, long now, int range) {

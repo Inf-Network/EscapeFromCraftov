@@ -41,7 +41,7 @@ public final class Skills {
         this.cooldowns = cooldowns;
         this.vitals = vitals;
         this.guard = guard;
-        cover = new Cover(access.world());
+        cover = new Cover(access.world(), access.blocks());
     }
 
     private boolean present(Player p) { return !closed && p.getInstance() == access.world() && access.active(p); }

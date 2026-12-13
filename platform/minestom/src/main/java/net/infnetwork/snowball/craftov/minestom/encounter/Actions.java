@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.operator.Skills;
@@ -73,8 +74,23 @@ public final class Actions {
 
     public void cast(Player player, double points, double range) {
         if (!ready(player) || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
-        Entity target = player.getLineOfSightEntity(range, e -> e instanceof Player p ? access.active(p) : guards.owns(e));
-        if (target != null && blocked(player, target)) return;
+        var blocks = access.blocks();
+        java.util.function.Predicate<Entity> valid = e -> e instanceof Player p ? access.active(p) : guards.owns(e);
+        Entity target;
+        if (blocks == null) {
+            target = player.getLineOfSightEntity(range, valid);
+            if (target != null && blocked(player, target)) return;
+        } else {
+            var eye = player.getPosition().add(0, player.getEyeHeight(), 0);
+            var direction = eye.direction();
+            target = access.world().getNearbyEntities(eye, range).stream()
+                    .filter(e -> e != player && valid.test(e)
+                            && e.getBoundingBox().boundingBoxRayIntersectionCheck(eye.asVec(), direction, e.getPosition()))
+                    .min(java.util.Comparator.comparingDouble(e -> eye.distanceSquared(e.getPosition()))).orElse(null);
+            double distance = target == null ? range : eye.distance(target.getPosition().add(0, target.getEyeHeight(), 0));
+            // A virtual cast can open a pane, but never change the shared template or a cover cell.
+            if (blocks.breakFirst(player, distance) || target == null || !blocks.clear(player, target)) return;
+        }
         if (target instanceof Player other) access.hit(other, player.getUuid(), points, "交战");
         else if (target != null) guards.hit(player, target, points);
     }
@@ -83,7 +99,9 @@ public final class Actions {
         // One physical click can produce both a hand animation and an entity attack.
         if (!ready(player) || lastAction.getOrDefault(player.getUuid(), -1L) == tick) return;
         lastAction.put(player.getUuid(), tick);
-        items.primary(player);
+        if (player.getHeldSlot() == Cargo.KNIFE && access.blocks() != null) {
+            access.blocks().breakFirst(player, 4.5);
+        } else items.primary(player);
     }
 
     public void secondary(Player player) {

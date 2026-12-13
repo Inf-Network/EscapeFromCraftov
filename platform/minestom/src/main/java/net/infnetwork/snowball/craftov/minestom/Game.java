@@ -29,6 +29,7 @@ import net.infnetwork.snowball.craftov.minestom.trader.Letters;
 import net.infnetwork.snowball.craftov.minestom.world.PracticeWorld;
 import net.infnetwork.snowball.craftov.minestom.world.PracticeWorld.Course;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
+import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.key.Key;
@@ -103,13 +104,14 @@ final class Game {
     private int sequence;
     private long now;
 
-    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, Set<UUID> extracted) {}
+    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, RaidBlocks blocks, Set<UUID> extracted) {}
 
     private final class Access implements RaidAccess {
         private final Raid raid;
         Access(Raid raid) { this.raid = raid; }
         @Override public String name(Player player) { return network.name(player); }
         @Override public Instance world() { return raid.world(); }
+        @Override public RaidBlocks blocks() { return raid.blocks(); }
         @Override public String map() { return raid.pool().map(); }
         @Override public String tier() { return raid.pool().tier(); }
         @Override public LootCatalog catalog() { return catalog; }
@@ -963,7 +965,7 @@ final class Game {
                 }
                 for (Raid raid : raids.values()) {
                     try {
-                        ExitView.tick(raid.world(), raid.exits(), now, settings.ringRange());
+                        ExitView.tick(raid.world(), raid.exits(), raid.blocks(), now, settings.ringRange());
                     } catch (RuntimeException error) {
                         LOG.error("Drawing exits for {}", raid.number(), error);
                     } finally {
@@ -1038,8 +1040,10 @@ final class Game {
         if (squads.isEmpty()) return;
         try {
             var spawns = worlds.spawns(map);
-            var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
-                    new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()), new HashSet<>());
+            var exits = new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current());
+            var instance = worlds.open(map);
+            var raid = new Raid(++sequence, instance, launch.pool(), now + 20L * worlds.duration(map), exits,
+                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>());
             raids.put(raid.world(), raid);
             actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map), cooldowns));
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
@@ -1160,13 +1164,20 @@ final class Game {
         if (editable(player) == null) return;
         var exits = seat.raid.exits();
         var lever = exits.switches.get(block);
-        if (lever == null || player.getPosition().add(0, player.getEyeHeight(), 0)
-                .distanceSquared(block.add(.5, .5, .5)) > 25) return;
+        if (player.getPosition().add(0, player.getEyeHeight(), 0).distanceSquared(new Pos(block).add(.5, .5, .5)) > 25) return;
+        if (lever == null) {
+            String result = seat.raid.blocks().door(block, seat.bag, catalog);
+            if (result != null) {
+                player.sendMessage(result);
+                equipment.render(player, seat.bag);
+            }
+            return;
+        }
         if (!exits.pull(lever, now, settings.switchSeconds())) {
             player.sendMessage(lever.name() + " 已经开启");
             return;
         }
-        ExitView.power(source, lever, true);
+        seat.raid.blocks().power(lever.block(), true);
         source.playSound(Sound.sound(Key.key("craftov:world.switch"), Sound.Source.BLOCK, 3f, 1f),
                 block.x(), block.y(), block.z());
         source.sendMessage(Component.text(lever.name() + " 已拉下 · " + settings.switchSeconds() + " 秒后撤离，区域内的人一同离开"));

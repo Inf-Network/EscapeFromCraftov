@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom.world;
 
 import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerMoveEvent;
@@ -91,6 +92,7 @@ public final class Worlds {
 
     public record CratePoint(String type, Pos pos, int zone) {}
     public GuardLayout guards(String map) { return require(map).guards(); }
+    public Map<BlockVec, String> doors(String map) { return require(map).doors(); }
     public List<CratePoint> crates(String map) { return require(map).crates(); }
     public Instance lobby() { return lobby; }
     public Pos home() { return HOME; }

@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.loot;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.ContentTables;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -65,7 +66,7 @@ public final class LootCatalog {
 
     public LootCatalog() {
         Map<String, Object> loot = read("loot.yml");
-        Map<String, Object> definitions = section(read("items.yml"), "items");
+        Map<String, Object> definitions = section(ContentTables.ITEMS, "items");
         section(loot, "jackpots").forEach((id, chance) -> {
             if (definitions.containsKey(id)) jackpots.put(id, Math.max(0, ((Number) chance).doubleValue()));
         });
@@ -83,7 +84,7 @@ public final class LootCatalog {
         for (String id : tables.keySet()) containers.put(id, table(id, section(tables, id)));
         if (items.isEmpty() || containers.isEmpty()) throw new IllegalArgumentException("Missing items or containers");
 
-        Map<String, Object> config = read("config.yml");
+        Map<String, Object> config = ContentTables.CONFIG;
         Rarity ceiling = Rarity.valueOf(key(section(config, "trader").getOrDefault("max-rarity", "PURPLE")));
         shop = items.values().stream().filter(item -> item.category != Category.MELEE && item.rarity.compareTo(ceiling) <= 0)
                 .filter(item -> !Boolean.FALSE.equals(section(definitions, item.id).get("tradeable")))

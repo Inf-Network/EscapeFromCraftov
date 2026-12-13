@@ -22,7 +22,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 排队前可用 `/cv quote SECRET` 查看战备门槛、费用与余额。大厅输入 `/cv insurance on` 或 `/cv insurance off` 设置自动投保。常规免费，机密和绝密按原表收费。详见[入场和保险](docs/migration/insurance.md)。
 
-[启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [大厅性能基线](docs/benchmarks/README.md) · [8 人并发对局、区块回收和复测](docs/benchmarks/raid-272.md)
+[启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [大厅性能基线](docs/benchmarks/README.md) · [8 人并发对局与区块回收](docs/benchmarks/raid-272.md) · [守卫与首次开局性能对照](docs/benchmarks/raid-288.md)
 
 ## 一键开服（玩家输入 IP 即可游玩）
 

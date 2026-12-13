@@ -119,7 +119,11 @@ public final class Guards {
     }
 
     public Guards(RaidAccess access, Path content) {
-        this(access, GuardLayout.load(content, access.map()), ThreadLocalRandom.current());
+        this(access, GuardLayout.load(content, access.map()));
+    }
+
+    public Guards(RaidAccess access, GuardLayout layout) {
+        this(access, layout, ThreadLocalRandom.current());
     }
 
     Guards(RaidAccess access, GuardLayout layout, RandomGenerator random) {

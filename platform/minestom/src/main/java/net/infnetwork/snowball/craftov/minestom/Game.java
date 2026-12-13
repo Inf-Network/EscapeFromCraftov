@@ -607,7 +607,7 @@ final class Game {
             var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
                     new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()));
             raids.put(raid.world(), raid);
-            actions.put(raid.world(), new Actions(new Access(raid), settings.content()));
+            actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map)));
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();

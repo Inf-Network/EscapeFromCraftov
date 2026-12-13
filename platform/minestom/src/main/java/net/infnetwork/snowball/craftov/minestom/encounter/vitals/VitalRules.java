@@ -1,11 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.vitals;
 
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
+import net.infnetwork.snowball.craftov.minestom.ContentTables;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -30,7 +26,7 @@ record VitalRules(int maxDowns, int firstTicks, int secondTicks, int reviveTicks
     static final VitalRules DEFAULT = load();
 
     private static VitalRules load() {
-        var config = yaml("config.yml");
+        var config = ContentTables.CONFIG;
         var down = section(config, "downed");
         var prices = section(section(config, "medical"), "wound-cost");
         var costs = new EnumMap<Wound, Double>(Wound.class);
@@ -38,7 +34,7 @@ record VitalRules(int maxDowns, int firstTicks, int secondTicks, int reviveTicks
             costs.put(wound, Math.max(0, number(prices, wound.name(), wound == Wound.LIGHT_BLEED ? 15 : 40)));
         }
         var meds = new HashMap<String, Med>();
-        section(yaml("items.yml"), "items").forEach((id, raw) -> {
+        section(ContentTables.ITEMS, "items").forEach((id, raw) -> {
             if (!(raw instanceof Map<?, ?> item) || !(item.get("med") instanceof Map<?, ?> med)) return;
             var cures = EnumSet.noneOf(Wound.class);
             if (med.get("cures") instanceof List<?> values) {
@@ -68,16 +64,5 @@ record VitalRules(int maxDowns, int firstTicks, int secondTicks, int reviveTicks
     private static Map<?, ?> section(Map<?, ?> data, String key) {
         if (data.get(key) instanceof Map<?, ?> section) return section;
         throw new IllegalStateException("Missing content section " + key);
-    }
-
-    private static Map<?, ?> yaml(String name) {
-        try (var in = VitalRules.class.getResourceAsStream("/content/" + name)) {
-            if (in == null) throw new IllegalStateException("Missing content file " + name);
-            var options = new LoaderOptions();
-            options.setAllowDuplicateKeys(false);
-            return new Yaml(new SafeConstructor(options)).load(in);
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
     }
 }

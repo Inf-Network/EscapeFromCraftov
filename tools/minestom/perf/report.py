@@ -17,7 +17,13 @@ def collect(folder):
     assert len(ticks) >= 290, folder
     warm = record['phases'][0]['chunks']
     last = next((tick for tick in ticks if int(tick[7]) == warm), None)
-    record['warmAgainMs'] = int(last[1]) - int(ticks[0][1]) if last else None
+    assert last and all(int(tick[7]) == warm for tick in ticks[-100:]), folder
+    record['warmAgainMs'] = int(last[1]) - int(ticks[0][1])
+    for phase in record['phases']:
+        if phase.get('raids') and 'visibleGuards' in phase:
+            assert phase['visibleGuards'] > 0, folder
+            if record['label'] == 'after':
+                assert phase['markerUpdates'] == 0, folder
     record['final5sP95'] = round(sorted(float(row[2]) for row in ticks[-100:])[94], 3)
     return record
 
@@ -34,12 +40,16 @@ def summarize(runs):
     for key in ('liveMiB', 'postGcRssMiB', 'final5sP95', 'warmAgainMs'):
         values = [r[key] for r in runs]
         stats[key] = median(values) if None not in values else None
+    if all('startupMs' in r for r in runs):
+        stats['startupMs'] = median(r['startupMs'] for r in runs)
     return stats
 
 
 if __name__ == '__main__':
     records = [collect(Path(arg).resolve()) for arg in sys.argv[1:]]
     assert len({tuple(r['jvm']) for r in records}) == 1
+    assert len({r.get('pocketValue') for r in records}) == 1, 'Mixed profile fixtures'
+    assert not any(r.get('checkAdmission') for r in records), 'Exclude admission regression runs from timings'
     data = {label: [r for r in records if r['label'] == label] for label in ('before', 'after')}
     assert len(data['before']) == len(data['after'])
     print(json.dumps({'medians': {label: summarize(group) for label, group in data.items()},

@@ -1,13 +1,9 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.items;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.ContentTables;
 import org.jspecify.annotations.Nullable;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -22,12 +18,12 @@ final class ItemRules {
     final int releaseTimeout;
 
     ItemRules() {
-        var config = section(read("config.yml"), "weapons");
+        var config = section(ContentTables.CONFIG, "weapons");
         var handling = section(config, "handling");
         var view = section(config, "ads");
         var baseZoom = section(view, "iron");
         releaseTimeout = Math.max(1, number(view, "timeout-ticks", 5).intValue());
-        var items = section(read("items.yml"), "items");
+        var items = section(ContentTables.ITEMS, "items");
         for (String id : items.keySet()) {
             var data = section(items, id);
             if (data.containsKey("ammo")) resources.put(id, group(section(data, "ammo")));
@@ -75,17 +71,5 @@ final class ItemRules {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> section(Map<String, Object> data, String key) {
         return (Map<String, Object>) data.getOrDefault(key, Map.of());
-    }
-
-    private static Map<String, Object> read(String file) {
-        String path = "/content/" + file;
-        try (var input = ItemRules.class.getResourceAsStream(path)) {
-            if (input == null) throw new IllegalStateException("Missing resource " + path);
-            var options = new LoaderOptions();
-            options.setAllowDuplicateKeys(false);
-            return new Yaml(new SafeConstructor(options)).load(input);
-        } catch (IOException ex) {
-            throw new UncheckedIOException(path, ex);
-        }
     }
 }

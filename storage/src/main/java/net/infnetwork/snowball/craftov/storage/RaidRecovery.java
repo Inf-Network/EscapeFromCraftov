@@ -65,8 +65,13 @@ public final class RaidRecovery {
     public static boolean voidRaid(Profile p, long compensation) {
         Profile.Deployment d = p.deployment;
         if (d == null && p.activeRaid == null) return false;
+        // Clearing deployment also destroys the only record of the debt to another player.
+        // Keep it intact until a durable, idempotent cross-profile reversal is available.
+        if (d != null && !d.bounties.isEmpty()) {
+            throw new IllegalStateException("Cannot reverse cross-profile bounties for " + p.uuid);
+        }
         if (d != null && (d.raid.isBlank() || p.activeRaid != null && !p.activeRaid.equals(d.raid)
-                || d.entryFee < 0 || d.premium < 0)) {
+                || d.entryFee < 0 || d.premium < 0 || d.training && (d.entryFee != 0 || d.premium != 0))) {
             throw new IllegalStateException("Invalid deployment for " + p.uuid);
         }
         String raidKey = d == null ? p.activeRaid : d.raid;
@@ -77,7 +82,8 @@ public final class RaidRecovery {
         Gear gear = d == null ? Gear.copy(p.loadout, p.secure, Set.of()) : Gear.copy(d.loadout, d.secure, d.gone);
         long money = p.money;
         Map<String, Long> stats = new HashMap<>(p.stats);
-        List<ItemRecord> mailbox = new ArrayList<>(p.mailbox);
+        List<ItemRecord> mailbox = new ArrayList<>(p.mailbox.size());
+        for (ItemRecord item : p.mailbox) mailbox.add(item.copy());
         List<Profile.TaskState> tasks = new ArrayList<>();
         if (d != null) {
             gear.deduct(d.goneStacks);
@@ -88,15 +94,7 @@ public final class RaidRecovery {
                 else stats.put(key, before);
             });
             d.tasks.forEach(task -> tasks.add(task.copy()));
-            for (ItemRecord mailed : d.mailed) {
-                String json = ProfileJson.write(mailed);
-                for (int i = mailbox.size() - 1; i >= 0; i--) {
-                    if (ProfileJson.write(mailbox.get(i)).equals(json)) {
-                        mailbox.remove(i);
-                        break;
-                    }
-                }
-            }
+            undoMail(mailbox, d.mailed);
         }
         List<Profile.Mail> mail = new ArrayList<>(p.mail);
         if (d == null || !d.training) {
@@ -113,10 +111,17 @@ public final class RaidRecovery {
         }
         // Paper strips the insurance mark before queuing a claim or delivering it directly.
         // Match those by instance id, never by item type: older claims must stay payable.
-        List<Profile.Claim> claims = new ArrayList<>(p.claims);
         String mark = p.uuid + ":" + raidKey;
-        claims.removeIf(claim -> mark.equals(claim.item.insured) || gear.ids.contains(claim.item.uid));
-        mailbox.removeIf(item -> mark.equals(item.insured) || gear.ids.contains(item.uid));
+        mailbox.removeIf(item -> gear.voidReturn(item, mark));
+        List<Profile.Claim> claims = new ArrayList<>();
+        for (Profile.Claim claim : p.claims) {
+            if (claim == null || claim.item == null) continue;
+            ItemRecord copy = claim.item.copy();
+            if (gear.voidReturn(copy, mark)) continue;
+            Profile.Claim kept = new Profile.Claim(copy, claim.readyAt);
+            kept.extraJson = claim.extraJson;
+            claims.add(kept);
+        }
 
         p.loadout = gear.loadout;
         p.secure = gear.secure;
@@ -142,6 +147,29 @@ public final class RaidRecovery {
         return true;
     }
 
+    /** Each overflow delivery cancels one matching item, newest first to preserve older rewards. */
+    private static void undoMail(List<ItemRecord> mailbox, List<ItemRecord> mailed) {
+        if (mailed.isEmpty()) return;
+        Map<String, Integer> remaining = new HashMap<>();
+        for (ItemRecord item : mailed) remaining.merge(mailKey(item), 1, Integer::sum);
+        for (int i = mailbox.size() - 1; i >= 0 && !remaining.isEmpty(); i--) {
+            String key = mailKey(mailbox.get(i));
+            Integer count = remaining.get(key);
+            if (count == null) continue;
+            mailbox.remove(i);
+            if (count == 1) remaining.remove(key);
+            else remaining.put(key, count - 1);
+        }
+    }
+
+    private static String mailKey(ItemRecord item) {
+        return hasUid(item) ? "uid:" + item.uid : ProfileJson.comparisonKey(item);
+    }
+
+    private static boolean hasUid(ItemRecord item) {
+        return item.uid != null && !item.uid.isBlank();
+    }
+
     /** A detached lobby inventory, walked in slot order so a stack is only deducted once. */
     private record Gear(Map<Integer, ItemRecord> loadout, List<ItemRecord> secure, Set<String> ids) {
         static Gear copy(Map<Integer, ItemRecord> loadout, List<ItemRecord> secure, Set<String> gone) {
@@ -154,11 +182,18 @@ public final class RaidRecovery {
         }
 
         private boolean discard(ItemRecord item, Set<String> gone) {
-            if (item.isTest() || item.uid != null && gone.contains(item.uid)) return true;
-            if (item.uid != null) ids.add(item.uid);
+            if (item.isTest() || hasUid(item) && gone.contains(item.uid)) return true;
+            if (hasUid(item)) ids.add(item.uid);
             item.insured = null;
             item.insuredAs = null;
             if (item.contents != null) item.contents.removeIf(child -> discard(child, gone));
+            return false;
+        }
+
+        // Walk detached copies so pruning a nested duplicate cannot mutate a live claim on failure.
+        boolean voidReturn(ItemRecord item, String mark) {
+            if (mark.equals(item.insured) || hasUid(item) && ids.contains(item.uid)) return true;
+            if (item.contents != null) item.contents.removeIf(child -> voidReturn(child, mark));
             return false;
         }
 
@@ -173,7 +208,7 @@ public final class RaidRecovery {
 
         private static boolean takeStack(ItemRecord item, Map<String, Long> left) {
             if (item.contents != null) item.contents.removeIf(child -> takeStack(child, left));
-            if (item.uid != null) return false;
+            if (hasUid(item)) return false;
             item.amount -= take(item.id, item.amount, left);
             return item.amount == 0;
         }

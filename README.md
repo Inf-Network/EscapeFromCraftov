@@ -6,7 +6,7 @@ Craftov 是一个 Paper 1.21.11 插件，在 Minecraft 里实现「搜索 · 战
 
 ## Minestom 迁移测试
 
-Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和常驻点撤离。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
+Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和常驻点撤离。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。使用 `/cv profile` 查看测试行动次数、撤离记录和邮件数量。测试档案单独保存，关服或中断的对局恢复出发前记录并发一封补偿邮件。默认补偿 5,000 块币，环境变量 `CRAFTOV_VOID_MONEY` 可调整。[存档与回归测试](docs/migration/storage.md)。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
 
 [启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [性能基线](docs/benchmarks/README.md)
 

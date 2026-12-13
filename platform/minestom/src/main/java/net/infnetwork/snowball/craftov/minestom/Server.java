@@ -28,6 +28,16 @@ public final class Server {
         long start = System.nanoTime();
         Settings settings = Settings.read(System.getenv());
         var server = MinecraftServer.init(settings.auth());
+        try {
+            launch(server, settings, start);
+        } catch (Exception | LinkageError error) {
+            // Even before Minecraft starts, a bound pack origin may own a non-daemon thread.
+            MinecraftServer.getSchedulerManager().shutdown();
+            throw error;
+        }
+    }
+
+    private static void launch(MinecraftServer server, Settings settings, long start) throws IOException {
         Worlds worlds = new Worlds(settings.content());
         Transfers.load(worlds.lobby(), worlds.home(), worlds.lobby().viewDistance() + 1).join();
         String zip = System.getenv("CRAFTOV_PACK_FILE");
@@ -41,7 +51,13 @@ public final class Server {
         }
         LootCatalog catalog = new LootCatalog();
         Accounts accounts = new Accounts(Path.of("."), Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000")), catalog);
-        Game game = new Game(settings, worlds, packs, accounts, catalog);
+        Game game;
+        try {
+            game = new Game(settings, worlds, packs, accounts, catalog);
+        } catch (RuntimeException | LinkageError error) {
+            accounts.shutdown();
+            throw error;
+        }
         MinecraftServer.getSchedulerManager().buildShutdownTask(game::shutdown);
         var events = MinecraftServer.getGlobalEventHandler();
         events.addListener(AsyncPlayerConfigurationEvent.class, event -> {

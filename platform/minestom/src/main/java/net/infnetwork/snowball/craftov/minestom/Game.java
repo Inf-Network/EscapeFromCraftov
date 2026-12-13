@@ -92,10 +92,17 @@ final class Game {
         Player old = online.get(id);
         if (old != null) quit(old);
         loading.put(id, player);
+        // A settling profile is no longer a valid reconnect snapshot. Resume login only after
+        // the write callback has either released it or reported failure to this connection.
+        if (settling.contains(id)) return;
         accounts.load(id, player.getUsername()).whenComplete((profile, error) -> Server.next(() -> {
             if (!loading.remove(id, player) || stopping || !player.isOnline() || player.isRemoved()) return;
             if (error != null) {
                 failure(player, error);
+                return;
+            }
+            if (settling.contains(id)) {
+                loading.put(id, player);
                 return;
             }
             accounts.attach(profile);
@@ -366,7 +373,7 @@ final class Game {
             return;
         }
         Player player = online.get(id);
-        if (player == null || player.getInstance() != raid.world()) return;
+        if (player == null || !player.isOnline() || player.isRemoved() || player.getInstance() != raid.world()) return;
         Pos pos = player.getPosition();
         if (pos.y() < -32) {
             finish(id, "离开地图，行动结束。");
@@ -416,6 +423,11 @@ final class Game {
                 failure(current, error);
             } else {
                 home(id, current, message);
+            }
+            Player waiting = loading.remove(id);
+            if (waiting != null && waiting.isOnline()) {
+                if (error == null) join(waiting);
+                else failure(waiting, error);
             }
             if (error != null) LOG.error("Settlement failed for {}", id, error);
         }));

@@ -7,24 +7,36 @@ import net.infnetwork.snowball.craftov.storage.ProfileStore;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
 /**
- * One lobby intent, evaluated on a disposable profile. Only these five fields are committed,
+ * One lobby intent, evaluated on a disposable profile. Only the fields in State are committed,
  * so the live profile retains unrelated systems' state and any opaque storage extensions.
  */
 public final class Trade {
     private record State(long money, Map<String, Long> stats, Map<Integer, ItemRecord> loadout,
-                         List<ItemRecord> stash, List<Profile.Mail> mail) {
-        State(Profile p) { this(p.money, p.stats, p.loadout, p.stash, p.mail); }
+                         List<ItemRecord> stash, List<Profile.Mail> mail, List<ItemRecord> mailbox,
+                         long taskDay, List<Profile.TaskState> tasks, String season, long seasonXp, Set<Integer> claimed) {
+        State(Profile p) {
+            this(p.money, p.stats, p.loadout, p.stash, p.mail, p.mailbox, p.taskDay, p.tasks,
+                    p.seasonId, p.seasonXp, p.seasonClaimed);
+        }
         void apply(Profile p) {
             p.money = money;
             p.stats = stats;
             p.loadout = loadout;
             p.stash = stash;
             p.mail = mail;
+            p.mailbox = mailbox;
+            p.taskDay = taskDay;
+            p.tasks = tasks;
+            p.seasonId = season;
+            p.seasonXp = seasonXp;
+            p.seasonClaimed = claimed;
         }
     }
 
@@ -55,7 +67,13 @@ public final class Trade {
         draft.loadout = new HashMap<>(p.loadout);
         draft.stash = new ArrayList<>(p.stash);
         draft.secure = p.secure;
-        draft.mailbox = p.mailbox;
+        // Pass items are appended, never edited in place. Task rerolls replace one record.
+        draft.mailbox = new ArrayList<>(p.mailbox);
+        draft.taskDay = p.taskDay;
+        for (var task : p.tasks) draft.tasks.add(task == null ? null : task.copy());
+        draft.seasonId = p.seasonId;
+        draft.seasonXp = p.seasonXp;
+        draft.seasonClaimed = new LinkedHashSet<>(p.seasonClaimed);
         draft.claims = p.claims;
         for (var old : p.mail) {
             var mail = new Profile.Mail();
@@ -76,7 +94,9 @@ public final class Trade {
     public CompletableFuture<Void> commit(Profile p, ProfileStore store, Object monitor) {
         if (submitted || !result.changed() || owner != p || p.activeRaid != null || p.deployment != null
                 || before.money != p.money || before.stats != p.stats || before.loadout != p.loadout
-                || before.stash != p.stash || before.mail != p.mail) {
+                || before.stash != p.stash || before.mail != p.mail || before.mailbox != p.mailbox
+                || before.tasks != p.tasks || before.taskDay != p.taskDay || before.claimed != p.seasonClaimed
+                || before.seasonXp != p.seasonXp || !before.season.equals(p.seasonId)) {
             return CompletableFuture.failedFuture(new IllegalStateException("Stale lobby trade"));
         }
         submitted = true;

@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.client;
 
 import io.netty.buffer.ByteBuf;
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
@@ -25,6 +26,32 @@ final class InfPayloads {
         static final StreamCodec<ByteBuf, State> CODEC = singleByte(State::new, State::phase);
 
         @Override public Type<State> type() { return TYPE; }
+    }
+
+    record HudOffer(int version) implements CustomPacketPayload {
+        static final Type<HudOffer> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hud_offer"));
+        static final StreamCodec<ByteBuf, HudOffer> CODEC = singleByte(HudOffer::new, HudOffer::version);
+        @Override public Type<HudOffer> type() { return TYPE; }
+    }
+
+    record HudAck(int version) implements CustomPacketPayload {
+        static final Type<HudAck> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hud_ack"));
+        static final StreamCodec<ByteBuf, HudAck> CODEC = singleByte(HudAck::new, HudAck::version);
+        @Override public Type<HudAck> type() { return TYPE; }
+    }
+
+    record Display(byte[] bytes) implements CustomPacketPayload {
+        static final Type<Display> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hud"));
+        static final StreamCodec<ByteBuf, Display> CODEC = StreamCodec.of((buf, value) -> buf.writeBytes(value.bytes), buf -> {
+            if (buf.readableBytes() > HudFrame.MAX_BYTES) {
+                buf.skipBytes(buf.readableBytes());
+                return new Display(new byte[0]);
+            }
+            byte[] data = new byte[buf.readableBytes()];
+            buf.readBytes(data);
+            return new Display(data);
+        });
+        @Override public Type<Display> type() { return TYPE; }
     }
 
     record Challenge(byte[] bytes) implements CustomPacketPayload {

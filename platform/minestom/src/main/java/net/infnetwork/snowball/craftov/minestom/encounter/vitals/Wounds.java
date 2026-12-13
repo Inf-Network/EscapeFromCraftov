@@ -56,6 +56,14 @@ final class Wounds {
         return active != null && active.contains(wound);
     }
 
+    void clearBleeds() {
+        for (var injuries : parts.values()) {
+            injuries.remove(LIGHT_BLEED);
+            injuries.remove(HEAVY_BLEED);
+        }
+        sources.clear();
+    }
+
     double bleed() {
         double total = 0;
         for (var set : parts.values()) {
@@ -75,6 +83,10 @@ final class Wounds {
     record Treatment(Wounds after, double remaining, double heal, int treated) {}
 
     @Nullable Treatment plan(Med med, double pool, double missing, Map<Wound, Double> prices) {
+        return plan(med, pool, missing, prices, 1);
+    }
+
+    @Nullable Treatment plan(Med med, double pool, double missing, Map<Wound, Double> prices, double multiplier) {
         if (med.pool() > 0 && (!Double.isFinite(pool) || pool <= .5)) return null;
         Wounds after = new Wounds();
         parts.forEach((part, effects) -> after.parts.put(part, effects.clone()));
@@ -93,9 +105,9 @@ final class Wounds {
                 treated++;
             }
         }
-        double heal = Math.min(missing, med.perUse() > 0 ? Math.min(left, med.perUse()) : left);
+        double heal = Math.min(missing, multiplier * (med.perUse() > 0 ? Math.min(left, med.perUse()) : left));
         if (med.effect() == VitalRules.Effect.NONE && treated == 0 && (missing <= .5 || heal <= 0)) return null;
-        return new Treatment(after, left - heal, heal, treated);
+        return new Treatment(after, left - heal / multiplier, heal, treated);
     }
 
     private @Nullable Part worst(Med med, Map<Wound, Double> prices) {

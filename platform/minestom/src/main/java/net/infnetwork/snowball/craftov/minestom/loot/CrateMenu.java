@@ -64,18 +64,19 @@ public final class CrateMenu {
         });
     }
 
-    public void show(Player p, String title, List<ItemRecord> records, IntConsumer take) {
-        open(p, title, records, take);
+    public boolean show(Player p, String title, List<ItemRecord> records, IntConsumer take) {
+        return open(p, title, records, take);
     }
 
     public void preview(Player p, String title, List<ItemRecord> records) {
         open(p, title, records, null);
     }
 
-    private void open(Player p, String title, List<ItemRecord> records, @Nullable IntConsumer take) {
+    private boolean open(Player p, String title, List<ItemRecord> records, @Nullable IntConsumer take) {
         // Render now, including the later pages. ItemRecord and the source list are mutable.
         ItemStack[] items = records.stream().map(record -> icon(record, take != null)).toArray(ItemStack[]::new);
-        p.openInventory(new Page(new Snapshot(title, items, take), 0));
+        var page = new Page(new Snapshot(title, items, take), 0);
+        return p.openInventory(page) && p.getOpenInventory() == page;
     }
 
     public void close(Player p) {

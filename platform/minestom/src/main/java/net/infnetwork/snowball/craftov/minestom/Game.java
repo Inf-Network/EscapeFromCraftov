@@ -1,5 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
@@ -9,8 +11,10 @@ import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import java.util.Collection;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
+import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
 import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
@@ -59,6 +63,7 @@ final class Game {
     private static final Logger LOG = LoggerFactory.getLogger(Game.class);
     private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
     private final NetworkIdentity identity = new NetworkIdentity();
+    private final Cooldowns cooldowns = new Cooldowns();
     private final LobbyNetwork network;
     private final Accounts accounts;
     private final LootCatalog catalog;
@@ -68,6 +73,7 @@ final class Game {
     private final TradeMenu trades;
     private final MarketMenu market;
     private final Set<UUID> exchanging = new HashSet<>();
+    private final RewardsMenu rewards;
     private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
@@ -119,6 +125,22 @@ final class Game {
         @Override public void sync(Player p) {
             if (active(p)) equipment.render(p, seats.get(p.getUuid()).bag);
         }
+        @Override public @Nullable Operator operator(UUID id) {
+            Seat seat = seats.get(id);
+            return seat != null && seat.raid == raid ? seat.operator : null;
+        }
+        @Override public boolean rushing(UUID id) {
+            Actions match = actions.get(world());
+            return match != null && match.rushing(id, now);
+        }
+        @Override public boolean blocked(Entity from, Entity to) {
+            Actions match = actions.get(world());
+            return match != null && match.blocked(from, to);
+        }
+        @Override public boolean drawsHud(Player p) {
+            ClientLink link = links.get(p);
+            return link != null && link.drawsHud(now);
+        }
         @Override public boolean boosted(UUID id) {
             Actions match = actions.get(world());
             return match != null && match.boosted(id);
@@ -144,9 +166,12 @@ final class Game {
         @Override public void rescued(Player helper) {
             if (active(helper)) accounts.score(helper.getUuid(), "revives");
         }
-        @Override public void defeated(Player user, Entity npc) {
+        @Override public void defeated(Player user, Entity npc) { defeated(user, npc, false); }
+        @Override public void defeated(Player user, Entity npc, boolean boss) {
             if (!active(user)) return;
             accounts.score(user.getUuid(), "ai_kills");
+            credit(user.getUuid(), DailyTasks.Kind.AI_KILL);
+            if (boss) credit(user.getUuid(), DailyTasks.Kind.BOSS_KILL);
             user.sendMessage("已击败敌方守卫。");
         }
         @Override public void eliminated(UUID id, @Nullable UUID source, String cause) {
@@ -175,15 +200,18 @@ final class Game {
         String name;
         Pos resume;
         final SeatLifecycle life = new SeatLifecycle();
+        final Accounts.Receipt receipt = new Accounts.Receipt();
         final RaidExits.Hold hold = new RaidExits.Hold();
         boolean durable;
         boolean extracting;
         @Nullable Award award;
         final Cargo bag;
+        final @Nullable Operator operator;
         final @Nullable PersonalLuck luck;
 
         Seat(Raid raid, int squad, Pos spawn, Squad signup, String name, Cargo bag, long now,
-             @Nullable PersonalLuck luck) {
+             @Nullable PersonalLuck luck, @Nullable Operator operator) {
+            this.operator = operator;
             this.luck = luck;
             this.bag = bag;
             this.raid = raid;
@@ -215,6 +243,7 @@ final class Game {
         parties = new Parties(online, this::busy, network::name);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);
+        rewards = new RewardsMenu(accounts, catalog, terminal, this::editable, this::submitTrade);
         hud = new RaidHud(packs);
         this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
     }
@@ -262,7 +291,7 @@ final class Game {
 
     private void failure(Player player, Throwable error) {
         LOG.error("Profile failed for {}", player.getUuid(), error);
-        player.kick(Component.text("测试档案读写失败，已停止本次操作。"));
+        player.kick(Component.text("测试档案读写失败，已停止本次操作。请联系管理员排查，写入失败需修复后重启服务。"));
     }
 
     private void enter(Player player) {
@@ -280,6 +309,7 @@ final class Game {
         if (seat != null && !settling.contains(id) && !seat.life.expired(now) && now < seat.raid.end()) {
             if (seat.durable) deploy(player, seat);
         } else if (seat == null) {
+            accounts.prepareRewards(id);
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
             int arrived = accounts.deliver(id, cargo);
@@ -319,6 +349,11 @@ final class Game {
 
     void channel(Player p, net.infnetwork.snowball.craftov.core.network.IdentityWire.@Nullable Channel channel, String[] args) {
         if (links.containsKey(p)) network.select(p, channel, args);
+    }
+
+    void hudAck(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null) link.acknowledge(version, now);
     }
 
     void hello(Player player) {
@@ -380,10 +415,28 @@ final class Game {
         return accounts.quote(p.getUuid(), tier);
     }
 
+    boolean canUseRaidTerminal(Player player) {
+        Seat seat = seats.get(player.getUuid());
+        return seat != null && new Access(seat.raid).active(player);
+    }
+
+    private void raidTerminal(Player player) {
+        UUID id = player.getUuid();
+        Seat seat = seats.get(id);
+        var match = actions.get(seat.raid.world());
+        crates.get(seat.raid.world()).cancel(player);
+        // The original signup can include someone who has already joined another match.
+        var names = new ArrayList<String>();
+        names.add(seat.name);
+        for (var mate : teammates(seat)) names.add(mate.name() + (mate.position() == null ? "（离线）" : ""));
+        terminal.raid(player, seat.operator, cooldowns.left(id, now), match.downed(id), match.status(player),
+                names, location(seat));
+    }
+
     void useTerminal(Player p, Instance source) {
         if (p.getInstance() != source || p.getHeldSlot() != Cargo.TERMINAL) return;
         if (canUseTerminal(p)) terminal.main(p);
-        else if (seats.containsKey(p.getUuid())) equipment.open(p, CargoMenu.View.BAG);
+        else if (canUseRaidTerminal(p)) raidTerminal(p);
     }
 
     void command(Player player, String[] args) {
@@ -399,12 +452,27 @@ final class Game {
             terminal.main(player);
             return;
         }
+        if ((sub.equals("menu") || sub.equals("operator") && args.length == 1) && canUseRaidTerminal(player)) {
+            raidTerminal(player);
+            return;
+        }
         if (sub.equals("deploy") && args.length == 1) {
             if (canUseTerminal(player)) terminal.deploy(player);
             else player.sendMessage("请先回到大厅。");
             return;
         }
         switch (sub) {
+            case "skill" -> {
+                Actions match = actions.get(player.getInstance());
+                if (match == null || !canUseRaidTerminal(player)) player.sendMessage("技能只能在行动中使用。");
+                else if (match.downed(id)) player.sendMessage("倒地时无法释放技能。");
+                else if (seats.get(id).operator == null) player.sendMessage("暂无可用干员。");
+                else match.skill(player, now);
+            }
+            case "operator" -> {
+                if (args.length > 2) player.sendMessage("/cv operator [vanguard|medic|recon|engineer]");
+                else operator(player, args.length == 2 ? args[1] : null, args.length == 1);
+            }
             case "revive" -> {
                 Actions match = actions.get(player.getInstance());
                 if (match == null || !match.selfRevive(player)) player.sendMessage("当前无法自救。");
@@ -426,6 +494,7 @@ final class Game {
             }
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
             case "market" -> market.command(player, args);
+            case "tasks", "season", "collection" -> rewards.command(player, sub, args);
             case "trader", "kit", "mail" -> trades.command(player, args[0].toLowerCase(Locale.ROOT));
             case "stash", "loadout", "bag", "secure", "mailbox" -> {
                 Cargo cargo = editable(player);
@@ -467,6 +536,8 @@ final class Game {
             case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
             default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+                    + "\n/cv tasks 每日任务 · /cv season 赛季通行证 · /cv collection 收藏室"
+                    + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
                     + "\n/cv trader 商人 · /cv market 交易行 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
@@ -525,20 +596,47 @@ final class Game {
         return true;
     }
 
+    void operator(Player player, @Nullable String choice, boolean redraw) {
+        UUID id = player.getUuid();
+        var profile = canUseTerminal(player) && !queued(player) ? accounts.lobbyProfile(id) : null;
+        if (profile == null) {
+            player.sendMessage("请在大厅未排队时选择干员。");
+            return;
+        }
+        if (choice == null) {
+            terminal.operators(player, profile);
+            return;
+        }
+        Operator op = Operator.find(choice);
+        if (op == null || !profile.unlockedOperators.contains(op.id)) {
+            player.sendMessage(op == null ? "未知干员。" : "该干员尚未解锁。");
+            return;
+        }
+        equipment.close(player);
+        submitLobbyEdit(player, () -> accounts.select(id, op), () -> {
+            player.sendMessage("已选择干员 " + op.label + " · " + op.summary());
+            if (redraw) operator(player, null, true);
+        });
+    }
+
     /** Share the settlement barrier with queueing, inventory edits and reconnects. */
     private void submitTrade(Player player, Trade trade, Runnable redraw) {
+        submitLobbyEdit(player, () -> accounts.trade(player.getUuid(), trade), () -> {
+            Cargo cargo = accounts.cargo(player.getUuid(), false);
+            lobby.put(player.getUuid(), cargo);
+            equipment.render(player, cargo);
+            player.sendMessage(trade.result().message());
+            redraw.run();
+        });
+    }
+
+    private void submitLobbyEdit(Player player, Supplier<CompletableFuture<Void>> write, Runnable success) {
         UUID id = player.getUuid();
-        settling.start(id, null, () -> accounts.trade(id, trade), error -> {
+        settling.start(id, null, write, error -> {
             if (stopping) return;
             if (online.get(id) != player) accounts.release(id);
             else if (error != null) failure(player, error);
-            else {
-                Cargo cargo = accounts.cargo(id, false);
-                lobby.put(id, cargo);
-                equipment.render(player, cargo);
-                player.sendMessage(trade.result().message());
-                redraw.run();
-            }
+            else success.run();
             resumeLogin(id, error);
         });
     }
@@ -682,6 +780,7 @@ final class Game {
             for (var entry : actions.entrySet()) {
                 try {
                     entry.getValue().tick(now);
+                    crates.get(entry.getKey()).tick(now);
                 } catch (RuntimeException error) {
                     LOG.error("Updating raid {}", entry.getKey().getUuid(), error);
                 }
@@ -707,6 +806,7 @@ final class Game {
                 raids.values().removeIf(this::closeIfIdle);
             }
             if (now % 200 == 0) {
+                cooldowns.prune(now);
                 accounts.retryClaims();
                 for (var entry : lobby.entrySet()) {
                     Player p = online.get(entry.getKey());
@@ -760,14 +860,16 @@ final class Game {
             var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
                     new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()), new HashSet<>());
             raids.put(raid.world(), raid);
-            actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map)));
-            crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
+            actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map), cooldowns));
+            crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
+                    id -> credit(id, DailyTasks.Kind.SEARCH)));
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
                     String key = raid.world().getUuid().toString();
                     Seat seat = new Seat(raid, i + 1, spawns.get(i), squads.get(i), network.name(online.get(id)),
-                            accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now));
+                            accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now),
+                            Operator.chosen(accounts.lobbyProfile(id)));
                     network.leaveLobby(online.get(id));
                     lobby.remove(id);
                     seats.put(id, seat);
@@ -828,7 +930,7 @@ final class Game {
         });
     }
 
-    enum Input { PRIMARY, SECONDARY, DROP, RELEASE, SWITCH }
+    enum Input { SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH }
     private record Intent(Player player, Instance source, Input action, int slot, ItemStack item) {}
 
     void input(Player player, Instance source, Input input) {
@@ -845,6 +947,7 @@ final class Game {
         Actions match = actions.get(intent.source());
         if (match == null) return;
         switch (input) {
+            case SKILL -> match.skill(player, now);
             case PRIMARY -> match.primary(player, now);
             case SECONDARY -> match.secondary(player);
             case DROP -> match.drop(player);
@@ -874,6 +977,12 @@ final class Game {
         source.sendMessage(Component.text(lever.name() + " 已拉下 · " + settings.switchSeconds() + " 秒后撤离，区域内的人一同离开"));
     }
 
+    private void credit(UUID id, DailyTasks.Kind event) {
+        var messages = accounts.task(id, event);
+        Player player = online.get(id);
+        if (player != null) messages.forEach(player::sendMessage);
+    }
+
     void search(Player player, Entity target) {
         UUID id = player.getUuid();
         Seat seat = seats.get(id);
@@ -885,7 +994,8 @@ final class Game {
         }
         Crates worldCrates = crates.get(seat.raid.world());
         if (worldCrates == null) return;
-        worldCrates.search(player, target, seat.bag, seat.luck, () -> editable(player) == seat.bag,
+        worldCrates.search(player, target, seat.bag, seat.luck, seat.operator,
+                () -> canUseRaidTerminal(player) && editable(player) == seat.bag,
                 () -> equipment.render(player, seat.bag));
     }
 
@@ -932,6 +1042,8 @@ final class Game {
         if (match != null && match.downed(id)) {
             seat.hold.reset();
             links.get(player).update(player, Phase.RAID);
+            hud.clear(player);
+            if (links.get(player).drawsHud(now)) display(player, seat, match, null, Component.empty());
             return;
         }
         var access = accounts.access(id, seat.bag, packedCursor(player));
@@ -957,10 +1069,23 @@ final class Game {
         } else {
             links.get(player).update(player, Phase.RAID);
         }
-        String map = raid.pool().map();
-        hud.update(player, new RaidHud.View(worlds.name(map), pos, raid.end() - now, worlds.duration(map) * 20L,
-                ExitView.target(update, settings.switchSeconds()), seat.squad, teammates(seat),
-                ExitView.compass(update, pos)));
+        display(player, seat, match, ExitView.target(update, settings.switchSeconds()), ExitView.compass(update, pos));
+    }
+
+    private void display(Player player, Seat seat, @Nullable Actions match, RaidHud.@Nullable Target target, Component compass) {
+        String map = seat.raid.pool().map();
+        RaidHud.View view = new RaidHud.View(worlds.name(map), seat.resume, seat.raid.end() - now,
+                worlds.duration(map) * 20L, target, seat.squad, teammates(seat), compass);
+        if (match == null || !links.get(player).drawsHud(now)) {
+            hud.update(player, view);
+            return;
+        }
+        UUID id = player.getUuid();
+        int flags = (match.downed(id) ? HudFrame.DOWN : 0) | (match.exhausted(id) ? HudFrame.TIRED : 0)
+                | (match.overloaded(id) ? HudFrame.HEAVY : 0);
+        var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
+        player.sendPluginMessage("craftov:hud", frame.encode());
+        hud.clear(player);
     }
 
     private List<RaidHud.Mate> teammates(Seat viewer) {
@@ -1068,7 +1193,7 @@ final class Game {
             boolean packed = previous != null && packedCursor(previous);
             int mates = gate != null && previous != null ? alongside(previous, seat) : 0;
             started = settling.startRaid(id, seat.life, gate, () -> accounts.settle(id, seat.raid.world().getUuid().toString(),
-                    gate == null ? null : gate.exit, packed, cancelled, seat.bag, progress, seat.luck, mates, finishedAt),
+                    gate == null ? null : gate.exit, packed, cancelled, seat.bag, progress, seat.luck, mates, finishedAt, seat.receipt),
                     error -> settled(id, seat, gate, message, cancelled, error));
         } catch (RuntimeException error) {
             settled(id, seat, gate, message, cancelled, error);
@@ -1093,8 +1218,10 @@ final class Game {
         Actions match = actions.get(seat.raid.world());
         if (match != null) match.remove(id);
         if (previous != null) {
+            terminal.close(previous);
             hud.clear(previous);
             transfers.cancel(previous);
+            terminal.close(previous);
             menu.close(previous);
             equipment.close(previous);
         }
@@ -1102,12 +1229,22 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
-        if (gate != null && error == null) seat.raid.extracted().add(id);
+        if (gate != null && error == null) {
+            seat.raid.extracted().add(id);
+            for (String name : seat.receipt.found) {
+                for (Player viewer : worlds.lobby().getPlayers()) {
+                    if (canUseTerminal(viewer) && !viewer.getUuid().equals(id)) {
+                        viewer.sendMessage("★ " + seat.name + " 成功带出收藏品「" + name + "」！");
+                    }
+                }
+            }
+        }
         Award award = seat.award;
         if (award != null && seats.get(award.id()) == award.seat()) {
             Seat scorer = award.seat();
             scorer.life.confirm(error == null, () -> {
                 accounts.score(award.id(), "kills");
+                credit(award.id(), DailyTasks.Kind.PLAYER_KILL);
                 Player player = online.get(award.id());
                 if (player != null) player.sendMessage("已击败 " + seat.name + "。");
             });
@@ -1121,6 +1258,10 @@ final class Game {
         } else {
             if (seat.luck != null && seat.luck.boostGranted() > 0) {
                 current.sendMessage("接下来 " + seat.luck.boostGranted() + " 局可获得金色和红色物资概率补偿。");
+            }
+            if (gate != null) {
+                for (String name : seat.receipt.found) current.sendMessage("收藏室新收录 · " + name);
+                seat.receipt.messages.forEach(current::sendMessage);
             }
             home(id, current, message, cancelled ? null : accounts.report(id, 1, true));
             if (gate != null) current.playSound(Sound.sound(Key.key("craftov:extract.success"), Sound.Source.MASTER, 1f, 1f));

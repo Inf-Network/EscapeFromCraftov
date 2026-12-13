@@ -11,7 +11,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26210
+const port = Number(process.env.PORT || 26210)
+assert([26210, 26223].includes(port))
 const username = 'shop' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -56,7 +57,7 @@ async function start () {
     })
   }
   // A port collision must fail before the bot attempts to connect.
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26210 maps=/m.test(current.stdout), 'own server', 45000)
+  await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   bot = session
   session.lines = []

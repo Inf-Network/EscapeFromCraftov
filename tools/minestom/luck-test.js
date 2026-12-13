@@ -9,7 +9,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26213
+const port = Number(process.env.PORT || 26213)
+assert([26213, 26223].includes(port))
 const tag = 'Luck' + randomBytes(4).toString('hex')
 const online = new Set()
 const opened = new WeakSet()
@@ -81,7 +82,7 @@ async function start (fast = false) {
       if (stream === child.stdout) current.stdout += text
     })
   }
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26213 maps=/m.test(current.stdout), 'own server', 45000)
+  await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
 }
 
 async function stop (crash = false) {
@@ -130,11 +131,14 @@ async function deploy (bot, map = 'normal', ranked = false) {
   await message(bot, `· ${map} · 小队`)
   return profile(bot).activeRaid
 }
-async function search (bot) {
+async function startSearch (bot) {
   const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
     Math.hypot(e.position.x - 104.5, e.position.y - 65, e.position.z - 13.5) < 0.1), 'vault')
-  const previous = bot.currentWindow
   await bot.activateEntityAt(hit, hit.position.offset(0, .25, 0))
+}
+async function search (bot) {
+  const previous = bot.currentWindow
+  await startSearch(bot)
   const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && bot.currentWindow, 'vault menu')
   return page.slots.slice(0, page.inventoryStart).filter(Boolean).map(item => [item.componentMap.get('item_model').data, item.count])
 }
@@ -163,6 +167,9 @@ async function exercise () {
   await start()
   let [a, b, insured] = await Promise.all(['A', 'B', 'C'].map(connect))
   await stop()
+  for (const bot of [a, b]) seed(bot, p => {
+    p.tasks = ['SEARCH', 'PLAYER_KILL', 'AI_KILL'].map(kind => ({ kind, target: 8, progress: 0 }))
+  })
   seed(a, p => {
     p.luck.jackpots.master_chip = 1000
     p.luck.future = { test: [null, 7] }
@@ -191,6 +198,8 @@ async function exercise () {
   assert.deepEqual(await search(a), ordinary)
   await Promise.all([extract(a), leave(b)])
   const kept = profile(a), lost = profile(b)
+  assert.equal(kept.tasks[0].progress, 1, 'one task credit across reopen, transfer and reconnect')
+  assert.equal(lost.tasks[0].progress, 0, 'only the first searcher earns task credit')
   const award = Object.values(kept.loadout).filter(item => item.id === 'master_chip')
   assert.equal(award.length, 1)
   assert(award[0].uid)
@@ -271,6 +280,36 @@ async function exercise () {
     assert.deepEqual(profile(insured)[key], settled[key], `duplicate settlement on restart: ${key}`)
   }
   assert.equal(profile(insured).claims.length, settled.claims.length)
+  // A fresh seat, guaranteed award and one-search qualification expose any premature ledger change.
+  const cancelled = await connect('D')
+  await stop()
+  seed(cancelled, p => {
+    p.tasks = ['SEARCH', 'PLAYER_KILL', 'AI_KILL'].map(kind => ({ kind, target: 8, progress: 0 }))
+    p.luck.jackpots.master_chip = 1000
+    p.luck.pity = { GOLD: 12, RED: 52 }
+  })
+  await start(true)
+  const d = await connect('D')
+  await deploy(d)
+  let searching = false
+  d._client.on('action_bar', packet => { if (JSON.stringify(packet.text).includes('搜索中')) searching = true })
+  await startSearch(d)
+  await wait(() => searching, 'visible search clock')
+  let menu = false
+  d._client.once('show_dialog', () => { menu = true })
+  d.chat('/cv')
+  await wait(() => menu, 'cancel via terminal', 3000)
+  assert(!d.currentWindow)
+  await leave(d)
+  const interrupted = profile(d)
+  assert.equal(interrupted.tasks[0].progress, 0)
+  assert.deepEqual(interrupted.luck.pity, { GOLD: 12, RED: 52 })
+  assert.equal(interrupted.luck.jackpots.master_chip, 1000)
+  assert.equal(interrupted.luck.quota, 0)
+  assert(!interrupted.luck.raids[0].qualified)
+  assert(!run.log.includes('award='))
+  console.log('PASS search cancelled after pre-roll, no pity, jackpot, quota, qualification or task credit')
+  ;[a, b] = await Promise.all(['A', 'B'].map(connect))
   await Promise.all([deploy(a), deploy(b)])
   const paid = await search(a)
   const boost = await search(b)
@@ -287,6 +326,8 @@ async function exercise () {
   const result = profile(a).luck
   assert.equal(result.quota, 900000 - price + Math.round(price * .5) + 1380)
   assert(result.raids[0].qualified)
+  assert.equal(profile(a).tasks[0].progress, 3)
+  assert.equal(profile(b).tasks[0].progress, 0)
   assert.equal(profile(b).luck.quota, 1380)
   assert.equal(profile(b).luck.boostRaids, 2)
   console.log('PASS quota spend, missed reward credit, one salary per searched crate and one boost consumed')

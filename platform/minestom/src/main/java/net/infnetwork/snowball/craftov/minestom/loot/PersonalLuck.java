@@ -58,39 +58,47 @@ public final class PersonalLuck {
     public int boostGranted() { return rules.notifyBoost() ? granted : 0; }
     public int searches() { return searches; }
 
-    /** The first opening also counts a legitimate empty roll. Looted-out and fixed crates do not. */
-    @Nullable ItemRecord offer(Crate crate, String type, int zone, List<ItemRecord> base, boolean fresh,
-                               RandomGenerator random, long now) {
-        if (offers.containsKey(crate)) return offers.get(crate);
-        offers.put(crate, null);
+    /** A window may be cancelled or replaced. Only the displayed result can change the ledger. */
+    record Offer(@Nullable ItemRecord item, Runnable commit) {}
+
+    @Nullable Offer prepare(Crate crate, String type, int zone, List<ItemRecord> base, boolean fresh,
+                            RandomGenerator random, long now) {
+        if (offers.containsKey(crate)) return new Offer(offers.get(crate), () -> {});
         if (!catalog.rolled(type) || !fresh && base.isEmpty()) return null;
-        searches++;
+        // Stage just the counters needed for this roll. Raid history and prior awards stay put.
+        var pending = new Profile.Luck();
+        pending.quota = working.quota;
+        pending.quotaAt = working.quotaAt;
+        pending.playedAt = working.playedAt;
         var pools = new EnumMap<Rarity, List<String>>(Rarity.class);
         for (Rarity rarity : PRIORITY) {
             var pool = catalog.finds(type, rarity);
             if (!pool.isEmpty()) {
                 pools.put(rarity, pool);
-                working.pity.merge(rarity.name(), 1, LuckRules::increment);
+                pending.pity.put(rarity.name(), LuckRules.increment(working.pity.getOrDefault(rarity.name(), 0), 1));
             }
         }
-        if (!pools.isEmpty()) rules.decay(working, now);
-        Award choice = pools.isEmpty() ? null : choose(type, zone, base, pools, random);
-        // Minestom reveals the shared contents in one go. Only the first reveal of this view
-        // counts; repainting the menu cannot reset a counter earned at another crate.
-        for (ItemRecord natural : base) found(natural);
-        if (choice == null) return null;
-        ItemRecord item = catalog.personal(choice.id);
-        long price = catalog.value(item.id);
-        if (choice.source.equals("quota")) working.quota -= price;
-        found(item);
-        payouts.add(new Payout(item.uid, choice.source, price));
-        offers.put(crate, item);
-        LOG.info("[luck] player={} raid={} crate={} award={} source={} value={}", player, raid, type, item.id, choice.source, price);
-        return item;
+        if (!pools.isEmpty()) rules.decay(pending, now);
+        Award choice = pools.isEmpty() ? null : choose(type, zone, base, pools, pending, random);
+        ItemRecord item = choice == null ? null : catalog.personal(choice.id);
+        return new Offer(item, () -> {
+            offers.put(crate, item);
+            searches++;
+            working.pity.putAll(pending.pity);
+            working.quota = pending.quota;
+            working.quotaAt = pending.quotaAt;
+            for (ItemRecord natural : base) found(natural);
+            if (item == null || choice == null) return;
+            long price = catalog.value(item.id);
+            if (choice.source.equals("quota")) working.quota -= price;
+            found(item);
+            payouts.add(new Payout(item.uid, choice.source, price));
+            LOG.info("[luck] player={} raid={} crate={} award={} source={} value={}", player, raid, type, item.id, choice.source, price);
+        });
     }
 
     private @Nullable Award choose(String type, int zone, List<ItemRecord> base,
-                                   Map<Rarity, List<String>> pools, RandomGenerator random) {
+                                   Map<Rarity, List<String>> pools, Profile.Luck pending, RandomGenerator random) {
         if (pools.containsKey(Rarity.RED) && foundJackpots.isEmpty()) {
             for (String id : catalog.jackpots()) {
                 if (random.nextDouble() < rules.jackpotChance(working.jackpots.getOrDefault(id, 0))) {
@@ -100,7 +108,7 @@ public final class PersonalLuck {
         }
         for (Rarity rarity : PRIORITY) {
             if (!pools.containsKey(rarity) || base.stream().anyMatch(item -> catalog.countsAs(item, rarity))) continue;
-            if (random.nextDouble() < rules.pityChance(rarity.name(), working.pity.get(rarity.name()))) {
+            if (random.nextDouble() < rules.pityChance(rarity.name(), pending.pity.get(rarity.name()))) {
                 return new Award(catalog.pick(type, pools.get(rarity), random), "pity-" + rarity);
             }
         }
@@ -111,9 +119,9 @@ public final class PersonalLuck {
                 if (random.nextDouble() < extra) return new Award(catalog.pick(type, pools.get(rarity), random), "boost-" + rarity);
             }
         }
-        if (working.quota >= rules.minimum() && random.nextDouble() < rules.quotaChance()) {
+        if (pending.quota >= rules.minimum() && random.nextDouble() < rules.quotaChance()) {
             var affordable = pools.values().stream().flatMap(List::stream)
-                    .filter(id -> catalog.value(id) >= rules.minimum() && catalog.value(id) <= working.quota).toList();
+                    .filter(id -> catalog.value(id) >= rules.minimum() && catalog.value(id) <= pending.quota).toList();
             if (!affordable.isEmpty()) return new Award(catalog.pick(type, affordable, random), "quota");
         }
         return null;

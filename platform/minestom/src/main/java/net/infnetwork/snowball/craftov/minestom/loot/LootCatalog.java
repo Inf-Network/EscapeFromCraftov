@@ -64,7 +64,9 @@ public final class LootCatalog {
     private final List<String> shop;
     private final List<String> kit;
     private final long money;
+    private final double armorWear;
     private final LuckRules luck;
+    private final Map<Rarity, Integer> searchTimes = new EnumMap<>(Rarity.class);
 
     public LootCatalog() {
         Map<String, Object> loot = read("loot.yml");
@@ -87,6 +89,12 @@ public final class LootCatalog {
         if (items.isEmpty() || containers.isEmpty()) throw new IllegalArgumentException("Missing items or containers");
 
         Map<String, Object> config = ContentTables.CONFIG;
+        // The current encounter model reports only damage that reached the player's health pool.
+        armorWear = number(section(section(config, "combat"), "armor"), "wear-penetrated", .3).doubleValue();
+        var seconds = section(section(config, "search"), "seconds");
+        for (var rarity : Rarity.values()) {
+            searchTimes.put(rarity, (int) Math.round(number(seconds, rarity.name(), .6).doubleValue() * 1000));
+        }
         luck = new LuckRules(section(config, "luck"));
         Rarity ceiling = Rarity.valueOf(key(section(config, "trader").getOrDefault("max-rarity", "PURPLE")));
         shop = items.values().stream().filter(item -> item.category != Category.MELEE && item.rarity.compareTo(ceiling) <= 0)
@@ -136,7 +144,12 @@ public final class LootCatalog {
         return total;
     }
 
+    int searchTime(ItemRecord item) {
+        return searchTimes.get(known(item.id) ? items.get(item.id).rarity : Rarity.WHITE);
+    }
+
     public String quality(String id) { return known(id) ? items.get(id).rarity.name() : "WHITE"; }
+    double armorWear() { return armorWear; }
     public double durability(String id) { return known(id) ? items.get(id).durability : 0; }
     public int stack(String id) { return known(id) ? items.get(id).stack : 1; }
 

@@ -198,7 +198,7 @@ def _centered(d, w, y, text, font, fill):
     d.text(((w - d.textlength(text, font=font)) / 2, y), text, font=font, fill=fill)
 
 
-def tile(spec, variant):
+def tile(spec, variant, inset=False):
     spec = dict(spec, **spec.get('alt', {}).get(variant, {}))
     if spec.get('found'):
         variant = 'ok'
@@ -220,7 +220,10 @@ def tile(spec, variant):
         for x in range(-h, w, 14):
             d.polygon([(x, h - 10), (x + 7, h - 10), (x + 17, h), (x + 10, h)], fill=tone[:3] + (60,))
     edge = {'next': ACCENT, 'ok': OK, 'cancel': DANGER}.get(variant, tone if hero else EDGE)
-    _frame(d, w, h, edge, S * (2 if variant in ('next', 'ok') else 1))
+    highlight = variant in ('next', 'ok')
+    _frame(d, w, h, edge, S * (2 if highlight and not inset else 1))
+    if inset and highlight:
+        d.rectangle((0, 0, 2 * S, h - 1), fill=edge)
     if kind != 'card':
         _brackets(d, w, h, DIM if variant == 'dim' else (OK if variant == 'ok' else tone), 14 if hero else 8)
     label = spec['label']
@@ -252,12 +255,14 @@ def tile(spec, variant):
                 icon = toned
             img.alpha_composite(icon, (10, 8))
             x = 50
-        # The title stays inside the card's first 8 GUI px: its text rows start one line down.
-        if spec['slot']['dx'] >= 30:
-            d.text((x, 0), label, font=_bold(label, 13), fill=OK if variant == 'ok' else ACCENT)
-        else:
-            d.text((x, 0), label, font=_bold(label, 13), fill=OK if variant == 'ok' else ACCENT)
-            d.line([(x + d.textlength(label, font=_bold(label, 13)) + 6, 8), (w - 10, 8)], fill=EDGE, width=1)
+        # In compact reward cards leave space above the status for the highlighted frame.
+        y = 4 if inset else 0
+        if inset:
+            x = spec['slot']['dx'] * S
+        font = _bold(label, 12 if inset else 13)
+        d.text((x, y), label, font=font, fill=OK if variant == 'ok' else ACCENT)
+        if spec['slot']['dx'] < 30:
+            d.line([(x + d.textlength(label, font=font) + 6, y + 8), (w - 10, y + 8)], fill=EDGE, width=1)
     elif spec['icon']:
         isz = 32
         img.alpha_composite(_icon(spec['icon'], isz), (8, (h - isz) // 2))
@@ -334,6 +339,8 @@ def font_widths():
     import json
     with open(os.path.join(HERE, 'vanilla_widths.json'), encoding='utf-8') as f:
         table = json.load(f)['widths']
+    # The currency symbol is a narrow Unifont glyph, not a full-width hanzi.
+    table['◈'] = 4
     return {'default': 9.0, 'widths': {c: float(w) for c, w in table.items() if w != 9}}
 
 
@@ -366,7 +373,8 @@ def build(cv, resources, save, write_json, first=0xE300):
         for spec in tiles:
             art = spec.get('art', spec['id'])
             if art not in artwork:
-                artwork[art] = {v: glyphs.add(('%s_%s_%s' % (pid, art, v)).lower(), tile(spec, v),
+                inset = pid in ('tasks', 'season', 'collection') and spec.get('kind') == 'card'
+                artwork[art] = {v: glyphs.add(('%s_%s_%s' % (pid, art, v)).lower(), tile(spec, v, inset),
                                               spec['lines'] * LINE - 2, S) for v in spec.get('variants', VARIANTS)}
             tile_chars[spec['id']] = artwork[art]
         layout_lines = []

@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -48,12 +50,23 @@ public final class ProfileStore implements AutoCloseable {
      * on disk before exposing the player. Save before reloading or unsaved changes will be lost.
      */
     public CompletableFuture<Profile> load(UUID uuid, String name) {
+        return load(uuid, name, null);
+    }
+
+    /** Only an absent file qualifies for the initial grant. A legacy profile may lack its flag. */
+    public CompletableFuture<Profile> load(UUID uuid, String name, @Nullable Consumer<Profile> onCreate) {
         Objects.requireNonNull(uuid);
         Objects.requireNonNull(name);
         return submit(() -> {
             if (failed.containsKey(uuid)) throw new IOException("Unsaved profile: " + uuid, failed.get(uuid));
             Profile profile = files.read(uuid);
-            if (profile == null) profile = new Profile(uuid, name);
+            if (profile == null) {
+                profile = new Profile(uuid, name);
+                if (onCreate != null) {
+                    onCreate.accept(profile);
+                    files.write(uuid, ProfileJson.write(profile));
+                }
+            }
             profile.name = name;
             if (!loaded.containsKey(uuid) && RaidRecovery.voidRaid(profile, compensation)) {
                 files.write(uuid, ProfileJson.write(profile));

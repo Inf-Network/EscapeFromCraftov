@@ -1,0 +1,202 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.Player;
+import net.minestom.server.inventory.Inventory;
+import net.minestom.server.inventory.InventoryType;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+import net.minestom.server.network.ConnectionState;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket.ClickType;
+import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.player.GameProfile;
+import net.minestom.server.network.player.PlayerConnection;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static net.minestom.server.network.packet.client.play.ClientClickWindowPacket.ClickType.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Exercise the real PLAY packet listeners without starting a server or opening a socket. */
+final class CrateMenuTest {
+    private static CrateMenu menu;
+
+    @BeforeAll
+    static void setup() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+        menu = new CrateMenu(new LootCatalog());
+        menu.install();
+    }
+
+    private final PlayerConnection connection = new PlayerConnection() {
+        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
+    };
+    private final Player player = new Player(connection, new GameProfile(UUID.randomUUID(), "CrateTest"));
+    private final List<Integer> takes = new ArrayList<>();
+    private final ItemRecord bandage = new ItemRecord("bandage", 2);
+
+    CrateMenuTest() {
+        connection.setPlayer(player);
+        connection.setClientState(ConnectionState.PLAY);
+        connection.setServerState(ConnectionState.PLAY);
+    }
+
+    @Test
+    void rendersSnapshotAndConsumesEachIndexOnlyOnceOnNextTick() {
+        var source = new ArrayList<>(List.of(new ItemRecord("gold_bar", 0), bandage));
+        menu.show(player, "物资", source, takes::add);
+        bandage.amount = 1;
+        source.clear();
+        assertTrue(item(0).isAir());
+        assertEquals("craftov:bandage", item(1).get(DataComponents.ITEM_MODEL));
+        assertEquals(2, item(1).amount());
+        assertEquals(3, item(1).maxStackSize());
+        assertEquals(2, item(1).get(DataComponents.LORE).size());
+        click(0);
+        click(1);
+        send(window(), 1, PICKUP, 1);
+        assertTrue(takes.isEmpty());
+        tick();
+        assertEquals(List.of(1), takes);
+        assertTrue(item(1).isAir());
+        assertTrue(player.getInventory().getCursorItem().isAir());
+    }
+
+    @Test
+    void lastSlotOfFullChestIsLootAndRedrawInvalidatesOtherQueuedClicks() {
+        menu.show(player, "物资", Collections.nCopies(54, bandage), index -> {
+            takes.add(index);
+            menu.show(player, "剩余物资", List.of(bandage), takes::add);
+        });
+        assertEquals("craftov:bandage", item(53).get(DataComponents.ITEM_MODEL));
+        click(53);
+        click(0);
+        tick();
+        assertEquals(List.of(53), takes);
+        assertFalse(item(0).isAir());
+        click(0);
+        tick();
+        assertEquals(List.of(53, 0), takes);
+    }
+
+    @Test
+    void emptyPreviewHasNoSelectableItems() {
+        menu.preview(player, "仓库", List.of());
+        assertEquals(9, player.getOpenInventory().getSize());
+        click(0);
+        tick();
+        assertTrue(item(0).isAir());
+        assertTrue(player.getInventory().getCursorItem().isAir());
+    }
+
+    @Test
+    void previewOmitsTakeHintAndAllowsNavigationOnly() {
+        menu.preview(player, "库存", Collections.nCopies(55, bandage));
+        ItemStack before = item(0);
+        assertEquals(1, before.get(DataComponents.LORE).size());
+        click(0);
+        tick();
+        assertEquals(before, item(0));
+        click(53);
+        tick();
+        assertEquals(Material.ARROW, item(45).material());
+        assertTrue(item(10).isAir());
+        send(window(), 0, PICKUP, 1);
+        tick();
+        assertEquals(before, item(0));
+        click(45);
+        tick();
+        assertEquals(Material.ARROW, item(53).material());
+        assertTrue(player.getInventory().getCursorItem().isAir());
+    }
+
+    @Test
+    void paginationPreservesOriginalIndicesAndOldWindowsCannotSelect() {
+        menu.show(player, "库存", Collections.nCopies(56, bandage), takes::add);
+        int old = window();
+        click(53);
+        tick();
+        send(old, 0, PICKUP, 0);
+        send(window(), 10, PICKUP, 1);
+        tick();
+        assertEquals(List.of(55), takes);
+        click(45);
+        tick();
+        click(53);
+        tick();
+        assertTrue(item(10).isAir());
+    }
+
+    @Test
+    void closeAndReplacementInvalidateQueuedClicksWithoutClosingUnrelatedMenus() {
+        menu.show(player, "物资", List.of(bandage), takes::add);
+        click(0);
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientCloseWindowPacket(window()), connection);
+        assertNull(player.getOpenInventory());
+        tick();
+        menu.show(player, "物资", List.of(bandage), takes::add);
+        click(0);
+        menu.close(player);
+        assertNull(player.getOpenInventory());
+        menu.show(player, "物资", List.of(bandage), takes::add);
+        click(0);
+        menu.preview(player, "仓库", List.of(bandage));
+        tick();
+        assertTrue(takes.isEmpty());
+        Inventory other = new Inventory(InventoryType.CHEST_1_ROW, "其他");
+        player.openInventory(other);
+        menu.close(player);
+        assertSame(other, player.getOpenInventory());
+    }
+
+    @Test
+    void rejectsSwapsShiftsDropsAndDragsInBothHalves() {
+        menu.show(player, "物资", List.of(bandage), takes::add);
+        ItemStack before = item(0);
+        ItemStack held = ItemStack.of(Material.DIAMOND);
+        player.getInventory().setItemStack(0, held);
+        int id = window();
+        int bottom = player.getOpenInventory().getSize() + 27;
+        send(id, 0, SWAP, 0);
+        send(id, 0, SWAP, 40);
+        send(id, 0, THROW, 0);
+        send(id, 0, QUICK_MOVE, 0);
+        send(id, 0, PICKUP_ALL, 0);
+        send(id, bottom, QUICK_MOVE, 0);
+        click(bottom);
+        player.getInventory().setCursorItem(held);
+        send(id, -999, QUICK_CRAFT, 0);
+        send(id, 0, QUICK_CRAFT, 1);
+        send(id, bottom, QUICK_CRAFT, 1);
+        send(id, -999, QUICK_CRAFT, 2);
+        click(0);
+        tick();
+        assertTrue(takes.isEmpty());
+        assertEquals(before, item(0));
+        assertEquals(held, player.getInventory().getCursorItem());
+        assertEquals(held, player.getInventory().getItemStack(0));
+    }
+
+    private int window() { return player.getOpenInventory().getWindowId(); }
+    private ItemStack item(int slot) { return player.getOpenInventory().getItemStack(slot); }
+    private void click(int slot) { send(window(), slot, PICKUP, 0); }
+    private void tick() { MinecraftServer.getSchedulerManager().processTick(); }
+
+    private void send(int id, int slot, ClickType type, int button) {
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                id, 0, (short) slot, (byte) button, type, Map.of(), ItemStack.Hash.AIR), connection);
+    }
+}

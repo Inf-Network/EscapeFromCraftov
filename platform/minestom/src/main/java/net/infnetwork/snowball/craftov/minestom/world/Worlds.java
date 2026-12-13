@@ -50,6 +50,11 @@ public final class Worlds {
                 });
                 for (Pos spawn : map.spawns()) loadLanding(base, spawn);
                 loadLanding(base, map.exit());
+                // An entity entering a cold chunk is registered asynchronously. Warm each distinct
+                // container chunk once to prevent a late spawn after the last player has left.
+                var crates = map.crates().stream().map(CratePoint::pos)
+                        .map(point -> base.loadChunk(point)).toArray(java.util.concurrent.CompletableFuture[]::new);
+                java.util.concurrent.CompletableFuture.allOf(crates).join();
             }
         } catch (RuntimeException e) {
             templates.values().forEach(manager::unregisterInstance);
@@ -65,6 +70,8 @@ public final class Worlds {
         }
     }
 
+    public record CratePoint(String type, Pos pos, int zone) {}
+    public List<CratePoint> crates(String map) { return require(map).crates(); }
     public Instance lobby() { return lobby; }
     public Pos home() { return HOME; }
     public Set<String> maps() { return maps.keySet(); }

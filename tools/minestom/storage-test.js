@@ -132,13 +132,15 @@ function profile () {
   return saved
 }
 
+let openingBalance
+
 function checkSettled (saved, mail, extracts = 0) {
   assert.equal(saved.activeRaid ?? null, null)
   assert.equal(saved.deployment ?? null, null)
   assert.equal(saved.luck.deployed ?? null, null)
   assert.equal(saved.stats.raids ?? 0, extracts)
   assert.equal(saved.stats.extracts ?? 0, extracts)
-  assert.equal(saved.money, 0, 'unclaimed compensation must stay in mail')
+  assert.equal(saved.money, openingBalance, 'unclaimed compensation must stay in mail')
   assert.deepEqual(saved.mail, mail, 'mail changed or was delivered twice')
 }
 
@@ -205,6 +207,8 @@ async function run () {
   const mail = []
   await start()
   await login()
+  openingBalance = profile().money
+  assert.equal(openingBalance, 150000, 'fresh account gets the standard starter balance')
   await checkLive(0, 0, 0)
   await interruptedRaid(mail, false)
   await interruptedRaid(mail, true)

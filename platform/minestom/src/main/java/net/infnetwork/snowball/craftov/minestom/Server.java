@@ -7,6 +7,8 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.command.builder.Command;
 import net.minestom.server.command.builder.arguments.ArgumentStringArray;
 import net.minestom.server.entity.GameMode;
+import net.minestom.server.entity.PlayerHand;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.*;
 import net.minestom.server.timer.TaskSchedule;
@@ -47,10 +49,11 @@ public final class Server {
             MinecraftServer.getSchedulerManager().buildShutdownTask(origin::close);
             packs = origin.service();
         }
-        Accounts accounts = new Accounts(Path.of("."), Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000")));
+        LootCatalog catalog = new LootCatalog();
+        Accounts accounts = new Accounts(Path.of("."), Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000")), catalog);
         Game game;
         try {
-            game = new Game(settings, worlds, packs, accounts);
+            game = new Game(settings, worlds, packs, accounts, catalog);
         } catch (RuntimeException | LinkageError error) {
             accounts.shutdown();
             throw error;
@@ -80,6 +83,9 @@ public final class Server {
         events.addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerBlockInteractEvent.class, event -> event.setCancelled(true));
+        events.addListener(PlayerEntityInteractEvent.class, event -> {
+            if (event.getHand() == PlayerHand.MAIN) next(() -> game.search(event.getPlayer(), event.getTarget()));
+        });
         command(new Command("craftov", "cv", "sdz"), game::command);
         command(new Command("party", "squad"), game::party);
         MinecraftServer.getSchedulerManager().scheduleTask(game::tick, TaskSchedule.nextTick(), TaskSchedule.nextTick());

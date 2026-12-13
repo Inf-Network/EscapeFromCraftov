@@ -1,0 +1,80 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.world.Worlds.CratePoint;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.coordinate.Vec;
+import net.minestom.server.entity.Entity;
+import net.minestom.server.entity.EntityType;
+import net.minestom.server.entity.Player;
+import net.minestom.server.entity.metadata.display.ItemDisplayMeta;
+import net.minestom.server.entity.metadata.other.InteractionMeta;
+import net.minestom.server.instance.Instance;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BooleanSupplier;
+
+/** One raid's physical search points and their lazily rolled contents. Terrain is never modified. */
+public final class Crates {
+    private record Search(String name, Crate crate) {}
+    private final Map<Entity, Search> points = new HashMap<>();
+    private final CrateMenu menu;
+
+    public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu) {
+        this.menu = menu;
+        for (CratePoint point : locations) {
+            var def = catalog.container(point.type());
+            if (def == null) continue;
+            Entity hit = new Entity(EntityType.INTERACTION);
+            hit.setNoGravity(true);
+            var meta = (InteractionMeta) hit.getEntityMeta();
+            meta.setWidth(def.width());
+            meta.setHeight(def.height());
+            hit.setBoundingBox(def.width(), def.height(), def.width());
+            hit.setInstance(instance, point.pos());
+            points.put(hit, new Search(def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
+                    ThreadLocalRandom.current()))));
+            if (def.model().isBlank() || def.model().equals("none")) continue;
+            Entity model = new Entity(EntityType.ITEM_DISPLAY);
+            model.setNoGravity(true);
+            var visual = (ItemDisplayMeta) model.getEntityMeta();
+            visual.setItemStack(ItemStack.of(Material.CHEST).with(DataComponents.ITEM_MODEL, def.model()));
+            visual.setDisplayContext(ItemDisplayMeta.DisplayContext.FIXED);
+            visual.setScale(new Vec(def.scale(), def.scale(), def.scale()));
+            visual.setViewRange(1.2f);
+            model.setInstance(instance, point.pos().add(0, 0.5, 0));
+        }
+    }
+
+    private boolean nearby(Player p, Entity hit) {
+        return !hit.isRemoved() && hit.getInstance() == p.getInstance() && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
+    }
+
+    public void search(Player p, Entity hit, List<ItemRecord> bag, BooleanSupplier active) {
+        Search search = points.get(hit);
+        if (search == null || !active.getAsBoolean() || !nearby(p, hit)) return;
+        Crate crate = search.crate();
+        var contents = crate.search();
+        if (contents.isEmpty()) {
+            menu.close(p);
+            p.sendMessage("箱子已空。");
+            return;
+        }
+        int revision = crate.revision();
+        menu.show(p, search.name(), contents, index -> {
+            if (!active.getAsBoolean() || !nearby(p, hit)) {
+                menu.close(p);
+                return;
+            }
+            if (crate.take(revision, index, bag)) {
+                p.sendMessage("已放入行动背包，共 " + bag.size() + " 组物资。");
+            } else p.sendMessage("箱内物品已变化，请重新选择。");
+            search(p, hit, bag, active);
+        });
+    }
+}

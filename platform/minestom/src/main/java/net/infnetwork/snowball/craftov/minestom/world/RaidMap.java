@@ -19,7 +19,7 @@ import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
 record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
-               Pos exit, double radius, int holdSeconds) {
+               Pos exit, double radius, int holdSeconds, List<Worlds.CratePoint> crates) {
     static Map<String, RaidMap> load(Path root) {
         Path dir = root.resolve("maps");
         if (!Files.exists(dir) || !Files.exists(root.resolve("templates"))) return Map.of("proving", practice());
@@ -66,6 +66,8 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
             case "day" -> 3000;
             default -> 12300;
         };
+        var crates = entries(data, "containers").stream().map(row -> new Worlds.CratePoint(
+                (String) row.get("type"), position(row), integer(row, "tier", 0))).toList();
         for (var point : entries(data, "extracts")) {
             if (!"ALWAYS".equalsIgnoreCase((String) point.getOrDefault("type", "ALWAYS"))
                     || number(point.getOrDefault("chance", 1)) < 1) continue;
@@ -73,7 +75,7 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
             int seconds = integer(point, "seconds", 8);
             if (duration <= 0 || radius <= 0 || seconds <= 0) throw new IllegalArgumentException("Invalid time or radius");
             return new RaidMap(template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
-                    position(point), radius, seconds);
+                    position(point), radius, seconds, crates);
         }
         throw new IllegalArgumentException("No guaranteed ALWAYS extract");
     }
@@ -102,6 +104,7 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
         Pos center = new Pos(8.5, 65, 8.5);
         return new RaidMap("", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
-                Set.of(), 1800, 3000, center, 2, 3);
+                Set.of(), 1800, 3000, center, 2, 3, List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
+                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)));
     }
 }

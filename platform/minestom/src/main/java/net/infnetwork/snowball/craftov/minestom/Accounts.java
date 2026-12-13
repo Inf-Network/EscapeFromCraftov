@@ -2,6 +2,9 @@ package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import java.util.List;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
 import net.infnetwork.snowball.craftov.storage.RaidRecovery;
 import org.slf4j.Logger;
@@ -20,9 +23,11 @@ final class Accounts {
     private final Map<UUID, Profile> profiles = new HashMap<>();
     private final ProfileStore store;
     private final long compensation;
+    private final LootCatalog catalog;
     private boolean closed;
 
-    Accounts(Path root, long compensation) throws IOException {
+    Accounts(Path root, long compensation, LootCatalog catalog) throws IOException {
+        this.catalog = catalog;
         this.compensation = compensation;
         this.store = ProfileStore.open(root, compensation);
     }
@@ -30,12 +35,14 @@ final class Accounts {
     synchronized CompletableFuture<Profile> load(UUID id, String name) {
         Profile active = profiles.get(id);
         if (active != null) return CompletableFuture.completedFuture(active);
-        return store.load(id, name);
+        return store.load(id, name, catalog::starter);
     }
 
     synchronized void attach(Profile profile) {
         if (!closed) profiles.put(profile.uuid, profile);
     }
+
+    synchronized List<ItemRecord> stash(UUID id) { return List.copyOf(profiles.get(id).stash); }
 
     synchronized void release(UUID id) { profiles.remove(id); }
 
@@ -52,12 +59,20 @@ final class Accounts {
         return store.save(p);
     }
 
-    synchronized CompletableFuture<Void> settle(UUID id, boolean extracted, boolean cancelled) {
+    synchronized CompletableFuture<Void> settle(UUID id, boolean extracted, boolean cancelled, List<ItemRecord> bag) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
         if (cancelled) RaidRecovery.voidRaid(p, compensation);
         else {
-            if (extracted) p.addStat("extracts", 1);
+            if (extracted) {
+                p.addStat("extracts", 1);
+                for (ItemRecord record : bag) {
+                    if (record.isTest()) continue;
+                    if (p.stashUsed() + record.footprint() <= p.stashCapacity) p.stash.add(record);
+                    else p.mailbox.add(record);
+                    p.addStat("extracted_value", catalog.value(record.id) * record.amount);
+                }
+            }
             p.luck.deployed = null;
             p.leaveRaid();
         }

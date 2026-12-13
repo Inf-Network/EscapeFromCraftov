@@ -11,6 +11,11 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Player;
+import net.minestom.server.entity.Entity;
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
+import net.infnetwork.snowball.craftov.minestom.loot.Crates;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.minestom.server.instance.Instance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +27,9 @@ final class Game {
     private static final Logger LOG = LoggerFactory.getLogger(Game.class);
     private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
     private final Accounts accounts;
+    private final LootCatalog catalog;
+    private final CrateMenu menu;
+    private final Map<Instance, Crates> crates = new HashMap<>();
     private final Map<UUID, Player> loading = new HashMap<>();
     private final Set<UUID> settling = new HashSet<>();
     private final Settings settings;
@@ -49,6 +57,7 @@ final class Game {
         long expires = Long.MAX_VALUE;
         long extracting = -1;
         boolean durable;
+        final List<ItemRecord> bag = new ArrayList<>();
 
         Seat(Raid raid, int squad, Pos spawn) {
             this.raid = raid;
@@ -57,7 +66,10 @@ final class Game {
         }
     }
 
-    Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts) {
+    Game(Settings settings, Worlds worlds, PackService packs, Accounts accounts, LootCatalog catalog) {
+        this.catalog = catalog;
+        menu = new CrateMenu(catalog);
+        menu.install();
         this.accounts = accounts;
         this.settings = settings;
         this.worlds = worlds;
@@ -160,6 +172,15 @@ final class Game {
                 else if (!cancel(id)) player.sendMessage("你已在大厅。");
             }
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
+            case "stash" -> {
+                if (seats.containsKey(id) || !inLobby(id)) player.sendMessage("请先回到大厅。");
+                else menu.preview(player, "仓库", accounts.stash(id));
+            }
+            case "bag" -> {
+                Seat seat = seats.get(id);
+                if (seat == null || seat.bag.isEmpty()) player.sendMessage("行动背包为空。");
+                else menu.preview(player, "行动背包", seat.bag);
+            }
             case "profile" -> player.sendMessage(accounts.summary(id));
             case "status" -> {
                 Seat seat = seats.get(id);
@@ -267,6 +288,7 @@ final class Game {
                 || seats.values().stream().anyMatch(s -> s.raid == raid)) return false;
         try {
             worlds.close(raid.world());
+            crates.remove(raid.world());
             LOG.info("Closed raid {}", raid.number());
             return true;
         } catch (RuntimeException error) {
@@ -288,6 +310,7 @@ final class Game {
             var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
                     worlds.exit(map), worlds.radius(map), worlds.holdSeconds(map) * 20);
             raids.put(raid.world(), raid);
+            crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
             for (int i = 0; i < squads.size(); i++) {
                 for (UUID id : squads.get(i).members()) {
                     Seat seat = new Seat(raid, i + 1, spawns.get(i));
@@ -320,7 +343,18 @@ final class Game {
                 + " · 常驻撤离点 " + exit.blockX() + " " + exit.blockY() + " " + exit.blockZ();
     }
 
+    void search(Player player, Entity target) {
+        UUID id = player.getUuid();
+        Seat seat = seats.get(id);
+        if (seat == null) return;
+        Crates worldCrates = crates.get(seat.raid.world());
+        if (worldCrates == null) return;
+        worldCrates.search(player, target, seat.bag, () -> online.get(id) == player && seats.get(id) == seat
+                && player.isOnline() && player.getInstance() == seat.raid.world() && !settling.contains(id));
+    }
+
     private void deploy(Player player, Seat seat) {
+        menu.close(player);
         refreshTab = true;
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
             player.sendMessage(location(seat));
@@ -373,8 +407,11 @@ final class Game {
         Seat seat = seats.get(id);
         if (seat == null || !settling.add(id)) return;
         Player previous = online.get(id);
-        if (previous != null) transfers.cancel(previous);
-        accounts.settle(id, extracted, cancelled).whenComplete((ignored, error) -> Server.next(() -> {
+        if (previous != null) {
+            menu.close(previous);
+            transfers.cancel(previous);
+        }
+        accounts.settle(id, extracted, cancelled, seat.bag).whenComplete((ignored, error) -> Server.next(() -> {
             settling.remove(id);
             seats.remove(id, seat);
             if (stopping) return;

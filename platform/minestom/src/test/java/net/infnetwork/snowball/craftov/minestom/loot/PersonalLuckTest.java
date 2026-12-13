@@ -139,4 +139,48 @@ final class PersonalLuckTest {
         assertEquals(1, lost.boostRaids);
         assertEquals(0, lost.quota);
     }
+
+    @Test void compensationRatesMatchThePaperReferenceDistribution() {
+        // Expected singles per roll from tools/econ/luck.py Loot.rate with the bundled tables.
+        assertEquals(.046808913934426225, CATALOG.rate("crate", 0, GOLD), 1e-12);
+        assertEquals(.000719262295081967, CATALOG.rate("crate", 0, RED), 1e-12);
+        assertEquals(.408583659512882, CATALOG.rate("crate", 2, GOLD), 1e-12);
+        assertEquals(.011802036208511581, CATALOG.rate("crate", 2, RED), 1e-12);
+        assertEquals(1.7785993325257952, CATALOG.rate("vault", 2, GOLD), 1e-12);
+        assertEquals(.516784309692725, CATALOG.rate("vault", 2, RED), 1e-12);
+        assertEquals(0, CATALOG.rate("med_box", 0, RED));
+    }
+
+    @Test void seededBaseLootIsIdenticalBeforeAndAfterThePrivateRoll() {
+        p.luck.boostRaids = 3;
+        p.luck.quota = 1_500_000;
+        p.luck.pity.put("RED", 239);
+        var session = start(p);
+        var normal = new Random(285);
+        var boosted = new Random(285);
+        int bonuses = 0;
+        for (var type : List.of("vault", "safe", "crate", "ammo_box", "med_box")) {
+            for (int i = 0; i < 50; i++) {
+                int zone = i % 3;
+                var expected = CATALOG.roll(type, "NORMAL", zone, normal);
+                Crate crate = new Crate(() -> CATALOG.roll(type, "NORMAL", zone, boosted));
+                var view = crate.view(session, type, zone, rng, NOW);
+                var base = crate.search();
+                assertEquals(expected.size(), base.size());
+                assertEquals(base, view.items().subList(0, base.size()));
+                for (int j = 0; j < base.size(); j++) {
+                    var a = expected.get(j);
+                    var b = base.get(j);
+                    assertEquals(a.id, b.id);
+                    assertEquals(a.amount, b.amount);
+                    assertEquals(a.dura, b.dura);
+                    assertEquals(a.ammo, b.ammo);
+                    assertEquals(a.ammoType, b.ammoType);
+                }
+                assertTrue(view.items().size() <= base.size() + 1);
+                bonuses += view.items().size() - base.size();
+            }
+        }
+        assertTrue(bonuses > 0);
+    }
 }

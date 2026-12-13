@@ -6,6 +6,7 @@ import net.infnetwork.snowball.craftov.profile.Profile.LuckRaid;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Paper's personal loot curves and end-of-raid ledger. Times are wall-clock milliseconds,
  * except for the duration of a raid, which is measured by its own simulation clock. */
@@ -133,7 +134,7 @@ public final class LuckRules {
 
     /** Complete a detached ledger exactly once. Imported open lines belong to past Paper runs. */
     public void finish(Luck luck, LuckRaid line, int shift, int seconds, int searches, boolean boosted,
-                       List<String> jackpots, java.util.Set<String> found) {
+                       List<String> jackpots, Set<String> found) {
         if (luck.raids.stream().anyMatch(old -> old.raid.equals(line.raid))) {
             throw new IllegalStateException("Luck already settled for " + line.raid);
         }

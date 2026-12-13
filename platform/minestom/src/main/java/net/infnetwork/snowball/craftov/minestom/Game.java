@@ -161,6 +161,7 @@ final class Game {
         final SeatLifecycle life = new SeatLifecycle();
         final RaidExits.Hold hold = new RaidExits.Hold();
         boolean durable;
+        boolean extracting;
         @Nullable Award award;
         final Cargo bag;
         final @Nullable PersonalLuck luck;
@@ -625,8 +626,8 @@ final class Game {
         equipment.close(player);
         refreshTab = true;
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
-            if (!seat.life.reconnecting() && seat.luck != null && seat.luck.announceBoost()) {
-                player.sendMessage("补偿局：你搜索的容器更容易额外出现金色和红色物资。");
+            if (!seat.life.reconnecting() && seat.luck != null && seat.luck.boostAtDeploy() > 0) {
+                player.sendMessage("补偿局 · 搜索时更容易额外出现金色和红色物资，还剩 " + seat.luck.boostAtDeploy() + " 局。");
             }
             seat.life.arrived();
             equipment.render(player, seat.bag);
@@ -764,6 +765,7 @@ final class Game {
             Player mate = online.get(id);
             Seat other = seats.get(id);
             if (other != null && other.raid == seat.raid && !other.life.waiting() && mate != null && mate.isOnline()
+                    && (!settling.contains(id) || other.extracting)
                     && mate.getInstance() == seat.raid.world() && player.getInstance() == seat.raid.world()
                     && player.getPosition().distanceSquared(mate.getPosition()) <= 256) return 1;
         }
@@ -799,6 +801,7 @@ final class Game {
             }
             return;
         }
+        seat.extracting = gate != null;
         Actions match = actions.get(seat.raid.world());
         if (match != null) match.remove(id);
         if (previous != null) {
@@ -828,6 +831,9 @@ final class Game {
         } else if (error != null) {
             failure(current, error);
         } else {
+            if (seat.luck != null && seat.luck.boostGranted() > 0) {
+                current.sendMessage("接下来 " + seat.luck.boostGranted() + " 局可获得金色和红色物资概率补偿。");
+            }
             home(id, current, message);
             if (gate != null) current.playSound(Sound.sound(Key.key("craftov:extract.success"), Sound.Source.MASTER, 1f, 1f));
         }

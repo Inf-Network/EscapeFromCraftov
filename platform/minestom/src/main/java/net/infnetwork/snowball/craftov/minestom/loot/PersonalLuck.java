@@ -41,6 +41,7 @@ public final class PersonalLuck {
     // A null value means already searched (including an award that has since been collected).
     private final Map<Crate, ItemRecord> offers = new IdentityHashMap<>();
     private int searches;
+    private int granted;
 
     public PersonalLuck(LootCatalog catalog, UUID player, String raid, String tier, long startTick, Profile.Luck original) {
         this.catalog = catalog;
@@ -53,13 +54,9 @@ public final class PersonalLuck {
         this.boosted = original.boostRaids > 0;
     }
 
-    public boolean announceBoost() { return boosted && rules.notifyBoost(); }
+    public int boostAtDeploy() { return rules.notifyBoost() ? working.boostRaids : 0; }
+    public int boostGranted() { return rules.notifyBoost() ? granted : 0; }
     public int searches() { return searches; }
-    public String summary() { return summary(working) + " · 本局搜索 " + searches; }
-    public static String summary(Profile.Luck luck) {
-        return "个人运气 · 金 " + luck.pity.getOrDefault("GOLD", 0) + " · 红 " + luck.pity.getOrDefault("RED", 0)
-                + " · 额度 ◈" + luck.quota + " · 补偿局 " + luck.boostRaids;
-    }
 
     /** The first opening also counts a legitimate empty roll. Looted-out and fixed crates do not. */
     @Nullable ItemRecord offer(Crate crate, String type, int zone, List<ItemRecord> base, boolean fresh,
@@ -171,6 +168,7 @@ public final class PersonalLuck {
         }
         int seconds = (int) Math.clamp((tick - startTick) / 20, 0, Integer.MAX_VALUE);
         rules.finish(next, line, catalog.shift(tier), seconds, searches, boosted, catalog.jackpots(), foundJackpots);
+        granted = working.boostRaids <= 1 && next.boostRaids > 0 ? next.boostRaids : 0;
         return next;
     }
 

@@ -1,0 +1,201 @@
+// Local macOS integration harness. See docs/migration/social-test.md.
+const assert = require('node:assert/strict')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
+const { randomBytes, createHash } = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
+const root = path.resolve(__dirname, '../../..')
+const build = path.join(root, 'build/social')
+const input = path.join(build, 'input')
+const common = path.join(root, 'build/proxy/input')
+const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
+const adapter = path.join(root, 'platform/velocity/build/libs/craftov-velocity.jar')
+const velocity = path.join(common, 'velocity-4.2.1-SNAPSHOT-36.jar')
+const host = '127.0.0.1'
+const port = { proxy: 26230, game: 26231, peer: 26232 }
+const withMeta = !process.argv.includes('--no-fixture')
+const probe = process.argv.includes('--probe')
+const services = []
+let failure
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { failure ??= Error(sig) })
+function listeners (pid) {
+  const target = pid ? ['-p', String(pid), '-iTCP'] : Object.values(port).map(n => '-iTCP:' + n)
+  const check = spawnSync('/usr/sbin/lsof', ['-nP', '-a', ...target, '-sTCP:LISTEN', '-Fn'], { encoding: 'utf8' })
+  if (![0, 1].includes(check.status) || check.stderr) throw check.error || Error(check.stderr)
+  return check.stdout.split('\n').filter(x => x.startsWith('n')).map(x => x.slice(1))
+}
+function local (file) {
+  assert.equal(fs.realpathSync(file), file, 'Unexpected input symlink')
+  return file
+}
+function write (dir, name, value) {
+  const file = path.join(dir, name)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, value, { mode: 0o600, flag: 'wx' })
+  return file
+}
+function copyLibraries (src, dest) {
+  for (const item of fs.readdirSync(local(src), { withFileTypes: true })) {
+    const file = path.join(src, item.name)
+    const target = path.join(dest, item.name)
+    if (item.isDirectory()) copyLibraries(file, target)
+    else if (item.isFile() && /\.(jar|pom)(\.sha1)?$/.test(item.name)) {
+      fs.mkdirSync(dest, { recursive: true })
+      fs.copyFileSync(file, target, fs.constants.COPYFILE_EXCL)
+    }
+  }
+}
+function configure (proxy) {
+  const plugins = path.join(proxy, 'plugins')
+  write(plugins, 'bStats/config.txt', 'enabled=false\n')
+  write(plugins, 'luckperms/config.yml', 'storage-method: yaml\nmessaging-service: none\nserver: local-social\n')
+  copyLibraries(path.join(input, 'luckperms-libs'), path.join(plugins, 'luckperms/libs'))
+  copyLibraries(path.join(input, 'libraries'), path.join(proxy, 'libraries'))
+  const tab = path.join(input, 'TAB.v6.2.0.jar')
+  const trchat = path.join(input, 'TrChat-2.5.4.jar')
+  for (const file of [tab, trchat, path.join(common, 'LuckPerms-Velocity-5.5.71.jar'), ...(probe ? [] : [adapter])]) {
+    fs.copyFileSync(local(file), path.join(plugins, path.basename(file)))
+  }
+  const defaults = (jar, entry) => execFileSync('unzip', ['-p', jar, entry], { encoding: 'utf8' }).replaceAll('\r', '')
+  // Keep TAB's real header as a positive check and give Craftov sole ownership of listed flags.
+  const config = defaults(tab, 'config/config.yml').replace(/^  enabled: true$/gm, '  enabled: false')
+    .replace(/header-footer:[\s\S]*?\n(?=\S)/, `header-footer:
+  enabled: true
+  designs:
+    default:
+      header: ['SOCIAL-TAB']
+      footer: ['Local fixture']
+`)
+  write(plugins, 'tab/config.yml', config)
+  write(plugins, 'trchat/settings.yml', defaults(trchat, 'settings.yml').replace('Check-Update: true', 'Check-Update: false'))
+  write(proxy, 'velocity.toml', `config-version = "2.9"
+bind = "${host}:${port.proxy}"
+online-mode = false
+force-key-authentication = false
+player-info-forwarding-mode = "MODERN"
+forwarding-secret-file = "forwarding.secret"
+[servers]
+craftov-test = "${host}:${port.game}"
+social-peer = "${host}:${port.peer}"
+try = ["craftov-test"]
+[forced-hosts]
+"peer.test" = ["social-peer"]
+[advanced]
+login-ratelimit = 0
+enable-reuse-port = false
+[query]
+enabled = false
+port = ${port.proxy}
+[metrics]
+enabled = false
+`)
+}
+async function wait (check, what, timeout = 15000) {
+  const deadline = Date.now() + timeout
+  while (true) {
+    if (failure) throw failure
+    for (const s of services) {
+      if (s.child.exitCode !== null || s.child.signalCode) throw Error(`${s.name} exited. See ${s.log}`)
+    }
+    const value = check()
+    if (value) return value
+    if (Date.now() > deadline) throw Error('Timeout: ' + what)
+    await sleep(40)
+  }
+}
+async function start (base, name, args, variables, number, ready) {
+  const dir = path.join(base, name)
+  fs.mkdirSync(dir, { recursive: true })
+  const log = path.join(dir, 'console.log')
+  const fd = fs.openSync(log, 'wx', 0o600)
+  const policy = `(version 1)(allow default)(deny network*)
+    (allow network-bind (local ip "localhost:*"))
+    (allow network-inbound (local ip "localhost:${number}"))
+    (allow network-outbound ${Object.values(port).map(n => `(remote ip "localhost:${n}")`).join(' ')})`
+  const child = spawn('/usr/bin/sandbox-exec', ['-p', policy, '/usr/bin/java', '-Djava.awt.headless=true',
+    '-Djava.net.preferIPv4Stack=true', '-Dterminal.ansi=false', '-Dterminal.jline=false',
+    '-Duser.home=' + dir, '-Djava.io.tmpdir=' + dir, ...args], {
+    cwd: dir, env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, LANG: 'en_US.UTF-8', ...variables }, stdio: ['pipe', fd, fd]
+  })
+  fs.closeSync(fd)
+  const service = { name, child, log, read: () => fs.readFileSync(log, 'utf8') }
+  services.push(service)
+  child.on('error', e => { failure ??= e })
+  child.stdin.on('error', e => { failure ??= e })
+  await wait(() => ready.test(service.read()), name + ' startup', 60000)
+  assert.deepEqual(listeners(child.pid), [`${host}:${number}`], name + ' loopback listener')
+  return service
+}
+async function stop ({ name, child }) {
+  if (!child.pid || child.exitCode !== null || child.signalCode) return
+  child.stdin.end(name === 'proxy' ? 'shutdown\n' : 'stop\n')
+  for (let n = 0; n < 150 && child.exitCode === null && !child.signalCode; n++) {
+    if (n === 100) child.kill('SIGTERM')
+    await sleep(100)
+  }
+  if (child.exitCode === null && !child.signalCode) {
+    const done = new Promise(resolve => child.once('close', resolve))
+    child.kill('SIGKILL')
+    await done
+  }
+  if (child.exitCode !== 0) { process.exitCode = 1; console.error(`${name} did not stop cleanly`) }
+}
+async function main () {
+  assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
+  assert.deepEqual(listeners(), [], 'A social test port is already in use')
+  const run = fs.mkdtempSync(path.join(local(build), 'run-'))
+  console.log(run)
+  const proxy = path.join(run, 'proxy')
+  const key = path.join(run, 'bridge-key')
+  const secret = path.join(proxy, 'forwarding.secret')
+  const channel = { CRAFTOV_BRIDGE_FILE: key, CRAFTOV_BRIDGE_BACKEND: 'craftov-test', CRAFTOV_META: 'true', CRAFTOV_NETWORK_CHAT: 'true' }
+  try {
+    write(run, 'bridge-key', randomBytes(32))
+    write(proxy, 'forwarding.secret', randomBytes(32).toString('hex'))
+    configure(proxy)
+    let game, peer
+    if (!probe) {
+      console.log(withMeta ? 'Meta protocol fixture' : 'No Meta responder')
+      for (const file of [path.join(lib, 'minestom.jar'), adapter]) {
+        console.log(path.basename(file), createHash('sha256').update(fs.readFileSync(local(file))).digest('hex'))
+      }
+      const fixtures = require('./social-fixtures')(run, velocity, lib, withMeta)
+      const forward = { CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret }
+      peer = await start(run, 'peer', ['-cp', fixtures + ':' + lib + '/*', 'SocialPeer', String(port.peer)], forward, port.peer, /PEER READY/)
+      game = await start(run, 'game', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
+        ...forward, ...channel, CRAFTOV_PORT: String(port.game), CRAFTOV_WAIT_SECONDS: '3', CRAFTOV_MAX_SQUADS: '2'
+      }, port.game, /Done .*Craftov 1.21.11/)
+    }
+    const gateway = await start(run, 'proxy', ['-jar', local(velocity)], channel, port.proxy, /Done \(/)
+    await wait(() => /\[TrChat\].*已启用/.test(gateway.read()) && /\[TAB\]: Enabled in/.test(gateway.read()), 'plugin enablement', 10000)
+    assert.match(gateway.read(), /Loaded plugin luckperms 5\.5\.71/i)
+    assert.match(gateway.read(), /Loaded plugin trchat 2\.5\.4/i)
+    assert.match(gateway.read(), /Loaded plugin tab 6\.2\.0/i)
+    assert.match(gateway.read(), /\[TrChat\].*Velocity/)
+    assert.match(gateway.read(), /\[TAB\]: Enabled in/)
+    assert.doesNotMatch(gateway.read(), / ERROR\]/)
+    console.log('PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded')
+    if (!probe) {
+      assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)
+      await require('./social-clients')({ gateway, game, peer, withMeta, host, port, wait })
+      for (const service of services) assert(!/ ERROR(?: |\])/.test(service.read()), `See ${service.log}`)
+    }
+  } finally {
+    try {
+      for (const service of services.reverse()) await stop(service)
+    } finally {
+      for (const file of [key, secret]) fs.rmSync(file, { force: true })
+    }
+    assert.deepEqual(listeners(), [], 'Listener left after shutdown')
+    console.log('Stopped test services and released listeners')
+    // Keep the test logs, but do not accumulate hundreds of MiB of copies per run.
+    for (const file of fs.readdirSync(proxy)) {
+      if (file.endsWith('.jar')) fs.rmSync(path.join(proxy, file), { force: true })
+    }
+    for (const folder of ['libraries', 'cache', 'plugins']) {
+      fs.rmSync(path.join(proxy, folder), { recursive: true, force: true })
+    }
+  }
+}
+main().catch(e => { console.error(e.message.slice(0, 400)); process.exitCode = 1 })

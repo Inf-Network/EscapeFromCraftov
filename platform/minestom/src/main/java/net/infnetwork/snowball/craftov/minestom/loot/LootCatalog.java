@@ -26,7 +26,7 @@ public final class LootCatalog {
     public record Container(String name, String model, float width, float height, float scale) {}
 
     // Paper weights use EnumMap iteration order even when the YAML lists categories differently.
-    private enum Category {
+    public enum Category {
         WEAPON, AMMO, HELMET, ARMOR, RIG, BACKPACK, MEDICAL, THROWABLE, KEY, VALUABLE,
         COLLECTIBLE, SPECIAL, ATTACHMENT, MELEE
     }
@@ -34,7 +34,7 @@ public final class LootCatalog {
     private enum Rarity { WHITE, GREEN, BLUE, PURPLE, GOLD, RED }
 
     private record Item(String id, String name, String model, long value, int stack, Category category,
-                        Rarity rarity, double durability, @Nullable String group, int capacity) {
+                        Rarity rarity, int slots, int size, int secureStack, double durability, @Nullable String group, int capacity) {
         ItemRecord create(int amount, @Nullable String fill) {
             ItemRecord record = new ItemRecord(id, Math.clamp(amount, 1, stack));
             if (durability > 0) record.dura = durability;
@@ -102,6 +102,13 @@ public final class LootCatalog {
     public String model(String id) { return known(id) ? items.get(id).model : "minecraft:paper"; }
     public long value(String id) { return known(id) ? items.get(id).value : 0; }
     public int stack(String id) { return known(id) ? items.get(id).stack : 1; }
+
+    public Category category(String id) { return known(id) ? items.get(id).category : Category.SPECIAL; }
+    public int slots(String id) { return known(id) ? items.get(id).slots : 0; }
+    public int secureCells(ItemRecord item) {
+        Item def = items.get(item.id);
+        return def == null ? 1 : def.size * Math.max(1, Math.ceilDiv(item.amount, def.secureStack));
+    }
 
     /** Call on the profile owner's thread and save the flag with the items. */
     public void starter(Profile p) {
@@ -207,7 +214,9 @@ public final class LootCatalog {
         Number pool = number(section(data, "med"), "pool", 0);
         Map<String, Object> gun = section(data, "gun");
         Item item = new Item(id, data.getOrDefault("name", id).toString(), model, number(data, "value", 100).longValue(),
-                stack, category, rarity, number(data, "durability", pool).doubleValue(),
+                stack, category, rarity, number(data, "slots", 0).intValue(), Math.max(1, number(data, "size", 1).intValue()),
+                Math.clamp(number(data, "secure-stack", category == Category.AMMO ? 30 : stack).intValue(), 1, stack),
+                number(data, "durability", pool).doubleValue(),
                 data.containsKey("gun") ? gun.getOrDefault("caliber", "9x19").toString() : null,
                 number(gun, "mag", 30).intValue());
         items.put(id, item);

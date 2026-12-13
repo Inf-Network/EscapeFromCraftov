@@ -1,0 +1,47 @@
+package net.infnetwork.snowball.craftov.client;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import net.infnetwork.snowball.craftov.client.InfPayloads.Hello;
+import net.infnetwork.snowball.craftov.client.InfPayloads.State;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class InfPayloadsTest {
+    @Test
+    void playChannelsUseOneRawByte() {
+        assertEquals("craftov:hello", Hello.TYPE.id().toString());
+        assertEquals("craftov:state", State.TYPE.id().toString());
+        ByteBuf bytes = Unpooled.buffer();
+        try {
+            Hello.CODEC.encode(bytes, new Hello(1));
+            assertEquals(1, bytes.readableBytes());
+            assertEquals(1, bytes.getByte(0));
+            assertEquals(new Hello(1), Hello.CODEC.decode(bytes));
+            for (int id = 0; id <= 3; id++) {
+                bytes.writeByte(id);
+                assertEquals(new State(id), State.CODEC.decode(bytes));
+                assertFalse(bytes.isReadable());
+            }
+        } finally {
+            bytes.release();
+        }
+    }
+
+    @Test
+    void wrongLengthsAreConsumedAndIgnored() {
+        for (byte[] body : new byte[][] {{}, {1, 0}, {1, 1}, {1, 2, 3}}) {
+            ByteBuf bytes = Unpooled.wrappedBuffer(body);
+            try {
+                assertEquals(-1, Hello.CODEC.decode(bytes).version());
+                assertFalse(bytes.isReadable());
+                bytes.readerIndex(0);
+                assertEquals(-1, State.CODEC.decode(bytes).phase());
+                assertFalse(bytes.isReadable());
+            } finally {
+                bytes.release();
+            }
+        }
+    }
+}

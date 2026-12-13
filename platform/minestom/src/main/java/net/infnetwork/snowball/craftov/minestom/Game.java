@@ -1,0 +1,338 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.core.match.MatchQueue;
+import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
+import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
+import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
+import net.infnetwork.snowball.craftov.minestom.ClientLink.Phase;
+import net.infnetwork.snowball.craftov.minestom.pack.PackService;
+import net.infnetwork.snowball.craftov.minestom.world.Worlds;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.minestom.server.coordinate.Pos;
+import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.*;
+
+/** Isolated test matches. No production inventory, currency or rank is read or awarded. */
+final class Game {
+    private static final Logger LOG = LoggerFactory.getLogger(Game.class);
+    private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
+    private final Settings settings;
+    private final Worlds worlds;
+    private final PackService packs;
+    private final MatchQueue queue;
+    private final Map<UUID, Player> online = new HashMap<>();
+    private final Map<Player, ClientLink> links = new HashMap<>();
+    private final Map<UUID, Seat> seats = new HashMap<>();
+    private final Map<Instance, Raid> raids = new HashMap<>();
+    private final Parties parties = new Parties(online, this::busy);
+    private final Transfers transfers = new Transfers();
+    private final SquadTab tab = new SquadTab();
+    private volatile boolean stopping;
+    private boolean refreshTab;
+    private int sequence;
+    private long now;
+
+    private record Raid(int number, Instance world, Pool pool, long end, Pos exit, double radius, int hold) {}
+
+    private static final class Seat {
+        final Raid raid;
+        final int squad;
+        Pos resume;
+        long expires = Long.MAX_VALUE;
+        long extracting = -1;
+
+        Seat(Raid raid, int squad, Pos spawn) {
+            this.raid = raid;
+            this.squad = squad;
+            this.resume = spawn;
+        }
+    }
+
+    Game(Settings settings, Worlds worlds, PackService packs) {
+        this.settings = settings;
+        this.worlds = worlds;
+        this.packs = packs;
+        this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
+    }
+
+    String summary() {
+        return "在线 " + online.size() + " · 活动对局 " + raids.size() + " · 保留席位 " + seats.size();
+    }
+
+    private boolean busy(UUID id) {
+        return seats.containsKey(id) || queue.queued(id) || transfers.busy(online.get(id));
+    }
+
+    void join(Player player) {
+        if (stopping || !player.isOnline() || player.isRemoved()) return;
+        refreshTab = true;
+        UUID id = player.getUuid();
+        Player old = online.get(id);
+        if (old != null) quit(old);
+        online.put(id, player);
+        ClientLink link = new ClientLink();
+        links.put(player, link);
+        link.offer(player);
+        packs.join(player);
+        player.sendMessage("Craftov 迁移测试 · 进度不保存 · /cv 查看地图与指令");
+        Seat seat = seats.get(id);
+        if (seat != null && now < Math.min(seat.expires, seat.raid.end())) {
+            seat.expires = Long.MAX_VALUE;
+            deploy(player, seat);
+        }
+    }
+
+    void hello(Player player) {
+        ClientLink link = links.get(player);
+        if (link != null) link.accept(player);
+    }
+
+    void quit(Player player) {
+        transfers.cancel(player);
+        tab.quit(player);
+        links.remove(player);
+        packs.quit(player);
+        UUID id = player.getUuid();
+        if (!online.remove(id, player)) return;
+        cancel(id);
+        Seat seat = seats.get(id);
+        if (seat == null) {
+            parties.leave(id);
+        } else {
+            seat.expires = now + settings.reconnectSeconds() * 20L;
+            seat.extracting = -1;
+        }
+    }
+
+    void party(Player player, String[] args) {
+        if (links.containsKey(player)) player.sendMessage(parties.command(player, args, now));
+    }
+
+    void command(Player player, String[] args) {
+        if (stopping || !links.containsKey(player)) return;
+        UUID id = player.getUuid();
+        switch (args.length == 0 ? "help" : args[0].toLowerCase(Locale.ROOT)) {
+            case "queue", "deploy" -> enqueue(player, args);
+            case "cancel" -> {
+                if (!cancel(id)) player.sendMessage("你没有在排队。");
+            }
+            case "leave" -> {
+                if (seats.containsKey(id)) finish(id, "已放弃本次行动。");
+                else if (!cancel(id)) player.sendMessage("你已在大厅。");
+            }
+            case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
+            case "status" -> {
+                Seat seat = seats.get(id);
+                player.sendMessage(seat == null ? (queue.queued(id) ? "匹配中" : "大厅") : location(seat));
+            }
+            case "competition" -> player.sendMessage("比赛尚未开放。客户端版本声明不能作为参赛凭证。");
+            default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+                    + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv cancel 取消匹配 · /cv status 查看撤离点 · /cv leave 放弃行动 · /party 组队");
+        }
+    }
+
+    private void enqueue(Player player, String[] args) {
+        UUID id = player.getUuid();
+        String map = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "proving";
+        String tier = args.length > 2 ? args[2].toUpperCase(Locale.ROOT) : "NORMAL";
+        boolean ranked = args.length == 4 && "ranked".equalsIgnoreCase(args[3]);
+        if ((args.length >= 4 && !ranked) || !worlds.maps().contains(map) || !TIERS.contains(tier) || !worlds.allows(map, tier)) {
+            player.sendMessage("无效地图、难度或排位参数。输入 /cv 查看用法。");
+            return;
+        }
+        List<UUID> squad = parties.group(id);
+        if (!squad.getFirst().equals(id)) {
+            player.sendMessage("只有队长可以排队。");
+            return;
+        }
+        if (squad.stream().anyMatch(member -> !inLobby(member) || busy(member))
+                || !queue.enqueue(new Pool(map, tier), new Squad(squad, ranked), now)) {
+            player.sendMessage("队员离线、正在匹配或还未回到大厅。");
+            return;
+        }
+        for (UUID member : squad) {
+            Player mate = online.get(member);
+            links.get(mate).update(mate, Phase.QUEUED);
+            mate.sendMessage("已加入匹配 " + map + " · " + tier + " · 测试期间不计分");
+        }
+    }
+
+    private boolean inLobby(UUID id) {
+        Player player = online.get(id);
+        return player != null && player.isOnline() && player.getInstance() == worlds.lobby();
+    }
+
+    private boolean cancel(UUID id) {
+        if (!queue.cancel(id)) return false;
+        for (UUID member : parties.group(id)) idle(member, "已取消匹配。");
+        return true;
+    }
+
+    private void idle(UUID id, String message) {
+        Player player = online.get(id);
+        if (player == null) return;
+        player.sendActionBar(Component.empty());
+        links.get(player).update(player, Phase.LOBBY);
+        player.sendMessage(message);
+    }
+
+    private boolean visible(Player sender, Player receiver) {
+        Seat from = seats.get(sender.getUuid());
+        Seat to = seats.get(receiver.getUuid());
+        return from == null ? to == null : to != null && to.raid == from.raid && from.squad == to.squad;
+    }
+
+    void chat(Player player, Instance source, String message) {
+        if (!links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
+        Seat from = seats.get(player.getUuid());
+        if (source != (from == null ? worlds.lobby() : from.raid.world())) return;
+        Component line = Component.text((from == null ? "[大厅] " : "[小队] ") + player.getUsername() + " » " + message);
+        for (Player recipient : online.values()) {
+            if (recipient.getInstance() == source && visible(player, recipient)) recipient.sendMessage(line);
+        }
+    }
+
+    void shutdown() { stopping = true; }
+
+    void tick() {
+        if (stopping) return;
+        // Minestom unschedules a repeating task if an exception escapes the callback.
+        try {
+            if (++now % 5 == 0) {
+                for (Launch launch : queue.poll(now, worlds::groups)) launch(launch);
+                for (UUID id : List.copyOf(seats.keySet())) {
+                    try {
+                        advance(id, seats.get(id));
+                    } catch (RuntimeException error) {
+                        LOG.error("Updating seat {}", id, error);
+                    }
+                }
+                raids.values().removeIf(this::closeIfIdle);
+            }
+            if (refreshTab) {
+                refreshTab = false;
+                tab.refresh(online.values(), (viewer, target) ->
+                        !seats.containsKey(viewer.getUuid()) || visible(viewer, target));
+            }
+        } catch (RuntimeException error) {
+            LOG.error("Craftov tick failed", error);
+        }
+    }
+
+    private boolean closeIfIdle(Raid raid) {
+        if (raid.world().getPlayers().stream().anyMatch(Player::isOnline)
+                || seats.values().stream().anyMatch(s -> s.raid == raid)) return false;
+        try {
+            worlds.close(raid.world());
+            LOG.info("Closed raid {}", raid.number());
+            return true;
+        } catch (RuntimeException error) {
+            LOG.error("Closing raid {}", raid.number(), error);
+            return false;
+        }
+    }
+
+    private void launch(Launch launch) {
+        String map = launch.pool().map();
+        List<Squad> squads = launch.squads().stream().filter(squad -> {
+            if (squad.members().stream().allMatch(this::inLobby)) return true;
+            squad.members().forEach(id -> idle(id, "队员离线，已取消匹配。"));
+            return false;
+        }).toList();
+        if (squads.isEmpty()) return;
+        try {
+            var spawns = worlds.spawns(map);
+            var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
+                    worlds.exit(map), worlds.radius(map), worlds.holdSeconds(map) * 20);
+            raids.put(raid.world(), raid);
+            for (int i = 0; i < squads.size(); i++) {
+                for (UUID id : squads.get(i).members()) {
+                    Seat seat = new Seat(raid, i + 1, spawns.get(i));
+                    seats.put(id, seat);
+                    deploy(online.get(id), seat);
+                }
+            }
+        } catch (RuntimeException error) {
+            LOG.error("Failed to open {}", map, error);
+            for (Squad squad : squads) for (UUID id : squad.members()) {
+                if (seats.containsKey(id)) finish(id, "地图加载失败，本局作废。");
+                else idle(id, "地图加载失败，本局作废。");
+            }
+        }
+    }
+
+    private String location(Seat seat) {
+        Pos exit = seat.raid.exit();
+        return "行动 #" + seat.raid.number() + " · " + seat.raid.pool().map() + " · 小队 " + seat.squad
+                + " · 常驻撤离点 " + exit.blockX() + " " + exit.blockY() + " " + exit.blockZ();
+    }
+
+    private void deploy(Player player, Seat seat) {
+        refreshTab = true;
+        transfers.go(player, seat.raid.world(), seat.resume, () -> {
+            player.sendMessage(location(seat));
+            links.get(player).update(player, Phase.RAID);
+        }, error -> {
+            LOG.warn("Deployment failed", error);
+            finish(player.getUuid(), "部署失败，返回大厅。");
+        });
+    }
+
+    private void advance(UUID id, Seat seat) {
+        Raid raid = seat.raid;
+        if (now >= raid.end() || now >= seat.expires) {
+            finish(id, "行动超时。");
+            return;
+        }
+        Player player = online.get(id);
+        if (player == null || player.getInstance() != raid.world()) return;
+        Pos pos = player.getPosition();
+        if (pos.y() < -32) {
+            finish(id, "离开地图，行动结束。");
+            return;
+        }
+        seat.resume = pos;
+        double distance = pos.distance(raid.exit());
+        String hud;
+        if (distance <= raid.radius()) {
+            if (seat.extracting < 0) seat.extracting = now;
+            long left = seat.extracting + raid.hold() - now;
+            if (left <= 0) {
+                finish(id, "撤离成功，已返回大厅。");
+                return;
+            }
+            links.get(player).update(player, Phase.EXTRACTING);
+            hud = "撤离中 · " + (left + 19) / 20 + " 秒";
+        } else {
+            seat.extracting = -1;
+            links.get(player).update(player, Phase.RAID);
+            hud = "常驻撤离点 " + (int) Math.ceil(distance) + " 米 · 剩余 " + (raid.end() - now) / 20 + " 秒";
+        }
+        player.sendActionBar(packs.hud(player, Component.text(hud, NamedTextColor.GOLD)));
+    }
+
+    private void finish(UUID id, String message) {
+        if (seats.remove(id) == null) return;
+        Player player = online.get(id);
+        if (player == null) {
+            parties.leave(id);
+            return;
+        }
+        transfers.cancel(player);
+        refreshTab = true;
+        if (player.isRemoved() || !player.isOnline()) return;
+        if (player.getInstance() == worlds.lobby()) {
+            idle(id, message);
+            return;
+        }
+        transfers.go(player, worlds.lobby(), worlds.home(), () -> idle(id, message), error -> {
+            LOG.error("Lobby transfer failed", error);
+            player.kick(Component.text("大厅加载失败，请重新连接。"));
+        });
+    }
+}

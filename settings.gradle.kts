@@ -19,3 +19,4 @@ rootProject.name = "Craftov"
 
 include(":core")
 include(":storage")
+include(":platform:minestom")

@@ -1,0 +1,58 @@
+# Craftov 独立服
+
+`platform/minestom` 是 Minecraft Java 1.21.11 的可执行服务端，使用 JDK 25。它直接调用 `core` 的规则。根目录的 `:jar` 仍是完整 Paper 插件，内含同一份匹配实现。参照 Inf-Skyblock 的 `game`、`platform/minestom` 和独立测试入口，保留完整旧服运行，逐批接入新服。
+
+## 本地验证
+
+在独立 worktree 运行。默认需要 Velocity 现代转发。只有显式设置 `CRAFTOV_AUTH=local` 才允许本机离线客户端。两种模式都只监听 IPv4 回环地址。
+
+```bash
+./gradlew :jar :core:test :platform:minestom:installDist :platform:minestom:test
+(cd tools/bot && npm ci)
+CRAFTOV_AUTH=local CRAFTOV_PORT=26144 CRAFTOV_WAIT_SECONDS=3 \
+  platform/minestom/build/install/craftov/bin/craftov
+# 另一个终端
+PORT=26144 node tools/minestom/smoke.js
+```
+
+无模板时会生成一块可步行撤离的小型 `proving`。要加载完整地图，在自己的 worktree 中用 `tools/shots/shots.py setup --port 26141` 准备 Paper。运行 `server/run/start.sh`，等待资源包生成、地图就绪，输入 `stop` 并等进程退出。使用带 PyYAML 的 Python 3 导出到新目录。导出只选择地图定义和对应的 region，不含玩家与插件数据。
+
+```bash
+python3 tools/minestom/export_maps.py build/world-content
+python3 tools/minestom/pack.py
+./gradlew :platform:minestom:test --rerun-tasks
+CRAFTOV_AUTH=local CRAFTOV_PORT=26142 CRAFTOV_WAIT_SECONDS=3 \
+  CRAFTOV_CONTENT="$PWD/build/world-content" CRAFTOV_PACK_PORT=26148 \
+  CRAFTOV_PACK_FILE="$PWD/build/minestom/pack/craftov.zip" \
+  platform/minestom/build/install/craftov/bin/craftov
+# 另一个终端
+PORT=26142 node tools/minestom/smoke.js
+```
+
+控制台 `list` 显示人数、活动对局和保留席位，`stop` 正常停服。离线集成测试使用 `build/world-content` 时会额外逐区块验证导出和编码。性能复测见[基准记录](../benchmarks/README.md)。
+
+## 本批范围
+
+- `/party invite 玩家`、`/party accept`、`/party leave`、`/party kick 玩家`。队长排队，队伍最多三人。`/cv queue proving NORMAL`、`/cv queue rustport NORMAL`、`/cv queue chiyuan SECRET`。赤渊只开机密与绝密。末尾可加 `ranked` 验证混排，测试期不计分。
+- `/cv cancel` 撤销整队报名。地图和难度分池，达到出生组与最大队数的较小值时开局，也可等倒计时。开局名单冻结。`/cv status` 查看常驻撤离点，站入范围并等待读秒，离开重置。`/cv leave` 放弃。断线后保留席位，超时回大厅。
+- 环境变量 `CRAFTOV_MAX_SQUADS`、`CRAFTOV_WAIT_SECONDS`、`CRAFTOV_RECONNECT_SECONDS` 默认分别为 4、30、120。`CRAFTOV_CONTENT` 默认 `content`。本地内置包源读取 `CRAFTOV_PACK_FILE`，只监听 `127.0.0.1` 的 `CRAFTOV_PACK_PORT`，默认 21211。也可使用[外置包源](../../tools/minestom/pack.md)。
+- 现有物资、AI、战斗、经济、全套 HUD、回放和完整结算仍在 Paper。测试服不会向正式服发放奖励，不开放比赛。客户端握手仅启用表现功能。
+
+## 第三方兼容
+
+Minestom 没有 Bukkit 插件宿主。保留已有 Paper 发行版及其插件目录。新服只加载独立核心，按以下边界验收。不要把原 `plugins` 整目录复制进 test。
+
+| 原来的组件 | 新服接入与待验收范围 |
+|---|---|
+| Craftov | 匹配共用规则，独立服内置场景、组队与对局。剩余系统见[迁移地图](inventory.md)。 |
+| CraftEngine、BetterHud | 继续在 Paper 导出原资源包，客户端已验证字体和素材。动态占位符、完整罗盘与界面还需适配。 |
+| LuckPerms、LiteBans | inf 的 Velocity 已装代理版。仍要验证封禁、分服权限、指令与玩家组。 |
+| TrChat、TAB-Bridge | 已有 Velocity 的 TrChat 与 TAB。新服按实例和队伍隔离本地聊天与列表，跨服频道、代理覆盖和占位符待联调。 |
+| PlaceholderAPI、VaultUnlocked | 保留在 Paper，需要逐个迁移实际被读取的占位符和权限、经济查询。 |
+| Meta、packetevents、JoinMessage | 代理侧现有 Meta 和 packetevents 继续运行。尚未验证后端消息和进退服提示。 |
+
+## inf 独立部署
+
+`tools/minestom/stage-test.sh` 从干净版本上传可执行目录、模板与包到 `~/minecraft/craftov-test/releases/<提交号>`，不会启动或改动其他服。仅在测试服空闲时停它，在该目录的父级 `craftov-test` 切换 `current` 软链接到目标版本，同步 `current/start.sh` 和 `current/server.properties` 后运行 `/usr/bin/python3 ~/.local/bin/mcm ctl start craftov-test --wait`。回滚用同样步骤指回旧目录。使用 Velocity 现代转发文件，启动器只传文件路径。
+
+测试后端为 `127.0.0.1:21210`，本机资源包源为 `127.0.0.1:21211`。代理入口需将 `craftov-test` 注册到此后端并由 PackBridge 转发资源包。后端不对公网开放。不要在群组代理上运行离线假人。

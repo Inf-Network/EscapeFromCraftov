@@ -85,6 +85,7 @@ final class Game {
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
     private final Map<Instance, Crates> crates = new HashMap<>();
+    private final Map<Instance, RaidEvents> events = new HashMap<>();
     private final Map<UUID, Player> loading = new HashMap<>();
     private final Settlements settling = new Settlements(Server::next);
     private final Settings settings;
@@ -652,6 +653,19 @@ final class Game {
                 else equipment.open(player, cmd.equals("mailbox") ? CargoMenu.View.MAIL : CargoMenu.View.STASH);
             }
             case "identity" -> player.sendMessage(identity.status(player));
+            case "event" -> {
+                var running = events.get(player.getInstance());
+                if (!identity.admin(player)) player.sendMessage("没有管理局内事件的权限。");
+                else if (running == null || !canUseRaidTerminal(player)) player.sendMessage("请先进入地图行动。");
+                else {
+                    try {
+                        var kind = RaidEvents.Kind.valueOf(args.length == 2 ? args[1].toUpperCase(Locale.ROOT) : "");
+                        if (!running.fire(kind, now)) player.sendMessage("本局暂时无法触发该事件。");
+                    } catch (IllegalArgumentException invalid) {
+                        player.sendMessage("/cv event " + Arrays.toString(RaidEvents.Kind.values()));
+                    }
+                }
+            }
             case "instances" -> player.sendMessage(identity.admin(player) ? summary() : "没有查看对局统计的权限。");
             case "profile" -> player.sendMessage(accounts.summary(id));
             case "rank", "report" -> {
@@ -950,6 +964,8 @@ final class Game {
                 try {
                     entry.getValue().tick(now);
                     crates.get(entry.getKey()).tick(now);
+                    var running = events.get(entry.getKey());
+                    if (running != null) running.tick(now);
                 } catch (RuntimeException error) {
                     LOG.error("Updating raid {}", entry.getKey().getUuid(), error);
                 }
@@ -1017,6 +1033,8 @@ final class Game {
         if (raid.world().getPlayers().stream().anyMatch(Player::isOnline)
                 || seats.values().stream().anyMatch(s -> s.raid == raid)) return false;
         try {
+            var running = events.remove(raid.world());
+            if (running != null) running.close();
             Actions match = actions.remove(raid.world());
             if (match != null) match.close();
             worlds.close(raid.world());
@@ -1045,9 +1063,15 @@ final class Game {
             var raid = new Raid(++sequence, instance, launch.pool(), now + 20L * worlds.duration(map), exits,
                     new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>());
             raids.put(raid.world(), raid);
-            actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map), cooldowns));
+            var access = new Access(raid);
+            var match = new Actions(access, worlds.guards(map), cooldowns);
+            actions.put(raid.world(), match);
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
                     id -> credit(id, DailyTasks.Kind.SEARCH)));
+            if (!worlds.guards(map).spawns().isEmpty()) {
+                events.put(instance, new RaidEvents(access, worlds.guards(map), match.guards(), exits,
+                        crates.get(instance), now, raid.end(), ThreadLocalRandom.current()));
+            }
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
@@ -1171,6 +1195,10 @@ final class Game {
                 player.sendMessage(result);
                 equipment.render(player, seat.bag);
             }
+            return;
+        }
+        if (exits.outage(now) > 0) {
+            player.sendMessage("电网故障，电闸暂时无法使用 · " + exits.outage(now) + " 秒后恢复");
             return;
         }
         if (!exits.pull(lever, now, settings.switchSeconds())) {

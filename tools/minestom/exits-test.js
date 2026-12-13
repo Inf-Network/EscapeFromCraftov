@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26181)
-assert([26181, 26193].includes(port))
+assert([26181, 26182, 26193].includes(port))
 const tag = 'Exit' + randomBytes(4).toString('hex')
 const bots = new Set()
 let server, cwd, interrupted
@@ -42,6 +42,9 @@ for name, kind in [('home','ALWAYS'),('clock','TIMED'),('paid','PAID'),('broke',
     if kind == 'TIMED': target.update(opens=3, closes=(4 if name=='closed' else 16))
     if name == 'broke': target['cost'] = 900000
     if kind != 'PAID': target['seconds'] = 2
+    if name == 'light':
+        target['seconds'] = 4
+        data['containers'] = [dict(type='test_carry', x=target['x'] + 1, y=target['y'], z=target['z'])]
     (out / 'maps' / (name+'.yml')).write_text(yaml.safe_dump(data, allow_unicode=True))
 `, original], { cwd })
 }
@@ -152,12 +155,18 @@ async function success (bot) {
   assert.equal(profile(bot).activeRaid ?? null, null)
 }
 
+function waitForWindow (bot) {
+  let opened
+  bot.once('windowOpen', window => { opened = window })
+  return wait(() => opened, 'inventory contents')
+}
+
 async function exercise () {
   fixtures()
   await start()
   let a = await login('A')
-  const b = await login('B'), c = await login('C')
-  await Promise.all([deploy(a, 'home'), deploy(b, 'clock'), deploy(c, 'closed')])
+  const b = await login('B'), c = await login('C'), timed = await login('D')
+  await Promise.all([deploy(a, 'home'), deploy(b, 'clock'), deploy(timed, 'closed')])
   await command(a, 'exits', '限员撤离点')
   await hud(b, '限时撤离点')
   await hud(b, '秒后开放')
@@ -166,9 +175,9 @@ async function exercise () {
   assert(a.particles.some(packet => Math.abs(packet.y - 75.5) < .01), 'missing beam')
   await message(b, '现已开放')
   await success(b)
-  await hud(c, '已关闭')
-  await command(c, 'exits', '已关闭')
-  await leave(c)
+  await hud(timed, '已关闭')
+  await command(timed, 'exits', '已关闭')
+  await leave(timed)
   console.log('PASS always, particles, timed opening and closing during hold')
 
   await Promise.all([deploy(a, 'paid'), deploy(b, 'broke'), deploy(c, 'light')])
@@ -244,18 +253,50 @@ async function exercise () {
   assert.equal(profile(a).money, 140000)
   console.log('PASS reconnect restarts personal countdown and charges once')
 
-  const file = c.file
-  await stop()
-  // A local test fixture without the equipped starter backpack, only while the child is down.
-  const light = profile(c)
-  light.stash.push(light.loadout['36'])
-  delete light.loadout['36']
-  fs.writeFileSync(file, JSON.stringify(light))
-  await start()
-  const empty = await login('C')
+  // Unequip through the real stash UI. No file edits or pre-seeded item records.
+  const empty = await login('E')
+  const equipped = profile(empty)
+  const stash = waitForWindow(empty)
+  empty.chat('/cv stash')
+  const panel = await stash
+  const pack = equipped.loadout['36']
+  assert.equal(panel.slots[42].componentMap.get('item_model').data, 'craftov:' + pack.id)
+  const changed = waitForWindow(empty)
+  await empty.clickWindow(42, 0, 0)
+  empty.closeWindow(await changed)
+  await wait(() => !profile(empty).loadout['36'], 'unequipped backpack')
+  const stored = [...equipped.stash, pack]
+  assert.deepEqual(profile(empty).stash, stored)
   await deploy(empty, 'light')
   await success(empty)
-  console.log('PASS no-backpack extraction after unequipping')
+  assert.deepEqual(profile(empty).stash, stored)
+  assert(!profile(empty).loadout['36'])
+  console.log('PASS no-backpack extraction after stashing exactly one backpack')
+
+  // Re-enter without a pack, let the hold start, and equip a borrowed one during the countdown.
+  const live = await deploy(empty, 'light')
+  await hud(empty, '撤离中')
+  const hit = await wait(() => Object.values(empty.entities).find(entity => entity.name === 'interaction' &&
+    entity.position.distanceTo(empty.entity.position) < 2), 'nearby sample crate')
+  const opened = waitForWindow(empty)
+  await empty.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
+  const samples = await opened
+  const index = samples.slots.slice(0, samples.inventoryStart).findIndex(item =>
+    item?.componentMap.get('item_model')?.data === 'craftov:pack_1')
+  assert(index >= 0)
+  const refreshed = waitForWindow(empty)
+  await empty.clickWindow(index, 0, 0)
+  empty.closeWindow(await refreshed)
+  await command(empty, 'exits', '无法携带背包')
+  await sleep(4300)
+  assert.equal(profile(empty).activeRaid, live)
+  assert(!profile(empty).loadout['36'])
+  assert.equal(profile(empty).stats.extracts, 1)
+  await leave(empty)
+  assert.deepEqual(profile(empty).stash, stored)
+  console.log('PASS equipping a pack during a live no-backpack countdown blocks extraction')
+  await stop()
+  await start()
   a = await login('A')
   for (const crash of [false, true]) {
     const before = profile(a)

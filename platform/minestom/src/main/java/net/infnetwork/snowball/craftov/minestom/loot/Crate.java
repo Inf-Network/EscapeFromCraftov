@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** Rerender stale searches instead of letting two players take the same entry. */
@@ -23,8 +24,14 @@ public final class Crate {
     }
 
     public boolean take(int expected, int index, List<ItemRecord> bag) {
+        return transfer(expected, index, bag::add);
+    }
+
+    /** Both sides commit on the same game tick, only if the whole stack fits. */
+    public boolean transfer(int expected, int index, Predicate<ItemRecord> accept) {
         if (contents == null || revision != expected || index < 0 || index >= contents.size()) return false;
-        bag.add(contents.remove(index));
+        if (!accept.test(contents.get(index))) return false;
+        contents.remove(index);
         revision++;
         return true;
     }

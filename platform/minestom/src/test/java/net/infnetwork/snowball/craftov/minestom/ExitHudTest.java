@@ -36,6 +36,7 @@ final class ExitHudTest {
         private Instance world;
         private Pos position;
         private Profile profile;
+        private boolean armed;
         private int reads;
         private boolean rejected;
         private int clears;
@@ -58,7 +59,7 @@ final class ExitHudTest {
         }
         @Override public PlayerInventory getInventory() {
             // The second cursor read in the same tick is the final account recheck.
-            if (profile != null && ++reads == 2) profile.money = 0;
+            if (armed && ++reads == 2) profile.money = 0;
             return super.getInventory();
         }
         @Override public void sendActionBar(Component line) {
@@ -95,6 +96,8 @@ final class ExitHudTest {
                 game.tick();
                 if (original == null) {
                     original = bars.getPlayerBossBars(player).stream().findFirst().orElse(null);
+                    // Inventory setup also reads the cursor. Only intervene after the first HUD frame.
+                    player.armed = original != null;
                     Thread.sleep(2);
                 }
             }

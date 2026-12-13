@@ -1,0 +1,392 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Category;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * A player's authoritative carry cells, in Paper slot order. All edits run on the game tick.
+ * The client sees icons only. A raid works on a detached copy until a single settlement.
+ */
+public final class Cargo {
+    public static final int KNIFE = 2, TERMINAL = 8, PACK = 36, RIG = 37, ARMOR = 38, HEAD = 39;
+    private final LootCatalog catalog;
+    private final TreeMap<Integer, ItemRecord> slots = new TreeMap<>();
+    private final List<ItemRecord> secure = new ArrayList<>();
+    private final List<ItemRecord> stash = new ArrayList<>();
+    private final List<ItemRecord> mailbox = new ArrayList<>();
+    private final int stashLimit;
+    private final int secureLimit;
+    private final String knife;
+    private final Set<String> unlocked = new HashSet<>();
+    private final boolean raid;
+    private final long initialValue;
+
+    public Cargo(LootCatalog catalog, Profile p, boolean raid) {
+        this.catalog = catalog;
+        this.raid = raid;
+        stashLimit = p.stashCapacity;
+        secureLimit = 1 + 2 * Math.clamp(p.secureTier, 1, 4);
+        unlocked.addAll(p.knives);
+        if (!raid) {
+            copyHome(p.stash, stash);
+            copyHome(p.mailbox, mailbox);
+        }
+        copyHome(p.secure, secure);
+        p.loadout.forEach((slot, item) -> {
+            ItemRecord kept = persistent(item);
+            if (kept != null) slots.put(slot, kept);
+        });
+        knife = p.knife != null && unlocked.contains(p.knife) && catalog.category(p.knife) == Category.MELEE
+                ? p.knife : "knife_starter";
+        normalize();
+        initialValue = value();
+    }
+
+    public boolean inRaid() { return raid; }
+    public String knife() { return knife; }
+    public @Nullable ItemRecord at(int slot) { return slots.get(slot); }
+    public List<ItemRecord> stash() { return List.copyOf(stash); }
+    public List<ItemRecord> secure() { return List.copyOf(secure); }
+    public List<ItemRecord> mailbox() { return List.copyOf(mailbox); }
+    public int stashLimit() { return stashLimit; }
+    public int secureLimit() { return secureLimit; }
+    public int secureUsed() { return secure.stream().mapToInt(catalog::secureCells).sum(); }
+    public int stashUsed() { return stash.stream().mapToInt(ItemRecord::footprint).sum(); }
+    public int used() { return slots.headMap(PACK).size(); }
+    public int capacity() { return 7 + capacity(RIG) + capacity(PACK); }
+
+    public int capacity(int slot) {
+        ItemRecord item = slots.get(slot);
+        if (item == null || wear(item) != slot) return 0;
+        return Math.clamp(catalog.slots(item.id), 0, slot == RIG ? 9 : 18);
+    }
+
+    private int wear(ItemRecord item) {
+        return switch (catalog.category(item.id)) {
+            case HELMET -> HEAD;
+            case ARMOR -> ARMOR;
+            case RIG -> RIG;
+            case BACKPACK -> PACK;
+            default -> -1;
+        };
+    }
+
+    public boolean unlocked(int slot) {
+        if (slot < 0 || slot > HEAD || slot == KNIFE || slot == TERMINAL) return false;
+        if (slot < 9 || slot >= PACK) return true;
+        return slot < 18 ? slot < 9 + capacity(RIG) : slot < 18 + capacity(PACK);
+    }
+
+    private boolean fits(int slot, ItemRecord item) {
+        if (!unlocked(slot) || !catalog.known(item.id) || item.amount < 1 || item.amount > catalog.stack(item.id)) return false;
+        Category category = catalog.category(item.id);
+        if (category == Category.MELEE) return false;
+        if (slot >= PACK) return slot == wear(item);
+        if (slot < 2) return category == Category.WEAPON;
+        return slot >= 18 || (category != Category.WEAPON && wear(item) < 0);
+    }
+
+    /** Keep legal positions stable before routing legacy items, including the old slot-2 starter. */
+    private void normalize() {
+        List<ItemRecord> displaced = new ArrayList<>();
+        for (int slot : List.copyOf(slots.keySet()).reversed()) {
+            ItemRecord item = slots.get(slot);
+            if (!fits(slot, item)) displaced.add(slots.remove(slot));
+            else if (slot >= PACK && item.hasContents()) {
+                displaced.addAll(item.contents);
+                item.contents = null;
+            }
+        }
+        for (ItemRecord item : displaced) {
+            if (!accept(item, -1)) mailbox.add(item);
+        }
+    }
+
+    private void copyHome(List<ItemRecord> source, List<ItemRecord> dest) {
+        for (ItemRecord item : source) {
+            ItemRecord kept = persistent(item);
+            if (kept != null) dest.add(kept);
+        }
+    }
+
+    private @Nullable ItemRecord persistent(ItemRecord item) {
+        if (item.isTest()) return null;
+        if (catalog.category(item.id) == Category.MELEE) {
+            // Legacy physical knives represent an unlock. Never turn a trial item into one.
+            if (!item.id.equals("knife_starter")) unlocked.add(item.id);
+            return null;
+        }
+        ItemRecord kept = item.copy();
+        kept.uninsure();
+        if (kept.contents != null) {
+            kept.contents = new ArrayList<>();
+            copyHome(item.contents, kept.contents);
+            if (kept.contents.isEmpty()) kept.contents = null;
+        }
+        return kept;
+    }
+
+    private List<Integer> route(ItemRecord item, int held) {
+        List<Integer> result = new ArrayList<>();
+        int wear = wear(item);
+        if (wear >= 0 && !slots.containsKey(wear)) result.add(wear);
+        Category category = catalog.category(item.id);
+        // Common supplies prefer pockets, then rig. Other small items fill the pack first.
+        boolean quick = category == Category.AMMO || category == Category.MEDICAL || category == Category.THROWABLE;
+        int[] starts = quick ? new int[]{3, 9, 18} : new int[]{0, 18, 9, 3};
+        for (int start : starts) {
+            int end = switch (start) { case 0 -> 2; case 3 -> 8; case 9 -> 18; default -> 36; };
+            for (int i = start; i < end; i++) if (i != held && fits(i, item)) result.add(i);
+        }
+        if (!slots.containsKey(held) && fits(held, item)) result.add(held);
+        return result;
+    }
+
+    /** A failed pickup must not partially top up the player while leaving the whole stack in the crate. */
+    public boolean accept(ItemRecord source, int held) {
+        if (!catalog.known(source.id) || source.amount < 1 || source.amount > catalog.stack(source.id)
+                || (!raid && source.isTest())) return false;
+        if (source.hasContents()) return false;
+        List<Integer> route = route(source, held);
+        var changes = new TreeMap<Integer, ItemRecord>();
+        ItemRecord rest = source.copy();
+        for (int target : route) {
+            ItemRecord old = slots.get(target);
+            if (old == null || !old.stacksWith(rest)) continue;
+            int amount = Math.min(catalog.stack(rest.id) - old.amount, rest.amount);
+            if (amount <= 0) continue;
+            ItemRecord merged = old.copy();
+            merged.amount += amount;
+            rest.amount -= amount;
+            changes.put(target, merged);
+            if (rest.amount == 0) break;
+        }
+        if (rest.amount > 0) {
+            int target = route.stream().filter(slot -> !slots.containsKey(slot)).findFirst().orElse(-1);
+            if (target == -1) return false;
+            changes.put(target, rest);
+        }
+        slots.putAll(changes);
+        return true;
+    }
+
+    /** Moving a worn container also moves its open cells, with no hidden second copy. */
+    private @Nullable ItemRecord remove(int slot) {
+        ItemRecord item = slots.remove(slot);
+        if (item != null && (slot == PACK || slot == RIG)) {
+            List<ItemRecord> packed = new ArrayList<>();
+            int start = slot == RIG ? 9 : 18;
+            for (int i = start; i < (slot == RIG ? 18 : 36); i++) {
+                ItemRecord child = slots.remove(i);
+                if (child != null) packed.add(child);
+            }
+            item = item.copy();
+            item.contents = packed.isEmpty() ? null : packed;
+        }
+        return item;
+    }
+
+    private boolean put(int slot, @Nullable ItemRecord item) {
+        if (item == null) return true;
+        if (!fits(slot, item)) return false;
+        // Contents can only be unpacked into the matching carrier's own cells.
+        if (item.hasContents() && (slot != RIG && slot != PACK || item.contents.size() > catalog.slots(item.id))) return false;
+        if (!item.hasContents()) {
+            slots.put(slot, item);
+            return true;
+        }
+        ItemRecord worn = item.copy();
+        worn.contents = null;
+        slots.put(slot, worn);
+        int target = slot == RIG ? 9 : 18;
+        for (ItemRecord child : item.contents) {
+            if (target >= (slot == RIG ? 18 : PACK) || !fits(target, child) || slots.containsKey(target)) return false;
+            slots.put(target++, child);
+        }
+        return true;
+    }
+
+    public boolean move(int from, int to) {
+        if (from == to || !unlocked(from) || !unlocked(to) || !slots.containsKey(from)) return false;
+        // A pack cannot be moved into a cell that disappears when it is removed.
+        if ((from == PACK && to >= 18 && to < PACK) || (to == PACK && from >= 18 && from < PACK)
+                || (from == RIG && to >= 9 && to < 18) || (to == RIG && from >= 9 && from < 18)) return false;
+        var before = new TreeMap<>(slots);
+        ItemRecord a = remove(from);
+        ItemRecord b = remove(to);
+        if (b != null && a.stacksWith(b) && b.amount < catalog.stack(a.id)) {
+            int count = Math.min(a.amount, catalog.stack(a.id) - b.amount);
+            ItemRecord merged = b.copy();
+            merged.amount += count;
+            slots.put(to, merged);
+            if (count < a.amount) {
+                ItemRecord left = a.copy();
+                left.amount -= count;
+                slots.put(from, left);
+            }
+            return true;
+        }
+        if (put(to, a) && put(from, b)) return true;
+        slots.clear();
+        slots.putAll(before);
+        return false;
+    }
+
+    public boolean deposit(int slot) {
+        if (raid || !slots.containsKey(slot)) return false;
+        var before = new TreeMap<>(slots);
+        ItemRecord record = remove(slot);
+        if (store(record, -1)) return true;
+        slots.putAll(before);
+        return false;
+    }
+
+    /** The outgoing stash stack frees its cells in the same transaction as a gear swap. */
+    private boolean store(ItemRecord item, int replace) {
+        int available = stashLimit - stashUsed() + (replace < 0 ? 0 : stash.get(replace).footprint());
+        ItemRecord left = item.copy();
+        var updated = new ArrayList<>(stash);
+        if (replace >= 0) updated.remove(replace);
+        for (int i = 0; i < updated.size(); i++) {
+            ItemRecord old = updated.get(i);
+            if (!old.stacksWith(left)) continue;
+            int count = Math.min(left.amount, catalog.stack(left.id) - old.amount);
+            if (count <= 0) continue;
+            ItemRecord merged = old.copy();
+            merged.amount += count;
+            updated.set(i, merged);
+            left.amount -= count;
+            if (left.amount == 0) break;
+        }
+        if (left.amount > 0) {
+            if (left.footprint() > available) return false;
+            updated.add(left);
+        }
+        stash.clear();
+        stash.addAll(updated);
+        return true;
+    }
+
+    public boolean withdraw(int index, boolean equip) {
+        if (raid || index < 0 || index >= stash.size()) return false;
+        ItemRecord item = stash.get(index);
+        int slot = wear(item);
+        if (slot >= 0 && (equip || item.hasContents() || !slots.containsKey(slot))) {
+            var before = new TreeMap<>(slots);
+            ItemRecord old = remove(slot);
+            if (!put(slot, item) || (old != null && !store(old, index))) {
+                slots.clear();
+                slots.putAll(before);
+                return false;
+            }
+            if (old == null) stash.remove(index);
+            return true;
+        }
+        ItemRecord part = item.copy();
+        part.amount = Math.min(part.amount, catalog.stack(item.id));
+        if (!accept(part, -1)) return slot >= 0 && !equip && withdraw(index, true);
+        if (part.amount == item.amount) stash.remove(index);
+        else {
+            ItemRecord left = item.copy();
+            left.amount -= part.amount;
+            stash.set(index, left);
+        }
+        return true;
+    }
+
+    public boolean claim(int index) {
+        if (raid || index < 0 || index >= mailbox.size() || !store(mailbox.get(index), -1)) return false;
+        mailbox.remove(index);
+        return true;
+    }
+
+    public boolean protect(int slot) {
+        ItemRecord item = slots.get(slot);
+        if (item == null || item.isTest() || item.hasContents() || wear(item) >= 0
+                || catalog.category(item.id) == Category.WEAPON || secureUsed() > secureLimit) return false;
+        // Paper fills paid-for cells first, then starts one record per secure stack.
+        int unit = catalog.secureStack(item.id);
+        int left = item.amount;
+        for (int i = 0; i < secure.size() && left > 0; i++) {
+            ItemRecord held = secure.get(i);
+            if (!held.stacksWith(item)) continue;
+            int room = Math.min(catalog.stack(item.id), Math.ceilDiv(held.amount, unit) * unit) - held.amount;
+            if (room <= 0) continue;
+            ItemRecord merged = held.copy();
+            merged.amount += Math.min(left, room);
+            left -= merged.amount - held.amount;
+            secure.set(i, merged);
+        }
+        while (left > 0) {
+            ItemRecord part = item.copy();
+            part.amount = Math.min(left, unit);
+            if (secureUsed() + catalog.secureCells(part) > secureLimit) break;
+            secure.add(part);
+            left -= part.amount;
+        }
+        if (left == item.amount) return false;
+        if (left == 0) slots.remove(slot);
+        else {
+            ItemRecord remaining = item.copy();
+            remaining.amount = left;
+            slots.put(slot, remaining);
+        }
+        return true;
+    }
+
+    public boolean unprotect(int index) {
+        if (index < 0 || index >= secure.size() || !accept(secure.get(index), -1)) return false;
+        secure.remove(index);
+        return true;
+    }
+
+    public void saveLobby(Profile p) {
+        if (raid || p.activeRaid != null) throw new IllegalStateException("Cannot save a raid as a lobby loadout");
+        p.knives.addAll(unlocked);
+        p.loadout = new TreeMap<>(slots);
+        p.secure = new ArrayList<>(secure);
+        p.stash = new ArrayList<>(stash);
+        p.mailbox = new ArrayList<>(mailbox);
+    }
+
+    private long value() {
+        long total = 0;
+        for (ItemRecord item : slots.values()) total += value(item);
+        for (ItemRecord item : secure) total += value(item);
+        return total;
+    }
+
+    private long value(ItemRecord item) {
+        long result = item.isTest() || item.isKit() ? 0 : catalog.value(item.id) * item.amount;
+        if (item.contents != null) for (ItemRecord child : item.contents) result += value(child);
+        return result;
+    }
+
+    public void settle(Profile p, boolean extracted) {
+        if (!raid || p.activeRaid == null) throw new IllegalStateException("No active deployment");
+        p.secure = new ArrayList<>();
+        copyHome(secure, p.secure);
+        p.loadout = new TreeMap<>();
+        if (extracted) {
+            // Removing a borrowed carrier may leave real items in now locked slots.
+            slots.values().removeIf(ItemRecord::isTest);
+            normalize();
+            slots.forEach((slot, item) -> p.loadout.put(slot, persistent(item)));
+            copyHome(mailbox, p.mailbox);
+            p.addStat("extracts", 1);
+            long gained = value() - initialValue;
+            for (ItemRecord overflow : mailbox) gained += value(overflow);
+            p.addStat("extracted_value", Math.max(0, gained));
+        } else p.addStat("deaths", 1);
+        p.luck.deployed = null;
+        p.leaveRaid();
+    }
+}

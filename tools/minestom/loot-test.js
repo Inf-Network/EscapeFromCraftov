@@ -12,7 +12,7 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26147
+const port = 26182
 const username = 'loot' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -55,7 +55,7 @@ async function start () {
     })
   }
   // A port collision must fail before the bot attempts to connect.
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26147 maps=/m.test(current.stdout), 'own server', 45000)
+  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26182 maps=/m.test(current.stdout), 'own server', 45000)
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   bot = session
   session.lines = []
@@ -117,16 +117,29 @@ const aliases = new Map([...definitions.matchAll(/^  (\w+): .*?model: "([^"]+)"/
 const icons = records => records.map(({ id, amount }) => ({ model: aliases.get(id) || `craftov:${id}`, amount }))
 const withoutPrices = items => items.map(({ model, amount }) => ({ model, amount }))
 
+const capacities = new Map([...definitions.matchAll(/^  ((?:pack|rig)_\w+): .*?slots: (\d+)/gm)].map(([, id, n]) => [id, Number(n)]))
+const model = item => item?.componentMap.get('item_model')?.data
+const stashCell = i => 9 + Math.floor(i / 6) * 9 + i % 6
+
+function readItem (item) {
+  const id = model(item)
+  assert.match(id, /^craftov:/)
+  const info = text(item.customLore[0]).match(/数量 (\d+)\s+·\s+单价 ◈([\d,]+)/)
+  assert(info, `Missing quantity or price for ${id}`)
+  assert.equal(item.count, Number(info[1]))
+  return { model: id, amount: item.count, price: Number(info[2].replaceAll(',', '')) }
+}
+
 function contents (window, title) {
   assert.equal(text(window.title), title, JSON.stringify(window.title))
-  return window.slots.slice(0, window.inventoryStart).filter(Boolean).map(item => {
-    const model = item.componentMap.get('item_model')?.data
-    assert.match(model, /^craftov:/)
-    const info = text(item.customLore[0]).match(/数量 (\d+)\s+·\s+单价 ◈([\d,]+)/)
-    assert(info, `Missing quantity or price for ${model}`)
-    assert.equal(item.count, Number(info[1]))
-    return { model, amount: item.count, price: Number(info[2].replaceAll(',', '')) }
-  })
+  return window.slots.slice(0, window.inventoryStart).filter(Boolean).map(readItem)
+}
+
+// A roll can top up an existing stack or split across cells. Compare units by model, not slot count.
+function counts (items) {
+  const totals = {}
+  for (const item of items) totals[item.model] = (totals[item.model] ?? 0) + item.amount
+  return totals
 }
 
 // Mineflayer creates currentWindow before the server's contents have arrived.
@@ -135,16 +148,65 @@ function freshWindow (previous) {
   return window !== previous && opened.has(window) && window
 }
 
-async function preview (cmd, title) {
+async function open (cmd) {
   assert(!bot.currentWindow)
   bot.chat('/cv ' + cmd)
-  const window = await wait(() => freshWindow(null), title)
-  const items = contents(window, title)
-  bot.closeWindow(window)
-  return items
+  return wait(() => freshWindow(null), cmd)
 }
 
-async function takeAll (dx, title, alreadyTaken) {
+async function stash (saved) {
+  const window = await open('stash')
+  assert.equal(window.inventoryStart, 54)
+  assert.equal(text(window.title), `仓库 ${saved.stash.length}/${saved.stashCapacity}`)
+  assert(saved.stash.length <= 24, 'expected one page for this fixture')
+  const cells = Array.from({ length: 24 }, (_, i) => window.slots[stashCell(i)])
+  assert.deepEqual(withoutPrices(cells.filter(Boolean).map(readItem)), icons(saved.stash))
+  for (const [slot, index] of [[39, 15], [38, 24], [37, 33], [36, 42]]) {
+    const equipped = saved.loadout[slot]
+    assert.equal(model(window.slots[index]), equipped && icons([equipped])[0].model)
+  }
+  return window
+}
+
+async function editStash (saved, slot, changed) {
+  const page = await stash(saved)
+  await bot.clickWindow(slot, 0, 0)
+  const next = await wait(() => freshWindow(page), 'stash redraw')
+  bot.closeWindow(next)
+  await wait(() => changed(profile()), 'one durable stash edit')
+  const after = profile()
+  assert.deepEqual(counts(icons([...after.stash, ...Object.values(after.loadout)])),
+    counts(icons([...saved.stash, ...Object.values(saved.loadout)])), 'stash edit lost or duplicated items')
+  assert.deepEqual(after.stats, saved.stats)
+  return after
+}
+
+async function bag (before) {
+  const window = await open('bag')
+  const slots = window.slots.slice(0, 40)
+  const rig = capacities.get(before.loadout[37].id)
+  const pack = capacities.get(before.loadout[36].id)
+  const capacity = 7 + rig + pack
+  const records = []
+  let used = 0
+  for (let slot = 0; slot < 40; slot++) {
+    const item = slots[slot]
+    if (slot === 2) assert.equal(model(item), 'craftov:knife_starter')
+    else if (slot === 8) assert.equal(model(item), 'craftov:ui/terminal')
+    else if (slot >= 9 + rig && slot < 18) assert.equal(model(item), 'craftov:ui/locked_rig')
+    else if (slot >= 18 + pack && slot < 36) assert.equal(model(item), 'craftov:ui/locked_pack')
+    else if (item) {
+      records.push(readItem(item))
+      if (slot < 36) used++
+    }
+  }
+  assert.equal(text(window.title), `行动背包 ${used}/${capacity}`)
+  assert(used <= capacity)
+  bot.closeWindow(window)
+  return { records, free: capacity - used }
+}
+
+async function take (dx, title, limit = Infinity) {
   const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
     Math.hypot(e.position.x - (8.5 + dx), e.position.y - 65, e.position.z - 13.5) < 0.1), title)
   // Minestom dispatches PlayerEntityInteractEvent for InteractAt only.
@@ -161,10 +223,22 @@ async function takeAll (dx, title, alreadyTaken) {
     assert.deepEqual(contents(page, title), items.slice(i), 'remaining crate contents')
     const mark = bot.lines.length
     await bot.clickWindow(0, 0, 0)
-    await message(`已放入行动背包，共 ${alreadyTaken + i + 1} 组物资`, mark)
+    if (i === limit) {
+      await message('物资仍在箱内', mark)
+      const full = await wait(() => freshWindow(page), 'full bag redraw')
+      assert.deepEqual(contents(full, title), items.slice(i), 'full bag consumed a stack')
+      bot.closeWindow(full)
+      await click()
+      const reopened = await wait(() => freshWindow(null), 'reopening full crate')
+      assert.deepEqual(contents(reopened, title), items.slice(i), 'reopening rerolled the remainder')
+      bot.closeWindow(reopened)
+      return items.slice(0, i)
+    }
+    await message('已放入行动背包，已用', mark)
     if (i + 1 < items.length) await wait(() => freshWindow(page), 'refreshed crate')
     else await wait(() => empty() && !bot.currentWindow, 'empty crate closing')
   }
+  assert.equal(limit, Infinity, 'trial supplies must exceed available capacity')
   // The very same interaction entity must stay empty on a second search.
   const again = bot.lines.length
   await click()
@@ -174,7 +248,7 @@ async function takeAll (dx, title, alreadyTaken) {
 }
 
 function unchanged (saved, before) {
-  for (const field of ['money', 'loadout', 'secure', 'mailbox', 'mail', 'claims']) {
+  for (const field of ['money', 'stash', 'secure', 'mailbox', 'mail', 'claims']) {
     assert.deepEqual(saved[field], before[field], `unexpected change to ${field}`)
   }
 }
@@ -183,7 +257,7 @@ async function lobby (saved) {
   assert.equal(saved.activeRaid ?? null, null)
   assert.equal(saved.deployment ?? null, null)
   assert.equal(saved.luck.deployed ?? null, null)
-  assert.deepEqual(withoutPrices(await preview('stash', '仓库')), icons(saved.stash))
+  bot.closeWindow(await stash(saved))
   await command('bag', '行动背包为空')
 }
 
@@ -214,30 +288,42 @@ async function raid (before, bringHome) {
     assert.deepEqual(active.deployment.loadout, before.loadout)
     assert.equal(active.stats.raids, (before.stats.raids ?? 0) + 1)
     unchanged(active, before)
-    assert.deepEqual(active.stash, before.stash)
-    await command('bag', '行动背包为空')
-    const real = await takeAll(2, '杂物箱', 0)
-    const samples = await takeAll(-2, '测试军械库 · 医疗', real.length)
-    assert(samples.length > 0, 'missing test supplies')
-    assert.deepEqual(await preview('bag', '行动背包'), [...real, ...samples])
+    assert.deepEqual(active.loadout, before.loadout)
+    const original = icons(Object.values(before.loadout))
+    const initial = await bag(before)
+    assert.deepEqual(counts(initial.records), counts(original))
+    assert.equal(initial.free, 8, 'prepared loadout must leave eight open cells')
+    const real = await take(2, '杂物箱')
+    assert(real.every(item => item.price > 0))
+    const loaded = await bag(before)
+    assert.deepEqual(counts(loaded.records), counts([...original, ...real]))
+    assert(loaded.free > 0 && loaded.free <= initial.free)
+    const samples = await take(-2, '测试军械库 · 医疗', loaded.free)
+    assert.equal(samples.length, loaded.free)
+    assert(samples.every(item => item.price === 0))
+    const full = await bag(before)
+    assert.equal(full.free, 0)
+    assert.deepEqual(counts(full.records), counts([...original, ...real, ...samples]))
     assert.deepEqual(profile(), active, 'unsettled loot reached the profile')
-    const success = bringHome && real.length > 0
+    // Extract even on an empty ordinary roll so a retry keeps the prepared equipment.
+    const success = bringHome || real.length === 0
     if (success) await extract()
     else await command('leave', '已放弃本次行动')
     const saved = profile()
     unchanged(saved, before)
     assert.equal(saved.stats.raids, active.stats.raids)
     assert.equal(saved.stats.extracts ?? 0, (before.stats.extracts ?? 0) + Number(success))
-    const kept = success ? real : []
-    const value = kept.reduce((total, item) => total + item.amount * item.price, 0)
+    assert.equal(saved.stats.deaths ?? 0, (before.stats.deaths ?? 0) + Number(!success))
+    const value = success ? real.reduce((total, item) => total + item.amount * item.price, 0) : 0
     assert.equal(saved.stats.extracted_value ?? 0, (before.stats.extracted_value ?? 0) + value)
-    assert.deepEqual(saved.stash.slice(0, before.stash.length), before.stash)
-    const added = saved.stash.slice(before.stash.length)
-    assert(!added.some(item => item.test))
-    assert.deepEqual(icons(added), withoutPrices(kept), 'only ordinary extracted loot may enter the stash')
+    assert(!JSON.stringify(saved).includes('"test":true'), 'trial item persisted')
+    assert.deepEqual(counts(icons(Object.values(saved.loadout))), success ? counts([...original, ...real]) : {})
+    if (success) {
+      for (const slot of [0, 1, 36, 37, 38, 39]) assert.deepEqual(saved.loadout[slot], before.loadout[slot])
+    }
     await lobby(saved)
     if (real.length) {
-      console.log('PASS', success ? 'extract' : 'abandon', { ordinary: real.length, trial: samples.length, added: added.length, value })
+      console.log('PASS', success ? 'extract' : 'abandon', { ordinary: real.length, trial: samples.length, value })
       return saved
     }
     console.log('Empty random crate, retrying in a fresh raid')
@@ -251,13 +337,26 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-loot-'))
   console.log('Isolated Minestom', cwd, username)
   await start()
-  const first = profile()
+  let first = profile()
   assert.equal(first.stash.length, 9)
   assert.equal(Object.keys(first.loadout).length, 10)
   assert.deepEqual(first.mailbox, [])
   await lobby(first)
-  console.log('PASS starter stash, loadout and empty mailbox')
-  const extracted = await raid(first, true)
+  // Fill the three spare pockets so nine distinct loaner stacks cannot all fit.
+  for (const id of ['splint', 'hemostat', 'frag']) {
+    const index = first.stash.findIndex(record => record.id === id)
+    assert(index >= 0)
+    first = await editStash(first, stashCell(index), p => p.stash.length === first.stash.length - 1)
+  }
+  console.log('PASS starter stash, equipment and three durable withdrawals')
+  let extracted = await raid(first, true)
+  await stop()
+  await start()
+  assert.deepEqual(profile(), extracted, 'restart changed extracted equipment')
+  // Deposit newly occupied cells once through the lower half of the real stash window.
+  for (let i = 11; i < 36; i++) {
+    if (extracted.loadout[i]) extracted = await editStash(extracted, 54 + i - 9, p => !p.loadout[i])
+  }
   const abandoned = await raid(extracted, false)
   await stop()
   assert.deepEqual(profile(), abandoned, 'shutdown changed settled loot')

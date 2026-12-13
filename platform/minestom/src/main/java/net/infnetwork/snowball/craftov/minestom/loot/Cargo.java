@@ -374,7 +374,7 @@ public final class Cargo {
         if (!raid || p.activeRaid == null) throw new IllegalStateException("No active deployment");
         p.secure = new ArrayList<>();
         copyHome(secure, p.secure);
-        p.loadout.clear();
+        p.loadout = new TreeMap<>();
         if (extracted) {
             // Removing a borrowed carrier may leave real items in now locked slots.
             slots.values().removeIf(ItemRecord::isTest);

@@ -3,14 +3,18 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
 import net.infnetwork.snowball.craftov.storage.RaidRecovery;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -26,9 +30,13 @@ final class Accounts {
     private boolean closed;
 
     Accounts(Path root, long compensation, LootCatalog catalog) throws IOException {
+        this(ProfileStore.open(root, compensation), compensation, catalog);
+    }
+
+    Accounts(ProfileStore store, long compensation, LootCatalog catalog) {
         this.catalog = catalog;
         this.compensation = compensation;
-        this.store = ProfileStore.open(root, compensation);
+        this.store = store;
     }
 
     synchronized CompletableFuture<Profile> load(UUID id, String name) {
@@ -70,18 +78,65 @@ final class Accounts {
         return store.save(p);
     }
 
-    synchronized CompletableFuture<Void> settle(UUID id, boolean extracted, boolean cancelled, Cargo bag) {
+    synchronized RaidExits.Access access(UUID id, Cargo bag, boolean packedCursor) {
+        Profile p = profiles.get(id);
+        // Paper's CarryService.FEET is the equipped backpack. Loose bags in loot do not count.
+        return new RaidExits.Access(p.money, packedCursor || bag.at(Cargo.PACK) != null);
+    }
+
+    /** Null means the player is no longer eligible and can try again without losing their seat. */
+    synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
+            boolean packedCursor, boolean cancelled, Cargo bag) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
-        if (cancelled) RaidRecovery.voidRaid(p, compensation);
-        else bag.settle(p, extracted);
-        return store.save(p);
+        if (p == null || !raid.equals(p.activeRaid) || p.deployment == null || !raid.equals(p.deployment.raid)) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Stale settlement for " + id));
+        }
+        if (cancelled) {
+            if (exit != null) throw new IllegalArgumentException("Cancelled extraction");
+            RaidRecovery.voidRaid(p, compensation);
+            return store.save(p);
+        }
+        if (exit != null && (exit.type() == Type.PAID && p.money < exit.fee()
+                || exit.type() == Type.NO_BACKPACK && access(id, bag, packedCursor).backpack())) return null;
+
+        // Cargo replaces the loadout and secure slots. Copy-on-write keeps the live deployment
+        // recoverable until the same atomic save has committed the fee and the new inventory.
+        var loadout = p.loadout;
+        var secure = p.secure;
+        var mailbox = p.mailbox;
+        var stats = p.stats;
+        var deployment = p.deployment;
+        var luck = p.luck.deployed;
+        long money = p.money;
+        Runnable restore = () -> {
+            p.money = money;
+            p.loadout = loadout;
+            p.secure = secure;
+            p.mailbox = mailbox;
+            p.stats = stats;
+            p.deployment = deployment;
+            p.activeRaid = raid;
+            p.luck.deployed = luck;
+        };
+        try {
+            p.mailbox = new ArrayList<>(mailbox);
+            p.stats = new HashMap<>(stats);
+            if (exit != null) p.money -= exit.fee();
+            bag.settle(p, exit != null);
+            return store.save(p).whenComplete((ignored, error) -> {
+                if (error != null) synchronized (Accounts.this) { restore.run(); }
+            });
+        } catch (RuntimeException error) {
+            restore.run();
+            return CompletableFuture.failedFuture(error);
+        }
     }
 
     // Minestom can run its shutdown hook outside the tick thread. Lock out future mutations before
     // submitting the last snapshots. A crash or write failure leaves recovery markers on disk.
-    synchronized void shutdown() {
-        if (closed) return;
+    private synchronized boolean stopAccepting() {
+        if (closed) return false;
         closed = true;
         for (Profile p : profiles.values()) {
             try {
@@ -90,6 +145,12 @@ final class Accounts {
                 LOG.error("Failed to void raid for {}", p.uuid, e);
             }
         }
+        return true;
+    }
+
+    void shutdown() {
+        // A failed save callback takes the account lock. Never hold it while joining the I/O worker.
+        if (!stopAccepting()) return;
         try {
             store.close();
         } catch (IOException e) {

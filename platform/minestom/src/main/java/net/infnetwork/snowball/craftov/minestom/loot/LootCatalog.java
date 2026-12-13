@@ -97,6 +97,10 @@ public final class LootCatalog {
         return table == null ? null : table.display;
     }
 
+    public boolean backpackModel(@Nullable String model) {
+        return model != null && items.values().stream().anyMatch(item -> item.category == Category.BACKPACK && item.model.equals(model));
+    }
+
     public boolean known(String id) { return items.containsKey(id); }
     public String name(String id) { return known(id) ? items.get(id).name : id; }
     public String model(String id) { return known(id) ? items.get(id).model : "minecraft:paper"; }

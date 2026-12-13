@@ -112,6 +112,8 @@ public final class LootCatalog {
     public String name(String id) { return known(id) ? items.get(id).name : id; }
     public String model(String id) { return known(id) ? items.get(id).model : "minecraft:paper"; }
     public long value(String id) { return known(id) ? items.get(id).value : 0; }
+    public String quality(String id) { return known(id) ? items.get(id).rarity.name() : "WHITE"; }
+    public double durability(String id) { return known(id) ? items.get(id).durability : 0; }
     public int stack(String id) { return known(id) ? items.get(id).stack : 1; }
 
     public Category category(String id) { return known(id) ? items.get(id).category : Category.SPECIAL; }
@@ -124,7 +126,6 @@ public final class LootCatalog {
     }
 
     public List<String> shop() { return shop; }
-    public double durability(String id) { return known(id) ? items.get(id).durability : 0; }
     public ItemRecord create(String id, int amount) { return items.get(id).create(amount, null); }
 
     /** Build fresh instances on every grant. Starter gear does not carry the free-kit flag. */

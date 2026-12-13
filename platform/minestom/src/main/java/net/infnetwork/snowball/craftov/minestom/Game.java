@@ -59,6 +59,7 @@ final class Game {
     private static final Logger LOG = LoggerFactory.getLogger(Game.class);
     private static final Set<String> TIERS = Set.of("NORMAL", "CONFIDENTIAL", "SECRET");
     private final NetworkIdentity identity = new NetworkIdentity();
+    private final LobbyNetwork network;
     private final Accounts accounts;
     private final LootCatalog catalog;
     private final CrateMenu menu;
@@ -82,7 +83,7 @@ final class Game {
     private final Map<Player, ClientLink> links = new HashMap<>();
     private final Map<UUID, Seat> seats = new HashMap<>();
     private final Map<Instance, Raid> raids = new HashMap<>();
-    private final Parties parties = new Parties(online, this::busy);
+    private final Parties parties;
     private final Transfers transfers = new Transfers();
     private final SquadTab tab = new SquadTab();
     private volatile boolean stopping;
@@ -95,6 +96,7 @@ final class Game {
     private final class Access implements RaidAccess {
         private final Raid raid;
         Access(Raid raid) { this.raid = raid; }
+        @Override public String name(Player player) { return network.name(player); }
         @Override public Instance world() { return raid.world(); }
         @Override public String map() { return raid.pool().map(); }
         @Override public String tier() { return raid.pool().tier(); }
@@ -170,7 +172,7 @@ final class Game {
         final long started;
         boolean missing;
         final List<UUID> members;
-        final String name;
+        String name;
         Pos resume;
         final SeatLifecycle life = new SeatLifecycle();
         final RaidExits.Hold hold = new RaidExits.Hold();
@@ -207,6 +209,10 @@ final class Game {
         equipment.connect(trades);
         this.settings = settings;
         this.worlds = worlds;
+        network = new LobbyNetwork(settings, identity, player -> online.get(player.getUuid()) == player
+                && !seats.containsKey(player.getUuid()) && player.getInstance() == worlds.lobby()
+                && !transfers.busy(player), online.values());
+        parties = new Parties(online, this::busy, network::name);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);
         hud = new RaidHud(packs);
@@ -267,6 +273,7 @@ final class Game {
         links.put(player, link);
         link.offer(player);
         packs.join(player);
+        network.join(player);
         identity.refresh(player);
         player.sendMessage("Craftov 迁移测试 · 独立测试档案 · /cv 查看地图与指令");
         Seat seat = seats.get(id);
@@ -294,7 +301,24 @@ final class Game {
     }
 
     void identity(Player player, byte[] packet) {
-        if (links.containsKey(player)) identity.accept(player, packet);
+        if (links.containsKey(player) && identity.accept(player, packet)) {
+            network.refresh(player, now);
+            refreshTab = true;
+        }
+    }
+
+    void social(Player player, String channel, byte[] packet) {
+        String previous = network.name(player);
+        network.packet(player, channel, packet, now);
+        if (!previous.equals(network.name(player))) {
+            Seat seat = seats.get(player.getUuid());
+            if (seat != null && online.get(player.getUuid()) == player) seat.name = network.name(player);
+            refreshTab = true;
+        }
+    }
+
+    void channel(Player p, net.infnetwork.snowball.craftov.core.network.IdentityWire.@Nullable Channel channel, String[] args) {
+        if (links.containsKey(p)) network.select(p, channel, args);
     }
 
     void hello(Player player) {
@@ -303,6 +327,8 @@ final class Game {
     }
 
     void quit(Player player) {
+        network.quit(player, online.get(player.getUuid()) == player && lobby.containsKey(player.getUuid())
+                && !seats.containsKey(player.getUuid()) && !transfers.busy(player));
         transfers.cancel(player);
         hud.clear(player);
         tab.quit(player);
@@ -347,7 +373,7 @@ final class Game {
 
     String terminalName(UUID id) {
         var member = online.get(id);
-        return member == null ? "离线队员" : member.getUsername();
+        return member == null ? "离线队员" : network.name(member);
     }
 
     DeploymentPolicy.Quote terminalQuote(Player p, String tier) {
@@ -542,7 +568,7 @@ final class Game {
             if (!inLobby(member) || busy(member)) return false;
             String reason = accounts.quote(member, tier).rejection();
             if (reason != null) {
-                online.get(squad.getFirst()).sendMessage(online.get(member).getUsername() + " · " + reason);
+                online.get(squad.getFirst()).sendMessage(network.name(online.get(member)) + " · " + reason);
                 return false;
             }
         }
@@ -571,7 +597,7 @@ final class Game {
             int required = RankRules.INSTANCE.minLevel();
             for (UUID member : squad) {
                 if (accounts.level(member) < required) {
-                    player.sendMessage("排位赛需要账号等级 " + required + "，" + online.get(member).getUsername() + " 尚未达到。");
+                    player.sendMessage("排位赛需要账号等级 " + required + "，" + network.name(online.get(member)) + " 尚未达到。");
                     return;
                 }
             }
@@ -611,6 +637,10 @@ final class Game {
         player.sendMessage(message);
     }
 
+    private boolean listed(Player viewer, Player target) {
+        return !seats.containsKey(viewer.getUuid()) || visible(viewer, target);
+    }
+
     private boolean visible(Player sender, Player receiver) {
         Seat from = seats.get(sender.getUuid());
         Seat to = seats.get(receiver.getUuid());
@@ -621,7 +651,9 @@ final class Game {
         if (!links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
         Seat from = seats.get(player.getUuid());
         if (source != (from == null ? worlds.lobby() : from.raid.world())) return;
-        Component line = Component.text((from == null ? "[大厅] " : "[小队] ") + identity.prefix(player) + player.getUsername() + " » " + message);
+        if (network.blocked(player) || from == null && network.selected(player, message)) return;
+        Component line = Component.text((from == null ? "[大厅] " : "[小队] ")
+                + identity.prefix(player) + network.name(player) + " » " + message);
         for (Player recipient : online.values()) {
             if (recipient.getInstance() == source && visible(player, recipient)) recipient.sendMessage(line);
         }
@@ -686,11 +718,12 @@ final class Game {
                     }
                 }
             }
+            network.tick(now);
             if (now % 400 == 0) online.values().forEach(identity::refresh);
             if (refreshTab) {
                 refreshTab = false;
-                tab.refresh(online.values(), (viewer, target) ->
-                        !seats.containsKey(viewer.getUuid()) || visible(viewer, target));
+                tab.refresh(online.values(), this::listed);
+                tab.names(online.values(), this::listed, network::label);
             }
         } catch (RuntimeException error) {
             LOG.error("Craftov tick failed", error);
@@ -733,8 +766,9 @@ final class Game {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
                     String key = raid.world().getUuid().toString();
-                    Seat seat = new Seat(raid, i + 1, spawns.get(i), squads.get(i), online.get(id).getUsername(),
+                    Seat seat = new Seat(raid, i + 1, spawns.get(i), squads.get(i), network.name(online.get(id)),
                             accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now));
+                    network.leaveLobby(online.get(id));
                     lobby.remove(id);
                     seats.put(id, seat);
                     var quote = accounts.quote(id, raid.pool().tier());

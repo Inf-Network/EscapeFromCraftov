@@ -28,6 +28,8 @@ public final class Cargo {
     private final Set<String> unlocked = new HashSet<>();
     private final boolean raid;
     private final long initialValue;
+    private final long initialGear;
+    private final long initialSecure;
 
     public Cargo(LootCatalog catalog, Profile p, boolean raid) {
         this.catalog = catalog;
@@ -48,6 +50,8 @@ public final class Cargo {
                 ? p.knife : "knife_starter";
         normalize();
         initialValue = value();
+        initialGear = raid ? appraisal(slots.values()) : 0;
+        initialSecure = raid ? appraisal(secure) : 0;
     }
 
     public boolean inRaid() { return raid; }
@@ -379,11 +383,21 @@ public final class Cargo {
         return result;
     }
 
-    public void settle(Profile p, boolean extracted) {
+    private long appraisal(Iterable<ItemRecord> records) {
+        long value = 0;
+        for (ItemRecord item : records) value = Math.addExact(value, catalog.gearValue(item));
+        return value;
+    }
+
+    /** The safe container contributes to profit but is neither qualifying gear nor a death loss. */
+    public record Haul(long gear, long profit, long lost) {}
+
+    public Haul settle(Profile p, boolean extracted) {
         if (!raid || p.activeRaid == null) throw new IllegalStateException("No active deployment");
         p.secure = new ArrayList<>();
         copyHome(secure, p.secure);
         p.loadout = new TreeMap<>();
+        long profit = 0;
         if (extracted) {
             // Removing a borrowed carrier may leave real items in now locked slots.
             slots.values().removeIf(ItemRecord::isTest);
@@ -393,9 +407,13 @@ public final class Cargo {
             p.addStat("extracts", 1);
             long gained = value() - initialValue;
             for (ItemRecord overflow : mailbox) gained += value(overflow);
+            // Preserve the catalog-price statistic used by the existing cargo and loot screens.
             p.addStat("extracted_value", Math.max(0, gained));
+            long out = Math.addExact(appraisal(p.loadout.values()), appraisal(p.secure));
+            profit = Math.addExact(out, appraisal(mailbox)) - Math.addExact(initialGear, initialSecure);
         } else p.addStat("deaths", 1);
         p.luck.deployed = null;
         p.leaveRaid();
+        return new Haul(initialGear, profit, extracted ? 0 : appraisal(slots.values()));
     }
 }

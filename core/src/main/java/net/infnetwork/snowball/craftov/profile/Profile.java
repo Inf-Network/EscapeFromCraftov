@@ -394,6 +394,10 @@ public final class Profile extends ProfileRecord {
         public String tier;
         public String outcome;
         public long extractedValue;
+        /** Signed extraction result. Older reports only have the nonnegative extractedValue. */
+        public @Nullable Long profit;
+        /** Present only on reports that earned a level reward. */
+        public @Nullable Long levelReward;
         public long lostValue;
         public int kills;
         public int aiKills;

@@ -874,6 +874,7 @@ final class Game {
         if (match != null && match.downed(id)) {
             seat.hold.reset();
             links.get(player).update(player, Phase.RAID);
+            hud.clear(player);
             if (links.get(player).drawsHud(now)) display(player, seat, match, null, Component.empty());
             return;
         }

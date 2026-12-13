@@ -107,6 +107,11 @@ async function run () {
   assert.equal(a.phases.at(-1), 0)
   assert([again, c, d].every(p => p.nativeBars.size === 0))
   console.log('PASS final phase, no stale samples or boss bars in lobby')
+  const offers = d.offers
+  await d.ask('/cv queue proving NORMAL', '行动 #')
+  await wait(() => d.offers > offers && d.samples.length > count, 'HUD handshake retried on next raid')
+  await d.ask('/cv leave', '已放弃')
+  console.log('PASS lease expiry does not permanently disable later HUD sessions')
 }
 run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => {
   for (const bot of clients) if (!bot.ended) bot.quit()

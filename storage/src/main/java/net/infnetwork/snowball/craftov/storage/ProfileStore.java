@@ -10,6 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.function.IntConsumer;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.WeakHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -40,6 +42,10 @@ public final class ProfileStore implements AutoCloseable {
     // even an in-place market credit invalidates snapshots taken before the credit.
     private final Map<UUID, WeakReference<Profile>> loaded = new ConcurrentHashMap<>();
     private final Map<UUID, IOException> failed = new HashMap<>();
+    // A queued save may still contain a claim cancelled by an earlier extraction. Keep the
+    // fence only for the lifetime of that session, including a load awaiting tick attachment.
+    private record ReturnKey(String raid, String uid) {}
+    private final Map<Profile, Set<ReturnKey>> withdrawn = new WeakHashMap<>();
 
     ProfileStore(Path root, long compensation, IntConsumer checkpoint) throws IOException {
         files = new ProfileFiles(root);
@@ -98,11 +104,83 @@ public final class ProfileStore implements AutoCloseable {
                 throw new IllegalStateException("Unknown or superseded profile: " + uuid);
             }
             try {
-                files.write(uuid, json);
+                if (withdrawn.containsKey(profile)) {
+                    Profile snapshot = ProfileJson.read(uuid, json);
+                    prune(snapshot, withdrawn.get(profile));
+                    files.write(uuid, ProfileJson.write(snapshot));
+                } else files.write(uuid, json);
                 failed.remove(uuid);
             } catch (IOException ex) {
                 failed.put(uuid, ex);
                 throw ex;
+            }
+            return null;
+        });
+    }
+
+    private static void prune(Profile profile, Set<ReturnKey> keys) {
+        profile.claims.removeIf(c -> c.waitingFor != null && keys.contains(new ReturnKey(c.waitingFor, c.item.uid)));
+    }
+
+    /** A death becomes searchable only after the loss is durable. On extraction retire each
+     * matching return in the very same commit as the new owner's inventory and raid result. */
+    public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered, Object monitor) {
+        UUID id = player.uuid;
+        var generation = loaded.get(id);
+        String json = ProfileJson.write(player);
+        var claims = new LinkedHashMap<UUID, Set<String>>();
+        recovered.forEach((owner, keys) -> claims.put(owner, Set.copyOf(keys)));
+        return submit(() -> {
+            if (generation == null || generation != loaded.get(id) || !generation.refersTo(player)) {
+                throw new IOException("Superseded raid session: " + id);
+            }
+            try {
+                var before = new LinkedHashMap<UUID, String>();
+                var after = new LinkedHashMap<UUID, Profile>();
+                if (failed.containsKey(id)) throw new IOException("Unsaved raid session: " + id);
+                String current = Files.readString(files.file(id));
+                Profile deployed = ProfileJson.read(id, current);
+                Profile result = ProfileJson.read(id, json);
+                if (!raid.equals(deployed.activeRaid) || deployed.deployment == null || !raid.equals(deployed.deployment.raid)
+                        || result.activeRaid != null || result.deployment != null || claims.containsKey(id)) {
+                    throw new IOException("Invalid raid settlement: " + id);
+                }
+                if (withdrawn.containsKey(player)) prune(result, withdrawn.get(player));
+                before.put(id, current);
+                after.put(id, result);
+                for (var entry : claims.entrySet()) {
+                    UUID owner = entry.getKey();
+                    if (failed.containsKey(owner)) throw new IOException("Unsaved claim owner: " + owner);
+                    String original = Files.readString(files.file(owner));
+                    Profile draft = ProfileJson.read(owner, original);
+                    if (raid.equals(draft.activeRaid)) throw new IOException("Unsettled claim owner: " + owner);
+                    var missing = new HashSet<>(entry.getValue());
+                    int count = draft.claims.size();
+                    draft.claims.removeIf(c -> {
+                        if (!raid.equals(c.waitingFor) || c.item.uid == null || !entry.getValue().contains(c.item.uid)) return false;
+                        missing.remove(c.item.uid);
+                        return true;
+                    });
+                    if (!missing.isEmpty() || count - draft.claims.size() != entry.getValue().size()) {
+                        throw new IOException("Missing or duplicate return: " + owner);
+                    }
+                    before.put(owner, original);
+                    after.put(owner, draft);
+                }
+                market.settle(before, after);
+                synchronized (monitor) {
+                    claims.forEach((owner, keys) -> {
+                        var ref = loaded.get(owner);
+                        Profile live = ref == null ? null : ref.get();
+                        if (live == null) return;
+                        var removed = withdrawn.computeIfAbsent(live, unused -> new HashSet<>());
+                        for (String uid : keys) removed.add(new ReturnKey(raid, uid));
+                        prune(live, removed);
+                    });
+                }
+            } catch (IOException error) {
+                failed.put(id, error);
+                throw error;
             }
             return null;
         });

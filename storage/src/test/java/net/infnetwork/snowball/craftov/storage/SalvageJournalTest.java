@@ -1,0 +1,109 @@
+package net.infnetwork.snowball.craftov.storage;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletionException;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class SalvageJournalTest {
+    @TempDir Path root;
+    private final UUID player = UUID.randomUUID(), a = UUID.randomUUID(), b = UUID.randomUUID();
+    private final Map<UUID, Set<String>> taken = Map.of(a, Set.of("one"), b, Set.of("two"));
+
+    private Profile prepare(ProfileStore store) {
+        taken.forEach((owner, keys) -> store.load(owner, "Owner", p -> {
+            for (String uid : keys) {
+                ItemRecord item = new ItemRecord("pack_1", 1);
+                item.uid = uid;
+                var claim = new Profile.Claim(item, 0);
+                claim.waitingFor = "raid";
+                p.claims.add(claim);
+                var older = new Profile.Claim(item.copy(), 0);
+                older.waitingFor = "old";
+                p.claims.add(older);
+            }
+        }).join());
+        Profile p = store.load(player, "Buyer", profile -> {}).join();
+        RaidRecovery.begin(p, "raid", "map", "NORMAL", false, 0, 0);
+        store.save(p).join();
+        p.leaveRaid();
+        for (String uid : Set.of("one", "two")) {
+            ItemRecord item = new ItemRecord("pack_1", 1);
+            item.uid = uid;
+            p.loadout.put(18 + p.loadout.size(), item);
+        }
+        return p;
+    }
+
+    @ParameterizedTest @ValueSource(ints = {0, 1, 2, 3})
+    void replayAcrossTwoOwnersBeforeLoginAndNeverRewriteTheMarket(int stop) throws IOException {
+        var broken = new ProfileStore(root, 0, step -> {
+            if (step == stop) throw new IllegalStateException("interrupted");
+        });
+        Profile p = prepare(broken);
+        assertThrows(CompletionException.class, () -> broken.settle(p, "raid", taken, this).join());
+        assertThrows(CompletionException.class, () -> broken.market().join());
+        assertThrows(IOException.class, broken::close);
+        for (int i = 0; i < 2; i++) try (var store = ProfileStore.open(root, 0)) {
+            assertFalse(Files.exists(root.resolve("minestom-data/market.pending")));
+            assertFalse(Files.exists(root.resolve("minestom-data/market.json")));
+            Profile saved = store.load(player, "Buyer").join();
+            assertEquals(2, saved.loadout.size());
+            assertNull(saved.activeRaid);
+            assertTrue(saved.mail.isEmpty());
+            for (UUID owner : taken.keySet()) {
+                var returns = store.load(owner, "Owner").join().claims;
+                assertEquals(1, returns.size());
+                assertEquals("old", returns.getFirst().waitingFor);
+            }
+        }
+    }
+
+    @Test void queuedOwnerSnapshotCannotResurrectAnExtractedItem() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            Profile p = prepare(store);
+            Profile owner = store.load(a, "Owner").join();
+            synchronized (this) {
+                store.settle(p, "raid", taken, this);
+                owner.money = 123;
+                store.save(owner);
+            }
+            store.flush().join();
+            assertEquals(1, owner.claims.size());
+            Profile saved = store.load(a, "Owner").join();
+            assertEquals(123, saved.money);
+            assertEquals(1, saved.claims.size());
+            assertEquals("old", saved.claims.getFirst().waitingFor);
+        }
+    }
+
+    @Test void unreadableOwnerRejectsTheWholeSettlementBeforePublication() throws IOException {
+        var store = ProfileStore.open(root, 0);
+        Profile p = prepare(store);
+        Path marker = root.resolve("minestom-data/players/" + b + ".json.unsaved");
+        Files.createFile(marker);
+        assertThrows(CompletionException.class, () -> store.settle(p, "raid", taken, this).join());
+        assertFalse(Files.exists(root.resolve("minestom-data/market.pending")));
+        Files.delete(marker);
+        assertThrows(CompletionException.class, () -> store.load(player, "Buyer").join());
+        assertThrows(IOException.class, store::close);
+        try (var restart = ProfileStore.open(root, 0)) {
+            var saved = restart.load(player, "Buyer").join();
+            assertTrue(saved.loadout.isEmpty());
+            assertEquals(1, saved.mail.size());
+            for (UUID owner : taken.keySet()) assertEquals(2, restart.load(owner, "Owner").join().claims.size());
+        }
+    }
+}

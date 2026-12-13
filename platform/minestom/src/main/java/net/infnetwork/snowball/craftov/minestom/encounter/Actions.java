@@ -36,6 +36,8 @@ public final class Actions {
         skills = new Skills(access, cooldowns, vitals, guards::owns);
     }
 
+    public Guards guards() { return guards; }
+
     public void tick(long now) {
         skills.tick(now);
         vitals.tick(now);

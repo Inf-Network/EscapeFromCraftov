@@ -275,7 +275,7 @@ async function exercise () {
 
   // Re-enter without a pack, let the hold start, and equip a borrowed one during the countdown.
   const live = await deploy(empty, 'light')
-  await message(empty, '撤离中')
+  await hud(empty, '撤离中')
   const hit = await wait(() => Object.values(empty.entities).find(entity => entity.name === 'interaction' &&
     entity.position.distanceTo(empty.entity.position) < 2), 'nearby sample crate')
   const opened = waitForWindow(empty)

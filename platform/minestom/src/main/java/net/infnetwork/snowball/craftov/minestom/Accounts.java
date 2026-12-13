@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -75,6 +76,14 @@ final class Accounts {
         return "测试档案 · 行动 " + p.stat("raids") + " 次 · 撤离 " + p.stat("extracts") + " 次 · 邮件 " + p.mail.size() + " 封";
     }
 
+    /** No live profile reference escapes to crate callbacks or the server shutdown hook. */
+    synchronized @Nullable PersonalLuck personal(UUID id, String raid, Pool pool, boolean test, long tick) {
+        if (closed || test || !catalog.luck().enabled()) return null;
+        var original = profiles.get(id).luck;
+        catalog.luck().decay(original, System.currentTimeMillis());
+        return new PersonalLuck(catalog, id, raid, pool.tier(), tick, original);
+    }
+
     synchronized CompletableFuture<Void> begin(UUID id, String raid, Pool pool) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
@@ -92,6 +101,11 @@ final class Accounts {
     /** Null means the player is no longer eligible and can try again without losing their seat. */
     synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
             boolean packedCursor, boolean cancelled, Cargo bag) {
+        return settle(id, raid, exit, packedCursor, cancelled, bag, null, 0, 0);
+    }
+
+    synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
+            boolean packedCursor, boolean cancelled, Cargo bag, @Nullable PersonalLuck personal, int alongside, long tick) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
         if (p == null || !raid.equals(p.activeRaid) || p.deployment == null || !raid.equals(p.deployment.raid)) {
@@ -112,7 +126,8 @@ final class Accounts {
         var mailbox = p.mailbox;
         var stats = p.stats;
         var deployment = p.deployment;
-        var luck = p.luck.deployed;
+        var oldLuck = p.luck;
+        var luckSnapshot = oldLuck.deployed;
         long money = p.money;
         Runnable restore = () -> {
             p.money = money;
@@ -122,13 +137,18 @@ final class Accounts {
             p.stats = stats;
             p.deployment = deployment;
             p.activeRaid = raid;
-            p.luck.deployed = luck;
+            p.luck = oldLuck;
+            p.luck.deployed = luckSnapshot;
         };
         try {
             p.mailbox = new ArrayList<>(mailbox);
             p.stats = new HashMap<>(stats);
             if (exit != null) p.money -= exit.fee();
             bag.settle(p, exit != null);
+            if (personal != null) {
+                p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
+                        exit == null ? 0 : exit.fee(), alongside, tick, System.currentTimeMillis());
+            }
             return store.save(p).whenComplete((ignored, error) -> {
                 if (error != null) synchronized (Accounts.this) { restore.run(); }
             });

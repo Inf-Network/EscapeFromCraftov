@@ -13,6 +13,7 @@ import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
 import net.infnetwork.snowball.craftov.minestom.pack.PackService;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.kyori.adventure.text.Component;
@@ -78,7 +79,7 @@ final class Game {
     private int sequence;
     private long now;
 
-    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits) {}
+    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, Set<UUID> extracted) {}
 
     private final class Access implements RaidAccess {
         private final Raid raid;
@@ -127,6 +128,9 @@ final class Game {
             Actions match = actions.get(world());
             if (match != null && active(user)) match.cast(user, points, range);
         }
+        @Override public void rescued(Player helper) {
+            if (active(helper)) accounts.score(helper.getUuid(), "revives");
+        }
         @Override public void defeated(Player user, Entity npc) {
             if (!active(user)) return;
             accounts.score(user.getUuid(), "ai_kills");
@@ -159,8 +163,10 @@ final class Game {
         boolean durable;
         @Nullable Award award;
         final Cargo bag;
+        final @Nullable PersonalLuck luck;
 
-        Seat(Raid raid, int squad, Pos spawn, List<UUID> members, String name, Cargo bag) {
+        Seat(Raid raid, int squad, Pos spawn, List<UUID> members, String name, Cargo bag, @Nullable PersonalLuck luck) {
+            this.luck = luck;
             this.bag = bag;
             this.raid = raid;
             this.squad = squad;
@@ -493,17 +499,19 @@ final class Game {
         try {
             var spawns = worlds.spawns(map);
             var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
-                    new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()));
+                    new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()), new HashSet<>());
             raids.put(raid.world(), raid);
             actions.put(raid.world(), new Actions(new Access(raid), settings.content()));
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
-                    Seat seat = new Seat(raid, i + 1, spawns.get(i), members, online.get(id).getUsername(), accounts.cargo(id, true));
+                    String key = raid.world().getUuid().toString();
+                    Seat seat = new Seat(raid, i + 1, spawns.get(i), members, online.get(id).getUsername(), accounts.cargo(id, true),
+                            accounts.personal(id, key, raid.pool(), worlds.test(map), now));
                     lobby.remove(id);
                     seats.put(id, seat);
-                    accounts.begin(id, raid.world().getUuid().toString(), raid.pool()).whenComplete((ignored, error) -> Server.next(() -> {
+                    accounts.begin(id, key, raid.pool()).whenComplete((ignored, error) -> Server.next(() -> {
                         if (stopping || settling.contains(id) || seats.get(id) != seat) return;
                         if (error != null) {
                             LOG.error("Deployment snapshot failed for {}", id, error);
@@ -608,7 +616,7 @@ final class Game {
         }
         Crates worldCrates = crates.get(seat.raid.world());
         if (worldCrates == null) return;
-        worldCrates.search(player, target, seat.bag, () -> editable(player) == seat.bag,
+        worldCrates.search(player, target, seat.bag, seat.luck, () -> editable(player) == seat.bag,
                 () -> equipment.render(player, seat.bag));
     }
 
@@ -617,6 +625,9 @@ final class Game {
         equipment.close(player);
         refreshTab = true;
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
+            if (!seat.life.reconnecting() && seat.luck != null && seat.luck.announceBoost()) {
+                player.sendMessage("补偿局：你搜索的容器更容易额外出现金色和红色物资。");
+            }
             seat.life.arrived();
             equipment.render(player, seat.bag);
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
@@ -746,6 +757,19 @@ final class Game {
         }
     }
 
+    private int alongside(Player player, Seat seat) {
+        for (UUID id : seat.members) {
+            if (id.equals(player.getUuid())) continue;
+            if (seat.raid.extracted().contains(id)) return 1;
+            Player mate = online.get(id);
+            Seat other = seats.get(id);
+            if (other != null && other.raid == seat.raid && !other.life.waiting() && mate != null && mate.isOnline()
+                    && mate.getInstance() == seat.raid.world() && player.getInstance() == seat.raid.world()
+                    && player.getPosition().distanceSquared(mate.getPosition()) <= 256) return 1;
+        }
+        return 0;
+    }
+
     private void finish(UUID id, String message, RaidExits.@Nullable Gate gate, boolean cancelled) {
         Seat seat = seats.get(id);
         if (seat == null || settling.contains(id) || seat.life.waiting()) return;
@@ -759,7 +783,8 @@ final class Game {
         boolean started;
         try {
             started = settling.start(id, gate, () -> accounts.settle(id, seat.raid.world().getUuid().toString(),
-                    gate == null ? null : gate.exit, previous != null && packedCursor(previous), cancelled, seat.bag),
+                    gate == null ? null : gate.exit, previous != null && packedCursor(previous), cancelled, seat.bag,
+                    seat.luck, gate != null && previous != null ? alongside(previous, seat) : 0, now),
                     error -> settled(id, seat, gate, message, error));
         } catch (RuntimeException error) {
             settled(id, seat, gate, message, error);
@@ -786,6 +811,7 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
+        if (gate != null && error == null) seat.raid.extracted().add(id);
         Award award = seat.award;
         if (award != null && seats.get(award.id()) == award.seat()) {
             Seat scorer = award.seat();

@@ -18,8 +18,8 @@ import java.util.Map;
 import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
-record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
-               Pos exit, double radius, int holdSeconds, List<Worlds.CratePoint> crates) {
+record RaidMap(String name, String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
+               String exitName, Pos exit, double radius, int holdSeconds, List<Worlds.CratePoint> crates) {
     static Map<String, RaidMap> load(Path root) {
         Path dir = root.resolve("maps");
         if (!Files.exists(dir) || !Files.exists(root.resolve("templates"))) return Map.of("proving", practice());
@@ -74,8 +74,8 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
             double radius = number(point.getOrDefault("radius", 3));
             int seconds = integer(point, "seconds", 8);
             if (duration <= 0 || radius <= 0 || seconds <= 0) throw new IllegalArgumentException("Invalid time or radius");
-            return new RaidMap(template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
-                    position(point), radius, seconds, crates);
+            return new RaidMap(label(data, id), template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
+                    label(point, "常驻撤离点"), position(point), radius, seconds, crates);
         }
         throw new IllegalArgumentException("No guaranteed ALWAYS extract");
     }
@@ -83,6 +83,10 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> entries(Map<String, Object> data, String key) {
         return (List<Map<String, Object>>) data.getOrDefault(key, List.of());
+    }
+
+    private static String label(Map<String, Object> data, String fallback) {
+        return data.get("name") instanceof String name && !name.isBlank() ? name.strip() : fallback;
     }
 
     private static Pos position(Map<String, Object> data) {
@@ -102,9 +106,9 @@ record RaidMap(String template, List<Pos> spawns, Set<String> tiers, int duratio
 
     private static RaidMap practice() {
         Pos center = new Pos(8.5, 65, 8.5);
-        return new RaidMap("", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
+        return new RaidMap("试验场", "", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
-                Set.of(), 1800, 3000, center, 2, 3, List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
+                Set.of(), 1800, 3000, "常驻撤离点", center, 2, 3, List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
                         new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)));
     }
 }

@@ -70,8 +70,12 @@ final class TerminalMenu {
             return;
         }
         game.progress(p, Guide.Step.TERMINAL);
-        var page = new TerminalDialog(loaded.test(p) ? MAIN : null, "战术终端 · " + p.getUsername());
-        page.tile("deploy", "开始行动", "normal", "选择地图和难度", () -> deploy(p));
+        var next = game.nextStep(p);
+        boolean painted = loaded.test(p);
+        var page = new TerminalDialog(painted ? MAIN : null, "战术终端 · " + p.getUsername());
+        page.tile("deploy", "开始行动", painted && (next == Guide.Step.DEPLOY || next == Guide.Step.EXTRACT) ? "next" : "normal", "选择地图和难度", () -> deploy(p));
+        page.tile("range", "个人靶场", painted && (next == Guide.Step.RANGE || next == Guide.Step.MODULE) ? "next" : "normal", "单人练习，免费借用", () -> game.command(p, new String[]{"range"}));
+        if (next != null) page.roster("新手指引 · " + next.hint, false);
         page.tile("briefing", "新手指引", "normal", "简报与进度", () -> game.command(p, new String[]{"guide"}));
         page.tile("stash", "仓库", "normal", "整理配装", () -> game.command(p, new String[]{"stash"}));
         page.tile("secure", "安全箱", "normal", "", () -> game.command(p, new String[]{"secure"}));
@@ -139,6 +143,9 @@ final class TerminalMenu {
         boolean painted = loaded.test(p);
         var page = new TerminalDialog(painted ? DEPLOY : null, (queued ? "匹配中" : "部署行动") + " · "
                 + worlds.name(choice.map) + " · " + choice.tier.label + (choice.ranked ? " · 排位" : ""));
+        boolean training = !queued && game.trainingOffered(p);
+        page.tile("training", "训练行动", training ? "normal" : "dim", training ? "单人训练，装备原样归还" : "暂不可选",
+                training ? () -> game.command(p, new String[]{"training"}) : null);
         for (String id : worlds.maps().stream().sorted().toList()) {
             String name = worlds.name(id);
             Runnable select = () -> deploy(p, new Choice(id, allowed(id, choice.tier), choice.ranked));

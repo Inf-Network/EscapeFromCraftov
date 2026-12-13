@@ -64,6 +64,10 @@ public final class PracticeWorld extends InstanceContainer {
         }
     }
 
+    public static long count() {
+        return MinecraftServer.getInstanceManager().getInstances().stream().filter(PracticeWorld.class::isInstance).count();
+    }
+
     public PracticeWorld(@Nullable Course course) {
         super(UUID.randomUUID(), DimensionType.OVERWORLD, course == null ? range() : Terrain.regions(course.region));
         var bounds = course == null ? new MapBounds(1, -8, 28, 1) : course.bounds;
@@ -92,7 +96,7 @@ public final class PracticeWorld extends InstanceContainer {
     }
 
     /** Only these private in-memory chunks may change. The loader never writes to region files. */
-    public void change(BlockVec pos, Block block) {
+    public synchronized void change(BlockVec pos, Block block) {
         Chunk chunk = getChunkAt(pos);
         if (chunk == null) throw new IllegalStateException("Unprepared practice chunk");
         chunk.lockWriteLock();

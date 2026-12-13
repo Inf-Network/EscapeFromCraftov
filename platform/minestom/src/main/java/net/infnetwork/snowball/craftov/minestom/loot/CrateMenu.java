@@ -86,12 +86,12 @@ public final class CrateMenu {
         if (record == null || record.id == null || record.amount <= 0) return ItemStack.AIR;
         String id = record.id;
         int limit = Math.clamp(catalog.stack(id), 1, 99);
-        Component info = label(String.format(Locale.ROOT, "数量 %d  ·  单价 ◈%,d", record.amount, catalog.value(id)),
+        Component info = label(String.format(Locale.ROOT, "数量 %d  ·  单价 ◈%,d", record.amount, record.isTest() ? 0 : catalog.value(id)),
                 NamedTextColor.GOLD);
         return ItemStack.builder(Material.PAPER)
                 .set(DataComponents.ITEM_MODEL, catalog.model(id))
                 .maxStackSize(limit).amount(Math.min(record.amount, limit))
-                .customName(label(catalog.name(id), NamedTextColor.WHITE))
+                .customName(label((record.isTest() ? "[试用] " : "") + catalog.name(id), NamedTextColor.WHITE))
                 .lore(canTake ? List.of(info, label("点击取走", NamedTextColor.GRAY)) : List.of(info))
                 .build();
     }

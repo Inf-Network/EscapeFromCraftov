@@ -1,0 +1,360 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.EquipmentSlot;
+import net.minestom.server.entity.Player;
+import net.minestom.server.entity.PlayerHand;
+import net.minestom.server.event.inventory.InventoryPreClickEvent;
+import net.minestom.server.event.item.ItemDropEvent;
+import net.minestom.server.event.player.PlayerPacketEvent;
+import net.minestom.server.event.player.PlayerSwapItemEvent;
+import net.minestom.server.event.player.PlayerUseItemEvent;
+import net.minestom.server.inventory.Inventory;
+import net.minestom.server.inventory.InventoryType;
+import net.minestom.server.inventory.click.Click;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+import net.minestom.server.item.component.Equippable;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
+import net.minestom.server.network.packet.server.play.WindowItemsPacket;
+import org.jspecify.annotations.Nullable;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+import static net.minestom.server.utils.inventory.PlayerInventoryUtils.*;
+
+/** Vanilla inventory projection. A selection is a slot reference, never a stack on the cursor. */
+final class CargoMenu {
+    enum View { STASH, BAG, SECURE, MAIL }
+    private static final int[] GEAR = {15, 24, 33, 42};
+    private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
+    private static final String[] TABS = {"all", "weapon", "ammo", "armor", "carry", "medical", "loot", "key", "attachment"};
+    private static final String[] LABELS = {"全部", "主装备", "弹药", "防具", "携行", "医疗", "物资 · 收藏", "钥匙 · 特殊", "配件 · 投掷物"};
+    private final LootCatalog catalog;
+    private final Function<Player, @Nullable Cargo> current;
+    private final BiConsumer<Player, Cargo> save;
+    private final Predicate<Player> hasPack;
+    private final Map<Player, Integer> selected = new HashMap<>();
+    private final List<String> backgrounds = new ArrayList<>();
+
+    CargoMenu(LootCatalog catalog, Function<Player, @Nullable Cargo> current, BiConsumer<Player, Cargo> save,
+              Predicate<Player> hasPack) {
+        this.catalog = catalog;
+        this.current = current;
+        this.save = save;
+        this.hasPack = hasPack;
+        try (var in = CargoMenu.class.getResourceAsStream("/content/ui/screens.json")) {
+            if (in == null) throw new IllegalStateException("Missing ui/screens.json");
+            Map<String, Map<String, Object>> screens = new Yaml(new SafeConstructor(new LoaderOptions())).load(in);
+            for (int i = 0; i < TABS.length; i++) {
+                var screen = screens.get("stash_" + i);
+                int left = (int) screen.get("left");
+                backgrounds.add(shift(-8 - left) + screen.get("char") + shift(10 + left - (int) screen.get("advance")));
+            }
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    private static String shift(int pixels) {
+        var result = new StringBuilder();
+        for (int i = 9; i >= 0; i--) {
+            if ((Math.abs(pixels) & (1 << i)) != 0) result.append((char) ((pixels < 0 ? 0xf800 : 0xf810) + i));
+        }
+        return result.toString();
+    }
+
+    void install() {
+        var events = MinecraftServer.getGlobalEventHandler();
+        events.addListener(ItemDropEvent.class, event -> event.setCancelled(true));
+        events.addListener(PlayerSwapItemEvent.class, event -> event.setCancelled(true));
+        events.addListener(PlayerUseItemEvent.class, event -> {
+            Player p = event.getPlayer();
+            if (event.getHand() == PlayerHand.MAIN && p.getHeldSlot() == Cargo.TERMINAL) {
+                event.setCancelled(true);
+                Server.next(() -> open(p, View.STASH));
+            }
+        });
+        events.addListener(PlayerPacketEvent.class, event -> {
+            Player p = event.getPlayer();
+            var open = p.getOpenInventory();
+            if (event.getPacket() instanceof ClientClickWindowPacket packet
+                    && packet.windowId() != (open == null ? 0 : open.getWindowId())) event.setCancelled(true);
+            if (event.getPacket() instanceof ClientCloseWindowPacket) Server.next(() -> selected.remove(p));
+        });
+        events.addListener(InventoryPreClickEvent.class, event -> {
+            Player player = event.getPlayer();
+            var open = player.getOpenInventory();
+            // The search menu has its own guarded click handler, including its lower half.
+            if (open != null && !(open instanceof Panel)) return;
+            event.setCancelled(true);
+            Click click = event.getClick();
+            if (!(click instanceof Click.Left || click instanceof Click.Right || click instanceof Click.LeftShift
+                    || click instanceof Click.RightShift || click instanceof Click.HotbarSwap)) return;
+            boolean bottom = event.getInventory() == player.getInventory();
+            Server.next(() -> {
+                Cargo cargo = current.apply(player);
+                if (cargo == null || open != player.getOpenInventory() || !player.getInventory().getCursorItem().isAir()) return;
+                if (open instanceof Panel panel && panel.cargo == cargo) panel.click(player, click, bottom);
+                else if (open == null && bottom) inventory(player, cargo, click);
+            });
+        });
+    }
+
+    void close(Player player) {
+        selected.remove(player);
+        if (player.getOpenInventory() instanceof Panel) player.closeInventory();
+    }
+
+    void open(Player player, View view) {
+        Cargo c = current.apply(player);
+        if (c == null) return;
+        selected.remove(player);
+        if (c.inRaid() && (view == View.STASH || view == View.MAIL)) view = View.BAG;
+        player.openInventory(new Panel(player, c, view, 0, 0));
+    }
+
+    private static int paper(int slot) {
+        return switch (slot) {
+            case HELMET_SLOT -> Cargo.HEAD;
+            case CHESTPLATE_SLOT -> Cargo.ARMOR;
+            case LEGGINGS_SLOT -> Cargo.RIG;
+            case BOOTS_SLOT -> Cargo.PACK;
+            default -> slot >= 0 && slot < 36 ? slot : -1;
+        };
+    }
+
+    private void inventory(Player p, Cargo cargo, Click click) {
+        int slot = paper(click.slot());
+        if (slot == Cargo.TERMINAL) {
+            open(p, View.STASH);
+            return;
+        }
+        Integer previous = selected.remove(p);
+        if (!cargo.unlocked(slot)) return;
+        if (click instanceof Click.HotbarSwap swap) {
+            int key = swap.hotbarSlot();
+            if (key < 0 || key >= 9) return;
+            changed(p, cargo, cargo.at(slot) != null ? cargo.move(slot, key) : cargo.move(key, slot));
+        } else if (!cargo.inRaid() && (click instanceof Click.LeftShift || click instanceof Click.RightShift)) {
+            changed(p, cargo, cargo.deposit(slot));
+        } else if (previous != null) {
+            if (previous != slot) changed(p, cargo, cargo.move(previous, slot));
+        } else if (cargo.at(slot) != null) {
+            selected.put(p, slot);
+            p.sendMessage("已选中「" + catalog.name(cargo.at(slot).id) + "」，点击目标格移动，再点原格取消。");
+        }
+    }
+
+    private void changed(Player p, Cargo cargo, boolean ok) {
+        if (!ok) {
+            p.sendMessage("无法移动，请检查格位类型和剩余容量。");
+            return;
+        }
+        render(p, cargo);
+        if (!cargo.inRaid()) save.accept(p, cargo);
+    }
+
+    void render(Player player, Cargo cargo) {
+        selected.remove(player);
+        var inv = player.getInventory();
+        inv.setCursorItem(ItemStack.AIR);
+        for (int slot = 0; slot <= Cargo.HEAD; slot++) {
+            int actual = slot < 36 ? slot : HELMET_SLOT + Cargo.HEAD - slot;
+            inv.setItemStack(actual, cell(cargo, slot));
+        }
+        inv.setItemStack(OFFHAND_SLOT, ItemStack.AIR);
+    }
+
+    private ItemStack cell(Cargo c, int slot) {
+        if (slot == Cargo.KNIFE) return icon(new ItemRecord(c.knife(), 1), "档案外观 · 固定格位");
+        if (slot == Cargo.TERMINAL) return button("terminal", "战术终端 · 右键打开");
+        if (!c.unlocked(slot)) return slot < 18 ? button("locked_rig", "胸挂未解锁") : button("locked_pack", "背包未解锁");
+        ItemRecord item = c.at(slot);
+        if (item == null) return ItemStack.AIR;
+        ItemStack stack = icon(item, c.inRaid() ? "物品栏内点击移位 · 行动背包内点击存入安全箱" : "点击移位 · Shift 点击入库");
+        if (slot >= Cargo.PACK) {
+            EquipmentSlot worn = switch (slot) {
+                case Cargo.HEAD -> EquipmentSlot.HELMET;
+                case Cargo.ARMOR -> EquipmentSlot.CHESTPLATE;
+                case Cargo.RIG -> EquipmentSlot.LEGGINGS;
+                default -> EquipmentSlot.BOOTS;
+            };
+            stack = stack.with(DataComponents.EQUIPPABLE, new Equippable(worn, Equippable.DEFAULT_EQUIP_SOUND,
+                    catalog.equipment(item.id), null, null, false, false, false, false, false, Equippable.DEFAULT_SHEARING_SOUND));
+        }
+        return stack;
+    }
+
+    private static Component text(String label) {
+        return Component.text(label, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false);
+    }
+
+    private static ItemStack button(String model, String label) {
+        return ItemStack.of(Material.PAPER).with(DataComponents.ITEM_MODEL, "craftov:ui/" + model).withCustomName(text(label));
+    }
+
+    private ItemStack icon(ItemRecord item, String action) {
+        int max = catalog.stack(item.id);
+        String name = (item.isTest() ? "[试用] " : "") + catalog.name(item.id);
+        if (item.hasContents()) name += " · 内含 " + item.contents.size() + " 组";
+        return ItemStack.builder(Material.PAPER).maxStackSize(max).amount(Math.clamp(item.amount, 1, max))
+                .set(DataComponents.ITEM_MODEL, catalog.model(item.id)).customName(text(name))
+                .lore(List.of(text("数量 " + item.amount + "  ·  单价 ◈" + (item.isTest() || item.isKit() ? 0 : catalog.value(item.id))), text(action))).build();
+    }
+
+    private Component title(Player p, Cargo c, View view, int tab) {
+        return switch (view) {
+            case STASH -> {
+                Component title = text("仓库 " + c.stashUsed() + "/" + c.stashLimit());
+                yield hasPack.test(p) ? Component.text(backgrounds.get(tab), NamedTextColor.WHITE)
+                        .font(Key.key("craftov:ui")).append(title) : title;
+            }
+            case MAIL -> text("暂存箱 · 点击入库");
+            case SECURE -> text("安全箱 " + c.secureUsed() + "/" + c.secureLimit());
+            case BAG -> text("行动背包 " + c.used() + "/" + c.capacity());
+        };
+    }
+
+    private int tab(ItemRecord item) {
+        return switch (catalog.category(item.id)) {
+            case WEAPON, MELEE -> 1;
+            case AMMO -> 2;
+            case HELMET, ARMOR -> 3;
+            case BACKPACK, RIG -> 4;
+            case MEDICAL -> 5;
+            case VALUABLE, COLLECTIBLE -> 6;
+            case KEY, SPECIAL -> 7;
+            case ATTACHMENT, THROWABLE -> 8;
+        };
+    }
+
+    private final class Panel extends Inventory {
+        private final Cargo cargo;
+        private final View view;
+        private final int tab;
+        private final int page;
+        private final Map<Integer, Integer> entries = new HashMap<>();
+        private final Map<Integer, Integer> carried = new HashMap<>();
+
+        Panel(Player p, Cargo cargo, View view, int tab, int requested) {
+            super(InventoryType.CHEST_6_ROW, CargoMenu.this.title(p, cargo, view, tab));
+            this.cargo = cargo;
+            this.view = view;
+            this.tab = tab;
+            if (view == View.STASH || view == View.MAIL) {
+                var records = view == View.STASH ? cargo.stash() : cargo.mailbox();
+                List<Integer> filtered = new ArrayList<>();
+                for (int i = 0; i < records.size(); i++) {
+                    if (tab == 0 || tab(records.get(i)) == tab) filtered.add(i);
+                }
+                int pages = Math.max(1, Math.ceilDiv(filtered.size(), 24));
+                page = Math.clamp(requested, 0, pages - 1);
+                if (view == View.STASH) {
+                    for (int i = 0; i < TABS.length; i++) setItemStack(i, button("tab_" + TABS[i], LABELS[i]));
+                }
+                for (int i = 0; i < 24 && page * 24 + i < filtered.size(); i++) {
+                    int index = filtered.get(page * 24 + i);
+                    int cell = 9 + i / 6 * 9 + i % 6;
+                    entries.put(cell, index);
+                    setItemStack(cell, icon(records.get(index), view == View.MAIL ? "点击入库" : "左键取出 · 右键穿戴"));
+                }
+                if (page > 0) setItemStack(45, button("arrow_left", "上一页"));
+                if (page + 1 < pages) setItemStack(53, button("arrow_right", "下一页"));
+                for (int i = 0; i < GEAR.length; i++) show(GEAR[i], Cargo.HEAD - i);
+                for (int i = 0; i < KEYS.length; i++) show(KEYS[i], i);
+            } else {
+                page = 0;
+                if (view == View.BAG) {
+                    for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
+                } else {
+                    int cell = 0;
+                    var secure = cargo.secure();
+                    for (int i = 0; i < secure.size() && cell < 45; i++) {
+                        entries.put(cell, i);
+                        setItemStack(cell++, icon(secure.get(i), "点击取回 · 下方物品点击存入"));
+                        for (int j = 1; j < catalog.secureCells(secure.get(i)) && cell < 45; j++) {
+                            setItemStack(cell++, button("secure_used", "占用"));
+                        }
+                    }
+                    for (int i = Math.max(cell, cargo.secureLimit()); i < 9; i++) setItemStack(i, button("locked_secure", "未解锁"));
+                }
+            }
+            setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
+            if (!cargo.inRaid()) setItemStack(50, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
+            setItemStack(51, button("icon_secure", "安全箱 · 点击下方物资存入"));
+        }
+
+        // Send the full window, including the bottom inventory. After a packed carrier changes,
+        // predicting clients would otherwise keep the old cells until the window closes.
+        @Override public void update(Player player) {
+            var rows = new ArrayList<>(List.of(getItemStacks()));
+            var inventory = player.getInventory();
+            for (int i = 0; i < 36; i++) rows.add(inventory.getItemStack((i + 9) % 36));
+            player.sendPacket(new WindowItemsPacket(getWindowId(), 0, rows, inventory.getCursorItem()));
+        }
+
+        private void show(int cell, int slot) {
+            carried.put(cell, slot);
+            setItemStack(cell, CargoMenu.this.cell(cargo, slot));
+        }
+
+        void click(Player p, Click click, boolean bottom) {
+            if (click instanceof Click.HotbarSwap) return;
+            int slot = click.slot();
+            if (bottom) {
+                slot = paper(slot);
+                if (slot < 0) return;
+            } else {
+                if (!(click instanceof Click.Left || click instanceof Click.Right)) return;
+                if (slot == 49) { open(p, View.STASH); return; }
+                if (slot == 50 && !cargo.inRaid()) { open(p, View.MAIL); return; }
+                if (slot == 51) { open(p, View.SECURE); return; }
+                if (view == View.STASH && slot >= 0 && slot < 9) {
+                    p.openInventory(new Panel(p, cargo, view, slot, 0));
+                    return;
+                }
+                if ((slot == 45 || slot == 53) && !getItemStack(slot).isAir()) {
+                    p.openInventory(new Panel(p, cargo, view, tab, page + (slot == 45 ? -1 : 1)));
+                    return;
+                }
+            }
+            boolean success;
+            if (!bottom && entries.containsKey(slot)) {
+                int index = entries.get(slot);
+                success = switch (view) {
+                    case STASH -> cargo.withdraw(index, click instanceof Click.Right);
+                    case MAIL -> cargo.claim(index);
+                    case SECURE -> cargo.unprotect(index);
+                    default -> false;
+                };
+            } else {
+                int from = bottom ? slot : carried.getOrDefault(slot, -1);
+                if (from < 0 || cargo.at(from) == null) return;
+                success = view == View.SECURE || view == View.BAG && cargo.inRaid() ? cargo.protect(from) : cargo.deposit(from);
+            }
+            changed(p, cargo, success);
+            if (success) p.openInventory(new Panel(p, cargo, view, tab, page));
+        }
+    }
+}

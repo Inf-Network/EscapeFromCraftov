@@ -1,6 +1,10 @@
 package net.infnetwork.snowball.craftov.minestom.world;
 
+import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Lever;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -19,7 +23,11 @@ import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
 record RaidMap(String name, String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
-               String exitName, Pos exit, double radius, int holdSeconds, List<Worlds.CratePoint> crates) {
+               ExitLayout exits, List<Worlds.CratePoint> crates) {
+    Pos exit() { return exits.primary().center(); }
+    double radius() { return exits.primary().radius(); }
+    int holdSeconds() { return exits.primary().seconds(); }
+
     static Map<String, RaidMap> load(Path root) {
         Path dir = root.resolve("maps");
         if (!Files.exists(dir) || !Files.exists(root.resolve("templates"))) return Map.of("proving", practice());
@@ -68,16 +76,25 @@ record RaidMap(String name, String template, List<Pos> spawns, Set<String> tiers
         };
         var crates = entries(data, "containers").stream().map(row -> new Worlds.CratePoint(
                 (String) row.get("type"), position(row), integer(row, "tier", 0))).toList();
-        for (var point : entries(data, "extracts")) {
-            if (!"ALWAYS".equalsIgnoreCase((String) point.getOrDefault("type", "ALWAYS"))
-                    || number(point.getOrDefault("chance", 1)) < 1) continue;
-            double radius = number(point.getOrDefault("radius", 3));
-            int seconds = integer(point, "seconds", 8);
-            if (duration <= 0 || radius <= 0 || seconds <= 0) throw new IllegalArgumentException("Invalid time or radius");
-            return new RaidMap(label(data, id), template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
-                    label(point, "常驻撤离点"), position(point), radius, seconds, crates);
+        if (duration <= 0) throw new IllegalArgumentException("Invalid duration");
+        var levers = new LinkedHashMap<BlockVec, Lever>();
+        for (var row : entries(data, "switches")) {
+            var block = position(row).asBlockVec();
+            // Paper keys interactions by the block, with the last marker on that block winning.
+            levers.put(block, new Lever(text(row, "id", "switch"), text(row, "name", "电闸"), block));
         }
-        throw new IllegalArgumentException("No guaranteed ALWAYS extract");
+        var points = entries(data, "extracts").stream().map(row -> new Exit(
+                text(row, "id", "extract"), label(row, "撤离点"), position(row),
+                number(row.getOrDefault("radius", 3)), Type.valueOf(text(row, "type", "ALWAYS").toUpperCase(Locale.ROOT)),
+                integer(row, "seconds", 8), Long.parseLong(text(row, "cost", "0")),
+                integer(row, "opens", 0), integer(row, "closes", 0), text(row, "switch", ""),
+                integer(row, "capacity", 0), number(row.getOrDefault("chance", 1)))).toList();
+        return new RaidMap(label(data, id), template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
+                new ExitLayout(points, levers), crates);
+    }
+
+    private static String text(Map<String, Object> row, String key, String fallback) {
+        return row.getOrDefault(key, fallback).toString();
     }
 
     @SuppressWarnings("unchecked")
@@ -108,7 +125,8 @@ record RaidMap(String name, String template, List<Pos> spawns, Set<String> tiers
         Pos center = new Pos(8.5, 65, 8.5);
         return new RaidMap("试验场", "", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
-                Set.of(), 1800, 3000, "常驻撤离点", center, 2, 3, List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
+                Set.of(), 1800, 3000, new ExitLayout(List.of(new Exit("home", "常驻撤离点", center, 2, Type.ALWAYS,
+                        3, 0, 0, 0, "", 0, 1)), Map.of()), List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
                         new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)));
     }
 }

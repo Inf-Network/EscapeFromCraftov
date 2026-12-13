@@ -38,7 +38,7 @@ final class WorldsTest {
         assertEquals(Set.of("proving"), worlds.maps());
         assertEquals(4, worlds.groups("proving"));
         assertEquals("试验场", worlds.name("proving"));
-        assertEquals("常驻撤离点", worlds.exitName("proving"));
+        assertEquals("常驻撤离点", worlds.exits("proving").primary().name());
         assertTrue(worlds.allows("proving", "NORMAL"));
         assertFalse(worlds.allows("unknown", "NORMAL"));
         checkFloor(worlds.lobby(), worlds.home());
@@ -131,7 +131,7 @@ final class WorldsTest {
         assertEquals(Set.of("SECRET", "CONFIDENTIAL"), map.tiers());
         assertEquals(720, map.duration());
         assertEquals("样例地图", map.name());
-        assertEquals("东侧码头", map.exitName());
+        assertEquals("东侧码头", map.exits().primary().name());
         assertEquals(new Pos(6.5, 66, 7.5), map.exit());
         assertEquals(3.5, map.radius());
         assertEquals(9, map.holdSeconds());

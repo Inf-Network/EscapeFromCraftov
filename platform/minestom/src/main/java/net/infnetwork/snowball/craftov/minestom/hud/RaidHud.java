@@ -29,7 +29,10 @@ public final class RaidHud {
     private static final String[] DIRECTIONS = {"前方", "右前", "右侧", "右后", "后方", "左后", "左侧", "左前"};
 
     /** The game selects an available exit. Supply positive hold times only while extracting. */
-    public record Target(String name, Pos center, long holdLeft, int holdTicks) {
+    public record Target(String name, Pos center, long holdLeft, long holdTicks, String hint, boolean blocked) {
+        public Target(String name, Pos center, long holdLeft, long holdTicks) {
+            this(name, center, holdLeft, holdTicks, "", false);
+        }
         public Target(String name, Pos center) { this(name, center, 0, 0); }
     }
 
@@ -38,7 +41,11 @@ public final class RaidHud {
 
     /** Tick-thread snapshot. A null target leaves the clock visible when no exit is available. */
     public record View(String map, Pos position, long ticksLeft, long durationTicks, @Nullable Target target,
-                       int squad, List<Mate> mates) {
+                       int squad, List<Mate> mates, Component compass) {
+        public View(String map, Pos position, long ticksLeft, long durationTicks, @Nullable Target target,
+                    int squad, List<Mate> mates) {
+            this(map, position, ticksLeft, durationTicks, target, squad, mates, Component.empty());
+        }
         public View { mates = List.copyOf(mates); }
     }
 
@@ -86,6 +93,9 @@ public final class RaidHud {
         float progress = ratio(seconds, Math.ceilDiv(view.durationTicks(), 20L));
         if (target == null) {
             title.append(Component.text("暂无可用撤离点", MUTED));
+        } else if (target.blocked()) {
+            title.append(Component.text(shorten(target.name(), 9) + "  ", TEXT))
+                    .append(Component.text(target.hint(), ACCENT));
         } else if (holding) {
             color = BossBar.Color.GREEN;
             progress = 1 - ratio(target.holdLeft(), target.holdTicks());
@@ -96,6 +106,12 @@ public final class RaidHud {
             title.append(Component.text(shorten(target.name(), 9) + "  ", TEXT))
                     .append(number(direction(pos, target.center(), loaded), OK, loaded))
                     .append(number("  " + metres(pos, target.center()) + "米", OK, loaded));
+        }
+
+        if (target != null && !target.blocked() && !target.hint().isEmpty()) {
+            title.append(DIVIDER).append(Component.text(target.hint(), ACCENT));
+        } else if (!view.compass().equals(Component.empty())) {
+            title.append(DIVIDER).append(view.compass());
         }
 
         Pos pos = view.position();

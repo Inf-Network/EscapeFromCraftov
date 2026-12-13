@@ -1,0 +1,111 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.minestom.RaidExits.Access;
+import net.infnetwork.snowball.craftov.minestom.RaidExits.Hold;
+import net.infnetwork.snowball.craftov.minestom.RaidExits.State;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Exit;
+import net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Lever;
+import net.minestom.server.coordinate.BlockVec;
+import net.minestom.server.coordinate.Pos;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+import static net.infnetwork.snowball.craftov.minestom.world.ExitLayout.Type.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class RaidExitsTest {
+    private static final Lever LEVER = new Lever("s", "电闸", new BlockVec(2, 65, 1));
+    private static final Access FREE = new Access(100, false);
+    private static final Pos CENTER = new Pos(0, 65, 0);
+    private static final Exit HOME = new Exit("home", "常驻", CENTER, 2, ALWAYS, 2, 0, 0, 0, "", 0, 1);
+    private static final Pos OTHER = CENTER.add(10, 0, 0);
+    private final Hold hold = new Hold();
+
+    private RaidExits raid(Exit other) {
+        return new RaidExits(new ExitLayout(List.of(HOME, other), Map.of(LEVER.block(), LEVER)), 0, new Random(17));
+    }
+
+    @Test
+    void timeWindowsApplyToEveryTypeAndInterruptTheHold() {
+        var raid = raid(new Exit("t", "限时", OTHER, 2, TIMED, 2, 0, 3, 6, "", 0, 1));
+        var point = raid.gates.getLast();
+        assertEquals(State.WAITING, raid.state(point, 59));
+        assertEquals(HOME, raid.advance(new Hold(), OTHER, 59, FREE).nearest().gate().exit);
+        assertSame(point, raid.advance(new Hold(), OTHER, 60, FREE).nearest().gate());
+        assertNotNull(raid.advance(hold, OTHER, 59, FREE).step().blocked());
+        assertTrue(raid.justOpened(point, 60));
+        assertFalse(raid.justOpened(point, 61));
+        assertEquals(40, raid.advance(hold, OTHER, 60, FREE).step().ticksLeft());
+        assertNull(raid.advance(hold, CENTER.add(5, 0, 0), 75, FREE).step());
+        assertTrue(raid.advance(hold, OTHER, 80, FREE).step().started());
+        assertEquals(1, raid.advance(hold, OTHER, 119, FREE).step().ticksLeft());
+        assertEquals(State.SHUT, raid.state(point, 120));
+        assertFalse(raid.advance(hold, OTHER, 120, FREE).step().ready());
+        assertFalse(hold.active());
+    }
+
+    @Test
+    void resetOnChangingPointsDisconnectOrLossOfFunds() {
+        var raid = raid(new Exit("p", "付费", OTHER, 2, PAID, 1, 100, 0, 0, "", 0, 1));
+        raid.advance(hold, CENTER, 0, FREE);
+        assertEquals(20, raid.advance(hold, OTHER, 35, FREE).step().ticksLeft());
+        hold.reset();
+        assertEquals(20, raid.advance(hold, OTHER, 55, FREE).step().ticksLeft());
+        assertNotNull(raid.advance(hold, OTHER, 75, new Access(99, false)).step().blocked());
+        assertEquals(20, raid.advance(hold, OTHER, 80, FREE).step().ticksLeft());
+        assertTrue(raid.advance(hold, OTHER, 100, FREE).step().ready());
+    }
+
+    @Test
+    void departureIsSharedWithinOneRaidEvenForLateArrivals() {
+        var exit = new Exit("s", "闸", OTHER, 2, SWITCH, 999, 0, 0, 0, "s", 0, 1);
+        var a = raid(exit);
+        var b = raid(exit);
+        assertTrue(a.pull(LEVER, 10, 60));
+        assertFalse(a.pull(LEVER, 15, 60));
+        assertEquals(1200, a.advance(hold, OTHER, 10, FREE).step().ticksLeft());
+        assertTrue(a.advance(hold, OTHER, 1210, FREE).step().ready());
+        assertTrue(a.advance(new Hold(), OTHER, 1210, FREE).step().ready());
+        assertNull(a.advance(new Hold(), OTHER.add(0, 4, 0), 1210, FREE).step());
+        assertNotNull(b.advance(new Hold(), OTHER, 1210, FREE).step().blocked());
+        a.endTick(1210);
+        assertNotNull(a.advance(hold, OTHER, 1215, FREE).step().blocked());
+        assertTrue(a.pull(LEVER, 1216, 60));
+    }
+
+    @Test
+    void reservationBlocksSecondPlayerAndFailedSaveReleasesIt() {
+        var exit = new Exit("last", "限员", OTHER, 2, LIMITED, 1, 0, 2, 10, "", 1, 1);
+        var a = raid(exit);
+        var b = raid(exit);
+        var point = a.gates.getLast();
+        assertEquals(State.WAITING, a.state(point, 39));
+        a.advance(hold, OTHER, 40, FREE).step();
+        assertTrue(a.advance(hold, OTHER, 60, FREE).step().ready());
+        point.reserve();
+        assertThrows(IllegalStateException.class, point::reserve);
+        assertEquals(State.SHUT, a.state(point, 60));
+        assertNotNull(a.advance(new Hold(), OTHER, 60, FREE).step().blocked());
+        assertEquals(State.OPEN, b.state(b.gates.getLast(), 60));
+        point.release();
+        assertEquals(State.OPEN, a.state(point, 61));
+    }
+
+    @Test
+    void unboundAndUnavailablePointsNeverStartAndBackpackIsCheckedContinuously() {
+        for (var exit : List.of(new Exit("x", "闸", OTHER, 2, SWITCH, 6, 0, 0, 0, "missing", 0, 1),
+                new Exit("y", "随机", OTHER, 2, ALWAYS, 1, 0, 0, 0, "", 0, 0))) {
+            var raid = raid(exit);
+            assertEquals(State.SHUT, raid.state(raid.gates.getLast(), 20));
+            assertNull(raid.advance(hold, OTHER, 0, FREE).step());
+        }
+        var raid = raid(new Exit("light", "禁包", OTHER, 2, NO_BACKPACK, 1, 0, 0, 0, "", 0, 1));
+        raid.advance(hold, OTHER, 0, FREE);
+        assertNotNull(raid.advance(hold, OTHER, 20, new Access(100, true)).step().blocked());
+        assertEquals(20, raid.advance(hold, OTHER, 25, FREE).step().ticksLeft());
+    }
+}

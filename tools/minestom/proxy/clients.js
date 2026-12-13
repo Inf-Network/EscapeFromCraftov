@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { setTimeout: sleep } = require('node:timers/promises')
 const { createHash, randomBytes } = require('node:crypto')
 const http = require('node:http')
 const { createRequire } = require('node:module')
@@ -118,6 +119,21 @@ async function regression (env) {
   try {
     const plain = await login(false)
     const inf = await login(true)
+    if (env.identity) {
+      await plain.ask('/cv identity', '群组身份 · default · 普通玩家')
+      await plain.ask('/cv instances', '没有查看对局统计的权限')
+      plain.chat('prefix-check')
+      await inf.expect(`[Local] ${plain.username} » prefix-check`)
+      env.gateway.child.stdin.write(`lpv user ${inf.username} permission set craftov.admin true\n`)
+      await sleep(21000)
+      await inf.ask('/cv identity', '群组身份 · default · 管理员')
+      await inf.ask('/cv instances', '活动对局')
+      await plain.ask('/cv instances', '没有查看对局统计的权限')
+      console.log('PASS LuckPerms prefix, permission refresh and separation')
+    } else {
+      await plain.ask('/cv identity', '使用普通玩家权限')
+      await plain.ask('/cv instances', '没有查看对局统计的权限')
+    }
     for (const bot of clients) {
       await bot.ask('/cv queue proving NORMAL', '已加入匹配')
       await bot.ask('/cv status', '匹配中')

@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.ai;
 
+import net.infnetwork.snowball.craftov.minestom.ContentTables;
 import net.minestom.server.coordinate.Pos;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -24,7 +25,6 @@ record GuardLayout(List<Post> posts, List<Boss> bosses, List<Pos> spawns, int ge
 
     private static final GuardLayout EMPTY = new GuardLayout(List.of(), List.of(), List.of(), 0, 0, 0, 0, 0);
     private static final Map<Path, Map<String, GuardLayout>> CACHE = new WeakHashMap<>();
-    private static final Map<String, Object> CONFIG = config();
 
     static synchronized GuardLayout load(Path content, String id) {
         if (!Files.isDirectory(content.resolve("templates")) || !Files.isDirectory(content.resolve("maps"))) {
@@ -62,9 +62,9 @@ record GuardLayout(List<Post> posts, List<Boss> bosses, List<Pos> spawns, int ge
     }
 
     static Rules rules(String tier) {
-        var ai = section(CONFIG, "ai");
+        var ai = section(ContentTables.CONFIG, "ai");
         var awareness = section(ai, "awareness");
-        var difficulty = section(section(CONFIG, "tiers"), tier);
+        var difficulty = section(section(ContentTables.CONFIG, "tiers"), tier);
         int gear = (int) number(difficulty, "ai-gear", 0);
         var chances = (List<?>) ai.getOrDefault("operator-chance", List.of());
         double chance = chances.isEmpty() ? 0 : ((Number) chances.get(Math.clamp(gear, 0, chances.size() - 1))).doubleValue();
@@ -74,15 +74,6 @@ record GuardLayout(List<Post> posts, List<Boss> bosses, List<Pos> spawns, int ge
                 number(ai, "damage-multiplier", 0.55), number(ai, "boss-wake-radius", 12),
                 number(awareness, "sight", 40), number(awareness, "sniper-sight", 75), chance,
                 (long) number(ai, "operator-delay-seconds", 60) * 20);
-    }
-
-    private static Map<String, Object> config() {
-        try (var in = GuardLayout.class.getResourceAsStream("/content/config.yml")) {
-            if (in == null) throw new IllegalStateException("Missing /content/config.yml");
-            return yaml().load(in);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     private static Yaml yaml() {

@@ -59,4 +59,67 @@ final class ProfileJsonTest {
             assertThrows(IOException.class, () -> ProfileJson.read(uuid, invalid), invalid);
         }
     }
+
+    @Test
+    void exactIntegerRangesAlsoApplyInsideCollectionsAndRecords() throws IOException {
+        String start = "{\"uuid\":\"" + uuid + "\",";
+        for (String invalid : new String[]{"\"money\":123.75", "\"money\":18446744073709551617",
+                "\"points\":-9223372036854775809", "\"level\":2147483648", "\"level\":-2147483649",
+                "\"stats\":{\"raids\":2.5}", "\"luck\":{\"pity\":{\"gold\":4294967297}}",
+                "\"stash\":[{\"id\":\"bag\",\"contents\":[{\"id\":\"x\",\"amount\":1.5}]}]",
+                "\"deployment\":{\"raid\":\"r\",\"entryFee\":5.2}", "\"rankPoints\":[1]"}) {
+            assertThrows(IOException.class, () -> ProfileJson.read(uuid, start + invalid + "}"), invalid);
+        }
+        Profile p = ProfileJson.read(uuid, start + """
+                "money":9223372036854775807, "stats":{"net":-9223372036854775808},
+                "level":2147483647, "rankPoints":-2147483648, "fovEffects":0.75,
+                "loadout":{"7":{"id":"x","amount":3}}, "future":{"n":18446744073709551617}}
+                """);
+        assertEquals(Long.MAX_VALUE, p.money);
+        assertEquals(Long.MIN_VALUE, p.stat("net"));
+        assertEquals(Integer.MAX_VALUE, p.level);
+        assertEquals(Integer.MIN_VALUE, p.rankPoints);
+        assertEquals(0.75, p.fovEffects);
+        assertEquals(3, p.loadout.get(7).amount);
+        assertTrue(ProfileJson.write(p).contains("18446744073709551617"));
+    }
+
+    @Test
+    void duplicateNamesAreRejectedBeforeAnyTreeCanCollapseThem() {
+        String start = "{\"uuid\":\"" + uuid + "\",";
+        for (String invalid : new String[]{"\"money\":1,\"money\":2", "\"money\":null,\"mon\\u0065y\":2",
+                "\"loadout\":{\"7\":{\"id\":\"a\"},\"7\":{\"id\":\"b\"}}",
+                "\"loadout\":{\"7\":{\"id\":\"a\"},\"07\":{\"id\":\"b\"}}",
+                "\"stash\":[{\"id\":\"a\",\"id\":\"b\"}]", "\"future\":[{\"x\":null,\"x\":1}]"}) {
+            assertThrows(IOException.class, () -> ProfileJson.read(uuid, start + invalid + "}"), invalid);
+        }
+    }
+
+    @Test
+    void oldPaperRecordsAreNormalizedBeforeRecoveryAndOnlyMigratedOnce() throws IOException {
+        Profile p = ProfileJson.read(uuid, """
+                {"uuid":"%s","activeRaid":"r","claims":[null,{}, {"item":null}, {"item":{"id":"old"}}],
+                 "mail":[null,{"title":null,"items":null,"extra":42}],"knives":[null,"tool"],
+                 "knifeSkins":{"bad":null,"tool":"blue"},"unlockedOperators":[],
+                 "tutorialStep":2,"tutorialDone":true,"stats":{"extracts":1}}
+                """.formatted(uuid));
+        assertEquals(1, p.claims.size());
+        assertEquals("old", p.claims.getFirst().item.id);
+        assertEquals(1, p.mail.size());
+        assertEquals("", p.mail.getFirst().title);
+        assertTrue(p.mail.getFirst().items.isEmpty());
+        assertEquals(new Profile().unlockedOperators, p.unlockedOperators);
+        assertEquals(1, p.knives.size());
+        assertEquals(1, p.knifeSkins.size());
+        assertEquals(0, p.tutorialStep);
+        assertEquals(27, p.tutorialMask);
+        assertFalse(p.tutorialDone);
+        assertTrue(RaidRecovery.voidRaid(p, 100));
+        p.tutorialDone = true;
+        Profile again = ProfileJson.read(uuid, ProfileJson.write(p));
+        assertTrue(again.tutorialDone);
+        assertEquals(27, again.tutorialMask);
+        assertEquals("{\"extra\":42}", again.mail.getFirst().extraJson);
+        assertFalse(RaidRecovery.voidRaid(again, 100));
+    }
 }

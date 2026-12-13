@@ -162,4 +162,83 @@ final class RaidRecoveryTest {
         assertTrue(p.mail.isEmpty());
         assertEquals("r", p.deployment.raid);
     }
+
+    @Test
+    void unsupportedCrossProfileReversalAndTrainingFeesFailBeforeAnyMutation() {
+        RaidRecovery.begin(p, "r", "m", "t", false, 0, 0);
+        var claim = new Profile.BountyClaim();
+        claim.victim = UUID.randomUUID();
+        claim.house = true;
+        p.deployment.bounties.add(claim);
+        String before = ProfileJson.write(p);
+        assertThrows(IllegalStateException.class, () -> RaidRecovery.voidRaid(p, 100));
+        assertEquals(before, ProfileJson.write(p));
+        p.deployment.bounties.clear();
+        p.deployment.training = true;
+        p.deployment.premium = 100;
+        before = ProfileJson.write(p);
+        assertThrows(IllegalStateException.class, () -> RaidRecovery.voidRaid(p, 100));
+        assertEquals(before, ProfileJson.write(p));
+    }
+
+    @Test
+    void reversesOneMatchingMailPerEntryRegardlessOfObjectOrder() throws Exception {
+        Profile profile = ProfileJson.read(p.uuid, """
+                {"uuid":"%s","activeRaid":"r","deployment":{"raid":"r","mailed":[
+                    {"id":"x","attach":{"a":"1","b":"2"},"future":{"a":1,"b":2}},
+                    {"id":"y","uid":"current"}, {"id":"z","future":9223372036854775808}]},
+                 "mailbox":[{"id":"x","attach":{"b":"2","a":"1"},"future":{"b":2,"a":1}},
+                    {"id":"x","attach":{"b":"2","a":"1"},"future":{"b":2,"a":1}},
+                    {"id":"y","uid":"prior"}, {"id":"y","uid":"current","other":1},
+                    {"id":"z","future":9223372036854775809}]}
+                """.formatted(p.uuid));
+        assertTrue(RaidRecovery.voidRaid(profile, 1));
+        assertEquals(List.of("x", "y", "z"), profile.mailbox.stream().map(item -> item.id).toList());
+        assertEquals("prior", profile.mailbox.get(1).uid);
+        assertTrue(profile.mailbox.get(2).extraJson.contains("9223372036854775809"));
+    }
+
+    @Test
+    void nestedReturnsRemoveOnlyVoidedItemsAndKeepOriginalObjectsIntact() {
+        ItemRecord item = new ItemRecord("gear", 1);
+        item.uid = "restored";
+        p.loadout.put(2, item);
+        RaidRecovery.begin(p, "r", "m", "t", false, 0, 0);
+        ItemRecord marked = new ItemRecord("marked", 1);
+        marked.insured = p.uuid + ":r";
+        ItemRecord other = new ItemRecord("gear", 1);
+        other.uid = "older";
+        ItemRecord inner = new ItemRecord("inner", 1);
+        inner.contents = List.of(item.copy(), marked, other);
+        ItemRecord bag = new ItemRecord("bag", 1);
+        bag.contents = List.of(inner);
+        bag.extraJson = "{\"custom\":true}";
+        p.mailbox.add(bag);
+        var claim = new Profile.Claim(bag, 999);
+        claim.extraJson = "{\"extension\":42}";
+        p.claims.add(claim);
+        assertTrue(RaidRecovery.voidRaid(p, 100));
+        assertEquals(3, inner.contents.size());
+        for (var returned : List.of(p.mailbox.getFirst(), p.claims.getFirst().item)) {
+            assertEquals(bag.extraJson, returned.extraJson);
+            var children = returned.contents.getFirst().contents;
+            assertEquals(1, children.size());
+            assertEquals("older", children.getFirst().uid);
+        }
+        assertEquals(999, p.claims.getFirst().readyAt);
+        assertEquals(claim.extraJson, p.claims.getFirst().extraJson);
+    }
+
+    @Test
+    void missingInstanceIdsCannotMatchUnrelatedReturns() throws Exception {
+        Profile profile = ProfileJson.read(p.uuid, """
+                {"uuid":"%s","activeRaid":"r","deployment":{"raid":"r","gone":[null],
+                   "loadout":{"1":{"id":"kit","uid":""}},"mailed":[{"id":"reward","uid":""}]},
+                 "claims":[{"item":{"id":"prior"}}],
+                 "mailbox":[{"id":"unrelated","uid":""},{"id":"other"}]}
+                """.formatted(p.uuid));
+        RaidRecovery.voidRaid(profile, 10);
+        assertEquals("prior", profile.claims.getFirst().item.id);
+        assertEquals(List.of("unrelated", "other"), profile.mailbox.stream().map(item -> item.id).toList());
+    }
 }

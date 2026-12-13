@@ -207,4 +207,31 @@ final class ProfileStoreTest {
             assertEquals(0, files.count());
         }
     }
+
+    @Test
+    void unsafeRecoveryLeavesOriginalBytesAndDoesNotConsumeFirstLoad() throws Exception {
+        try (ProfileStore store = open()) {
+            for (String fields : List.of("\"entryFee\":5.2", "\"premium\":18446744073709551617",
+                    "\"loadout\":{\"7\":{\"id\":\"a\"},\"7\":{\"id\":\"b\"}}",
+                    "\"training\":true,\"entryFee\":1", "\"training\":true,\"premium\":1",
+                    "\"earned\":100,\"bounties\":[{\"victim\":\"" + UUID.randomUUID() + "\",\"placed\":100}]")) {
+                String raw = """
+                        {"uuid":"%s", "money":600, "activeRaid":"r", "future":null,
+                         "deployment":{"raid":"r", %s}}
+                        """.formatted(id, fields);
+                Files.writeString(path(), raw);
+                assertThrows(CompletionException.class, () -> store.load(id, "player").join(), fields);
+                assertArrayEquals(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8), Files.readAllBytes(path()));
+            }
+            Files.writeString(path(), """
+                    {"uuid":"%s", "money":600, "activeRaid":"r", "claims":[null,{}],
+                     "deployment":{"raid":"r","entryFee":40,"bounties":[]}}
+                    """.formatted(id));
+            Profile repaired = store.load(id, "player").join();
+            assertEquals(640, repaired.money);
+            assertEquals(1, repaired.mail.size());
+            assertNull(repaired.deployment);
+            assertTrue(repaired.claims.isEmpty());
+        }
+    }
 }

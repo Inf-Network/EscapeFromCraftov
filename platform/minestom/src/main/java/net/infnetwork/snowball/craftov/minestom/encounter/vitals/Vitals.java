@@ -247,6 +247,7 @@ public final class Vitals {
             if (dx * dx + dz * dz <= RULES.maxMove() * RULES.maxMove()) {
                 if (now >= rescue.end()) {
                     revive(patient);
+                    access.rescued(user);
                     user.sendMessage("救援成功。");
                 } else {
                     String time = (rescue.end() - now + 19) / 20 + " 秒";

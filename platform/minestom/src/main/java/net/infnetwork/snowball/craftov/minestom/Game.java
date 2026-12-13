@@ -15,6 +15,7 @@ import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
 import net.infnetwork.snowball.craftov.minestom.pack.PackService;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.minestom.trader.Letters;
@@ -83,7 +84,7 @@ final class Game {
     private int sequence;
     private long now;
 
-    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits) {}
+    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, Set<UUID> extracted) {}
 
     private final class Access implements RaidAccess {
         private final Raid raid;
@@ -132,6 +133,9 @@ final class Game {
             Actions match = actions.get(world());
             if (match != null && active(user)) match.cast(user, points, range);
         }
+        @Override public void rescued(Player helper) {
+            if (active(helper)) accounts.score(helper.getUuid(), "revives");
+        }
         @Override public void defeated(Player user, Entity npc) {
             if (!active(user)) return;
             accounts.score(user.getUuid(), "ai_kills");
@@ -165,10 +169,14 @@ final class Game {
         final SeatLifecycle life = new SeatLifecycle();
         final RaidExits.Hold hold = new RaidExits.Hold();
         boolean durable;
+        boolean extracting;
         @Nullable Award award;
         final Cargo bag;
+        final @Nullable PersonalLuck luck;
 
-        Seat(Raid raid, int squad, Pos spawn, Squad signup, String name, Cargo bag, long now) {
+        Seat(Raid raid, int squad, Pos spawn, Squad signup, String name, Cargo bag, long now,
+             @Nullable PersonalLuck luck) {
+            this.luck = luck;
             this.bag = bag;
             this.raid = raid;
             this.squad = squad;
@@ -605,19 +613,20 @@ final class Game {
         try {
             var spawns = worlds.spawns(map);
             var raid = new Raid(++sequence, worlds.open(map), launch.pool(), now + 20L * worlds.duration(map),
-                    new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()));
+                    new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current()), new HashSet<>());
             raids.put(raid.world(), raid);
             actions.put(raid.world(), new Actions(new Access(raid), worlds.guards(map)));
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu));
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();
                 for (UUID id : members) {
+                    String key = raid.world().getUuid().toString();
                     Seat seat = new Seat(raid, i + 1, spawns.get(i), squads.get(i), online.get(id).getUsername(),
-                            accounts.cargo(id, true), now);
+                            accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now));
                     lobby.remove(id);
                     seats.put(id, seat);
                     var quote = accounts.quote(id, raid.pool().tier());
-                    accounts.begin(id, raid.world().getUuid().toString(), raid.pool(), seat.bag).whenComplete((ignored, error) -> Server.next(() -> {
+                    accounts.begin(id, key, raid.pool(), seat.bag).whenComplete((ignored, error) -> Server.next(() -> {
                         if (stopping || settling.contains(id) || seats.get(id) != seat) return;
                         if (error != null) {
                             LOG.error("Deployment snapshot failed for {}", id, error);
@@ -730,7 +739,7 @@ final class Game {
         }
         Crates worldCrates = crates.get(seat.raid.world());
         if (worldCrates == null) return;
-        worldCrates.search(player, target, seat.bag, () -> editable(player) == seat.bag,
+        worldCrates.search(player, target, seat.bag, seat.luck, () -> editable(player) == seat.bag,
                 () -> equipment.render(player, seat.bag));
     }
 
@@ -739,6 +748,9 @@ final class Game {
         equipment.close(player);
         refreshTab = true;
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
+            if (!seat.life.reconnecting() && seat.luck != null && seat.luck.boostAtDeploy() > 0) {
+                player.sendMessage("补偿局 · 搜索时更容易额外出现金色和红色物资，还剩 " + seat.luck.boostAtDeploy() + " 局。");
+            }
             seat.life.arrived();
             equipment.render(player, seat.bag);
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
@@ -869,6 +881,20 @@ final class Game {
         }
     }
 
+    private int alongside(Player player, Seat seat) {
+        for (UUID id : seat.members) {
+            if (id.equals(player.getUuid())) continue;
+            if (seat.raid.extracted().contains(id)) return 1;
+            Player mate = online.get(id);
+            Seat other = seats.get(id);
+            if (other != null && other.raid == seat.raid && !other.life.waiting() && mate != null && mate.isOnline()
+                    && (!settling.contains(id) || other.extracting)
+                    && mate.getInstance() == seat.raid.world() && player.getInstance() == seat.raid.world()
+                    && player.getPosition().distanceSquared(mate.getPosition()) <= 256) return 1;
+        }
+        return 0;
+    }
+
     private void finish(UUID id, String message, RaidExits.@Nullable Gate gate, boolean cancelled) {
         Seat seat = seats.get(id);
         if (seat == null || settling.contains(id) || seat.life.waiting()) return;
@@ -885,7 +911,8 @@ final class Game {
         boolean started;
         try {
             started = settling.start(id, gate, () -> accounts.settle(id, seat.raid.world().getUuid().toString(),
-                    gate == null ? null : gate.exit, previous != null && packedCursor(previous), cancelled, seat.bag, progress),
+                    gate == null ? null : gate.exit, previous != null && packedCursor(previous), cancelled, seat.bag,
+                    progress, seat.luck, gate != null && previous != null ? alongside(previous, seat) : 0, now),
                     error -> settled(id, seat, gate, message, cancelled, error));
         } catch (RuntimeException error) {
             settled(id, seat, gate, message, cancelled, error);
@@ -900,6 +927,7 @@ final class Game {
             }
             return;
         }
+        seat.extracting = gate != null;
         Actions match = actions.get(seat.raid.world());
         if (match != null) match.remove(id);
         if (previous != null) {
@@ -912,6 +940,7 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
+        if (gate != null && error == null) seat.raid.extracted().add(id);
         Award award = seat.award;
         if (award != null && seats.get(award.id()) == award.seat()) {
             Seat scorer = award.seat();
@@ -928,6 +957,9 @@ final class Game {
         } else if (error != null) {
             failure(current, error);
         } else {
+            if (seat.luck != null && seat.luck.boostGranted() > 0) {
+                current.sendMessage("接下来 " + seat.luck.boostGranted() + " 局可获得金色和红色物资概率补偿。");
+            }
             home(id, current, message, cancelled ? null : accounts.report(id, 1, true));
             if (gate != null) current.playSound(Sound.sound(Key.key("craftov:extract.success"), Sound.Source.MASTER, 1f, 1f));
         }

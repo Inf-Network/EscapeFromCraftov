@@ -11,6 +11,7 @@ import net.minestom.server.entity.metadata.other.InteractionMeta;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.List;
@@ -35,7 +36,7 @@ public final class Crates {
         @Override protected void movementTick() {}
     }
 
-    private record Search(String name, Crate crate) {}
+    private record Search(String name, CratePoint point, Crate crate) {}
     private final Map<Entity, Search> points = new HashMap<>();
     private final CrateMenu menu;
 
@@ -50,7 +51,7 @@ public final class Crates {
             meta.setHeight(def.height());
             hit.setBoundingBox(def.width(), def.height(), def.width());
             hit.setInstance(instance, point.pos());
-            points.put(hit, new Search(def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
+            points.put(hit, new Search(def.name(), point, new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
                     ThreadLocalRandom.current()))));
             if (def.model().isBlank() || def.model().equals("none")) continue;
             Entity model = new Marker(EntityType.ITEM_DISPLAY);
@@ -67,29 +68,29 @@ public final class Crates {
         return !hit.isRemoved() && hit.getInstance() == p.getInstance() && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
     }
 
-    public void search(Player p, Entity hit, Cargo bag, BooleanSupplier active, Runnable refresh) {
+    public void search(Player p, Entity hit, Cargo bag, @Nullable PersonalLuck luck, BooleanSupplier active, Runnable refresh) {
         Search search = points.get(hit);
         if (search == null || !active.getAsBoolean() || !nearby(p, hit)) return;
-        Crate crate = search.crate();
-        var contents = crate.search();
+        var view = search.crate().view(luck, search.point().type(), search.point().zone(),
+                ThreadLocalRandom.current(), System.currentTimeMillis());
+        var contents = view.items();
         if (contents.isEmpty()) {
             menu.close(p);
             p.sendMessage("箱子已空。");
             return;
         }
-        int revision = crate.revision();
         menu.show(p, search.name(), contents, index -> {
             if (!active.getAsBoolean() || !nearby(p, hit)) {
                 menu.close(p);
                 return;
             }
-            if (revision != crate.revision()) {
+            if (view.stale()) {
                 p.sendMessage("箱内物品已变化，请重新选择。");
-            } else if (crate.transfer(revision, index, item -> bag.accept(item, p.getHeldSlot()))) {
+            } else if (view.transfer(index, item -> bag.accept(item, p.getHeldSlot()))) {
                 refresh.run();
                 p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
             } else p.sendMessage("没有合适的空位，物资仍在箱内。");
-            search(p, hit, bag, active, refresh);
+            search(p, hit, bag, luck, active, refresh);
         });
     }
 }

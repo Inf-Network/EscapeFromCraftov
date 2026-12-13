@@ -1,0 +1,258 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.core.luck.LuckRules;
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Rarity;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.random.RandomGenerator;
+
+/** One seat's detached ledger. A reconnect reuses it; a void discards it without a disk debit. */
+public final class PersonalLuck {
+    private static final Logger LOG = LoggerFactory.getLogger(PersonalLuck.class);
+    private static final List<Rarity> PRIORITY = List.of(Rarity.RED, Rarity.GOLD);
+    private record Award(String id, String source) {}
+    private record Payout(String uid, String source, long value) {}
+
+    private final LootCatalog catalog;
+    private final LuckRules rules;
+    private final UUID player;
+    private final String raid;
+    private final String tier;
+    private final long startTick;
+    private final Profile.Luck working;
+    private final boolean boosted;
+    private final Set<String> foundJackpots = new HashSet<>();
+    private final List<Payout> payouts = new ArrayList<>();
+    // A null value means already searched (including an award that has since been collected).
+    private final Map<Crate, ItemRecord> offers = new IdentityHashMap<>();
+    private int searches;
+    private int granted;
+
+    public PersonalLuck(LootCatalog catalog, UUID player, String raid, String tier, long startTick, Profile.Luck original) {
+        this.catalog = catalog;
+        this.rules = catalog.luck();
+        this.player = player;
+        this.raid = raid;
+        this.tier = tier;
+        this.startTick = startTick;
+        this.working = copy(original);
+        this.boosted = original.boostRaids > 0;
+    }
+
+    public int boostAtDeploy() { return rules.notifyBoost() ? working.boostRaids : 0; }
+    public int boostGranted() { return rules.notifyBoost() ? granted : 0; }
+    public int searches() { return searches; }
+
+    /** The first opening also counts a legitimate empty roll. Looted-out and fixed crates do not. */
+    @Nullable ItemRecord offer(Crate crate, String type, int zone, List<ItemRecord> base, boolean fresh,
+                               RandomGenerator random, long now) {
+        if (offers.containsKey(crate)) return offers.get(crate);
+        offers.put(crate, null);
+        if (!catalog.rolled(type) || !fresh && base.isEmpty()) return null;
+        searches++;
+        var pools = new EnumMap<Rarity, List<String>>(Rarity.class);
+        for (Rarity rarity : PRIORITY) {
+            var pool = catalog.finds(type, rarity);
+            if (!pool.isEmpty()) {
+                pools.put(rarity, pool);
+                working.pity.merge(rarity.name(), 1, LuckRules::increment);
+            }
+        }
+        if (!pools.isEmpty()) rules.decay(working, now);
+        Award choice = pools.isEmpty() ? null : choose(type, zone, base, pools, random);
+        // Minestom reveals the shared contents in one go. Only the first reveal of this view
+        // counts; repainting the menu cannot reset a counter earned at another crate.
+        for (ItemRecord natural : base) found(natural);
+        if (choice == null) return null;
+        ItemRecord item = catalog.personal(choice.id);
+        long price = catalog.value(item.id);
+        if (choice.source.equals("quota")) working.quota -= price;
+        found(item);
+        payouts.add(new Payout(item.uid, choice.source, price));
+        offers.put(crate, item);
+        LOG.info("[luck] player={} raid={} crate={} award={} source={} value={}", player, raid, type, item.id, choice.source, price);
+        return item;
+    }
+
+    private @Nullable Award choose(String type, int zone, List<ItemRecord> base,
+                                   Map<Rarity, List<String>> pools, RandomGenerator random) {
+        if (pools.containsKey(Rarity.RED) && foundJackpots.isEmpty()) {
+            for (String id : catalog.jackpots()) {
+                if (random.nextDouble() < rules.jackpotChance(working.jackpots.getOrDefault(id, 0))) {
+                    return new Award(id, "jackpot");
+                }
+            }
+        }
+        for (Rarity rarity : PRIORITY) {
+            if (!pools.containsKey(rarity) || base.stream().anyMatch(item -> catalog.countsAs(item, rarity))) continue;
+            if (random.nextDouble() < rules.pityChance(rarity.name(), working.pity.get(rarity.name()))) {
+                return new Award(catalog.pick(type, pools.get(rarity), random), "pity-" + rarity);
+            }
+        }
+        if (boosted) {
+            for (Rarity rarity : PRIORITY) {
+                if (!pools.containsKey(rarity)) continue;
+                double extra = (rules.boost(rarity.name()) - 1) * catalog.rate(type, catalog.shift(tier) + zone, rarity);
+                if (random.nextDouble() < extra) return new Award(catalog.pick(type, pools.get(rarity), random), "boost-" + rarity);
+            }
+        }
+        if (working.quota >= rules.minimum() && random.nextDouble() < rules.quotaChance()) {
+            var affordable = pools.values().stream().flatMap(List::stream)
+                    .filter(id -> catalog.value(id) >= rules.minimum() && catalog.value(id) <= working.quota).toList();
+            if (!affordable.isEmpty()) return new Award(catalog.pick(type, affordable, random), "quota");
+        }
+        return null;
+    }
+
+    // Delayed pickup must preserve progress earned at another crate since this first reveal.
+    private void found(ItemRecord item) {
+        for (Rarity rarity : PRIORITY) {
+            if (catalog.countsAs(item, rarity)) working.pity.put(rarity.name(), 0);
+        }
+        if (item.isTest() || !catalog.jackpot(item.id)) return;
+        for (String id : catalog.jackpots()) working.jackpots.computeIfPresent(id, (key, count) -> Math.min(count, rules.jackpotSoft()));
+        working.jackpots.put(item.id, 0);
+        foundJackpots.add(item.id);
+    }
+
+    boolean take(Crate crate, ItemRecord expected, Predicate<ItemRecord> accept) {
+        if (offers.get(crate) != expected || !accept.test(expected)) return false;
+        offers.put(crate, null);
+        return true;
+    }
+
+    /** Only the actual settlement result counts, including nested items and newly mailed overflow.
+     * Each award belongs to a private view and cannot be transferred to a different seat. */
+    public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
+                               long exitFee, int alongside, long tick, long now) {
+        return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, List.of());
+    }
+
+    /** Pass only claims accepted for this player in this deployment, before mailbox delivery.
+     * Historical claims and their delivery times do not belong to the current raid's result. */
+    public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
+                               long exitFee, int alongside, long tick, long now, Collection<Profile.Claim> activeClaims) {
+        if (!player.equals(profile.uuid) || !raid.equals(deployed.raid) || !tier.equals(deployed.tier)) {
+            throw new IllegalStateException("Wrong luck session for " + profile.uuid);
+        }
+        var inventory = new InventoryDelta();
+        inventory.visit(deployed.loadout.values(), false);
+        inventory.visit(deployed.secure, false);
+        inventory.visit(profile.loadout.values(), true);
+        inventory.visit(profile.secure, true);
+        inventory.visit(profile.mailbox.subList(oldMail, profile.mailbox.size()), true);
+        var line = new Profile.LuckRaid();
+        line.raid = raid;
+        line.tier = tier;
+        line.time = now;
+        long net = inventory.net - deployed.entryFee - deployed.premium - exitFee;
+        line.net = inventory.afterInsurance(net, activeClaims);
+        line.red = extracted && inventory.red;
+        line.kills = deployed.stats.getOrDefault("kills", 0L).intValue();
+        line.deaths = extracted ? 0 : 1;
+        line.coop = deployed.stats.getOrDefault("revives", 0L).intValue() + (extracted ? alongside : 0);
+        var next = copy(working);
+        rules.decay(next, now);
+        for (Payout payout : payouts) {
+            if (payout.source.startsWith("boost-") || inventory.kept.contains(payout.uid)) continue;
+            long refund = rules.refund(payout.value);
+            rules.credit(next, refund);
+            LOG.info("[luck] player={} raid={} unkept={} source={} refund={}", player, raid, payout.uid, payout.source, refund);
+        }
+        int seconds = (int) Math.clamp((tick - startTick) / 20, 0, Integer.MAX_VALUE);
+        rules.finish(next, line, catalog.shift(tier), seconds, searches, boosted, catalog.jackpots(), foundJackpots);
+        granted = working.boostRaids <= 1 && next.boostRaids > 0 ? next.boostRaids : 0;
+        return next;
+    }
+
+    private final class InventoryDelta {
+        private final Set<String> brought = new HashSet<>();
+        private final Set<String> kept = new HashSet<>();
+        // Original Paper profiles and natural non-stackable drops can lack an instance ID.
+        private final Map<String, Integer> untagged = new HashMap<>();
+        private long net;
+        private boolean red;
+
+        // Like Paper's closeRaid, credit only actual returned value, before computing income
+        // and compensation. A return cannot create a profit, a red find or a carried award.
+        long afterInsurance(long loss, Collection<Profile.Claim> activeClaims) {
+            if (loss >= 0 || activeClaims.isEmpty()) return loss;
+            Set<String> counted = new HashSet<>(kept);
+            Set<ItemRecord> untaggedReturns = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Profile.Claim claim : activeClaims) {
+                if (claim == null || claim.item == null) continue;
+                ItemRecord item = claim.item;
+                if (item.uid == null ? !untaggedReturns.add(item) : !counted.add(item.uid)) continue;
+                // The insurance policy strips packed contents and separates insured children.
+                loss = Math.min(0, loss + Math.max(0, catalog.gearValue(item)));
+                if (loss == 0) break;
+            }
+            return loss;
+        }
+
+        void visit(Collection<ItemRecord> records, boolean out) {
+            for (ItemRecord item : records) {
+                // The shared rank/insurance appraisal already includes packed contents. Only
+                // identity tracking must recurse here, or nested items would be priced twice.
+                long value = catalog.gearValue(item);
+                net = out ? Math.addExact(net, value) : Math.subtractExact(net, value);
+                track(item, out);
+            }
+        }
+
+        private void track(ItemRecord item, boolean out) {
+            if (item.isTest()) return;
+            if (item.uid != null) (out ? kept : brought).add(item.uid);
+            if (catalog.countsAs(item, Rarity.RED)) {
+                if (item.uid == null) {
+                    if (untagged.merge(item.id, out ? -1 : 1, Integer::sum) < 0) red = true;
+                } else if (out && !brought.contains(item.uid)) red = true;
+            }
+            if (item.contents != null) for (var child : item.contents) track(child, out);
+        }
+    }
+
+    // Compensation marks historical lines. Never mutate any object still owned by the old save.
+    private static Profile.Luck copy(Profile.Luck old) {
+        Profile.Luck next = new Profile.Luck();
+        next.extraJson = old.extraJson;
+        next.pity.putAll(old.pity);
+        next.jackpots.putAll(old.jackpots);
+        next.quota = old.quota;
+        next.quotaAt = old.quotaAt;
+        next.playedAt = old.playedAt;
+        next.boostRaids = old.boostRaids;
+        for (var entry : old.raids) {
+            var line = new Profile.LuckRaid();
+            line.extraJson = entry.extraJson;
+            line.raid = entry.raid;
+            line.time = entry.time;
+            line.tier = entry.tier;
+            line.net = entry.net;
+            line.open = entry.open;
+            line.compensated = entry.compensated;
+            line.kills = entry.kills;
+            line.deaths = entry.deaths;
+            line.coop = entry.coop;
+            line.red = entry.red;
+            line.qualified = entry.qualified;
+            next.raids.add(line);
+        }
+        return next;
+    }
+}

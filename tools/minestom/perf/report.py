@@ -1,0 +1,46 @@
+"""Summarize matched runs. Pass directories explicitly so old runs never enter a new comparison."""
+import json
+import sys
+from pathlib import Path
+from statistics import median
+
+
+def collect(folder):
+    record = json.loads((folder / 'report.json').read_text())
+    log = (folder / 'server.log').read_text()
+    assert '在线 8 · 活动对局 0 · 保留席位 0' in log, folder
+    assert 'ERROR' not in log and 'Exception' not in log, folder
+    assert 'stopped successfully' in log and not (folder / 'sample.jfr').exists(), folder
+    # Use the final teardown only. Stop before jcmd forces a collection.
+    tail = log.rsplit('\nclose ', 1)[1].split('在线 8', 1)[0]
+    ticks = [line.split() for line in tail.splitlines() if line.startswith('tick ')]
+    assert len(ticks) >= 290, folder
+    warm = record['phases'][0]['chunks']
+    last = next((tick for tick in ticks if int(tick[7]) == warm), None)
+    record['warmAgainMs'] = int(last[1]) - int(ticks[0][1]) if last else None
+    record['final5sP95'] = round(sorted(float(row[2]) for row in ticks[-100:])[94], 3)
+    return record
+
+
+def summarize(runs):
+    assert len(runs) >= 3 and len({r['jar'] for r in runs}) == 1
+    stats = {}
+    for phases in zip(*(r['phases'] for r in runs)):
+        name = phases[0]['name']
+        stats[name] = {key: median(p[key] for p in phases) for key in phases[0]
+                       if key not in ('name', 'launches')}
+        if 'launches' in phases[0]:
+            stats[name]['launchMs'] = median(max(p['launches']) for p in phases)
+    for key in ('liveMiB', 'postGcRssMiB', 'final5sP95', 'warmAgainMs'):
+        values = [r[key] for r in runs]
+        stats[key] = median(values) if None not in values else None
+    return stats
+
+
+if __name__ == '__main__':
+    records = [collect(Path(arg).resolve()) for arg in sys.argv[1:]]
+    assert len({tuple(r['jvm']) for r in records}) == 1
+    data = {label: [r for r in records if r['label'] == label] for label in ('before', 'after')}
+    assert len(data['before']) == len(data['after'])
+    print(json.dumps({'medians': {label: summarize(group) for label, group in data.items()},
+                      'runs': data}, indent=2))

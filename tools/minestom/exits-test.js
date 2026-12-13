@@ -1,5 +1,5 @@
 // Run after :platform:minestom:installDist with build/world-content from export_maps.py.
-// Only the child launched here on 127.0.0.1:26182 is ever contacted or stopped.
+// Only the child launched here is contacted. Use PORT=26193 in the HUD worktree.
 const assert = require('node:assert/strict')
 const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -10,7 +10,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26182
+const port = Number(process.env.PORT || 26181)
+assert([26181, 26182, 26193].includes(port))
 const tag = 'Exit' + randomBytes(4).toString('hex')
 const bots = new Set()
 let server, cwd, interrupted
@@ -76,7 +77,7 @@ async function start () {
   for (const stream of [child.stdout, child.stderr]) {
     stream.setEncoding('utf8').on('data', text => { run.log = (run.log + text).slice(-16000) })
   }
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26182 maps=/m.test(run.log), 'own server', 45000)
+  await wait(() => run.log.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
 }
 
 async function stop (crash = false) {
@@ -96,7 +97,11 @@ async function login (suffix) {
   bot.particles = []
   bot.on('messagestr', line => bot.lines.push(line))
   bot._client.on('world_particles', packet => bot.particles.push(packet))
-  bot._client.on('action_bar', packet => bot.lines.push(JSON.stringify(packet)))
+  bot.hud = []
+  bot._client.on('boss_bar', packet => {
+    if (packet.title) bot.hud.push(JSON.stringify(packet.title))
+    if (packet.action === 1) bot.hud.push('removed')
+  })
   bot.on('error', error => { bot.failure = error })
   bot.on('kicked', reason => { bot.failure = Error(JSON.stringify(reason)) })
   bot.once('end', () => { bots.delete(bot) })
@@ -115,6 +120,11 @@ function message (bot, text, from = 0) {
   }, `${bot.username}: ${text}`)
 }
 
+async function hud (bot, text) {
+  await wait(() => bot.hud.some(line => line.includes(text)), `${bot.username} HUD ${text}`)
+  assert(!bot.hud.includes('removed'), `HUD cleared prematurely for ${bot.username}`)
+}
+
 async function command (bot, cmd, reply) {
   const from = bot.lines.length
   bot.chat('/cv ' + cmd)
@@ -124,6 +134,7 @@ async function command (bot, cmd, reply) {
 async function deploy (bot, map, tier = 'NORMAL') {
   bot.lines.length = 0
   bot.particles.length = 0
+  bot.hud.length = 0
   await command(bot, `queue ${map} ${tier}`, `· ${map} · 小队`)
   assert.equal(profile(bot).deployment.map, map)
   return profile(bot).activeRaid
@@ -157,19 +168,23 @@ async function exercise () {
   const b = await login('B'), c = await login('C'), timed = await login('D')
   await Promise.all([deploy(a, 'home'), deploy(b, 'clock'), deploy(timed, 'closed')])
   await command(a, 'exits', '限员撤离点')
-  await message(b, '限时撤离点')
-  await message(b, '秒后开放')
+  await hud(b, '限时撤离点')
+  await hud(b, '秒后开放')
   await success(a)
   assert(a.particles.some(packet => Math.abs(packet.y - 65.15) < .01), 'missing ring')
   assert(a.particles.some(packet => Math.abs(packet.y - 75.5) < .01), 'missing beam')
   await message(b, '现已开放')
   await success(b)
+  await hud(timed, '已关闭')
   await command(timed, 'exits', '已关闭')
   await leave(timed)
   console.log('PASS always, particles, timed opening and closing during hold')
 
   await Promise.all([deploy(a, 'paid'), deploy(b, 'broke'), deploy(c, 'light')])
   await message(a, '撤离时扣除')
+  await hud(a, '付费 ◈5000')
+  await hud(b, '余额不足')
+  await hud(c, '无法携带背包')
   await command(b, 'exits', '余额不足')
   await command(c, 'exits', '无法携带背包')
   await sleep(1200)
@@ -190,8 +205,10 @@ async function exercise () {
 
   const raids = await Promise.all([deploy(a, 'last'), deploy(b, 'last'), deploy(c, 'last')])
   assert.equal(new Set(raids).size, 1)
+  await hud(a, '余 2/2 人')
   await wait(() => [a, b, c].filter(bot => bot.lines.some(line => line.includes('撤离成功'))).length === 2, 'last seats')
   const stranded = [a, b, c].find(bot => profile(bot).activeRaid)
+  await hud(stranded, '名额已满')
   await command(stranded, 'exits', '名额已满')
   await leave(stranded)
   console.log('PASS two shared places for three players')
@@ -208,6 +225,9 @@ async function exercise () {
   await a.activateBlock(lever)
   await message(a, '已经开启')
   await Promise.all([a, b, c].map(bot => walk(bot, 106.5, 35.5)))
+  await hud(a, '电闸发车')
+  await hud(b, '电闸发车')
+  await hud(c, '需要先开启试验场电闸')
   await command(c, 'exits', '需要先开启')
   await Promise.all([success(a), success(b)])
   assert(!c.lines.some(line => line.includes('已拉下')) && profile(c).activeRaid)

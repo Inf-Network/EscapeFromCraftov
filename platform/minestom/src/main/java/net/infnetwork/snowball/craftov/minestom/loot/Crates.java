@@ -20,6 +20,18 @@ import java.util.function.BooleanSupplier;
 
 /** One raid's physical search points and their lazily rolled contents. Terrain is never modified. */
 public final class Crates {
+    // Both parts are fixed for the lifetime of the raid. Minestom still integrates velocity for
+    // no-gravity entities with physics disabled. Keep its viewer, scheduler and interaction paths.
+    private static final class Marker extends Entity {
+        Marker(EntityType type) {
+            super(type);
+            setNoGravity(true);
+            setHasPhysics(false);
+        }
+
+        @Override protected void movementTick() {}
+    }
+
     private record Search(String name, Crate crate) {}
     private final Map<Entity, Search> points = new HashMap<>();
     private final CrateMenu menu;
@@ -29,8 +41,7 @@ public final class Crates {
         for (CratePoint point : locations) {
             var def = catalog.container(point.type());
             if (def == null) continue;
-            Entity hit = new Entity(EntityType.INTERACTION);
-            hit.setNoGravity(true);
+            Entity hit = new Marker(EntityType.INTERACTION);
             var meta = (InteractionMeta) hit.getEntityMeta();
             meta.setWidth(def.width());
             meta.setHeight(def.height());
@@ -39,8 +50,7 @@ public final class Crates {
             points.put(hit, new Search(def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
                     ThreadLocalRandom.current()))));
             if (def.model().isBlank() || def.model().equals("none")) continue;
-            Entity model = new Entity(EntityType.ITEM_DISPLAY);
-            model.setNoGravity(true);
+            Entity model = new Marker(EntityType.ITEM_DISPLAY);
             var visual = (ItemDisplayMeta) model.getEntityMeta();
             visual.setItemStack(ItemStack.of(Material.CHEST).with(DataComponents.ITEM_MODEL, def.model()));
             visual.setDisplayContext(ItemDisplayMeta.DisplayContext.FIXED);

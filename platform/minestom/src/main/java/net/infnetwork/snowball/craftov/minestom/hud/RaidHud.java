@@ -1,0 +1,162 @@
+package net.infnetwork.snowball.craftov.minestom.hud;
+
+import net.infnetwork.snowball.craftov.minestom.pack.PackService;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.coordinate.Pos;
+import net.minestom.server.entity.Player;
+import org.jspecify.annotations.Nullable;
+
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** A private navigation bar above the playfield and a position and squad strip above the hotbar. */
+public final class RaidHud {
+    private static final TextColor TEXT = TextColor.color(0xE9E5DA);
+    private static final TextColor ACCENT = TextColor.color(0xF2B544);
+    private static final TextColor OK = TextColor.color(0x7FD1AE);
+    private static final TextColor DANGER = TextColor.color(0xFF6565);
+    private static final TextColor MUTED = TextColor.color(0xA4AAB3);
+    private static final Component DIVIDER = Component.text("  ·  ", MUTED);
+    // The exported bitmap face has normal baselines. Layout-specific faces require BetterHud's shader offsets.
+    private static final Key DIGITS = Key.key("betterhud:default");
+    private static final Key LABELS = Key.key("craftov:text");
+    private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
+    private static final String[] DIRECTIONS = {"前方", "右前", "右侧", "右后", "后方", "左后", "左侧", "左前"};
+
+    /** The game selects an available exit. Supply positive hold times only while extracting. */
+    public record Target(String name, Pos center, long holdLeft, long holdTicks, String hint, boolean blocked) {
+        public Target(String name, Pos center, long holdLeft, long holdTicks) {
+            this(name, center, holdLeft, holdTicks, "", false);
+        }
+        public Target(String name, Pos center) { this(name, center, 0, 0); }
+    }
+
+    /** Only members of the viewer's raid squad. A disconnected member has no live position. */
+    public record Mate(String name, @Nullable Pos position) {}
+
+    /** Tick-thread snapshot. A null target leaves the clock visible when no exit is available. */
+    public record View(String map, Pos position, long ticksLeft, long durationTicks, @Nullable Target target,
+                       int squad, List<Mate> mates, Component compass) {
+        public View(String map, Pos position, long ticksLeft, long durationTicks, @Nullable Target target,
+                    int squad, List<Mate> mates) {
+            this(map, position, ticksLeft, durationTicks, target, squad, mates, Component.empty());
+        }
+        public View { mates = List.copyOf(mates); }
+    }
+
+    record Frame(Component title, BossBar.Color color, float progress, Component strip) {}
+
+    private final PackService packs;
+    // A delayed quit must only remove the old connection's display.
+    private final Map<Player, BossBar> bars = new IdentityHashMap<>();
+
+    public RaidHud(PackService packs) {
+        this.packs = packs;
+    }
+
+    /** Call on the game tick while the viewer is in the raid instance. */
+    public void update(Player viewer, View view) {
+        Frame frame = render(view, packs.loaded(viewer));
+        BossBar bar = bars.get(viewer);
+        if (bar == null) {
+            bar = BossBar.bossBar(frame.title(), frame.progress(), frame.color(), BossBar.Overlay.PROGRESS);
+            bars.put(viewer, bar);
+            viewer.showBossBar(bar);
+        } else {
+            bar.name(frame.title()).color(frame.color()).progress(frame.progress());
+        }
+        viewer.sendActionBar(frame.strip());
+    }
+
+    /** Clear both surfaces before the lobby transfer, including when settlement still has to save. */
+    public void clear(Player viewer) {
+        BossBar bar = bars.remove(viewer);
+        if (bar == null) return;
+        // Hiding the last viewer alone leaves the Minestom manager holding the bar.
+        MinecraftServer.getBossBarManager().destroyBossBar(bar);
+        if (viewer.isOnline()) viewer.sendActionBar(Component.empty());
+    }
+
+    static Frame render(View view, boolean loaded) {
+        long seconds = Math.ceilDiv(Math.max(0, view.ticksLeft()), 20L);
+        boolean urgent = seconds <= 60;
+        Target target = view.target();
+        boolean holding = target != null && target.holdLeft() > 0 && target.holdTicks() > 0;
+        var title = Component.text().append(Component.text(shorten(view.map(), 7), TEXT)).append(DIVIDER)
+                .append(number(clock(seconds), urgent ? DANGER : ACCENT, loaded)).append(DIVIDER);
+        BossBar.Color color = urgent ? BossBar.Color.RED : BossBar.Color.BLUE;
+        float progress = ratio(seconds, Math.ceilDiv(view.durationTicks(), 20L));
+        if (target == null) {
+            title.append(Component.text("暂无可用撤离点", MUTED));
+        } else if (target.blocked()) {
+            title.append(Component.text(shorten(target.name(), 9) + "  ", TEXT))
+                    .append(Component.text(target.hint(), ACCENT));
+        } else if (holding) {
+            color = BossBar.Color.GREEN;
+            progress = 1 - ratio(target.holdLeft(), target.holdTicks());
+            title.append(Component.text(shorten(target.name(), 9) + "  撤离中 ", OK))
+                    .append(number(Math.ceilDiv(target.holdLeft(), 20L) + "秒", OK, loaded));
+        } else {
+            Pos pos = view.position();
+            title.append(Component.text(shorten(target.name(), 9) + "  ", TEXT))
+                    .append(number(direction(pos, target.center(), loaded), OK, loaded))
+                    .append(number("  " + metres(pos, target.center()) + "米", OK, loaded));
+        }
+
+        if (target != null && !target.blocked() && !target.hint().isEmpty()) {
+            title.append(DIVIDER).append(Component.text(target.hint(), ACCENT));
+        } else if (!view.compass().equals(Component.empty())) {
+            title.append(DIVIDER).append(view.compass());
+        }
+
+        Pos pos = view.position();
+        var strip = Component.text().append(number("X " + pos.blockX() + "  Y " + pos.blockY() + "  Z " + pos.blockZ(), TEXT, loaded))
+                .append(DIVIDER).append(Component.text("小队 " + view.squad(), ACCENT));
+        if (view.mates().isEmpty()) strip.append(Component.text("  单人", MUTED));
+        for (Mate mate : view.mates()) {
+            strip.append(Component.text("  " + shorten(mate.name(), 7) + " ", TEXT));
+            if (mate.position() == null) strip.append(Component.text("断线", ACCENT));
+            else strip.append(number(metres(pos, mate.position()) + "m", OK, loaded));
+        }
+        if (loaded) {
+            title.font(LABELS);
+            strip.font(LABELS);
+        }
+        return new Frame(title.build(), color, progress, strip.build());
+    }
+
+    private static Component number(String value, TextColor color, boolean loaded) {
+        Component text = Component.text(value, color);
+        return loaded ? text.font(DIGITS) : text;
+    }
+
+    // Minecraft yaw zero faces +Z and grows clockwise. Do not invent a heading directly above an exit.
+    static String direction(Pos from, Pos to, boolean loaded) {
+        double dx = to.x() - from.x(), dz = to.z() - from.z();
+        if (dx * dx + dz * dz < 0.25) return to.y() > from.y() ? "上方" : to.y() < from.y() ? "下方" : "此处";
+        double angle = Math.toDegrees(Math.atan2(-dx, dz)) - from.yaw();
+        int sector = Math.floorMod((int) Math.floor((angle + 22.5) / 45), 8);
+        return (loaded ? ARROWS[sector] + " " : "") + DIRECTIONS[sector];
+    }
+
+    private static int metres(Pos from, Pos to) {
+        return (int) Math.ceil(from.distance(to));
+    }
+
+    private static float ratio(long left, long total) {
+        return total <= 0 ? 0 : Math.clamp((float) left / total, 0, 1);
+    }
+
+    private static String clock(long seconds) {
+        return (seconds < 600 ? "0" : "") + seconds / 60 + (seconds % 60 < 10 ? ":0" : ":") + seconds % 60;
+    }
+
+    private static String shorten(String text, int limit) {
+        return text.codePointCount(0, text.length()) <= limit ? text : text.substring(0, text.offsetByCodePoints(0, limit - 1)) + "…";
+    }
+}

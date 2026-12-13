@@ -37,6 +37,8 @@ final class WorldsTest {
         Worlds worlds = new Worlds(root);
         assertEquals(Set.of("proving"), worlds.maps());
         assertEquals(4, worlds.groups("proving"));
+        assertEquals("试验场", worlds.name("proving"));
+        assertEquals("常驻撤离点", worlds.exits("proving").primary().name());
         assertTrue(worlds.allows("proving", "NORMAL"));
         assertFalse(worlds.allows("unknown", "NORMAL"));
         checkFloor(worlds.lobby(), worlds.home());
@@ -108,6 +110,7 @@ final class WorldsTest {
         Files.writeString(maps.resolve("training.yml"), "id: training\n");
         Files.writeString(maps.resolve("sample.yml"), """
                 id: sample
+                name: 样例地图
                 tiers: [' secret ', CONFIDENTIAL]
                 raid-minutes: 12
                 spawns:
@@ -117,7 +120,7 @@ final class WorldsTest {
                 extracts:
                   - {type: PAID, x: 2, y: 66, z: 2}
                   - {type: ALWAYS, chance: 0.5, x: 4, y: 66, z: 4}
-                  - {type: ALWAYS, x: 6.5, y: 66, z: 7.5, radius: 3.5, seconds: 9}
+                  - {type: ALWAYS, name: 东侧码头, x: 6.5, y: 66, z: 7.5, radius: 3.5, seconds: 9}
                 """);
         assertEquals(Set.of("proving"), RaidMap.load(root).keySet());
         Files.createDirectories(root.resolve("templates/craftov_tpl_sample/region"));
@@ -127,6 +130,8 @@ final class WorldsTest {
         assertEquals(List.of(new Pos(-12.5, 66, 3, 90, 0), new Pos(9, 66, 1)), map.spawns());
         assertEquals(Set.of("SECRET", "CONFIDENTIAL"), map.tiers());
         assertEquals(720, map.duration());
+        assertEquals("样例地图", map.name());
+        assertEquals("东侧码头", map.exits().primary().name());
         assertEquals(new Pos(6.5, 66, 7.5), map.exit());
         assertEquals(3.5, map.radius());
         assertEquals(9, map.holdSeconds());

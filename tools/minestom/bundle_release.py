@@ -21,7 +21,7 @@ import release_chunks
 
 ROOT = Path(__file__).resolve().parents[2]
 MC = '1.21.11'
-INF = '1.3.0'
+INF = '1.4.0'
 CLIENT = f'inf-client-{MC}-{INF}'
 BRIDGE = 'craftov-velocity.jar'
 PAPER = 'craftov-paper-bridge.jar'
@@ -106,7 +106,11 @@ def clients(build):
         require(meta['id'] == 'inf_client' and meta['version'] == INF and meta['depends']['minecraft'] == MC
                 and 'net/infnetwork/snowball/craftov/client/InfClient.class' in files, 'INF 模组版本或入口不匹配')
         exact((n for n in files if not n.endswith('.class')),
-              {'META-INF/MANIFEST.MF', 'LICENSE', 'fabric.mod.json', 'inf-client.mixins.json'}, jar)
+              {'META-INF/MANIFEST.MF', 'LICENSE', 'fabric.mod.json', 'inf-client.mixins.json',
+               'assets/inf_client/lang/zh_cn.json', 'assets/inf_client/lang/en_us.json'}, jar)
+        for lang in ('zh_cn', 'en_us'):
+            mapping = f'assets/inf_client/lang/{lang}.json'
+            require(z.read(mapping) == read(build / 'client/src/main/resources' / mapping), '客户端按键名称不一致')
     with archive(result[modpack], modpack) as (z, files):
         embedded = 'overrides/mods/' + jar
         exact(files, {'modrinth.index.json', embedded}, modpack)

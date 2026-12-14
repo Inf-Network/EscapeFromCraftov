@@ -32,7 +32,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 行动终端点击「撤离点情报」，可查看方向、距离、开放时段、费用、剩余名额和电闸发车时间。点击名称查看详情，手动刷新可更新状态，查看时不扣费、不占用名额。详见[撤离点情报](docs/migration/raid-info.md)。
 
-行动终端点击「伤势详情」可查看生命、体力、倒地与救援倒计时、部位伤势和当前效果。点击「刷新状态」更新，按 Esc 返回。详见[角色状态](docs/migration/condition-menu.md)。
+行动终端点击「伤势详情」可查看生命、体力、倒地与救援倒计时、部位伤势和当前效果。正文会自动刷新，也能手动刷新。点击[恢复用品](docs/migration/condition-actions.md)可选中或移到快捷栏，使用仍由自己决定。按 Esc 返回。详见[角色状态](docs/migration/condition-menu.md)。
 
 战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局，原版客户端无需更改 GUI 缩放。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮，仓库和随身物资使用[原版图标](docs/migration/inventory-fallback.md)。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
 

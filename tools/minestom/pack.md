@@ -2,11 +2,11 @@
 
 在这个检出里运行 `python3 tools/minestom/pack.py`。脚本只读 `server/run/plugins/CraftEngine/generated/resource_pack.zip`，支持 `--source` 和 `--output`，无需启动 Paper。默认写入 `build/minestom/pack/craftov.zip` 和纯十六进制的 `craftov.zip.sha1`。
 
-Paper 的 `PackService` 把生成器产物安装到 CraftEngine 与 BetterHud，BetterHud 在 CraftEngine 打包时合入位图、字体和着色器。导出器检查 ZIP、1.21.11 的格式与着色器叠加层、Craftov 资源、HUD 文字、面板、准星和罗盘的字体图集，再逐字节复制。若缺 HUD，请先确认 Paper 的合包流程已经完成。每次重新导出后都要同步发布 ZIP 和更新 SHA-1。
+Paper 的 `PackService` 把生成器产物安装到 CraftEngine 与 BetterHud，BetterHud 在 CraftEngine 打包时合入位图、字体和着色器。导出器检查 ZIP、1.21.11 的格式与着色器叠加层、Craftov 资源、HUD 文字、面板、准星和罗盘的字体图集。导出时仅将根目录的 `rendertype_lines.fsh` 移进 75–96 格式的兼容层，保留 1.21.11、26.1 和 26.2 的原效果。26.3、26.4 使用内置线条着色器。Paper 的合包原件保留。若缺 HUD，请先确认 Paper 的合包流程已经完成。每次重新导出后都要同步发布 ZIP 和更新 SHA-1。
 
 ## 接入
 
-将 ZIP 放到客户端可访问的静态 HTTP(S) 地址。Minestom 只发送下载请求，不托管文件。以下示例在仓库根目录执行，地址换成实际的 ZIP 直链。
+将 ZIP 放到客户端可访问的静态 HTTP(S) 地址。外部 URL 模式只发送下载请求。本地 ZIP 模式用 `CRAFTOV_PACK_FILE` 指向导出包，经 PackBridge 转发回环包源。以下示例在仓库根目录执行，地址换成实际的 ZIP 直链。
 
 ```sh
 export CRAFTOV_PACK_URL='https://example.org/craftov.zip'

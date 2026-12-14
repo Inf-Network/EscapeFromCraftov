@@ -61,7 +61,7 @@ final class SettlementScreenTest {
         var summary = screen.page(() -> fail(), () -> fail(), () -> fail(), sections::add);
         var dialog = assertInstanceOf(Dialog.MultiAction.class, summary.build("返回大厅", () -> {}));
         var text = new StringBuilder(body(summary));
-        assertTrue(text.toString().lines().count() <= 12);
+        assertTrue(text.toString().lines().count() <= 6);
         for (var button : dialog.actions().subList(3, dialog.actions().size())) {
             var command = assertInstanceOf(DialogAction.RunCommand.class, button.action()).command();
             summary.action(command.substring(7)).run();
@@ -195,6 +195,27 @@ final class SettlementScreenTest {
         assertTrue(text.contains("00:12  末次 · 测试来源"));
         assertEquals(1, text.lines().filter(line -> line.contains("末次")).count());
         assertEquals(1, p.reports.size());
+    }
+
+    @Test void longRecapEntriesGetSpaceToWrapAndKeepTheSamePageOnReturn() {
+        var rows = new ArrayList<String>();
+        for (int i = 1; i <= 12; i++) rows.add("00:" + i + "  离线 · 数据中心外围区域的临时巡逻队 · 生命 50.1 → 47.4");
+        var section = new SettlementScreen.Section("受伤记录", "本局受伤记录", rows);
+        var offset = new AtomicInteger();
+        int[] sequence = {0, 3, 6, 9, 6, 3, 0};
+        for (int i = 0; i < sequence.length; i++) {
+            int first = sequence[i];
+            assertEquals(first, offset.get());
+            var page = section.page(first, offset::set);
+            var dialog = assertInstanceOf(Dialog.MultiAction.class, page.build("返回结算", () -> {}));
+            assertEquals(rows.subList(first, first + 3), body(page).lines().skip(1).toList());
+            if (i + 1 == sequence.length) break;
+            String label = first < sequence[i + 1] ? "下一页" : "上一页";
+            var button = dialog.actions().stream().filter(b -> ((TextComponent) b.label()).content().equals(label))
+                    .findFirst().orElseThrow();
+            var command = assertInstanceOf(DialogAction.RunCommand.class, button.action()).command();
+            page.action(command.substring(7)).run();
+        }
     }
 
     @Test void negativeProfitAndNavigationAreReadOnlyAndTokensArePageLocal() {

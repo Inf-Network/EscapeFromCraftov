@@ -286,6 +286,44 @@ public final class Cargo {
         return raid ? carry(source, held, Remainder.PARTIAL) : 0;
     }
 
+    /** Only the requested key participates. A partial merge leaves the rest in the crate. */
+    record KeyMove(int count, ItemRecord carried, @Nullable ItemRecord returned) {}
+
+    @Nullable KeyMove planKey(int key, ItemRecord source, boolean acceptsHandoff) {
+        if (!raid || key < 0 || key > 8 || !fits(key, source) || source.hasContents()) return null;
+        if (source.uid != null && (source.amount != 1 || source.uid.isBlank() || containsUid(secure, source.uid)
+                || containsUid(slots.values(), source.uid) || containsUid(mailbox, source.uid)
+                || containsUid(secureReturns, source.uid))) return null;
+        var old = slots.get(key);
+        if (old == null) return new KeyMove(source.amount, source.copy(), null);
+        if (canMerge(old, source) && old.amount < catalog.stack(old.id)) {
+            int moved = Math.min(source.amount, catalog.stack(old.id) - old.amount);
+            var combined = old.copy();
+            combined.amount += moved;
+            return new KeyMove(moved, combined, null);
+        }
+        if (!acceptsHandoff || !shareable(key, old)) return null;
+        return new KeyMove(source.amount, source.copy(), old.copy());
+    }
+
+    int applyKey(int key, KeyMove move) {
+        slots.put(key, move.carried());
+        return move.count();
+    }
+
+    /** Vanilla number keys exchange the two player cells, even for compatible stacks. */
+    boolean swapKey(int from, int key) {
+        if (!raid || from < 0 || from >= PACK || key < 0 || key > 8 || from == key
+                || !unlocked(from) || !unlocked(key)) return false;
+        var a = slots.get(from);
+        var b = slots.get(key);
+        if (a == null && b == null || a != null && (a.hasContents() || !fits(key, a))
+                || b != null && (b.hasContents() || !fits(from, b))) return false;
+        if (b == null) slots.remove(from); else slots.put(from, b);
+        if (a == null) slots.remove(key); else slots.put(key, a);
+        return true;
+    }
+
     /** Stage merges before committing. A partial source keeps its own unaccepted units. */
     private int carry(ItemRecord source, int held, Remainder remainder) {
         if (!catalog.known(source.id) || source.amount < 1 || source.amount > catalog.stack(source.id)

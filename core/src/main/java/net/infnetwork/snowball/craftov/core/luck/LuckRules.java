@@ -87,7 +87,7 @@ public final class LuckRules {
         int n = 0, kills = 0, deaths = 0, reds = 0, coop = 0;
         double gains = 0, losses = 0;
         for (LuckRaid line : luck.raids) {
-            if (!line.qualified) continue;
+            if (!line.qualified || !finalLoss(line)) continue;
             gains += Math.max(0, line.net);
             losses -= Math.min(0, line.net);
             kills += line.kills;
@@ -124,10 +124,16 @@ public final class LuckRules {
         return Math.max(1, number("compensation.threshold." + tier, fallback).longValue());
     }
 
+    // A provisional return can still disappear. Do not consume the loss in another raid's
+    // compensation window until every return is revoked or the originating raid closes.
+    private static boolean finalLoss(LuckRaid line) {
+        return line.pending == null || !line.pending.squadOpen && line.pending.returns.isEmpty();
+    }
+
     public double lossScore(Luck luck, long now) {
         double score = 0;
         for (var line : luck.raids) {
-            if (!line.compensated && line.time > now - window()) score -= line.net / (double) threshold(line.tier);
+            if (finalLoss(line) && !line.compensated && line.time > now - window()) score -= line.net / (double) threshold(line.tier);
         }
         return score;
     }
@@ -145,21 +151,72 @@ public final class LuckRules {
         for (var it = luck.raids.iterator(); it.hasNext();) {
             LuckRaid old = it.next();
             boolean keep = old.qualified && ++qualified <= history();
-            if (!keep && old.time < since) it.remove();
+            if (!keep && old.pending == null && old.time < since) it.remove();
         }
         if (boosted && luck.boostRaids > 0) luck.boostRaids--;
         if (line.qualified) {
             for (String id : jackpots) {
                 if (!found.contains(id)) luck.jackpots.merge(id, 1, LuckRules::increment);
             }
-            credit(luck, income(line.tier, shift, seconds, searches, multiplier(luck)));
+            if (line.pending != null && !finalLoss(line)) {
+                line.pending.wageDue = true;
+                line.pending.seconds = seconds;
+                line.pending.searches = searches;
+                line.pending.shift = shift;
+            } else credit(luck, income(line.tier, shift, seconds, searches, multiplier(luck)));
         }
         luck.playedAt = line.time;
+        compensate(luck, line.time);
+    }
+
+    private void compensate(Luck luck, long now) {
         int length = count("compensation.raids", 3);
-        if (luck.boostRaids == 0 && length > 0 && lossScore(luck, line.time) >= 1) {
+        if (luck.boostRaids == 0 && length > 0 && lossScore(luck, now) >= 1) {
             luck.boostRaids = length;
-            for (var old : luck.raids) if (old.time > since) old.compensated = true;
+            for (var old : luck.raids) if (finalLoss(old) && old.time > now - window()) old.compensated = true;
         }
+    }
+
+    /** Recompute the capped credit from the original net, even for partial or multiple recoveries. */
+    public void recovered(Luck luck, LuckRaid line, Set<String> claims, Set<String> awards, long now) {
+        recovered(luck, line, claims, awards, now, "", 0);
+    }
+
+    public void recovered(Luck luck, LuckRaid line, Set<String> claims, Set<String> awards, long now,
+                          String carrier, long credit) {
+        var pending = line.pending;
+        if (pending == null) return;
+        pending.refunds.keySet().removeAll(awards);
+        boolean changed = pending.returns.keySet().removeAll(claims);
+        if (credit > 0 && pending.squadOpen && pending.squadCredits.putIfAbsent(carrier, credit) == null) changed = true;
+        if (changed) {
+            long net = pending.beforeInsurance;
+            for (long value : pending.returns.values()) {
+                if (net >= 0) break;
+                net = Math.min(0, Math.addExact(net, value));
+            }
+            for (long value : pending.squadCredits.values()) {
+                if (net >= 0) break;
+                net = Math.min(0, Math.addExact(net, value));
+            }
+            line.net = net;
+            if (finalLoss(line) && !line.compensated) compensate(luck, now);
+        }
+    }
+
+    /** Closing or recovering the same raid twice must never add quota twice. */
+    public boolean close(Luck luck, LuckRaid line, long now) {
+        if (line.pending == null) return false;
+        boolean unresolved = !finalLoss(line);
+        var pending = line.pending;
+        for (long amount : pending.refunds.values()) credit(luck, amount);
+        line.pending = null;
+        line.open = false;
+        if (pending.wageDue && line.qualified) {
+            credit(luck, income(line.tier, pending.shift, pending.seconds, pending.searches, multiplier(luck)));
+        }
+        if (unresolved && !line.compensated) compensate(luck, now);
+        return true;
     }
 
     public static int increment(int previous, int delta) {

@@ -95,13 +95,15 @@ final class LuckInsuranceTest {
         assertEquals(-117700, p.luck.raids.getFirst().net); // -220000 -35200 +137500
         assertTrue(p.luck.raids.getFirst().qualified);
         assertEquals(0, p.luck.boostRaids);
-        long quota = p.luck.quota;
-        assertEquals(ITEMS.luck().income("NORMAL", 0, 240, 3, ITEMS.luck().multiplier(p.luck)), quota);
+        assertEquals(0, p.luck.quota);
+        assertTrue(p.luck.raids.getFirst().pending.wageDue);
         assertThrows(CompletionException.class, this::lose);
         assertEquals(0, accounts.deliver(id, accounts.cargo(id, false)));
         accounts.closeRaid("r");
         accounts.closeRaid("r");
         store.flush().join();
+        long quota = p.luck.quota;
+        assertEquals(ITEMS.luck().income("NORMAL", 0, 240, 3, ITEMS.luck().multiplier(p.luck)), quota);
         var lobby = accounts.cargo(id, false);
         assertEquals(1, accounts.deliver(id, lobby));
         assertEquals(0, accounts.deliver(id, lobby));

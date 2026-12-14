@@ -10,10 +10,10 @@ import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Bind numeric transfers to the two cells actually displayed, including empty targets. */
+/** Bind hotbar and cursor transfers to the displayed carry cells, including empty targets. */
 final class CrateKeys {
     private static final Gson SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
-    private record Cell(@Nullable ItemRecord record, JsonElement data) {
+    record Cell(@Nullable ItemRecord record, JsonElement data) {
         Cell(@Nullable ItemRecord item) { this(item, SNAPSHOT.toJsonTree(item)); }
         boolean matches(@Nullable ItemRecord current) {
             return record == current && data.equals(SNAPSHOT.toJsonTree(current));
@@ -30,6 +30,10 @@ final class CrateKeys {
         for (int i = 0; i < cells.length; i++) cells[i] = new Cell(bag.at(i));
     }
 
+    boolean unchanged(int slot) {
+        return slot >= 0 && slot < cells.length && cells[slot].matches(bag.at(slot));
+    }
+
     boolean swap(Crate.View view, int from, int key) {
         return !view.stale() && key >= 0 && key < 9 && from >= 0 && from < cells.length
                 && cells[from].matches(bag.at(from)) && cells[key].matches(bag.at(key)) && bag.swapKey(from, key);
@@ -37,10 +41,15 @@ final class CrateKeys {
 
     int take(Crate crate, Crate.View view, int index, int key, LootPickups pickups,
              Consumer<List<LootPickups.Find>> observer) {
-        if (view.stale() || index < 0 || index >= view.items().size() || key < 0 || key >= 9
-                || !cells[key].matches(bag.at(key))) return 0;
+        if (key < 0 || key >= 9 || index < 0 || index >= view.items().size()) return 0;
+        return takeInto(crate, view, index, key, view.items().get(index).amount, pickups, observer);
+    }
+
+    int takeInto(Crate crate, Crate.View view, int index, int key, int amount, LootPickups pickups,
+                 Consumer<List<LootPickups.Find>> observer) {
+        if (view.stale() || index < 0 || index >= view.items().size() || !unchanged(key)) return 0;
         var source = view.items().get(index);
-        var move = bag.planKey(key, source, handoff != null && handoff.selectable(key));
+        var move = bag.planCell(key, source, amount, handoff != null && handoff.selectable(key));
         if (move == null) return 0;
         // The view checks its shared revision or the current private offer before the callback.
         int moved = pickups.collect(crate, view, index, false,

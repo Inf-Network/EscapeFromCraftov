@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.LoadSummary;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
@@ -61,7 +62,7 @@ import static net.minestom.server.utils.inventory.PlayerInventoryUtils.*;
 final class CargoMenu {
     enum View { STASH, BAG, SECURE, MAIL }
     // Include transient legacy extensions at every depth, just like the stash sale check.
-    private static final Gson MAIL_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
+    private static final Gson RECORD_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
     // Minestom retains the same ItemStack when a replacement has an identical icon.
     private record CarryView(CargoMenu owner, int revision, boolean raid, @Nullable CarrySnapshot carriers) {}
     private static final Tag<CarryView> CARRY_VIEW = Tag.Transient("craftov:carry_view");
@@ -430,6 +431,13 @@ final class CargoMenu {
         return waiting == 0 ? status : status + " · 其中 " + waiting + " 件等待原对局结束";
     }
 
+    private record StackSource(ItemRecord original, JsonElement data) {
+        boolean matches(ItemRecord shown, ItemRecord current) {
+            return current == original && data.equals(RECORD_SNAPSHOT.toJsonTree(current))
+                    && data.equals(RECORD_SNAPSHOT.toJsonTree(shown));
+        }
+    }
+
     private final class Panel extends PersonalMenu {
         private final CargoMenu owner = CargoMenu.this;
         private final int revision;
@@ -438,6 +446,7 @@ final class CargoMenu {
         private final int tab;
         private final int page;
         private final Map<Integer, Integer> entries = new HashMap<>();
+        private final Map<Integer, StackSource> stacks = new HashMap<>();
         private final Map<Integer, Integer> carried = new HashMap<>();
         private final List<ItemRecord> shownSecure;
         private final @Nullable StashActions stash;
@@ -490,9 +499,20 @@ final class CargoMenu {
                     for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
                 } else page = drawSecure(requested);
             }
+            // Only visible stash entries can be clicked. Bind the projection and the live
+            // source separately because a successful save can replace either item tree.
+            var profile = view == View.STASH ? editor.apply(p) : null;
+            if (profile != null) {
+                for (int index : entries.values()) {
+                    var item = displayed.get(index);
+                    if (index < profile.stash.size() && cargo.canSplitStash(item)) {
+                        stacks.put(index, new StackSource(profile.stash.get(index), RECORD_SNAPSHOT.toJsonTree(item)));
+                    }
+                }
+            }
             // The mailbox mirrors worn gear too. Its entries address mail, never the stash.
             carriers = switch (view) {
-                case STASH -> new CarrierExchange(editor.apply(p), catalog, displayed, entries.values());
+                case STASH -> new CarrierExchange(profile, catalog, displayed, entries.values());
                 case MAIL -> new CarrierExchange(editor.apply(p), catalog, List.of(), List.of());
                 default -> null;
             };
@@ -566,8 +586,8 @@ final class CargoMenu {
             int first = index == null ? 0 : index;
             int end = index == null ? records.size() : first + 1;
             for (int i = first; i < end; i++) {
-                if (records.get(i) != displayed.get(i) && !MAIL_SNAPSHOT.toJsonTree(records.get(i))
-                        .equals(MAIL_SNAPSHOT.toJsonTree(displayed.get(i)))) return false;
+                if (records.get(i) != displayed.get(i) && !RECORD_SNAPSHOT.toJsonTree(records.get(i))
+                        .equals(RECORD_SNAPSHOT.toJsonTree(displayed.get(i)))) return false;
             }
             return true;
         }
@@ -711,10 +731,36 @@ final class CargoMenu {
             // Empty carriers with no replacement have no dependent cells to exchange.
             if (index >= 0 && cargo.at(slot) == null && !displayed.get(index).hasContents()) return false;
             if (index < 0 && !cargo.packed(slot)) return false;
-            Trade order = carriers.order(index, slot, equip);
+            commit(p, profile, carriers.order(index, slot, equip), index, false);
+            return true;
+        }
+
+        private boolean withdrawStack(Player p, int index) {
+            var source = stacks.get(index);
+            var shown = displayed.get(index);
+            if (source == null && !cargo.canSplitStash(shown)) return false;
+            var profile = editor.apply(p);
+            // The same equipment snapshot guards the destination cells as for carrier edits.
+            if (source == null || profile == null || !profile.uuid.equals(p.getUuid()) || submit == null
+                    || carriers == null || carry == null || !carriers.matches(profile, cargo, carry, -1)
+                    || !source.matches(shown, profile.stash.get(index))) {
+                p.sendMessage("仓库或随身物资已变化，请重新打开仓库。");
+                return true;
+            }
+            var order = new Trade(profile, draft -> {
+                int moved = cargo.withdrawStack(draft, index);
+                if (moved == 0) return new Trader.Result(false, "携行空间不足，物资仍在仓库。");
+                int left = shown.amount - moved;
+                return new Trader.Result(true, "已取出 " + moved + " 件" + (left == 0 ? "。" : "，原叠剩余 " + left + " 件。"));
+            });
+            commit(p, profile, order, index, true);
+            return true;
+        }
+
+        private void commit(Player p, Profile profile, Trade order, int index, boolean stack) {
             if (!order.result().changed()) {
                 p.sendMessage(order.result().message());
-                return true;
+                return;
             }
             retired = true;
             if (stash != null) stash.cancel();
@@ -722,10 +768,13 @@ final class CargoMenu {
                 if (p.getOpenInventory() != this || editor.apply(p) != profile) return;
                 var updated = current.apply(p);
                 if (updated == null || updated.inRaid()) return;
-                if (stash != null) stash.rebind(displayed, updated.stash(), index);
+                if (stash != null) {
+                    var records = updated.stash();
+                    int removed = stack && records.size() == displayed.size() ? -1 : index;
+                    stash.rebind(displayed, records, removed);
+                }
                 p.openInventory(new Panel(p, updated, view, tab, page, stash));
             });
-            return true;
         }
 
         private void reorder(Player p, int slot, boolean matching) {
@@ -814,6 +863,7 @@ final class CargoMenu {
             boolean success;
             if (!bottom && entries.containsKey(slot)) {
                 int index = entries.get(slot);
+                if (stash != null && withdrawStack(p, index)) return;
                 if (stash != null && carriers != null && carrier(p, index, carriers.slot(index, displayed.get(index)), click instanceof Click.Right)) return;
                 success = switch (view) {
                     case STASH -> cargo.withdraw(index, click instanceof Click.Right);

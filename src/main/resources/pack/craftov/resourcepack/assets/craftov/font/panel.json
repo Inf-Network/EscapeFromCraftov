@@ -2373,6 +2373,113 @@
    "chars": [
     ""
    ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_162_162.png",
+   "height": 162,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_86_43.png",
+   "height": 43,
+   "ascent": 7,
+   "chars": [
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_50_25.png",
+   "height": 25,
+   "ascent": 7,
+   "chars": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "\u0000\u0000\u0000\u0000\u0000\u0000"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_32_16.png",
+   "height": 16,
+   "ascent": 7,
+   "chars": [
+    "",
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_144_144.png",
+   "height": 144,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_158_79.png",
+   "height": 79,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_153_153.png",
+   "height": 153,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_68_34.png",
+   "height": 34,
+   "ascent": 7,
+   "chars": [
+    "",
+    "",
+    "\u0000\u0000\u0000\u0000\u0000\u0000"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_180_180.png",
+   "height": 180,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "craftov:font/panel/compact_122_61.png",
+   "height": 61,
+   "ascent": 7,
+   "chars": [
+    ""
+   ]
   }
  ]
 }

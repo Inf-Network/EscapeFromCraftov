@@ -159,6 +159,50 @@ PANELS = {'terminal': (TERMINAL, 20), 'operator': (OPERATOR, 15), 'deploy': (DEP
           'rank': (RANK, 23), 'raid': (RAID, 17)}
 
 
+# A vanilla client can have just 320 logical pixels across and does not advertise its
+# GUI scale. Leave 20 for a centred scrollbar, 8 for widget padding and 4 for rounding.
+COMPACT_CONTENT = 272
+
+
+def compact_layout(pid, tiles, lines):
+    """Reflow the same actions, keeping each slot and every row of its hit area together."""
+    result = []
+    for original in tiles:
+        t = dict(original, compact=True)
+        x = original['x'] - PAD
+        left = round(x * COMPACT_CONTENT / CONTENT)
+        right = round((x + original['adv']) * COMPACT_CONTENT / CONTENT)
+        t.update(x=PAD + left, adv=right - left)
+        if pid == 'terminal':
+            # Shorten the top and bottom groups so the last row is visible at 320 x 240.
+            if t['id'] in ('deploy', 'market', 'secure') or t['line'] == 16:
+                t['lines'] -= 1
+            if t['line'] >= 7:
+                t['line'] -= 1
+        elif pid == 'deploy':
+            if t['line'] == 1:
+                t['lines'] -= 1
+            else:
+                if t['line'] == 10:
+                    t['icon'] = None
+                t['line'] -= 1
+        elif pid == 'operator' and t['id'] == 'info':
+            t.update(lines=5, slot=dict(t['slot'], rows=[1, 2, 3]))
+        elif pid == 'raid' and t['line'] == 13:
+            # Seven labels cannot share a row at this width.
+            i = sum(t['line'] == 13 for t in tiles[:len(result)])
+            columns = 4 if i < 4 else 3
+            cell = (COMPACT_CONTENT + 4) // columns
+            t.update(x=PAD + (i if i < 4 else i - 4) * cell, adv=cell - 4, line=13 if i < 4 else 16)
+        elif pid == 'season' and t.get('art') == 'tier':
+            # Use the left margin for the live name on the row below the tier title.
+            t['slot'] = dict(t['slot'], dx=3)
+        if 'slot' in t:
+            t['slot'] = dict(t['slot'], w=t['adv'] - t['slot']['dx'] - 3)
+        result.append(t)
+    return result, {'terminal': 18, 'deploy': 18, 'operator': 16, 'raid': 20}.get(pid, lines)
+
+
 def _font(path, px):
     return ImageFont.truetype(path, px)
 
@@ -230,16 +274,17 @@ def tile(spec, variant, inset=False):
         _brackets(d, w, h, DIM if variant == 'dim' else (OK if variant == 'ok' else tone), 14 if hero else 8)
     label = spec['label']
     if hero:
-        icon = _icon(spec['icon'], 64)
-        img.alpha_composite(icon, (w - 64 - 12, (h - 64) // 2 - 4))
-        size = 34 if spec['adv'] > 149 else 28
+        side = 48 if spec.get('compact') else 64
+        icon = _icon(spec['icon'], side)
+        img.alpha_composite(icon, (w - side - 12, (h - side) // 2 - 4))
+        size = 27 if spec.get('compact') else 34 if spec['adv'] > 149 else 28
         if spec.get('sub'):
             d.text((16, h // 2 - size - 4), label, font=_bold(label, size), fill=tone)
             d.text((18, h // 2 + 10), spec['sub'], font=_font(FONT_TEXT, 16), fill=MUTED)
         else:
             d.text((16, (h - size) // 2 - 6), label, font=_bold(label, size), fill=tone)
     elif kind == 'big':
-        isz, top = (64, 12) if h >= 150 else (48, 12)
+        isz, top = (64, 12) if h >= 150 else (42, 7) if h < 100 else (48, 12)
         img.alpha_composite(_icon(spec['icon'], isz), ((w - isz) // 2, top))
         f = _bold(label, 22 if len(label) <= 4 else 18)
         _centered(d, w, top + isz + 4, label, f, TEXT if variant != 'next' else ACCENT)
@@ -266,11 +311,13 @@ def tile(spec, variant, inset=False):
         if spec['slot']['dx'] < 30:
             d.line([(x + d.textlength(label, font=font) + 6, y + 8), (w - 10, y + 8)], fill=EDGE, width=1)
     elif spec['icon']:
-        isz = 32
+        isz = 26 if spec.get('compact') else 32
         img.alpha_composite(_icon(spec['icon'], isz), (8, (h - isz) // 2))
-        f = _bold(label, 20 if len(label) <= 4 else 17)
+        start = isz + 16
+        size = min(20, (w - start - 8) // len(label)) if spec.get('compact') else 20 if len(label) <= 4 else 17
+        f = _bold(label, size)
         tw = d.textlength(label, font=f)
-        d.text((48 + (w - 48 - 8 - tw) / 2, (h - 22) / 2 - 2), label, font=f, fill=ACCENT if variant == 'next' else TEXT)
+        d.text((start + (w - start - 8 - tw) / 2, (h - 22) / 2 - 2), label, font=f, fill=ACCENT if variant == 'next' else TEXT)
     else:
         f = _bold(label, 18 if w > 110 else 16)
         _centered(d, w, (h - 20) / 2 - 2, label, f, DANGER if danger else TEXT)
@@ -287,9 +334,9 @@ def tile(spec, variant, inset=False):
     return img
 
 
-def backdrop(lines):
+def backdrop(lines, content=CONTENT):
     """Drawn at 1x: at 2x it would be taller than a glyph may be (256 px)."""
-    w = PAD + CONTENT + PAD
+    w = PAD + content + PAD
     h = lines * LINE
     img = Image.new('RGBA', (w, h), BG)
     d = ImageDraw.Draw(img)
@@ -311,6 +358,7 @@ class _Glyphs:
     def __init__(self, cv, save, code):
         self.cv, self.save, self.code = cv, save, code
         self.providers = []
+        self.sheets = {}
         self.back = self.next_char()
 
     def next_char(self):
@@ -320,6 +368,7 @@ class _Glyphs:
 
     def add(self, name, img, gui_height, scale):
         w, h = img.size
+        assert h <= MAX, (name, h)
         n = -(-w // MAX)
         step = -(-w // n)
         step += step % scale  # whole GUI px per strip
@@ -327,12 +376,35 @@ class _Glyphs:
         for i, x in enumerate(range(0, w, step)):
             strip = img.crop((x, 0, min(w, x + step), h))
             sname = name if n == 1 else '%s_%d' % (name, i)
-            self.save(strip, os.path.join(self.cv, 'textures', 'font', 'panel', sname + '.png'))
             c = self.next_char()
+            if name.startswith('compact_'):
+                # Glyphs may share a sheet. Vanilla measures the last nontransparent column
+                # in each cell, so padding a narrower strip on the right keeps its advance.
+                self.sheets.setdefault((h, gui_height), []).append((c, strip))
+                out.append(c)
+                continue
+            self.save(strip, os.path.join(self.cv, 'textures', 'font', 'panel', sname + '.png'))
             self.providers.append({'type': 'bitmap', 'file': 'craftov:font/panel/%s.png' % sname, 'height': gui_height,
                                    'ascent': 7, 'chars': [c]})
             out.append(c)
         return self.back.join(out)
+
+    def save_sheets(self):
+        for (height, gui_height), entries in self.sheets.items():
+            width = max(strip.width for _, strip in entries)
+            columns = min(len(entries), 2048 // width)
+            rows = -(-len(entries) // columns)
+            sheet = Image.new('RGBA', (columns * width, rows * height))
+            chars = []
+            for row in range(rows):
+                cells = entries[row * columns:(row + 1) * columns]
+                for col, (_, strip) in enumerate(cells):
+                    sheet.paste(strip, (col * width, row * height))
+                chars.append(''.join(c for c, _ in cells).ljust(columns, '\0'))
+            name = 'compact_%d_%d.png' % (height, gui_height)
+            self.save(sheet, os.path.join(self.cv, 'textures', 'font', 'panel', name))
+            self.providers.append({'type': 'bitmap', 'file': 'craftov:font/panel/' + name, 'height': gui_height,
+                                   'ascent': 7, 'chars': chars})
 
 
 def font_widths():
@@ -366,14 +438,18 @@ def build(cv, resources, save, write_json, first=0xE300):
         spaces[str(1 << bit)] = glyphs.next_char()
     advances = {c: int(n) for n, c in spaces.items()}
     advances[glyphs.back] = -1
-    width = PAD + CONTENT + PAD + 1
     # Append only: old panels must keep their original code points.
     panels = {**PANELS, 'season': (SEASON, 17), 'collection': (collection_cards(resources), 20)}
     reward_files = ['font/panel.json']
+    compact = {'terminal', 'operator', 'deploy', 'raid', 'tasks', 'season', 'collection'}
+    panels.update({'compact_' + pid: compact_layout(pid, *panels[pid]) for pid in list(panels) if pid in compact})
     for pid, (tiles, lines) in panels.items():
+        narrow = pid.startswith('compact_')
+        content = COMPACT_CONTENT if narrow else CONTENT
+        width = PAD + content + PAD + 1
         start = len(glyphs.providers)
-        reward = pid in ('tasks', 'season', 'collection')
-        bg = glyphs.add(pid, backdrop(lines), lines * LINE, 1)
+        reward = pid.removeprefix('compact_') in ('tasks', 'season', 'collection')
+        bg = glyphs.add(pid, backdrop(lines, content), lines * LINE, 1)
         tile_chars, artwork = {}, {}
         for spec in tiles:
             art = spec.get('art', spec['id'])
@@ -382,13 +458,14 @@ def build(cv, resources, save, write_json, first=0xE300):
                 artwork[art] = {v: glyphs.add(('%s_%s_%s' % (pid, art, v)).lower(), tile(spec, v, inset),
                                               spec['lines'] * LINE - 2, S) for v in spec.get('variants', VARIANTS)}
             tile_chars[spec['id']] = artwork[art]
-        if reward:
+        if reward and not narrow:
             reward_files.extend('textures/' + provider['file'].removeprefix('craftov:')
                                 for provider in glyphs.providers[start:])
         layout_lines = []
         for k in range(1, lines):
             segs, x = [], 0
             for spec in sorted((t for t in tiles if t['line'] <= k < t['line'] + t['lines']), key=lambda t: t['x']):
+                assert x <= spec['x'] and spec['x'] + spec['adv'] <= width, (pid, k, spec['id'])
                 if spec['x'] > x:
                     segs.append({'pad': spec['x'] - x})
                 if k == spec['line']:
@@ -401,6 +478,9 @@ def build(cv, resources, save, write_json, first=0xE300):
             layout_lines.append(segs)
         write_json(os.path.join(resources, 'ui', pid + '.json'),
                    {'backdrop': bg, 'spaces': spaces, 'tiles': tile_chars, 'lines': layout_lines, 'width': width})
+    start = len(glyphs.providers)
+    glyphs.save_sheets()
+    reward_files.extend('textures/' + provider['file'].removeprefix('craftov:') for provider in glyphs.providers[start:])
     write_json(os.path.join(resources, 'ui', 'fontwidth.json'), font_widths())
     write_json(os.path.join(cv, 'font', 'panel.json'), {'providers': [{'type': 'space', 'advances': advances}] + glyphs.providers})
     # The server carries the expected hashes independently of any client ZIP it is asked to host.

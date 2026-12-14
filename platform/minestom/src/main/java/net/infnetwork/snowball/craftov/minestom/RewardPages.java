@@ -64,8 +64,8 @@ final class RewardPages {
         var page = new TerminalDialog(painted ? SEASON : null,
                 "赛季通行证 · " + SeasonPass.NAME + " · " + unlocked + "/" + SeasonPass.TIERS);
         var lines = new ArrayList<Component>();
-        var info = Component.text("第 " + (index + 1) + "/" + Math.ceilDiv(SeasonPass.TIERS, PAGE) + " 页 · 赛季经验 "
-                + p.seasonXp + " · 每级 " + SeasonPass.STEP + " · 物品发至暂存箱", WHITE);
+        var info = Component.text("第 " + (index + 1) + "/" + Math.ceilDiv(SeasonPass.TIERS, PAGE) + " 页 · 经验 "
+                + p.seasonXp + " · 每级 " + SeasonPass.STEP + " · 物品进暂存箱", WHITE);
         if (painted) page.card("info", "normal", "", info);
         else lines.add(info);
         for (int i = 0; i < PAGE; i++) {

@@ -303,7 +303,7 @@ async function exercise () {
   quiet()
   console.log('PASS same-seat reconnect emits one departure and one successful return, no replay to the owner')
 
-  await ask(c, 'leave', '已放弃本次行动')
+  await ask(c, 'leave confirm', '已放弃本次行动')
   await wait(() => !c.saved().activeRaid, 'former member settled')
   await sleep(350)
   await ask(c, 'status', '大厅')
@@ -362,7 +362,7 @@ async function relay () {
   const handoff = await search(a, 'handoff', [109.5, 82.5])
   await take(a, handoff.inventoryStart + 30, 1, '已放入共享箱')
   await close(a)
-  await ask(a, 'leave', '已放弃本次行动')
+  await ask(a, 'leave confirm', '已放弃本次行动')
   await search(b, 'player remains', [109.5, 84.5])
   assert.deepEqual(cells(b), [watch])
   await take(b, 0, 0, '已放入行动背包')

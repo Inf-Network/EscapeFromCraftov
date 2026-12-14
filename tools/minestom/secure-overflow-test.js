@@ -93,14 +93,20 @@ async function login (suffix) {
 const legacy = { id: 'old_missing', amount: 23, uid: 'old-uid', kit: true, dura: 0.125,
   contents: [{ id: 'old_child', amount: 3, original: { a: null } }], future: ['old', null, 37] }
 const second = { id: 'second_missing', amount: 1, uid: 'different' }
-const screws = amount => ({ id: 'screws', amount, batch: { value: 42 } })
+const screws = amount => ({ id: 'screws', amount })
+const isolated = [
+  { ...screws(6), uid: 'secure-unique' },
+  { ...screws(6), attach: { legacy: 'gold_bar' } },
+  { ...screws(13), batch: { value: 42 } }
+]
+const stored = [screws(4), { ...screws(6), uid: 'stash-unique' }, { ...screws(6), optic: 'gold_bar' }]
 const statue = { id: 'lion_statue', amount: 1 }
 const model = item => item?.componentMap.get('item_model')?.data
 
-function seed (suffix, secure, loadout = {}) {
+function seed (suffix, secure, loadout = {}, stash = []) {
   const name = prefix + suffix
   fs.writeFileSync(file(suffix), JSON.stringify({ name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
-    briefed: true, tutorialDone: true, level: 8, money: 150000, loadout, secure, stash: [], mailbox: [] }), { flag: 'wx' })
+    briefed: true, tutorialDone: true, level: 8, money: 150000, loadout, secure, stash, mailbox: [] }), { flag: 'wx' })
 }
 
 async function page (bot, action, label = '安全箱') {
@@ -114,8 +120,8 @@ async function page (bot, action, label = '安全箱') {
   return current
 }
 
-function tap (bot, window, slot) {
-  bot._client.write('window_click', { windowId: window.id, stateId: 0, slot, mouseButton: 0, mode: 0,
+function tap (bot, window, slot, mouseButton = 0) {
+  bot._client.write('window_click', { windowId: window.id, stateId: 0, slot, mouseButton, mode: 0,
     changedSlots: [], cursorItem: null })
 }
 
@@ -132,14 +138,47 @@ async function twice (bot, slot, title) {
   return next
 }
 
-async function reject (bot, slot, label) {
+async function reject (bot, slot, label, mouseButton = 0) {
   const before = bot.profile()
   const old = bot.currentWindow
   const mark = bot.lines.length
-  tap(bot, old, slot)
+  tap(bot, old, slot, mouseButton)
   await bot.expect(label, mark)
   assert.equal(bot.currentWindow, old)
   assert.deepEqual(bot.profile(), before)
+}
+
+async function quarantine (restart) {
+  const bot = await login('q')
+  if (!restart) {
+    await page(bot, () => bot.chat('/cv secure'), '安全箱 7/3')
+    for (const [i, cells] of [5, 3, 0].entries()) {
+      assert.equal(model(bot.currentWindow.slots[0]), 'craftov:ui/collection_unknown')
+      await twice(bot, 0, `安全箱 ${cells}/3`)
+      await wait(() => bot.profile().mailbox.length === i + 1, 'indivisible record saved')
+      assert.deepEqual(bot.profile().mailbox, isolated.slice(0, i + 1))
+      assert.deepEqual(bot.profile().secure, isolated.slice(i + 1))
+    }
+  }
+  await page(bot, () => bot.chat('/cv mailbox'), '暂存箱')
+  for (const slot of [9, 10, 11]) {
+    await reject(bot, slot, '无法移动')
+    await reject(bot, slot, '无法移动', 1)
+  }
+  await page(bot, () => bot.chat('/cv stash'), '仓库')
+  for (const slot of [10, 11]) {
+    await reject(bot, slot, '无法移动')
+    await reject(bot, slot, '无法移动', 1)
+  }
+  const p = bot.profile()
+  assert.deepEqual(p.mailbox, isolated)
+  assert.deepEqual(p.stash, stored)
+  assert.deepEqual(p.secure, [])
+  assert.deepEqual(p.loadout, {})
+  const all = [...p.mailbox, ...p.stash]
+  assert.deepEqual(all.filter(item => item.uid).map(item => item.uid), ['secure-unique', 'stash-unique'])
+  assert.equal(all.filter(item => item.attach || item.optic).length, 2)
+  console.log('PASS indivisible secure records, blocked mailbox claims and legacy stash withdrawals', restart ? 'after restart' : 'before restart')
 }
 
 async function lobby () {
@@ -238,11 +277,14 @@ async function run () {
   seed('b', [statue])
   seed('p', [...Array.from({ length: 45 }, (_, i) => ({ id: 'old_' + i, amount: 1 })), legacy])
   seed('f', [{ id: 'tape', amount: 1 }, legacy])
+  seed('q', isolated, {}, stored)
   seed('d', [legacy, screws(13)])
   seed('v', [legacy, screws(13)])
   await start()
   await lobby()
+  await quarantine(false)
   await failedSave()
+  await quarantine(true)
   const prior = await raid('d')
   const raidId = prior.profile().activeRaid
   prior.quit()

@@ -115,6 +115,7 @@ final class Game {
     private final Settings settings;
     private final Worlds worlds;
     private final ReplayService replay;
+    private final boolean spectatorAliases;
     private final PackService packs;
     private final RaidHud hud;
     private final MatchQueue queue;
@@ -276,7 +277,14 @@ final class Game {
             String outcome = seat.avatar.detached() ? "断线后阵亡 · " : "行动中阵亡 · ";
             finish(id, outcome + cause + "。仅保留安全箱。");
             if (viewer != null && settling.contains(id)) {
-                replay.begin(viewer, this, seat.members, source, cause, now);
+                // The viewer's seat is released before spectating. Keep only its original squad number.
+                int squad = seat.squad;
+                replay.begin(viewer, this, seat.members, source, cause, now, mate -> {
+                    Seat target = seats.get(mate.getUuid());
+                    if (target == null || target.raid != raid || target.squad != squad || !active(mate)) return null;
+                    // A pending nickname lookup can leave the login name in the seat temporarily.
+                    return spectatorAliases && target.name.equalsIgnoreCase(mate.getUsername()) ? "" : target.name;
+                });
                 refreshTab = true;
             }
         }
@@ -343,6 +351,7 @@ final class Game {
         course = Guide.RULES.training ? Course.load(settings.content()) : null;
         this.settings = settings;
         this.worlds = worlds;
+        spectatorAliases = Boolean.parseBoolean(environment.get("CRAFTOV_META"));
         replay = new ReplayService(worlds, !(ContentTables.CONFIG.get("replay") instanceof Map<?, ?> cfg)
                 || !Boolean.FALSE.equals(cfg.get("enabled")));
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);

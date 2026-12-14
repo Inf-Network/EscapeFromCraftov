@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.minestom.world.Worlds.CratePoint;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
+import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
@@ -44,6 +45,8 @@ public final class Crates {
     private record Search(String name, CratePoint point, Crate crate) {}
     private final Consumer<UUID> firstSearch;
     private final Map<Entity, Search> points = new HashMap<>();
+    private final Instance instance;
+    private final String tier;
     private final CrateMenu menu;
     private final LootCatalog catalog;
     private record Pending(Entity hit, SearchClock clock, @Nullable Operator operator, BooleanSupplier active, Runnable open) {}
@@ -51,29 +54,38 @@ public final class Crates {
 
     public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
                   Consumer<UUID> firstSearch) {
+        this.instance = instance;
+        this.tier = tier;
         this.firstSearch = firstSearch;
         this.catalog = catalog;
         this.menu = menu;
-        for (CratePoint point : locations) {
-            var def = catalog.container(point.type());
-            if (def == null) continue;
-            Entity hit = new Marker(EntityType.INTERACTION);
-            var meta = (InteractionMeta) hit.getEntityMeta();
-            meta.setWidth(def.width());
-            meta.setHeight(def.height());
-            hit.setBoundingBox(def.width(), def.height(), def.width());
-            hit.setInstance(instance, point.pos());
-            points.put(hit, new Search(def.name(), point, new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
-                    ThreadLocalRandom.current()))));
-            if (def.model().isBlank() || def.model().equals("none")) continue;
-            Entity model = new Marker(EntityType.ITEM_DISPLAY);
-            var visual = (ItemDisplayMeta) model.getEntityMeta();
-            visual.setItemStack(ItemStack.of(Material.CHEST).with(DataComponents.ITEM_MODEL, def.model()));
-            visual.setDisplayContext(ItemDisplayMeta.DisplayContext.FIXED);
-            visual.setScale(new Vec(def.scale(), def.scale(), def.scale()));
-            visual.setViewRange(1.2f);
-            model.setInstance(instance, point.pos().add(0, 0.5, 0));
-        }
+        for (CratePoint point : locations) add(point);
+    }
+
+    /** Event crates enter the same first-display, luck and transfer paths as map crates. */
+    public void drop(Pos pos) {
+        if (instance.isRegistered() && instance.isChunkLoaded(pos)) add(new CratePoint("airdrop", pos, 1));
+    }
+
+    private void add(CratePoint point) {
+        var def = catalog.container(point.type());
+        if (def == null) return;
+        Entity hit = new Marker(EntityType.INTERACTION);
+        var meta = (InteractionMeta) hit.getEntityMeta();
+        meta.setWidth(def.width());
+        meta.setHeight(def.height());
+        hit.setBoundingBox(def.width(), def.height(), def.width());
+        hit.setInstance(instance, point.pos());
+        points.put(hit, new Search(def.name(), point, new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
+                ThreadLocalRandom.current()))));
+        if (def.model().isBlank() || def.model().equals("none")) return;
+        Entity model = new Marker(EntityType.ITEM_DISPLAY);
+        var visual = (ItemDisplayMeta) model.getEntityMeta();
+        visual.setItemStack(ItemStack.of(Material.CHEST).with(DataComponents.ITEM_MODEL, def.model()));
+        visual.setDisplayContext(ItemDisplayMeta.DisplayContext.FIXED);
+        visual.setScale(new Vec(def.scale(), def.scale(), def.scale()));
+        visual.setViewRange(1.2f);
+        model.setInstance(instance, point.pos().add(0, 0.5, 0));
     }
 
     private boolean nearby(Player p, Entity hit) {

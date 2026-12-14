@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26181)
-assert([26181, 26182, 26193, 26223].includes(port))
+assert([26181, 26182, 26193, 26223, 26244].includes(port))
 const tag = 'Exit' + randomBytes(4).toString('hex')
 const bots = new Set()
 let server, cwd, interrupted
@@ -65,7 +65,7 @@ async function wait (check, description, timeout = 16000) {
 async function start () {
   assert(!server || server.closed)
   const child = spawn(launcher, [], { cwd, env: {
-    PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
+    PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true', LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '1',
     CRAFTOV_SWITCH_SECONDS: '6', CRAFTOV_RECONNECT_SECONDS: '10'
   } })

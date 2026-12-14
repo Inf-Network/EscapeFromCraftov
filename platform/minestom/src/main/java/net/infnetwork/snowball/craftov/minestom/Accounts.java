@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.cosmetic.LegacyLooks;
+import net.infnetwork.snowball.craftov.minestom.bounty.Bounties;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
@@ -48,6 +49,7 @@ final class Accounts {
     private final DeploymentPolicy policy;
     private final CollectionBook book;
     private final DailyTasks daily;
+    private final Bounties bounties;
     private final Map<String, RaidOwnership> ownership = new HashMap<>();
     private final Map<String, Set<UUID>> insured = new HashMap<>();
     private record PendingReturn(UUID owner, String raid) {}
@@ -71,6 +73,7 @@ final class Accounts {
 
     Accounts(ProfileStore store, long compensation, LootCatalog catalog, DeploymentPolicy policy, DailyTasks daily) {
         this.daily = daily;
+        this.bounties = new Bounties(store.rankings().join(), java.time.Clock.systemDefaultZone());
         this.book = new CollectionBook(catalog);
         this.policy = policy;
         this.catalog = catalog;
@@ -97,6 +100,7 @@ final class Accounts {
             }
             if (profile.tutorialMask == 0 && profile.stat("extracts") > 0) profile.tutorialDone = true;
             profiles.put(profile.uuid, profile);
+            bounties.update(profile.uuid, profile.rankPoints);
         }
     }
 
@@ -152,6 +156,24 @@ final class Accounts {
         Profile p = lobbyProfile(id);
         if (p == null) return CompletableFuture.failedFuture(new IllegalStateException("No active lobby profile"));
         return trade.commit(p, store, this);
+    }
+
+    synchronized Bounties.@Nullable Mark mark(UUID id, boolean lobby, boolean ranked, long gear) {
+        Profile target = profiles.get(id);
+        return target == null ? null : bounties.mark(target, lobby, ranked, gear);
+    }
+
+    synchronized CompletableFuture<@Nullable String> placeBounty(UUID payer, UUID target) {
+        Profile from = lobbyProfile(payer), to = profiles.get(target);
+        if (stoppingMarket || from == null || to == null) return CompletableFuture.completedFuture("当前无法追加悬赏。");
+        var write = store.placeBounty(from, to, Bounties.STEP, this);
+        lastExchange = write.handle((ignored, error) -> null);
+        return write;
+    }
+
+    synchronized long collect(UUID scorer, String raid, Bounties.Mark mark) {
+        Profile owner = profiles.get(scorer);
+        return closed || owner == null ? 0 : bounties.collect(owner, raid, mark);
     }
 
     CompletableFuture<MarketBook> market() { return store.market(); }
@@ -387,6 +409,7 @@ final class Accounts {
         if (cancelled) {
             if (exit != null) throw new IllegalArgumentException("Cancelled extraction");
             RaidRecovery.voidRaid(p, compensation);
+            bounties.release(raid, id);
             return store.save(p);
         }
         if (exit != null && (exit.type() == Type.PAID && p.money < exit.fee()
@@ -416,6 +439,7 @@ final class Accounts {
         var field = ownership.get(raid);
         var allocation = field == null ? null : field.new Allocation(id);
         Runnable restore = () -> {
+            bounties.release(raid, id);
             if (allocation != null) allocation.release();
             p.money = money;
             p.level = level;
@@ -482,10 +506,13 @@ final class Accounts {
             var kept = field == null ? Map.<UUID, Set<String>>of() : field.kept(p, mailbox.size());
             var unsettled = personal == null ? null : p.luck.raids.getFirst().pending;
             var credits = allocation == null ? Map.<UUID, Long>of() : allocation.credits();
-            var write = store.settle(p, raid, recovered, kept, credits, catalog.luck(), this).whenComplete((ignored, error) -> {
+            var debits = bounties.debits(raid, id);
+            var write = store.settle(p, raid, recovered, kept, credits, catalog.luck(), this, debits).whenComplete((ignored, error) -> {
                 synchronized (Accounts.this) {
                     if (error != null) restore.run();
                     else {
+                        bounties.release(raid, id);
+                        bounties.update(id, p.rankPoints);
                         if (exit == null && field != null) field.lost(id, p.secure, remains, unsettled != null && unsettled.squadOpen);
                         receipt.remains = remains;
                         if (unsettled != null && field != null) field.register(id, unsettled);
@@ -495,7 +522,7 @@ final class Accounts {
             });
             // Only foreign claims need to merge before closing the owners' next deployments.
             // Ordinary writes drain through store.close(), outside the account lock.
-            if (!recovered.isEmpty() || !kept.isEmpty() || !credits.isEmpty()) lastExchange = write.handle((ignored, error) -> null);
+            if (!debits.isEmpty() || !recovered.isEmpty() || !kept.isEmpty() || !credits.isEmpty()) lastExchange = write.handle((ignored, error) -> null);
             return write;
         } catch (RuntimeException error) {
             restore.run();

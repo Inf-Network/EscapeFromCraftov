@@ -64,21 +64,32 @@ final class Accounts {
     }
 
     Accounts(ProfileStore store, long compensation, LootCatalog catalog) {
-        this(store, compensation, catalog, new DeploymentPolicy(catalog));
+        this(store, compensation, catalog, null, null);
     }
 
     Accounts(ProfileStore store, long compensation, LootCatalog catalog, DeploymentPolicy policy) {
-        this(store, compensation, catalog, policy, DailyTasks.practice());
+        this(store, compensation, catalog, policy, null);
     }
 
-    Accounts(ProfileStore store, long compensation, LootCatalog catalog, DeploymentPolicy policy, DailyTasks daily) {
-        this.daily = daily;
-        this.bounties = new Bounties(store.openBounties().join(), java.time.Clock.systemDefaultZone());
-        this.book = new CollectionBook(catalog);
-        this.policy = policy;
-        this.catalog = catalog;
-        this.compensation = compensation;
+    /** Takes ownership immediately, before Server can register its shutdown task. */
+    Accounts(ProfileStore store, long compensation, LootCatalog catalog, @Nullable DeploymentPolicy policy,
+             @Nullable DailyTasks daily) {
         this.store = store;
+        this.compensation = compensation;
+        this.catalog = catalog;
+        try {
+            this.policy = policy == null ? new DeploymentPolicy(catalog) : policy;
+            this.daily = daily == null ? DailyTasks.practice() : daily;
+            this.book = new CollectionBook(catalog);
+            this.bounties = new Bounties(store.openBounties().join(), java.time.Clock.systemDefaultZone());
+        } catch (RuntimeException | Error error) {
+            try {
+                store.close();
+            } catch (IOException | RuntimeException closeError) {
+                error.addSuppressed(closeError);
+            }
+            throw error;
+        }
     }
 
     synchronized CompletableFuture<Profile> load(UUID id, String name) {

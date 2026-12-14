@@ -21,10 +21,10 @@ const points = { vault: [104.5, 13.5], safe: [108.5, 13.5], crate: [106.5, 11.5]
 const chip = 'craftov:master_chip'
 let cwd, server, interrupted
 
-function fixtures () {
+function fixtures (relay = false) {
   fs.accessSync(path.join(lib, 'minestom.jar'), fs.constants.R_OK)
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-squad-feed-'))
-  // Keep the original item definitions. Only A starts at the private award threshold.
+  // Only A starts at the private award threshold. The relay uses a separate local copy.
   const tables = JSON.parse(execFileSync('python3', ['-B', '-c', `
 from pathlib import Path
 import json, shutil, sys, yaml
@@ -40,7 +40,6 @@ base.update(id='feed',test=False,ai=[],bosses=[],switches=[],extracts=[base['ext
 base['extracts'][0]['seconds'] = 1
 base['spawns'] = [dict(group=i,x=106.5,y=65,z=13.5) for i in (1,2)]
 base['containers'] = [dict(type=t,x=x,y=65,z=z) for t,(x,z) in json.loads(sys.argv[2]).items()]
-(out/'maps/feed.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
 overlay = Path('fixture/content')
 overlay.mkdir(parents=True)
 config = yaml.safe_load((resources/'config.yml').read_text())
@@ -49,14 +48,33 @@ loot = yaml.safe_load((resources/'loot.yml').read_text())
 loot['jackpots'] = {'master_chip':0.0}
 for key,count,rarity in [('vault',1,'RED'),('safe',3,'GOLD'),('crate',1,'GOLD')]:
     loot['containers'][key].update(items=[count,count],categories={'COLLECTIBLE':1},rarity={rarity:1})
+items = yaml.safe_load((resources/'items.yml').read_text())['items']
+if sys.argv[3]=='relay':
+    # One flat lane, one landing far enough from the group for the roaming squad.
+    base['spawns'] = [dict(group=1,x=109.5,y=65,z=z) for z in (84.5,30.5)]
+    base['extracts'][0].update(x=109.5,z=89.5,radius=1.5)
+    base['containers'] = [dict(type=t,x=109.5,y=65,z=z) for t,z in [('safe',86.5),('crate',82.5)]]
+    config['ai'].update({'operator-chance':[1,1,1],'operator-delay-seconds':1,'insertion-grace-ticks':2400})
+    loot['jackpots'] = {}
+    for key,count in [('safe',2),('crate',1),('parcel',1)]:
+        loot['containers'][key].update(items=[count,count],categories={'COLLECTIBLE':1},rarity={'GOLD':1})
+    for key,item in items.items():
+        if key!='pocket_watch' and item.get('category')=='COLLECTIBLE' and item.get('rarity')=='GOLD':
+            item['lootable']=False
+    (overlay/'items.yml').write_text(yaml.safe_dump({'items':items},allow_unicode=True))
+(out/'maps/feed.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
 for key,data in [('config',config),('loot',loot)]:
     (overlay/(key+'.yml')).write_text(yaml.safe_dump(data,allow_unicode=True))
-items = yaml.safe_load((resources/'items.yml').read_text())['items']
 print(json.dumps({k:v['name'] for k,v in items.items()}))
-`, root, JSON.stringify(points)], { cwd, encoding: 'utf8' }))
+`, root, JSON.stringify(points), relay ? 'relay' : 'original'], { cwd, encoding: 'utf8' }))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
-  for (const suffix of ['A', 'B', 'C', 'E', 'D', 'L']) {
+  for (const suffix of relay ? ['X', 'Y', 'Z'] : ['A', 'B', 'C', 'E', 'D', 'L']) {
     const name = tag + suffix
+    if (suffix === 'Z') {
+      // Only the observer uses the NPC test kit. The recipient has no other costs or assets.
+      require('./eligible')(cwd, name)
+      continue
+    }
     const uuid = nameToMcOfflineUUID(name)
     const loadout = {}
     if (suffix === 'A') for (let i = 3; i <= 7; i++) loadout[i] = { id: 'tape', amount: 5 }
@@ -142,23 +160,27 @@ async function close (bot) {
   await sleep(170)
 }
 
-async function search (bot, type, complete = true) {
+async function search (bot, type, location = points[type]) {
   assert(!bot.currentWindow)
-  const [x, z] = points[type]
+  const [x, z] = location
   const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
     Math.hypot(e.position.x - x, e.position.y - 65, e.position.z - z) < 0.1), type + ' hitbox')
   await bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
-  return wait(() => windowOf(bot) && (!complete || loot.revealed(bot.currentWindow)) && bot.currentWindow, type + ' inventory')
+  return wait(() => windowOf(bot) && loot.revealed(bot.currentWindow), type + ' inventory')
 }
 
-async function extract (bot) {
-  const mark = bot.lines.length
+async function walk (bot, targetX, targetZ, radius) {
   const { x, z } = bot.entity.position
-  await bot.look(Math.atan2(x - 106.5, z - 8.5), 0, true)
+  await bot.look(Math.atan2(x - targetX, z - targetZ), 0, true)
   bot.setControlState('forward', true)
   try {
-    await wait(() => Math.hypot(bot.entity.position.x - 106.5, bot.entity.position.z - 8.5) < 1.2, 'enter extraction')
+    await wait(() => Math.hypot(bot.entity.position.x - targetX, bot.entity.position.z - targetZ) < radius, 'walk to target')
   } finally { bot.clearControlStates() }
+}
+
+async function extract (bot, x = 106.5, z = 8.5) {
+  const mark = bot.lines.length
+  await walk(bot, x, z, 1.2)
   await bot.expect('撤离成功', mark)
   return bot.saved()
 }
@@ -179,16 +201,20 @@ async function quit (bot) {
   bot.quit()
   await wait(() => !online.has(bot), 'logout')
 }
-async function exercise () {
-  const names = fixtures()
-  const label = id => names[id.replace(/^craftov:/, '')]
-  await start()
-  const [a, b, c, enemy, later, lobby] = await Promise.all(['A', 'B', 'C', 'E', 'D', 'L'].map(login))
+async function team (a, b, c) {
   for (const mate of [b, c]) {
     await ask(a, 'party invite ' + mate.username, '已发出邀请')
     await ask(mate, 'party accept', '已加入小队')
   }
   await ask(a, 'queue feed NORMAL', '已加入匹配')
+}
+
+async function exercise () {
+  const names = fixtures()
+  const label = id => names[id.replace(/^craftov:/, '')]
+  await start()
+  const [a, b, c, enemy, later, lobby] = await Promise.all(['A', 'B', 'C', 'E', 'D', 'L'].map(login))
+  await team(a, b, c)
   await ask(enemy, 'queue feed NORMAL', '已加入匹配')
   for (const client of [a, b, c, enemy]) await client.expect('· feed · 小队')
   const raid = a.saved().activeRaid
@@ -317,8 +343,85 @@ async function exercise () {
   await stop()
 }
 
+async function relay () {
+  const names = fixtures(true)
+  await start()
+  const [a, b, c] = await Promise.all(['X', 'Y', 'Z'].map(login))
+  await team(a, b, c)
+  for (const client of [a, b, c]) await client.expect('· feed · 小队')
+  const watch = ['craftov:pocket_watch', 1]
+  const first = `队友 ${a.username} 找到了 ${names.pocket_watch}`
+  const next = `队友 ${b.username} 找到了 ${names.pocket_watch}`
+  await search(a, 'source', [109.5, 86.5])
+  assert.deepEqual(cells(a), [watch, watch])
+  await take(a, 0, 0, '已放入行动背包')
+  await wait(() => cells(a).length === 1, 'one watch left')
+  await take(a, 0, 0, '已放入行动背包')
+  await wait(() => !a.currentWindow && finds(c).length === 2, 'two independent finds')
+  assert.deepEqual(finds(c), [first, first])
+  const handoff = await search(a, 'handoff', [109.5, 82.5])
+  await take(a, handoff.inventoryStart + 30, 1, '已放入共享箱')
+  await close(a)
+  await ask(a, 'leave', '已放弃本次行动')
+  await search(b, 'player remains', [109.5, 84.5])
+  assert.deepEqual(cells(b), [watch])
+  await take(b, 0, 0, '已放入行动背包')
+  await wait(() => !b.currentWindow, 'empty player remains')
+  await search(b, 'handoff', [109.5, 82.5])
+  assert.deepEqual(cells(b), [watch, watch])
+  assert.deepEqual(finds(c), [first, first])
+  console.log('PASS third teammate saw both original gold finds and no repeat after player loss and recovery')
+
+  // The same NPC takes a fresh roll and a deposit. Its own parcel adds a third identical watch.
+  const watching = b.lines.length
+  await wait(() => !b.currentWindow && b.lines.slice(watching).includes('箱子已空。'), 'NPC collected both records', 55000)
+  const leader = await wait(() => Object.values(c.entities).find(e => e.name === 'drowned' &&
+    JSON.stringify(e.metadata[2])?.includes('-1')), 'NPC leader')
+  const { x, z } = leader.position
+  await walk(c, x, z, 1.6)
+  for (let i = 0; i < 12 && c.entities[leader.id]; i++) {
+    await c.lookAt(leader.position.offset(0, 1.3, 0), true)
+    await sleep(120)
+    c.attack(leader)
+    await sleep(480)
+  }
+  await c.expect('已击败敌方守卫。')
+  await walk(b, x, z, 1.6)
+  await search(b, 'NPC remains', [x, z])
+  const slots = cells(b).flatMap(([id], i) => id === watch[0] ? [i] : [])
+  assert.equal(slots.length, 3)
+  // Carried records are appended after native drops. Equal-value picks preserve crate order.
+  for (const [index, slot] of slots.reverse().entries()) {
+    const before = cells(b).length
+    await take(b, slot, 0, '已放入行动背包')
+    await wait(() => cells(b).length === before - 1, 'NPC remains redraw')
+    await ask(c, 'status', '· feed · 小队')
+    assert.deepEqual(finds(c), [first, first, ...Array(index).fill(next)])
+  }
+  await close(b)
+  const saved = await extract(b, 109.5, 89.5)
+  const held = [...Object.values(saved.loadout), ...saved.stash, ...saved.secure, ...saved.mailbox]
+    .filter(item => item.id === 'pocket_watch')
+  assert.equal(held.length, 4)
+  assert(held.every(item => item.amount === 1 && !item.uid))
+  assert.equal(saved.reports[0].profit, 4 * 75000)
+  assert.equal(saved.stats.extracted_value, 4 * 75000)
+  assert.deepEqual(finds(b), [first, first])
+  assert.deepEqual(finds(a), [])
+  assert.deepEqual(finds(c), [first, first, next, next])
+  console.log('PASS scavenged handoff silent, fresh NPC and map rolls announced separately, four UID-less watches extracted')
+  await stop()
+}
+
+async function run () {
+  if (process.argv.includes('--relay')) return relay()
+  await exercise()
+  fs.rmSync(cwd, { recursive: true, force: true })
+  await relay()
+}
+
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = Error(sig) })
-exercise().catch(error => {
+run().catch(error => {
   process.exitCode = 1
   console.error(error, [...online].map(bot => [bot.lines.slice(-8), cells(bot)]), server?.log.slice(-3200))
 }).finally(async () => {

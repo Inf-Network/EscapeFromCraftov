@@ -1887,7 +1887,7 @@ final class Game {
         if (error == null && seat.receipt.payment != null) escorts.paid(seat.receipt.payment, gate != null);
         if (gate == null && error == null && !cancelled && !seat.receipt.remains.isEmpty()) {
             var containers = crates.get(seat.raid.world());
-            if (containers != null) containers.leave(seat.resume, seat.name + " 的遗留物资", seat.receipt.remains);
+            if (containers != null) containers.leavePlayer(seat.resume, seat.name + " 的遗留物资", seat.receipt.remains);
         }
         if (gate != null && error == null) {
             seat.raid.extracted().add(id);

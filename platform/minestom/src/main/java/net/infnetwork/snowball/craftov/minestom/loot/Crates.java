@@ -140,7 +140,7 @@ public final class Crates {
 
         public List<ItemRecord> collect(Instance world, Pos from) {
             if (!available(world) || from.distanceSquared(position()) > 2.8 * 2.8) return List.of();
-            return points.get(hit).crate().takeBest(catalog);
+            return points.get(hit).crate().takeBest(catalog, pickups);
         }
 
         public void relocate(@Nullable Pos next, Collection<Player> players) {
@@ -165,6 +165,11 @@ public final class Crates {
         var drop = add(point, def, def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(), random)), false);
         if (!point.type().equals("body_bag")) targets.add(drop);
         return drop;
+    }
+
+    public void leavePlayer(Pos pos, String name, List<ItemRecord> contents) {
+        pickups.playerRemains(contents);
+        leave(pos, name, contents);
     }
 
     /** A prefilled body is shared and never rolls a second reward or a search objective. */

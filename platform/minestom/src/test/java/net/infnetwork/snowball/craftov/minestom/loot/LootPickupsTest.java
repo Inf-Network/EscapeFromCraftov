@@ -68,6 +68,54 @@ final class LootPickupsTest {
         assertTrue(box.search().isEmpty());
     }
 
+    @Test void copiedPlayerRemainsAreHandoffsEvenAfterSplittingButUidsKeepTheirKey() {
+        var gold = new ItemRecord("gold_bar", 2);
+        var numbered = new ItemRecord("master_chip", 1);
+        numbered.uid = "personal";
+        var box = new Crate(() -> List.of(gold, numbered));
+        assertEquals(2, notices.collect(box, open(box), 0, true, item -> item.amount, seen::addAll));
+        var lost = List.of(gold.copy(), numbered.copy());
+        notices.playerRemains(lost);
+        var body = new Crate(() -> lost);
+        assertEquals(1, notices.collect(body, open(body), 0, false, item -> 1, events -> fail()));
+        assertEquals(2, notices.collect(body, open(body), 0, true, item -> 1, seen::addAll));
+        assertEquals(3, seen.size());
+        assertEquals(seen.get(1), seen.get(2));
+        assertEquals("uid:personal", seen.getLast().origin());
+        assertNull(lost.getFirst().uid);
+        assertEquals(2, lost.getFirst().amount);
+        assertTrue(body.search().isEmpty());
+    }
+
+    @Test void scavengedDepositStaysSilentAlongsideFreshIdenticalGuardAndMapLoot() {
+        var bag = new Cargo(CATALOG, p, true);
+        var box = new Crate(() -> List.of(new ItemRecord("gold_bar", 2), new ItemRecord("gold_bar", 1)));
+        assertEquals(1, notices.collect(box, open(box), 0, false, item -> bag.pickUp(item, 0), seen::addAll));
+        assertTrue(box.deposit(new SharedDeposit(box, 3).snapshot(bag), bag, 3));
+        assertEquals(1, notices.collect(box, open(box), 1, false, item -> 1, events -> fail()));
+        var carried = box.takeBest(CATALOG, notices);
+        assertEquals(2, carried.size());
+        assertTrue(box.search().isEmpty());
+        var drops = new ArrayList<ItemRecord>();
+        drops.add(new ItemRecord("gold_bar", 1));
+        drops.addAll(carried);
+        var body = new Crate(() -> drops);
+        assertEquals(3, notices.collect(body, open(body), 0, true, item -> 1, seen::addAll));
+        assertEquals(3, seen.size()); // Initial pickup, guard roll and untouched map roll.
+        assertEquals(3, seen.stream().distinct().count());
+        assertTrue(drops.stream().allMatch(item -> item.uid == null && item.amount == 1));
+    }
+
+    @Test void scavengingTheRestOfANaturalRollKeepsItsFirstOrigin() {
+        var box = new Crate(() -> List.of(new ItemRecord("gold_bar", 2)));
+        assertEquals(1, notices.collect(box, open(box), 0, false, item -> 1, seen::addAll));
+        var carried = box.takeBest(CATALOG, notices);
+        var body = new Crate(() -> carried);
+        assertEquals(1, notices.collect(body, open(body), 0, false, item -> 1, seen::addAll));
+        assertEquals(2, seen.size());
+        assertEquals(seen.getFirst(), seen.getLast());
+    }
+
     @Test void privateAwardFailedPickupAndReplayLeaveOneReceiptAndOneSearch() {
         p.luck.jackpots.put("master_chip", 1000);
         var box = new Crate(List::of);

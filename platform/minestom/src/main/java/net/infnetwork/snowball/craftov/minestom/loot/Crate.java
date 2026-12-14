@@ -53,6 +53,10 @@ public final class Crate {
 
     /** Rank only shared stacks. Never sort the list behind a player's clock or open menu. */
     List<ItemRecord> takeBest(LootCatalog catalog) {
+        return takeBest(catalog, null);
+    }
+
+    List<ItemRecord> takeBest(LootCatalog catalog, @Nullable LootPickups notices) {
         var base = generated();
         var taken = new ArrayList<ItemRecord>(3);
         for (int n = 0; n < 3 && !base.isEmpty(); n++) {
@@ -65,6 +69,7 @@ public final class Crate {
                     best = slot;
                 }
             }
+            if (notices != null) notices.scavenged(this, base.get(best));
             transfer(revision, best, taken::add);
         }
         return taken;

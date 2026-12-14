@@ -5,7 +5,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Shared progress pauses with no searchers. Multiple viewers never multiply a tick. */
 final class SearchClock {
-    private final int[] milliseconds;
+    private int[] milliseconds;
     private int size;
     private long last = -1;
     private int index;
@@ -19,6 +19,16 @@ final class SearchClock {
     boolean ready() { return index == size; }
     int revealed() { return index; }
     int hidden() { return size - index; }
+
+    /** A returned item is visible immediately. Insert before the first unrevealed
+     * record so the time already spent on that record still applies to it. */
+    void insertVisible() {
+        if (ready()) return;
+        if (size == milliseconds.length) milliseconds = java.util.Arrays.copyOf(milliseconds, size + 8);
+        System.arraycopy(milliseconds, index, milliseconds, index + 1, size - index);
+        milliseconds[index++] = 0;
+        size++;
+    }
 
     /** Keep progress attached to the same surviving item when a rival takes a stack. */
     void remove(int slot) {

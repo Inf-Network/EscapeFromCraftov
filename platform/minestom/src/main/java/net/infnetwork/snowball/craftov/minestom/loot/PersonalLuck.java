@@ -68,7 +68,7 @@ public final class PersonalLuck {
         for (var item : visible) {
             if (!catalog.countsAs(item, Rarity.GOLD) && !catalog.countsAs(item, Rarity.RED)) continue;
             var seen = early.computeIfAbsent(crate, ignored -> Collections.newSetFromMap(new IdentityHashMap<>()));
-            if (seen.add(item)) found(item);
+            if (seen.add(crate.discovery(item))) found(item);
         }
     }
 
@@ -105,7 +105,7 @@ public final class PersonalLuck {
             working.quota = pending.quota;
             working.quotaAt = pending.quotaAt;
             early.remove(crate);
-            for (ItemRecord natural : base) if (!seen.contains(natural)) found(natural);
+            for (ItemRecord natural : base) if (!seen.contains(crate.discovery(natural))) found(natural);
             if (item == null || choice == null) return;
             long price = catalog.value(item.id);
             if (choice.source.equals("quota")) working.quota -= price;

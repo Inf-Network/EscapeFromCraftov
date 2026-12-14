@@ -8,8 +8,10 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -34,6 +36,7 @@ public final class Cargo {
     private final boolean raid;
     private final long initialGear;
     private final long initialSecure;
+    private final @Nullable Map<String, Long> protectedStock;
 
     public Cargo(LootCatalog catalog, Profile p, boolean raid) {
         this(catalog, p, raid, Looks.STANDARD.display(p, catalog));
@@ -60,6 +63,13 @@ public final class Cargo {
         });
         look = display;
         normalize();
+        // A void can restore both halves of the departure snapshot after another player has
+        // already extracted. Slots and stack identities can change, so reserve quantities.
+        protectedStock = raid && p.uuid != null ? new HashMap<>() : null;
+        if (protectedStock != null) {
+            for (var item : slots.values()) reserveStock(item);
+            for (var item : secure) reserveStock(item);
+        }
         initialGear = raid ? appraisal(slots.values()) : 0;
         initialSecure = raid ? appraisal(secure) : 0;
     }
@@ -77,6 +87,37 @@ public final class Cargo {
     }
 
     public @Nullable ItemRecord at(int slot) { return slots.get(slot); }
+
+    private void reserveStock(ItemRecord item) {
+        if (item.amount > 0) protectedStock.merge(item.id, (long) item.amount, Math::addExact);
+        if (item.hasContents()) item.contents.forEach(this::reserveStock);
+    }
+
+    /** A public handoff cannot settle an insurance ticket, a private UID or a deployment debt. */
+    private boolean ordinary(ItemRecord item) {
+        if (item.id == null || !catalog.known(item.id) || item.amount < 1 || item.amount > catalog.stack(item.id)
+                || item.uid != null || item.insured != null || item.insuredAs != null || item.extraJson != null
+                || item.isKit() || item.isTest() || item.hasContents() || hasAdditions(item)) return false;
+        if (item.dura != null && (!Double.isFinite(item.dura) || item.dura < 0 || item.dura > catalog.durability(item.id))) return false;
+        return catalog.category(item.id) != Category.WEAPON && catalog.category(item.id) != Category.MELEE;
+    }
+
+    boolean shareable(int slot, ItemRecord item) {
+        if (protectedStock == null || slot < 0 || slot >= PACK || item == null || at(slot) != item
+                || !ordinary(item) || !fits(slot, item)) return false;
+        long reserved = protectedStock.getOrDefault(item.id, 0L);
+        if (reserved == 0) return true;
+        // No substitution of a lower-condition item, free supply, trial or insured stack.
+        if (!divisible(item) || catalog.durability(item.id) > 0) return false;
+        for (var other : slots.values()) {
+            if (other != item && canMerge(item, other) && ordinary(other)) reserved -= other.amount;
+        }
+        for (var other : secure) {
+            if (canMerge(item, other) && ordinary(other)) reserved -= other.amount;
+        }
+        return reserved <= 0;
+    }
+
     public List<ItemRecord> stash() { return List.copyOf(stash); }
     public List<ItemRecord> secure() { return List.copyOf(secure); }
     public List<ItemRecord> mailbox() {

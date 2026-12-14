@@ -63,6 +63,7 @@ public final class Crates {
         final @Nullable Operator operator;
         final BooleanSupplier active;
         final BooleanSupplier redraw;
+        boolean emptyHandoff;
         int displayed = -1;
         int revision = -1;
 
@@ -230,8 +231,10 @@ public final class Crates {
         var clock = search.crate().clock(catalog, search.point().type());
         cancel(p);
         menu.close(p);
-        pending.put(p, new Pending(hit, clock, search.crate(), operator, active,
-                () -> show(p, hit, search, bag, luck, active, refresh, true)));
+        var job = new Pending(hit, clock, search.crate(), operator, active,
+                () -> show(p, hit, search, bag, luck, active, refresh, true));
+        job.emptyHandoff = p.isSneaking() && clock.ready() && search.crate().depleted() && catalog.rolled(search.point().type());
+        pending.put(p, job);
         if (clock.ready() || clock.revealed() > 0) {
             if (!show(p, hit, search, bag, luck, active, refresh, false)) pending.remove(p);
         } else p.sendActionBar(Component.text(clock.status()));
@@ -239,9 +242,12 @@ public final class Crates {
 
     private boolean show(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
                          BooleanSupplier active, Runnable refresh, boolean reveal) {
+        var job = pending.get(p);
+        if (job == null || job.hit != hit) return false;
         var crate = search.crate();
         java.util.function.Predicate<Crate.View> display = view -> {
-            if (view.items().isEmpty() && view.hidden() == 0) {
+            if (!view.items().isEmpty()) job.emptyHandoff = false;
+            if (view.items().isEmpty() && view.hidden() == 0 && !job.emptyHandoff) {
                 menu.close(p);
                 Entity model = salvage.remove(hit);
                 if (model != null) {
@@ -269,11 +275,21 @@ public final class Crates {
                 }
                 show(p, hit, search, bag, luck, active, refresh, false);
             };
+            java.util.function.IntConsumer deposit = null;
+            String type = search.point().type();
+            if (catalog.rolled(type) && !salvage.containsKey(hit)) {
+                var handoff = new SharedDeposit(crate, catalog.cells(type)).snapshot(bag);
+                deposit = from -> {
+                    if (!view.stale() && crate.deposit(handoff, bag, from)) {
+                        refresh.run();
+                        p.sendMessage("已放入共享箱，其他玩家可以取走。");
+                    } else p.sendMessage("无法放入共享箱，请检查物品来源和箱内空位。");
+                    show(p, hit, search, bag, luck, active, refresh, false);
+                };
+            }
             return menu.loot(p, search.name(), view, hit, () -> nearby(p, hit) && active.getAsBoolean(),
-                    select, reveal);
+                    select, reveal, deposit);
         };
-        var job = pending.get(p);
-        if (job == null || job.hit != hit) return false;
         var opened = job.clock.ready()
                 ? crate.open(luck, search.point().type(), search.point().zone(),
                         ThreadLocalRandom.current(), System.currentTimeMillis(), display)

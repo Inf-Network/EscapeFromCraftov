@@ -148,6 +148,26 @@ final class PersonalLuckTest {
         assertEquals(1, finish(session, false).pity.get("GOLD"));
     }
 
+    @Test void teammateTakingHalfOfARevealedGoldStackDoesNotResetLaterPity() {
+        var a = start(p);
+        var b = start(new Profile(UUID.randomUUID(), "Other"));
+        var crate = new Crate(() -> List.of(new ItemRecord("gold_bar", 2), new ItemRecord("tape", 1)));
+        var clock = crate.clock(CATALOG, "crate");
+        int tick = 0;
+        while (clock.revealed() == 0) clock.advance(++tick, null);
+        var first = crate.preview(a, view -> true);
+        box.view(a, "crate", 0, rng, NOW);
+        var other = crate.preview(b, view -> true);
+        assertEquals(1, other.collect(0, false, item -> 1));
+        assertTrue(first.stale());
+        var again = crate.preview(a, view -> true);
+        assertEquals(1, again.items().getFirst().amount);
+        assertSame(first.items().getFirst(), crate.discovery(again.items().getFirst()));
+        while (!clock.ready()) clock.advance(++tick, null);
+        assertEquals(2, crate.view(a, "crate", 0, rng, NOW).items().size());
+        assertEquals(1, finish(a, false).pity.get("GOLD"));
+    }
+
     @Test void delayedPickupOfPrivateAwardPreservesLaterPity() {
         p.luck.pity.put("GOLD", 29);
         var session = start(p);

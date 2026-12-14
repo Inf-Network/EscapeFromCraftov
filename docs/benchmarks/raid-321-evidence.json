@@ -3,7 +3,15 @@
   "optimized": "1c69f7994",
   "measurement": "336a5ba93",
   "terrainCheck": "ce840ee51",
+  "baselineTerrainClassSha256": "208f8f1bdf63b8c0f6c1622017410b2209e947a6c7c199c9e6b884ea94ac47ad",
   "input": {
+    "templates": {
+      "craftov_lobby": 2209,
+      "craftov_tpl_chiyuan": 1296,
+      "craftov_tpl_proving": 930,
+      "craftov_tpl_rustport": 1521,
+      "craftov_tpl_training": 783
+    },
     "files": 24,
     "sha256": "5ea6c885d0cc46f7f565ef728025e2c1dda1f7121f1d54b9fcb89d03e4a6db01"
   },

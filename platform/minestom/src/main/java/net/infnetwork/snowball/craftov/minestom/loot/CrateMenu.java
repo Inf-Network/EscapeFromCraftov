@@ -285,31 +285,32 @@ public final class CrateMenu {
             boolean plain = click instanceof Click.Left || click instanceof Click.Right;
             if (snapshot.cursor != null && !control && (plain && (bottom || choice != null)
                     || !bottom && click instanceof Click.RightShift)) {
-                cursor(player, bottom, index, click instanceof Click.Right);
+                cursor(player, bottom, index, click);
                 return;
             }
             boolean secure = click instanceof Click.LeftShift && snapshot.view != null;
             if (!bottom && (plain || secure) && !getItemStack(slot).isAir()) select(player, slot, secure);
         }
 
-        private void cursor(Player player, boolean bottom, int index, boolean right) {
+        private void cursor(Player player, boolean bottom, int index, Click click) {
             var actions = snapshot.cursor;
             if (actions == null || snapshot.view == null || snapshot.view.stale()) return;
             if (!bottom && index >= snapshot.visible && index < snapshot.items.length) return;
             var selected = choice;
-            if (selected == null) {
-                var next = actions.cursor.select(bottom, index, right);
+            if (selected != null && selected.bottom() == bottom && selected.index() == index) {
+                choice = null;
+                player.sendMessage("已取消选择。");
+            } else if (selected != null && (click instanceof Click.Left || click instanceof Click.Right)) {
+                choice = null;
+                actions.complete.accept(actions.cursor.place(selected, bottom, index, click instanceof Click.Right));
+                return;
+            } else {
+                // Shift+right always selects a source, even with a transferable carry stack selected.
+                var next = actions.cursor.select(bottom, index, click instanceof Click.Right);
                 if (next == null) return;
                 choice = next;
                 player.sendMessage("已选中「" + next.name() + "」×" + next.amount()
                         + "，左键放置，右键放一个，再点原格取消。");
-            } else {
-                choice = null;
-                if (selected.bottom() != bottom || selected.index() != index) {
-                    actions.complete.accept(actions.cursor.place(selected, bottom, index, right));
-                    return;
-                }
-                player.sendMessage("已取消选择。");
             }
             // Reject both queued double clicks and late packets for the previous selection.
             revision = WindowRevisions.issue(player, getWindowId(), false);

@@ -57,6 +57,7 @@ final class CrateCursorMenuTest {
     private final Cargo bag = new Cargo(CATALOG, new Profile(player.getUuid(), "Cursor"), true);
     private final Crate box = new Crate(() -> List.of(new ItemRecord("screws", 3), new ItemRecord("tape", 1)));
     private final List<Boolean> results = new ArrayList<>();
+    private final List<LootPickups.Find> finds = new ArrayList<>();
     private boolean accessible = true;
 
     CrateCursorMenuTest() {
@@ -70,7 +71,7 @@ final class CrateCursorMenuTest {
     private boolean show(Crate.View view) {
         var handoff = new SharedDeposit(box, 4).snapshot(bag);
         var keys = new CrateKeys(bag, handoff);
-        var cursor = new CrateCursor(box, view, bag, keys, handoff, new LootPickups(), ignored -> {}, CATALOG);
+        var cursor = new CrateCursor(box, view, bag, keys, handoff, new LootPickups(), finds::addAll, CATALOG);
         return MENU.loot(player, "物资", view, source, () -> accessible, (i, mode) -> fail(), true, null, null,
                 new CrateMenu.CursorActions(cursor, results::add));
     }
@@ -104,6 +105,78 @@ final class CrateCursorMenuTest {
         assertEquals(0, bag.used());
         assertTrue(results.isEmpty());
         assertEquals(0, box.revision());
+    }
+
+    @Test void shiftRightReselectsWithoutExchangingOrDepositingTheCarryStack() {
+        assertTrue(bag.accept(new ItemRecord("battery", 1), -1));
+        var carried = bag.at(3);
+        assertTrue(bag.shareable(3, carried));
+        player.getInventory().setItemStack(3, ItemStack.of(Material.PAPER));
+        open();
+        var original = box.search();
+        send(revision, bottom(), false);
+        tick();
+        int selected = revision;
+        send(selected, 0, true);
+        send(selected, 1, false); // A queued destination for the old selection must expire.
+        tick();
+        assertSame(carried, bag.at(3));
+        assertEquals(original, box.search());
+        assertEquals(0, box.revision());
+        assertNotEquals(selected, revision);
+        assertTrue(results.isEmpty());
+        assertTrue(finds.isEmpty());
+        send(revision, 0, true); // Cancel the new source, then select the carry cell again.
+        tick();
+        send(revision, bottom(), false);
+        tick();
+        send(revision, 4, true); // Empty padding is never a Shift+right deposit target.
+        tick();
+        assertSame(carried, bag.at(3));
+        assertEquals(original, box.natural(box.search()));
+        assertEquals(0, box.revision());
+        assertTrue(results.isEmpty());
+        assertTrue(finds.isEmpty());
+        assertFalse(sawCursor);
+    }
+
+    @Test void shiftRightOnPrivateRewardOnlyChangesSelectionUntilAnOrdinaryClick() {
+        var profile = new Profile(player.getUuid(), "Cursor");
+        profile.luck.jackpots.put("master_chip", 1000);
+        var luck = new PersonalLuck(CATALOG, profile.uuid, "raid", "NORMAL", 0, profile.luck);
+        assertTrue(bag.accept(new ItemRecord("battery", 1), -1));
+        var carried = bag.at(3);
+        assertTrue(bag.shareable(3, carried));
+        player.getInventory().setItemStack(3, ItemStack.of(Material.PAPER));
+        var view = box.view(luck, "crate", 0, new Random(3), 1);
+        assertTrue(show(view));
+        var reward = view.items().get(2);
+        var publicItems = box.search();
+        send(revision, bottom(), false);
+        tick();
+        for (int slot : new int[]{2, 0, 2}) {
+            int old = revision;
+            send(old, slot, true);
+            tick();
+            assertNotEquals(old, revision);
+            assertSame(carried, bag.at(3));
+            assertEquals(1, bag.used());
+            assertEquals(publicItems, box.search());
+            assertSame(reward, box.view(luck, "crate", 0, new Random(3), 2).items().get(2));
+            assertEquals(1, luck.searches());
+            assertTrue(results.isEmpty());
+            assertTrue(finds.isEmpty());
+        }
+        send(revision, bottom() + 1, false);
+        tick();
+        assertEquals(List.of(true), results);
+        assertEquals(reward.uid, bag.at(4).uid);
+        assertSame(carried, bag.at(3));
+        assertEquals(publicItems, box.search());
+        assertEquals(publicItems, box.view(luck, "crate", 0, new Random(3), 3).items());
+        assertEquals(List.of(new LootPickups.Find(reward.id, "uid:" + reward.uid)), finds);
+        assertEquals(1, luck.searches());
+        assertFalse(sawCursor);
     }
 
     @Test void closeLostAccessAndAnOccupiedCursorInvalidateDestinationClicks() {

@@ -246,6 +246,24 @@ async function select (bot, index, lower = false, half = false) {
   return view(page)
 }
 
+// QUICK_MOVE with button 1 must only change the private selection, even if the old
+// carry cell could legally be exchanged with the clicked item or deposited in an empty cell.
+async function reselect (bot, index, cancel = false) {
+  const page = pageOf(bot)
+  const old = view(page)
+  const mark = bot.lines.length
+  const contents = () => page.slots.map(i => i && [model(i), i.count])
+  const before = contents()
+  click(bot, old, index, 1, 1)
+  await wait(() => page.state !== old.state || bot.currentWindow !== page, 'Shift+right selection')
+  assert.equal(bot.currentWindow, page, 'Shift+right unexpectedly committed a placement')
+  await bot.expect(cancel ? '已取消选择' : chosen, mark)
+  assert.deepEqual(contents(), before)
+  assert.equal(!!page.slots[index].componentMap.get('enchantment_glint_override')?.data, !cancel)
+  assert(!bot.lines.slice(mark).some(line => line.includes(placed) || line.includes(failed)))
+  assert(!page.selectedItem)
+}
+
 async function commit (bot, slot, expected = placed, button = 0, mode = 0) {
   const page = pageOf(bot)
   const mark = bot.lines.length
@@ -310,11 +328,49 @@ async function run () {
   assert.deepEqual(top(page), [[cpu, 1]])
   let privatePage = await search(c, 'safe')
   assert.deepEqual(top(privatePage), [[cpu, 1], [chip, 1]])
-  const cancel = await select(c, 1)
-  click(c, cancel, 1)
-  await c.expect('已取消选择')
-  await wait(() => privatePage.state !== cancel.state, 'cancel supersedes selection')
+  const beforeSwitch = [a.saved(), c.saved()]
+  const lower = await select(a, 3, true)
+  await reselect(a, 0)
+  click(a, lower, 0) // A late ordinary destination from the previous selection.
+  await reselect(a, 0, true)
   assert.deepEqual(top(privatePage), [[cpu, 1], [chip, 1]])
+  assert.equal(cell(page, 3).count, 5)
+  const empty = await select(a, 3, true)
+  click(a, empty, 3, 1, 1)
+  await sleep(150)
+  assert.equal(a.currentWindow, page)
+  assert.equal(page.state, empty.state)
+  assert.deepEqual(top(page), [[cpu, 1]])
+  assert.equal(cell(page, 3).count, 5)
+  assert.deepEqual([a.saved(), c.saved()], beforeSwitch)
+
+  // Give the owner of the private offer a genuinely transferable unit, then return it.
+  page = await commit(a, 3, placed, 1)
+  await wait(() => pageOf(c) && top(c.currentWindow).length === 3, 'one public deposit beside private reward')
+  privatePage = await commit(c, 1, '已放入行动背包')
+  await wait(() => pageOf(a) && top(a.currentWindow).length === 1, 'deposit withdrawn')
+  await select(c, 3, true)
+  await reselect(c, 1)
+  await reselect(c, 0)
+  await reselect(c, 1)
+  await reselect(c, 1, true)
+  assert.deepEqual(top(privatePage), [[cpu, 1], [chip, 1]])
+  assert.deepEqual(top(a.currentWindow), [[cpu, 1]])
+  assert.equal(model(cell(privatePage, 3)), screws)
+  assert.equal(cell(privatePage, 3).count, 1)
+  assert(!cell(privatePage, 5))
+  assert.deepEqual([a.saved(), c.saved()], beforeSwitch)
+  await select(c, 3, true)
+  privatePage = await commit(c, 2)
+  await wait(() => pageOf(a) && top(a.currentWindow).length === 2, 'return to donor')
+  page = await commit(a, 1, '已放入行动背包')
+  await wait(() => pageOf(c) && top(c.currentWindow).length === 2, 'private offer still available')
+  privatePage = c.currentWindow
+  assert.equal(cell(page, 3).count, 5)
+  assert(!cell(privatePage, 3))
+  assert.deepEqual(top(page), [[cpu, 1]])
+  assert.deepEqual(top(privatePage), [[cpu, 1], [chip, 1]])
+  console.log('PASS Shift+right from transferable carry to public, blank and private cells only reselects')
   await select(c, 1)
   privatePage = await commit(c, bottom(privatePage, 5))
   assert.equal(model(cell(privatePage, 5)), chip)
@@ -375,7 +431,10 @@ async function run () {
   assert.equal(units(all, 'quantum_cpu'), 1)
   assert.equal(units(all, 'pocket_watch'), 1)
   assert.equal(units(all, 'master_chip'), 1)
+  assert.equal(results[2].loadout[5].id, 'master_chip')
   assert(results[2].loadout[5].uid)
+  assert.equal(units(items(results[1]), 'pocket_watch'), 1)
+  assert.equal(results.reduce((n, p) => n + p.tasks.find(task => task.kind === 'SEARCH').progress, 0), 3)
   assert.equal(results[2].luck.jackpots.master_chip, 0)
   assert(results.every(p => p.reports.length === 1 && !p.activeRaid && !p.deployment))
   assert.equal(results.reduce((n, p) => n + p.reports[0].profit, 0), rolled * prices.screws + prices.quantum_cpu + prices.pocket_watch + prices.master_chip)

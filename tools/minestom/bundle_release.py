@@ -23,6 +23,7 @@ MC = '1.21.11'
 INF = '1.2.0'
 CLIENT = f'inf-client-{MC}-{INF}'
 BRIDGE = 'craftov-velocity.jar'
+PAPER = 'craftov-paper-bridge.jar'
 MAPS = ('proving', 'chiyuan', 'rustport', 'training')
 INSTALL = 'platform/minestom/build/install/craftov'
 ASSETS = 'build/minestom/pack/craftov.zip'
@@ -97,7 +98,8 @@ def archive(data, label):
 def clients():
     jar, modpack = CLIENT + '.jar', CLIENT + '.mrpack'
     result = {jar: read('client/build/libs/' + jar), modpack: read('client/build/distributions/' + modpack),
-              BRIDGE: read('platform/velocity/build/libs/' + BRIDGE)}
+              BRIDGE: read('platform/velocity/build/libs/' + BRIDGE),
+              PAPER: read('platform/paper-bridge/build/libs/' + PAPER)}
     with archive(result[jar], jar) as (z, files):
         meta = json.loads(z.read('fabric.mod.json'))
         require(meta['id'] == 'inf_client' and meta['version'] == INF and meta['depends']['minecraft'] == MC
@@ -116,6 +118,11 @@ def clients():
             key, _, value = line.partition('=')
             source = source.replace('${' + key.removesuffix('_version') + '}', value)
         require(index == json.loads(source.replace('${version}', INF)), 'mrpack 索引与本次发行配置不一致')
+    with archive(result[PAPER], PAPER) as (z, files):
+        exact((n for n in files if not n.endswith('.class')), {'META-INF/MANIFEST.MF', 'plugin.yml'}, PAPER)
+        meta = yaml.safe_load(z.read('plugin.yml'))
+        require(meta['name'] == 'CraftovPaperBridge' and meta['main'].replace('.', '/') + '.class' in files
+                and 'net/infnetwork/snowball/craftov/core/network/PublicCounts.class' in files, 'Paper 扩展入口错误')
     with archive(result[BRIDGE], BRIDGE) as (z, files):
         exact((n for n in files if not n.endswith('.class')), {'META-INF/MANIFEST.MF', 'velocity-plugin.json'}, BRIDGE)
         meta = json.loads(z.read('velocity-plugin.json'))

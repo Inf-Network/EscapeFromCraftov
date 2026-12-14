@@ -78,6 +78,12 @@ public final class Server {
         events.addListener(PlayerSpawnEvent.class, event -> {
             if (event.isFirstSpawn()) next(() -> competition.join(event.getPlayer()));
         });
+        events.addListener(PlayerInputEvent.class, event -> {
+            if (!event.hasPressedShiftKey()) return;
+            Player player = event.getPlayer();
+            var source = player.getInstance();
+            next(() -> game.sneak(player, source));
+        });
         events.addListener(PlayerDisconnectEvent.class, event -> next(() -> competition.quit(event.getPlayer())));
         events.addListener(PlayerPluginMessageEvent.class, event -> {
             if (event.getIdentifier().equals(IdentityWire.CHANNEL) && event.getMessage().length <= 2048) {

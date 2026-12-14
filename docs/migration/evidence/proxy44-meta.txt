@@ -1,0 +1,202 @@
+#320  2026-12-14  macOS arm64  JDK 25  local loopback only
+Selected stdout and logs. JAR fingerprints are SHA-256. Client and pack hashes are SHA-1.
+The real Meta run has no players. All client runs omit Meta and UniversalAuth.
+
+--- run-TRwd6F    node tools/minestom/proxy/social.js --meta-probe    exit 0
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents + VelocityScoreboardAPI | Meta + UniversalAuth + temporary PostgreSQL | startup only, no logins | TAB default
+velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+craftov-velocity.jar 0de2dca19c0e2f9588d58dee3e648d6e6a5695a63e83b4c7afbbc138d70e1826
+packetevents-velocity-2.14.0.jar 0772f64b51aaf79132c76bb1503707ea0d35433713d5312e67401eaa599d271b
+VelocityScoreboardAPIv.2.1.1.jar 1235ec12f52796ea14520c4d7781c32532ddf9e8ee2ef0e39333b162eda560ce
+UniversalAuth-1.0-SNAPSHOT-all.jar 2b0f4f861c2a21490ee8e9d6691cdb4a52cf2981975854a9b889537370eba970
+Meta-5.0.0-SNAPSHOT-all.jar 37424a5f918a2ee7a9540ce30e6a40df832273b6f381e4f00a7b5f02ddcd21b7
+ViaVersion-5.13.0.jar ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f
+PackBridge-0.1.0.jar f1f8426256a4e7cc07d2bdcb6f7b62aba6707f2c32043d672c24bd2e2d3f0ab7
+Pack SHA-1 59d99de1896bbad4ba687319bf377559bd99d416
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+LIMIT VelocityScoreboardAPI 2.1.1 only supports up to 26.3. Expect no scoreboard API for 26.4.
+Temporary tables flyway_schema_history, ua_accounts, ua_admin_audit, ua_password_reset_tokens
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+UniversalAuth enabled. state=READY, Limbo protocols=1.20..26.3
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+Stopped test services and released listeners
+[09:33:47 INFO]: Loaded plugin luckperms 5.5.71 by Luck
+[09:33:47 INFO]: Loaded plugin craftov-bridge 1.0.0 by
+[09:33:47 INFO]: Loaded plugin velocity-scoreboard-api 2.1.1 by William278, NEZNAMY
+[09:33:47 INFO]: Loaded plugin tab 6.2.0 by NEZNAMY
+[09:33:47 INFO]: Loaded plugin packetevents 2.14.0 by retrooper
+[09:33:47 INFO]: Loaded plugin universalauth 1.0-SNAPSHOT by RimuruChan
+[09:33:47 INFO]: Loaded plugin meta 5.0.0-SNAPSHOT by RimuruChan, luanmenglei
+[09:33:47 INFO]: Loaded plugin packbridge 0.1.0 by infnetwork
+[09:33:50 INFO]: Loaded plugin trchat 2.5.4 by Arasple, ItsFlicker
+[09:33:50 INFO]: Loaded plugin viaversion 5.13.0 by _MylesC, creeper123123321, Gerrygames, kennytv, Matsv, EnZaXD, RK_01
+[09:33:50 ERROR] [VelocityScoreboardAPI]: Your Velocity build supports MC version 26.4, but this plugin version only supports up to 26.3.
+[09:33:50 ERROR] [VelocityScoreboardAPI]: Plugin will be disabled for players with unsupported versions to avoid risk.
+[09:33:50 INFO] [VelocityScoreboardAPI]: Successfully injected Scoreboard API.
+[09:33:50 INFO] [packetevents]: Loading block mappings for V_26_3/23...
+[09:33:51 INFO] [org.flywaydb.core.internal.command.DbMigrate]: Successfully applied 4 migrations to schema "public", now at version v4 (execution time 00:00.009s)
+[09:33:51 INFO] [universalauth]: UniversalAuth enabled. state=READY, Limbo protocols=1.20..26.3, Limbo chunks=9, lobbies=[craftov-test], auth-workers=2, auth-queue=64, default-skins=built-in (2)
+[09:33:51 INFO] [meta]: Meta is managing nicknames through UniversalAuth
+[09:33:51 INFO] [com.zaxxer.hikari.HikariDataSource]: UniversalAuth-PostgreSQL - Shutdown completed.
+2026-12-14 09:33:46.304 CST [93649] LOG:  listening on IPv4 address "127.0.0.1", port 26177
+2026-12-14 09:33:52.184 CST [93649] LOG:  database system is shut down
+
+--- run-hbbTFz    node tools/minestom/proxy/social.js --mixed --craftov-tab    exit 0
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge | nickname fixture | six bots + vanilla 1.21.11 & 26.4 | TAB per-server
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+PASS 1.21.11 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 1.21.11 identity default, ordinary player
+PASS 1.21.11 Olda1e1a180 loaded ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd
+PASS 26.4 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 26.4 identity default, ordinary player
+PASS 26.4 Newa1e1a180 loaded 4c2bf9e253762186ec9d85a4583ace96caa2a82e
+PASS simultaneous vanilla lobby, both directions and staff
+PASS opposing squads ('2', '1') ('2', '2')
+PASS mixed-version party and private squad chat [('3', '1'), ('3', '1')]
+PASS settlement, lobby restored, join and quit exactly once
+Stopped test services and released listeners
+[09:34:27 INFO]: [connected player] Olda1e1a180 (/127.0.0.1:56814) has connected
+[09:34:27 INFO]: [server connection] Olda1e1a180 -> craftov-test has connected
+[09:34:47 INFO]: [connected player] Newa1e1a180 (/127.0.0.1:56834) has connected
+[09:34:47 INFO]: [server connection] Newa1e1a180 -> craftov-test has connected
+[09:35:46 INFO]: [connected player] Newa1e1a180 (/127.0.0.1:56834) has disconnected
+[09:35:46 INFO]: [server connection] Newa1e1a180 -> craftov-test has disconnected
+[09:35:49 INFO]: [connected player] Olda1e1a180 (/127.0.0.1:56814) has disconnected
+[09:35:49 INFO]: [server connection] Olda1e1a180 -> craftov-test has disconnected
+INFO: Craftov pack player=Olda1e1a180 status=SUCCESSFULLY_LOADED
+INFO: Craftov pack player=Newa1e1a180 status=SUCCESSFULLY_LOADED
+1.21.11  [09:34:37] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+26.4  [09:34:56] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+
+--- run-W4ScGG    node tools/minestom/proxy/social.js --mixed --craftov-tab --scoreboard    exit 0
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + VelocityScoreboardAPI | nickname fixture | six bots + vanilla 1.21.11 & 26.4 | TAB per-server
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+LIMIT VelocityScoreboardAPI 2.1.1 only supports up to 26.3. Expect no scoreboard API for 26.4.
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+PASS 1.21.11 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 1.21.11 identity default, ordinary player
+PASS 1.21.11 Oldd508ad00 loaded ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd
+PASS 26.4 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 26.4 identity default, ordinary player
+PASS 26.4 Newd508ad00 loaded 4c2bf9e253762186ec9d85a4583ace96caa2a82e
+PASS simultaneous vanilla lobby, both directions and staff
+PASS opposing squads ('2', '1') ('2', '2')
+PASS mixed-version party and private squad chat [('3', '1'), ('3', '1')]
+PASS settlement, lobby restored, join and quit exactly once
+Stopped test services and released listeners
+[09:29:13 INFO]: [connected player] Oldd508ad00 (/127.0.0.1:55448) has connected
+[09:29:13 INFO]: [server connection] Oldd508ad00 -> craftov-test has connected
+[09:29:35 INFO]: [connected player] Newd508ad00 (/127.0.0.1:55501) has connected
+[09:29:35 INFO]: [server connection] Newd508ad00 -> craftov-test has connected
+[09:30:34 INFO]: [connected player] Newd508ad00 (/127.0.0.1:55501) has disconnected
+[09:30:34 INFO]: [server connection] Newd508ad00 -> craftov-test has disconnected
+[09:30:36 INFO]: [connected player] Oldd508ad00 (/127.0.0.1:55448) has disconnected
+[09:30:36 INFO]: [server connection] Oldd508ad00 -> craftov-test has disconnected
+INFO: Craftov pack player=Oldd508ad00 status=SUCCESSFULLY_LOADED
+INFO: Craftov pack player=Newd508ad00 status=SUCCESSFULLY_LOADED
+1.21.11  [09:29:23] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+26.4  [09:29:43] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+
+--- run-IVI5Ny    node tools/minestom/proxy/social.js --mixed --craftov-tab --packetevents    exit 1
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents | nickname fixture | six bots + vanilla 1.21.11 & 26.4 | TAB per-server
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+PASS 1.21.11 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 1.21.11 identity default, ordinary player
+PASS 1.21.11 Old9f6999b0 loaded ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd
+Stopped test services and released listeners
+Mixed client exited 1
+[09:36:42 INFO]: [connected player] Old9f6999b0 (/127.0.0.1:57026) has connected
+[09:36:42 INFO]: [server connection] Old9f6999b0 -> craftov-test has connected
+[09:37:02 INFO]: [connected player] New9f6999b0 (/127.0.0.1:57056) has connected
+[09:37:02 INFO]: [connected player] New9f6999b0 (/127.0.0.1:57056) has disconnected
+[09:37:06 INFO]: [connected player] Old9f6999b0 (/127.0.0.1:57026) has disconnected
+[09:37:06 INFO]: [server connection] Old9f6999b0 -> craftov-test has disconnected
+INFO: Craftov pack player=Old9f6999b0 status=SUCCESSFULLY_LOADED
+1.21.11  [09:36:52] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+[26.4 screen, transcribed] Internal Exception: io.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:login_finished'
+
+--- run-7ozYtM    node tools/minestom/proxy/social.js --mixed --craftov-tab --packetevents --scoreboard    exit 1
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents + VelocityScoreboardAPI | nickname fixture | six bots + vanilla 1.21.11 & 26.4 | TAB per-server
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+LIMIT VelocityScoreboardAPI 2.1.1 only supports up to 26.3. Expect no scoreboard API for 26.4.
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+PASS 1.21.11 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 1.21.11 identity default, ordinary player
+PASS 1.21.11 Olde3a1eef8 loaded ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd
+Stopped test services and released listeners
+Mixed client exited 1
+[09:33:04 INFO]: [connected player] Olde3a1eef8 (/127.0.0.1:56324) has connected
+[09:33:04 INFO]: [server connection] Olde3a1eef8 -> craftov-test has connected
+[09:33:25 INFO]: [connected player] Newe3a1eef8 (/127.0.0.1:56487) has connected
+[09:33:25 INFO]: [connected player] Newe3a1eef8 (/127.0.0.1:56487) has disconnected
+[09:33:30 INFO]: [connected player] Olde3a1eef8 (/127.0.0.1:56324) has disconnected
+[09:33:30 INFO]: [server connection] Olde3a1eef8 -> craftov-test has disconnected
+INFO: Craftov pack player=Olde3a1eef8 status=SUCCESSFULLY_LOADED
+1.21.11  [09:33:15] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+[26.4 screen, transcribed] Internal Exception: io.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:login_finished'
+
+--- run-PbPQjT    node tools/minestom/proxy/social.js --no-fixture    exit 0
+Velocity 4.2.1-SNAPSHOT-36 | LuckPerms + TAB + TrChat + Craftov Bridge | no Meta responder | six bots | TAB default
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+Stopped test services and released listeners
+
+--- node --test tools/minestom/proxy/social-harness-test.js    exit 0
+✔ reject a mistyped combination before creating a fixture (32.364541ms)
+✔ probe combinations cannot silently skip requested clients or modes (91.562667ms)
+✔ only the exact expected identity is accepted (79.025208ms)
+✔ a timed-out Python runner and its TERM-resistant worker exit within the deadline (1374.902458ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1629.201458

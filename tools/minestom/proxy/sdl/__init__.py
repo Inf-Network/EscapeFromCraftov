@@ -87,7 +87,9 @@ def install(shots):
         log = game / 'client-console.log'
         with log.open('wb') as out:
             proc = subprocess.Popen(command, cwd=game, env=env, stdout=out, stderr=subprocess.STDOUT,
-                                    stdin=subprocess.DEVNULL, start_new_session=True)
+                                    stdin=subprocess.DEVNULL, start_new_session=not getattr(cfg, 'managed_group', False))
+        if getattr(cfg, 'managed_group', False):
+            state['child'] = proc
         state['agent'] = {'dir': str(work), 'pid': proc.pid}
         children[proc.pid] = proc
         shots.log('SDL hidden client', shots.VERSION, '->', address, 'log', log)

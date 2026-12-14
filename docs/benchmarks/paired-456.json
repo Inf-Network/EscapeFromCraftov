@@ -1,0 +1,6521 @@
+{
+  "medians": {
+    "paper": {
+      "launchMs": 8527.43,
+      "launchCpuSec": 21.64,
+      "empty": {
+        "rssMeanMiB": 2232.31,
+        "cpuPct": 2.9,
+        "cpuSec": 0.29,
+        "ticks": 200,
+        "ticksPerSecond": 19.996,
+        "playerTicks": 0,
+        "raidPlayerTicks": 0,
+        "entitiesMean": 0
+      },
+      "lobby": {
+        "rssMeanMiB": 2344.41,
+        "cpuPct": 16.53,
+        "cpuSec": 4.96,
+        "ticks": 600,
+        "ticksPerSecond": 19.999,
+        "playerTicks": 4800,
+        "raidPlayerTicks": 0,
+        "entitiesMean": 48,
+        "meanBlocks": 0.0,
+        "playerSteps": 0
+      },
+      "raid": {
+        "rssMeanMiB": 2380.25,
+        "cpuPct": 26.0,
+        "cpuSec": 7.8,
+        "ticks": 600,
+        "ticksPerSecond": 20.0,
+        "playerTicks": 4800,
+        "raidPlayerTicks": 4800,
+        "entitiesMean": 179,
+        "meanBlocks": 101.017,
+        "playerSteps": 4690
+      },
+      "launch": {
+        "ticks": 170,
+        "ticksPerSecond": 19.934,
+        "playerTicks": 280,
+        "raidPlayerTicks": 88,
+        "entitiesMean": 20.66
+      }
+    },
+    "minestom": {
+      "launchMs": 716.81,
+      "launchCpuSec": 0.4,
+      "empty": {
+        "rssMeanMiB": 419.84,
+        "cpuPct": 3.0,
+        "cpuSec": 0.3,
+        "ticks": 200,
+        "ticksPerSecond": 19.998,
+        "playerTicks": 0,
+        "raidPlayerTicks": 0,
+        "entitiesMean": 0
+      },
+      "lobby": {
+        "rssMeanMiB": 429.98,
+        "cpuPct": 5.0,
+        "cpuSec": 1.5,
+        "ticks": 600,
+        "ticksPerSecond": 19.999,
+        "playerTicks": 4800,
+        "raidPlayerTicks": 0,
+        "entitiesMean": 56,
+        "meanBlocks": 0.0,
+        "playerSteps": 0
+      },
+      "raid": {
+        "rssMeanMiB": 437.93,
+        "cpuPct": 8.1,
+        "cpuSec": 2.43,
+        "ticks": 600,
+        "ticksPerSecond": 19.999,
+        "playerTicks": 4800,
+        "raidPlayerTicks": 4800,
+        "entitiesMean": 164,
+        "meanBlocks": 101.008,
+        "playerSteps": 4705
+      },
+      "launch": {
+        "ticks": 14,
+        "ticksPerSecond": 19.553,
+        "playerTicks": 112,
+        "raidPlayerTicks": 28,
+        "entitiesMean": 94.31
+      }
+    }
+  },
+  "summaries": [
+    {
+      "launchMs": 10237.42,
+      "launchCpuSec": 26.13,
+      "empty": {
+        "elapsedSec": 10.001,
+        "cpuSec": 0.31,
+        "cpuPct": 3.1,
+        "rssMeanMiB": 2232.31,
+        "rssMinMiB": 2231.98,
+        "rssMaxMiB": 2232.53
+      },
+      "lobby": {
+        "elapsedSec": 30.003,
+        "cpuSec": 6.0,
+        "cpuPct": 20.0,
+        "rssMeanMiB": 2344.41,
+        "rssMinMiB": 2339.86,
+        "rssMaxMiB": 2370.81
+      },
+      "raid": {
+        "elapsedSec": 30.0,
+        "cpuSec": 7.26,
+        "cpuPct": 24.2,
+        "rssMeanMiB": 2380.25,
+        "rssMinMiB": 2378.47,
+        "rssMaxMiB": 2382.48
+      },
+      "server": {
+        "maxClockSkewMs": 0.868,
+        "maxInputErrorMs": 3,
+        "empty": {
+          "ms": 10000,
+          "ticks": 200,
+          "ticksPerSecond": 20.0,
+          "online": 0,
+          "activeMin": 0,
+          "activeMax": 0,
+          "playerTicks": 0,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 0,
+          "entitiesMean": 0,
+          "entitiesMax": 0
+        },
+        "lobby": {
+          "ms": 30002,
+          "ticks": 600,
+          "ticksPerSecond": 19.999,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 48,
+          "entitiesMean": 48,
+          "entitiesMax": 48,
+          "motion": {
+            "blocks": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "movementTicks": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "meanBlocks": 0.0,
+            "playerSteps": 0,
+            "tiny": 0,
+            "jumps": 0
+          }
+        },
+        "launch": {
+          "ms": 10238,
+          "ticks": 201,
+          "ticksPerSecond": 19.633,
+          "online": 8,
+          "activeMin": 0,
+          "activeMax": 8,
+          "playerTicks": 528,
+          "raidPlayerTicks": 180,
+          "entitiesMin": 0,
+          "entitiesMean": 34.6,
+          "entitiesMax": 179
+        },
+        "raid": {
+          "ms": 30000,
+          "ticks": 600,
+          "ticksPerSecond": 20.0,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 4800,
+          "entitiesMin": 179,
+          "entitiesMean": 179,
+          "entitiesMax": 179,
+          "motion": {
+            "blocks": [
+              100.965,
+              101.231,
+              101.188,
+              101.23,
+              101.242,
+              101.18,
+              101.104,
+              101.217
+            ],
+            "movementTicks": [
+              588,
+              589,
+              583,
+              590,
+              590,
+              589,
+              585,
+              588
+            ],
+            "meanBlocks": 101.17,
+            "playerSteps": 4702,
+            "tiny": 0,
+            "jumps": 0
+          }
+        }
+      }
+    },
+    {
+      "launchMs": 677.57,
+      "launchCpuSec": 0.4,
+      "empty": {
+        "elapsedSec": 10.002,
+        "cpuSec": 0.3,
+        "cpuPct": 3.0,
+        "rssMeanMiB": 414.91,
+        "rssMinMiB": 414.88,
+        "rssMaxMiB": 414.92
+      },
+      "lobby": {
+        "elapsedSec": 30.001,
+        "cpuSec": 1.48,
+        "cpuPct": 4.93,
+        "rssMeanMiB": 426.76,
+        "rssMinMiB": 426.48,
+        "rssMaxMiB": 427.14
+      },
+      "raid": {
+        "elapsedSec": 30.002,
+        "cpuSec": 2.33,
+        "cpuPct": 7.77,
+        "rssMeanMiB": 435.27,
+        "rssMinMiB": 433.05,
+        "rssMaxMiB": 436.22
+      },
+      "server": {
+        "maxClockSkewMs": 0.8,
+        "maxInputErrorMs": 3,
+        "empty": {
+          "ms": 10002,
+          "ticks": 200,
+          "ticksPerSecond": 19.996,
+          "online": 0,
+          "activeMin": 0,
+          "activeMax": 0,
+          "playerTicks": 0,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 0,
+          "entitiesMean": 0,
+          "entitiesMax": 0
+        },
+        "lobby": {
+          "ms": 30001,
+          "ticks": 600,
+          "ticksPerSecond": 19.999,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 56,
+          "entitiesMean": 56,
+          "entitiesMax": 56,
+          "motion": {
+            "blocks": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "movementTicks": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "meanBlocks": 0.0,
+            "playerSteps": 0,
+            "tiny": 0,
+            "jumps": 0
+          }
+        },
+        "launch": {
+          "ms": 678,
+          "ticks": 13,
+          "ticksPerSecond": 19.174,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 104,
+          "raidPlayerTicks": 27,
+          "entitiesMin": 56,
+          "entitiesMean": 94.31,
+          "entitiesMax": 164
+        },
+        "raid": {
+          "ms": 30001,
+          "ticks": 600,
+          "ticksPerSecond": 19.999,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 4800,
+          "entitiesMin": 164,
+          "entitiesMean": 164,
+          "entitiesMax": 164,
+          "motion": {
+            "blocks": [
+              100.972,
+              101.016,
+              101.046,
+              101.05,
+              101.012,
+              101.232,
+              101.232,
+              101.272
+            ],
+            "movementTicks": [
+              588,
+              588,
+              588,
+              589,
+              588,
+              588,
+              588,
+              588
+            ],
+            "meanBlocks": 101.104,
+            "playerSteps": 4705,
+            "tiny": 0,
+            "jumps": 0
+          }
+        }
+      }
+    },
+    {
+      "launchMs": 716.81,
+      "launchCpuSec": 0.4,
+      "empty": {
+        "elapsedSec": 10.001,
+        "cpuSec": 0.33,
+        "cpuPct": 3.3,
+        "rssMeanMiB": 419.84,
+        "rssMinMiB": 417.81,
+        "rssMaxMiB": 420.05
+      },
+      "lobby": {
+        "elapsedSec": 30.001,
+        "cpuSec": 1.66,
+        "cpuPct": 5.53,
+        "rssMeanMiB": 431.77,
+        "rssMinMiB": 431.5,
+        "rssMaxMiB": 432.11
+      },
+      "raid": {
+        "elapsedSec": 30.001,
+        "cpuSec": 2.55,
+        "cpuPct": 8.5,
+        "rssMeanMiB": 440.07,
+        "rssMinMiB": 437.92,
+        "rssMaxMiB": 441.0
+      },
+      "server": {
+        "maxClockSkewMs": 0.886,
+        "maxInputErrorMs": 3,
+        "empty": {
+          "ms": 10001,
+          "ticks": 200,
+          "ticksPerSecond": 19.998,
+          "online": 0,
+          "activeMin": 0,
+          "activeMax": 0,
+          "playerTicks": 0,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 0,
+          "entitiesMean": 0,
+          "entitiesMax": 0
+        },
+        "lobby": {
+          "ms": 30001,
+          "ticks": 600,
+          "ticksPerSecond": 19.999,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 56,
+          "entitiesMean": 56,
+          "entitiesMax": 56,
+          "motion": {
+            "blocks": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "movementTicks": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "meanBlocks": 0.0,
+            "playerSteps": 0,
+            "tiny": 0,
+            "jumps": 0
+          }
+        },
+        "launch": {
+          "ms": 716,
+          "ticks": 14,
+          "ticksPerSecond": 19.553,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 112,
+          "raidPlayerTicks": 28,
+          "entitiesMin": 56,
+          "entitiesMean": 91.57,
+          "entitiesMax": 164
+        },
+        "raid": {
+          "ms": 30001,
+          "ticks": 600,
+          "ticksPerSecond": 19.999,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 4800,
+          "entitiesMin": 164,
+          "entitiesMean": 164,
+          "entitiesMax": 164,
+          "motion": {
+            "blocks": [
+              100.792,
+              100.98,
+              100.8,
+              100.771,
+              100.763,
+              100.837,
+              100.8,
+              100.85
+            ],
+            "movementTicks": [
+              588,
+              588,
+              588,
+              588,
+              588,
+              588,
+              587,
+              588
+            ],
+            "meanBlocks": 100.824,
+            "playerSteps": 4703,
+            "tiny": 0,
+            "jumps": 0
+          }
+        }
+      }
+    },
+    {
+      "launchMs": 8491.32,
+      "launchCpuSec": 21.2,
+      "empty": {
+        "elapsedSec": 10.002,
+        "cpuSec": 0.28,
+        "cpuPct": 2.8,
+        "rssMeanMiB": 2331.98,
+        "rssMinMiB": 2331.91,
+        "rssMaxMiB": 2332.0
+      },
+      "lobby": {
+        "elapsedSec": 30.001,
+        "cpuSec": 4.89,
+        "cpuPct": 16.3,
+        "rssMeanMiB": 2387.23,
+        "rssMinMiB": 2385.16,
+        "rssMaxMiB": 2388.66
+      },
+      "raid": {
+        "elapsedSec": 30.0,
+        "cpuSec": 7.83,
+        "cpuPct": 26.1,
+        "rssMeanMiB": 2438.32,
+        "rssMinMiB": 2438.05,
+        "rssMaxMiB": 2438.98
+      },
+      "server": {
+        "maxClockSkewMs": 0.904,
+        "maxInputErrorMs": 3,
+        "empty": {
+          "ms": 10002,
+          "ticks": 200,
+          "ticksPerSecond": 19.996,
+          "online": 0,
+          "activeMin": 0,
+          "activeMax": 0,
+          "playerTicks": 0,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 0,
+          "entitiesMean": 0,
+          "entitiesMax": 0
+        },
+        "lobby": {
+          "ms": 30001,
+          "ticks": 600,
+          "ticksPerSecond": 19.999,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 48,
+          "entitiesMean": 48,
+          "entitiesMax": 48,
+          "motion": {
+            "blocks": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "movementTicks": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "meanBlocks": 0.0,
+            "playerSteps": 0,
+            "tiny": 0,
+            "jumps": 0
+          }
+        },
+        "launch": {
+          "ms": 8492,
+          "ticks": 170,
+          "ticksPerSecond": 20.019,
+          "online": 8,
+          "activeMin": 0,
+          "activeMax": 8,
+          "playerTicks": 280,
+          "raidPlayerTicks": 84,
+          "entitiesMin": 0,
+          "entitiesMean": 20.26,
+          "entitiesMax": 179
+        },
+        "raid": {
+          "ms": 30000,
+          "ticks": 600,
+          "ticksPerSecond": 20.0,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 4800,
+          "entitiesMin": 179,
+          "entitiesMean": 179,
+          "entitiesMax": 179,
+          "motion": {
+            "blocks": [
+              101.055,
+              101.065,
+              101.067,
+              101.02,
+              101.049,
+              101.049,
+              101.025,
+              100.81
+            ],
+            "movementTicks": [
+              589,
+              588,
+              586,
+              580,
+              590,
+              589,
+              588,
+              580
+            ],
+            "meanBlocks": 101.017,
+            "playerSteps": 4690,
+            "tiny": 0,
+            "jumps": 0
+          }
+        }
+      }
+    },
+    {
+      "launchMs": 8527.43,
+      "launchCpuSec": 21.64,
+      "empty": {
+        "elapsedSec": 10.002,
+        "cpuSec": 0.29,
+        "cpuPct": 2.9,
+        "rssMeanMiB": 2218.88,
+        "rssMinMiB": 2218.64,
+        "rssMaxMiB": 2219.2
+      },
+      "lobby": {
+        "elapsedSec": 30.003,
+        "cpuSec": 4.96,
+        "cpuPct": 16.53,
+        "rssMeanMiB": 2286.13,
+        "rssMinMiB": 2284.16,
+        "rssMaxMiB": 2287.53
+      },
+      "raid": {
+        "elapsedSec": 30.0,
+        "cpuSec": 7.8,
+        "cpuPct": 26.0,
+        "rssMeanMiB": 2306.18,
+        "rssMinMiB": 2305.78,
+        "rssMaxMiB": 2306.84
+      },
+      "server": {
+        "maxClockSkewMs": 0.926,
+        "maxInputErrorMs": 2,
+        "empty": {
+          "ms": 10002,
+          "ticks": 200,
+          "ticksPerSecond": 19.996,
+          "online": 0,
+          "activeMin": 0,
+          "activeMax": 0,
+          "playerTicks": 0,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 0,
+          "entitiesMean": 0,
+          "entitiesMax": 0
+        },
+        "lobby": {
+          "ms": 30002,
+          "ticks": 600,
+          "ticksPerSecond": 19.999,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 48,
+          "entitiesMean": 48,
+          "entitiesMax": 48,
+          "motion": {
+            "blocks": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "movementTicks": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "meanBlocks": 0.0,
+            "playerSteps": 0,
+            "tiny": 0,
+            "jumps": 0
+          }
+        },
+        "launch": {
+          "ms": 8528,
+          "ticks": 170,
+          "ticksPerSecond": 19.934,
+          "online": 8,
+          "activeMin": 0,
+          "activeMax": 8,
+          "playerTicks": 280,
+          "raidPlayerTicks": 88,
+          "entitiesMin": 0,
+          "entitiesMean": 20.66,
+          "entitiesMax": 180
+        },
+        "raid": {
+          "ms": 30000,
+          "ticks": 600,
+          "ticksPerSecond": 20.0,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 4800,
+          "entitiesMin": 180,
+          "entitiesMean": 180,
+          "entitiesMax": 180,
+          "motion": {
+            "blocks": [
+              100.974,
+              100.846,
+              100.794,
+              100.756,
+              100.831,
+              100.76,
+              100.793,
+              100.795
+            ],
+            "movementTicks": [
+              582,
+              582,
+              589,
+              588,
+              583,
+              587,
+              589,
+              585
+            ],
+            "meanBlocks": 100.819,
+            "playerSteps": 4685,
+            "tiny": 0,
+            "jumps": 0
+          }
+        }
+      }
+    },
+    {
+      "launchMs": 719.95,
+      "launchCpuSec": 0.42,
+      "empty": {
+        "elapsedSec": 10.001,
+        "cpuSec": 0.25,
+        "cpuPct": 2.5,
+        "rssMeanMiB": 420.07,
+        "rssMinMiB": 420.0,
+        "rssMaxMiB": 420.09
+      },
+      "lobby": {
+        "elapsedSec": 30.003,
+        "cpuSec": 1.5,
+        "cpuPct": 5.0,
+        "rssMeanMiB": 429.98,
+        "rssMinMiB": 429.55,
+        "rssMaxMiB": 431.84
+      },
+      "raid": {
+        "elapsedSec": 30.002,
+        "cpuSec": 2.43,
+        "cpuPct": 8.1,
+        "rssMeanMiB": 437.93,
+        "rssMinMiB": 435.98,
+        "rssMaxMiB": 438.88
+      },
+      "server": {
+        "maxClockSkewMs": 1.181,
+        "maxInputErrorMs": 3,
+        "empty": {
+          "ms": 10001,
+          "ticks": 200,
+          "ticksPerSecond": 19.998,
+          "online": 0,
+          "activeMin": 0,
+          "activeMax": 0,
+          "playerTicks": 0,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 0,
+          "entitiesMean": 0,
+          "entitiesMax": 0
+        },
+        "lobby": {
+          "ms": 30003,
+          "ticks": 600,
+          "ticksPerSecond": 19.998,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 0,
+          "entitiesMin": 56,
+          "entitiesMean": 56,
+          "entitiesMax": 56,
+          "motion": {
+            "blocks": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "movementTicks": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "meanBlocks": 0.0,
+            "playerSteps": 0,
+            "tiny": 0,
+            "jumps": 0
+          }
+        },
+        "launch": {
+          "ms": 720,
+          "ticks": 15,
+          "ticksPerSecond": 20.833,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 120,
+          "raidPlayerTicks": 36,
+          "entitiesMin": 56,
+          "entitiesMean": 96.4,
+          "entitiesMax": 164
+        },
+        "raid": {
+          "ms": 30002,
+          "ticks": 600,
+          "ticksPerSecond": 19.999,
+          "online": 8,
+          "activeMin": 8,
+          "activeMax": 8,
+          "playerTicks": 4800,
+          "raidPlayerTicks": 4800,
+          "entitiesMin": 164,
+          "entitiesMean": 164,
+          "entitiesMax": 164,
+          "motion": {
+            "blocks": [
+              101.059,
+              100.977,
+              101.028,
+              100.953,
+              100.952,
+              101.069,
+              101.001,
+              101.029
+            ],
+            "movementTicks": [
+              589,
+              588,
+              589,
+              588,
+              589,
+              588,
+              588,
+              589
+            ],
+            "meanBlocks": 101.008,
+            "playerSteps": 4708,
+            "tiny": 0,
+            "jumps": 0
+          }
+        }
+      }
+    }
+  ],
+  "records": [
+    {
+      "target": "paper",
+      "mode": "measure",
+      "tag": "2ce8d80218",
+      "build": "af8e9fdc916cef7a861ee52fc946835aa610fe19",
+      "java": "openjdk 25 2025-09-16 LTS",
+      "jvm": [
+        "-Djava.awt.headless=true",
+        "-Xms512m",
+        "-Xmx4096m",
+        "-XX:+UseG1GC"
+      ],
+      "os": "Darwin 27.2.0 arm64",
+      "node": "v24.12.0",
+      "mineflayer": "4.39.0",
+      "packHash": "b86957acba0017904ea75c0ae08f436721261365",
+      "terrain": "c1dd2f4334957bc3a487170c33ed0e2f9297742ee9c82a83cfc1f79bbd702eda",
+      "terrainFiles": 24,
+      "pack": "9b030cad2dd587b7c9c3d26c62df6202d911100bf6b549c6d31cf9fcd4c9c74b",
+      "phases": {
+        "empty": [
+          [
+            2.43,
+            2285552,
+            47.76
+          ],
+          [
+            1002.8,
+            2285568,
+            47.78
+          ],
+          [
+            2002.89,
+            2285856,
+            47.86
+          ],
+          [
+            3003.29,
+            2285872,
+            47.88
+          ],
+          [
+            4002.6,
+            2285856,
+            47.9
+          ],
+          [
+            5003.04,
+            2285952,
+            47.94
+          ],
+          [
+            6002.31,
+            2285968,
+            47.96
+          ],
+          [
+            7002.63,
+            2286000,
+            47.99
+          ],
+          [
+            8003.06,
+            2286016,
+            48.02
+          ],
+          [
+            9002.62,
+            2286032,
+            48.04
+          ],
+          [
+            10003.16,
+            2286112,
+            48.07
+          ]
+        ],
+        "lobby": [
+          [
+            1.88,
+            2427200,
+            65.31
+          ],
+          [
+            1001.88,
+            2427456,
+            65.46
+          ],
+          [
+            2002.44,
+            2427712,
+            65.61
+          ],
+          [
+            3002.19,
+            2396016,
+            66.48
+          ],
+          [
+            4002.17,
+            2396112,
+            66.58
+          ],
+          [
+            5002.73,
+            2396128,
+            66.7
+          ],
+          [
+            6002.25,
+            2396304,
+            66.84
+          ],
+          [
+            7001.95,
+            2396224,
+            66.94
+          ],
+          [
+            8002.72,
+            2396256,
+            67.04
+          ],
+          [
+            9001.67,
+            2396160,
+            67.14
+          ],
+          [
+            10002.47,
+            2396224,
+            67.36
+          ],
+          [
+            11001.79,
+            2396224,
+            67.46
+          ],
+          [
+            12001.87,
+            2396368,
+            67.69
+          ],
+          [
+            13014.24,
+            2396384,
+            67.83
+          ],
+          [
+            14013.8,
+            2396480,
+            68.1
+          ],
+          [
+            15004.72,
+            2396496,
+            68.23
+          ],
+          [
+            16007.59,
+            2397728,
+            68.49
+          ],
+          [
+            17019.92,
+            2397808,
+            68.78
+          ],
+          [
+            18008.19,
+            2397872,
+            68.99
+          ],
+          [
+            19010.59,
+            2397872,
+            69.25
+          ],
+          [
+            20003.74,
+            2399584,
+            69.73
+          ],
+          [
+            21036.86,
+            2399584,
+            69.87
+          ],
+          [
+            22017.72,
+            2399584,
+            70.01
+          ],
+          [
+            23012.96,
+            2399600,
+            70.17
+          ],
+          [
+            24015.34,
+            2399632,
+            70.39
+          ],
+          [
+            25035.07,
+            2399632,
+            70.57
+          ],
+          [
+            26004.75,
+            2399632,
+            70.7
+          ],
+          [
+            27008.63,
+            2399632,
+            70.81
+          ],
+          [
+            28016.3,
+            2399632,
+            70.94
+          ],
+          [
+            29006.87,
+            2399632,
+            71.06
+          ],
+          [
+            30004.48,
+            2399808,
+            71.31
+          ]
+        ],
+        "raid": [
+          [
+            2.2,
+            2435552,
+            103.58
+          ],
+          [
+            1002.24,
+            2435728,
+            103.91
+          ],
+          [
+            2002.09,
+            2436528,
+            104.34
+          ],
+          [
+            3002.6,
+            2435568,
+            104.54
+          ],
+          [
+            4002.66,
+            2435776,
+            104.91
+          ],
+          [
+            5003.15,
+            2435808,
+            105.06
+          ],
+          [
+            6002.01,
+            2435824,
+            105.22
+          ],
+          [
+            7002.05,
+            2435872,
+            105.4
+          ],
+          [
+            8003.18,
+            2436832,
+            105.66
+          ],
+          [
+            9003.29,
+            2436992,
+            105.95
+          ],
+          [
+            10002.09,
+            2437088,
+            106.15
+          ],
+          [
+            11002.36,
+            2437184,
+            106.31
+          ],
+          [
+            12003.06,
+            2437312,
+            106.48
+          ],
+          [
+            13001.96,
+            2437552,
+            107.15
+          ],
+          [
+            14002.15,
+            2437744,
+            107.56
+          ],
+          [
+            15003.32,
+            2437648,
+            107.71
+          ],
+          [
+            16003.07,
+            2437696,
+            107.85
+          ],
+          [
+            17002.55,
+            2437712,
+            108.03
+          ],
+          [
+            18003.6,
+            2437792,
+            108.3
+          ],
+          [
+            19003.27,
+            2437776,
+            108.46
+          ],
+          [
+            20002.49,
+            2437792,
+            108.72
+          ],
+          [
+            21003.21,
+            2437760,
+            108.88
+          ],
+          [
+            22003.55,
+            2437760,
+            109.16
+          ],
+          [
+            23002.99,
+            2437760,
+            109.29
+          ],
+          [
+            24002.2,
+            2437760,
+            109.44
+          ],
+          [
+            25001.64,
+            2437792,
+            109.67
+          ],
+          [
+            26002.26,
+            2439056,
+            109.94
+          ],
+          [
+            27002.88,
+            2439072,
+            110.22
+          ],
+          [
+            28002.69,
+            2439088,
+            110.38
+          ],
+          [
+            29002.76,
+            2439088,
+            110.5
+          ],
+          [
+            30002.3,
+            2439664,
+            110.84
+          ]
+        ]
+      },
+      "jars": {
+        "paper.jar": "2b1e11c038d4ea44d7932c3bbd00c41b120f7e5b7824dd008fdc4dd18e5e8db1",
+        "plugins/Craftov.jar": "bd1a00922d2c2fff40c9849233c2a669dfbfc192a613a42166b31ce8dad5ccd2",
+        "plugins/BetterHud.jar": "f39d650aa0862b17f976bfc019eef9cc9db1fffb1089d73ce92b4ff6c4e841e3",
+        "plugins/CraftEngine.jar": "19535f1987e8a27ebe8c6d811e7deae9a1f05dbd3ef3359435aff5a3d819e0f9"
+      },
+      "probe": "c493b7c899db24d1a0f3a55256b946c317c8f66a39cda650b937a1baa1e4b130",
+      "windows": {
+        "empty": [
+          1797267426210,
+          1797267436210
+        ],
+        "lobby": [
+          1797267455161,
+          1797267485163
+        ],
+        "launch": [
+          1797267485408,
+          1797267495646
+        ],
+        "raid": [
+          1797267500805,
+          1797267530805
+        ]
+      },
+      "inputs": [
+        [
+          1797267500805,
+          "forward"
+        ],
+        [
+          1797267501303,
+          "back"
+        ],
+        [
+          1797267501805,
+          "forward"
+        ],
+        [
+          1797267502303,
+          "back"
+        ],
+        [
+          1797267502805,
+          "forward"
+        ],
+        [
+          1797267503302,
+          "back"
+        ],
+        [
+          1797267503805,
+          "forward"
+        ],
+        [
+          1797267504303,
+          "back"
+        ],
+        [
+          1797267504805,
+          "forward"
+        ],
+        [
+          1797267505304,
+          "back"
+        ],
+        [
+          1797267505806,
+          "forward"
+        ],
+        [
+          1797267506303,
+          "back"
+        ],
+        [
+          1797267506805,
+          "forward"
+        ],
+        [
+          1797267507302,
+          "back"
+        ],
+        [
+          1797267507805,
+          "forward"
+        ],
+        [
+          1797267508303,
+          "back"
+        ],
+        [
+          1797267508806,
+          "forward"
+        ],
+        [
+          1797267509303,
+          "back"
+        ],
+        [
+          1797267509806,
+          "forward"
+        ],
+        [
+          1797267510302,
+          "back"
+        ],
+        [
+          1797267510805,
+          "forward"
+        ],
+        [
+          1797267511303,
+          "back"
+        ],
+        [
+          1797267511805,
+          "forward"
+        ],
+        [
+          1797267512303,
+          "back"
+        ],
+        [
+          1797267512806,
+          "forward"
+        ],
+        [
+          1797267513303,
+          "back"
+        ],
+        [
+          1797267513805,
+          "forward"
+        ],
+        [
+          1797267514304,
+          "back"
+        ],
+        [
+          1797267514805,
+          "forward"
+        ],
+        [
+          1797267515303,
+          "back"
+        ],
+        [
+          1797267515806,
+          "forward"
+        ],
+        [
+          1797267516303,
+          "back"
+        ],
+        [
+          1797267516806,
+          "forward"
+        ],
+        [
+          1797267517303,
+          "back"
+        ],
+        [
+          1797267517805,
+          "forward"
+        ],
+        [
+          1797267518303,
+          "back"
+        ],
+        [
+          1797267518806,
+          "forward"
+        ],
+        [
+          1797267519304,
+          "back"
+        ],
+        [
+          1797267519806,
+          "forward"
+        ],
+        [
+          1797267520303,
+          "back"
+        ],
+        [
+          1797267520805,
+          "forward"
+        ],
+        [
+          1797267521303,
+          "back"
+        ],
+        [
+          1797267521806,
+          "forward"
+        ],
+        [
+          1797267522303,
+          "back"
+        ],
+        [
+          1797267522806,
+          "forward"
+        ],
+        [
+          1797267523303,
+          "back"
+        ],
+        [
+          1797267523806,
+          "forward"
+        ],
+        [
+          1797267524303,
+          "back"
+        ],
+        [
+          1797267524805,
+          "forward"
+        ],
+        [
+          1797267525303,
+          "back"
+        ],
+        [
+          1797267525804,
+          "forward"
+        ],
+        [
+          1797267526303,
+          "back"
+        ],
+        [
+          1797267526805,
+          "forward"
+        ],
+        [
+          1797267527303,
+          "back"
+        ],
+        [
+          1797267527806,
+          "forward"
+        ],
+        [
+          1797267528304,
+          "back"
+        ],
+        [
+          1797267528806,
+          "forward"
+        ],
+        [
+          1797267529304,
+          "back"
+        ],
+        [
+          1797267529806,
+          "forward"
+        ],
+        [
+          1797267530304,
+          "back"
+        ]
+      ],
+      "readyMs": 8890.09,
+      "paperVersion": "1.21.11-133-ver/1.21.11@55000b1 (2026-12-12T19:24:53Z) (Implementing API version 1.21.11-R0.1-SNAPSHOT)",
+      "startUtc": "2026-12-14T16:57:06.050Z",
+      "lobby": [
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        }
+      ],
+      "launch": [
+        [
+          2.53,
+          2399808,
+          71.33
+        ],
+        [
+          10239.95,
+          2432000,
+          97.46
+        ]
+      ],
+      "raidKeys": [
+        "R1-mxninnnr",
+        "R1-mxninnnr",
+        "R1-mxninnnr",
+        "R2-mxninonx",
+        "R2-mxninonx",
+        "R1-mxninnnr",
+        "R2-mxninonx",
+        "R2-mxninonx"
+      ],
+      "groups": [
+        [
+          "pb2ce8d802180",
+          "pb2ce8d802181",
+          "pb2ce8d802182",
+          "pb2ce8d802185"
+        ],
+        [
+          "pb2ce8d802183",
+          "pb2ce8d802184",
+          "pb2ce8d802186",
+          "pb2ce8d802187"
+        ]
+      ],
+      "entered": [
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_85712_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_85712_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_85712_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_87003_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_87003_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_85712_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_87003_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_87003_2",
+          "mode": "adventure"
+        }
+      ],
+      "preMoveWarnings": 70,
+      "maxDisplacement": [
+        2.55,
+        2.98,
+        2.98,
+        2.98,
+        2.98,
+        2.55,
+        2.55,
+        2.55
+      ],
+      "moveWarnings": 0,
+      "finalPositions": [
+        [
+          13.97,
+          65,
+          95.5
+        ],
+        [
+          42.25,
+          65,
+          95.5
+        ],
+        [
+          103.97,
+          65,
+          95.5
+        ],
+        [
+          11.82,
+          65,
+          95.5
+        ],
+        [
+          74.84,
+          65,
+          95.5
+        ],
+        [
+          73.97,
+          65,
+          95.5
+        ],
+        [
+          103.97,
+          65,
+          95.5
+        ],
+        [
+          43.54,
+          65,
+          95.5
+        ]
+      ],
+      "finishedUtc": "2026-12-14T16:58:50.952Z",
+      "blockedLookups": [
+        "[00:56:46 ERROR]: Failed to request yggdrasil public key",
+        "[00:56:51 ERROR]: [PaperVersionFetcher] Error while parsing version list",
+        "[00:56:51 ERROR]: [PaperVersionFetcher] Error while parsing version",
+        "[00:56:51 ERROR]: *** Error obtaining version information! Cannot fetch version info ***"
+      ],
+      "trace": "74cdb70f1dfeb576346381b93f288d2d9a20e50ef36702292968c65f37ded64b",
+      "compassWarnings": 4
+    },
+    {
+      "target": "minestom",
+      "mode": "measure",
+      "tag": "2ce8d80218",
+      "build": "af8e9fdc916cef7a861ee52fc946835aa610fe19",
+      "java": "openjdk 25 2025-09-16 LTS",
+      "jvm": [
+        "-Djava.awt.headless=true",
+        "-Xms512m",
+        "-Xmx4096m",
+        "-XX:+UseG1GC"
+      ],
+      "os": "Darwin 27.2.0 arm64",
+      "node": "v24.12.0",
+      "mineflayer": "4.39.0",
+      "packHash": "b86957acba0017904ea75c0ae08f436721261365",
+      "terrain": "c1dd2f4334957bc3a487170c33ed0e2f9297742ee9c82a83cfc1f79bbd702eda",
+      "terrainFiles": 24,
+      "pack": "9b030cad2dd587b7c9c3d26c62df6202d911100bf6b549c6d31cf9fcd4c9c74b",
+      "phases": {
+        "empty": [
+          [
+            1.73,
+            424832,
+            5.56
+          ],
+          [
+            1002.36,
+            424832,
+            5.59
+          ],
+          [
+            2002.65,
+            424864,
+            5.62
+          ],
+          [
+            3003.33,
+            424864,
+            5.64
+          ],
+          [
+            4002.64,
+            424880,
+            5.67
+          ],
+          [
+            5002.94,
+            424880,
+            5.7
+          ],
+          [
+            6002.2,
+            424880,
+            5.73
+          ],
+          [
+            7002.29,
+            424880,
+            5.76
+          ],
+          [
+            8003.89,
+            424880,
+            5.79
+          ],
+          [
+            9002.87,
+            424880,
+            5.82
+          ],
+          [
+            10003.38,
+            424880,
+            5.86
+          ]
+        ],
+        "lobby": [
+          [
+            1.85,
+            436896,
+            8.11
+          ],
+          [
+            1004.17,
+            436896,
+            8.16
+          ],
+          [
+            2003.66,
+            436912,
+            8.22
+          ],
+          [
+            3003.63,
+            436944,
+            8.28
+          ],
+          [
+            4003.14,
+            436976,
+            8.33
+          ],
+          [
+            5003.31,
+            436720,
+            8.38
+          ],
+          [
+            6002.36,
+            436736,
+            8.44
+          ],
+          [
+            7003.76,
+            436768,
+            8.49
+          ],
+          [
+            8002.42,
+            436768,
+            8.54
+          ],
+          [
+            9000.77,
+            436768,
+            8.58
+          ],
+          [
+            10003.01,
+            436800,
+            8.62
+          ],
+          [
+            11002.16,
+            436816,
+            8.66
+          ],
+          [
+            12003.67,
+            436816,
+            8.7
+          ],
+          [
+            13004.17,
+            436816,
+            8.74
+          ],
+          [
+            14003.26,
+            436864,
+            8.79
+          ],
+          [
+            15002.78,
+            436864,
+            8.84
+          ],
+          [
+            16004.76,
+            436928,
+            8.89
+          ],
+          [
+            17003.89,
+            436944,
+            8.95
+          ],
+          [
+            18004.39,
+            436992,
+            9
+          ],
+          [
+            19001.28,
+            437072,
+            9.06
+          ],
+          [
+            20001.68,
+            437120,
+            9.11
+          ],
+          [
+            21001.38,
+            437120,
+            9.14
+          ],
+          [
+            22002.23,
+            437152,
+            9.19
+          ],
+          [
+            23002.55,
+            437168,
+            9.23
+          ],
+          [
+            24003.15,
+            437184,
+            9.28
+          ],
+          [
+            25002.8,
+            437184,
+            9.33
+          ],
+          [
+            26002.83,
+            437328,
+            9.43
+          ],
+          [
+            27001.98,
+            437392,
+            9.47
+          ],
+          [
+            28001.16,
+            437392,
+            9.51
+          ],
+          [
+            29002.61,
+            437392,
+            9.55
+          ],
+          [
+            30002.74,
+            437392,
+            9.59
+          ]
+        ],
+        "raid": [
+          [
+            2.13,
+            443440,
+            10.45
+          ],
+          [
+            1003.64,
+            444000,
+            10.58
+          ],
+          [
+            2002.44,
+            444384,
+            10.72
+          ],
+          [
+            3003.33,
+            444976,
+            10.81
+          ],
+          [
+            4002.56,
+            445344,
+            10.89
+          ],
+          [
+            5002.68,
+            445344,
+            10.95
+          ],
+          [
+            6003.11,
+            445424,
+            11.03
+          ],
+          [
+            7003.71,
+            445520,
+            11.1
+          ],
+          [
+            8002.06,
+            445584,
+            11.16
+          ],
+          [
+            9002.63,
+            445616,
+            11.23
+          ],
+          [
+            10004.04,
+            445664,
+            11.29
+          ],
+          [
+            11002.51,
+            445680,
+            11.37
+          ],
+          [
+            12003.19,
+            445712,
+            11.44
+          ],
+          [
+            13004.02,
+            445712,
+            11.51
+          ],
+          [
+            14003.98,
+            445760,
+            11.58
+          ],
+          [
+            15001.98,
+            445824,
+            11.64
+          ],
+          [
+            16003.32,
+            445888,
+            11.71
+          ],
+          [
+            17002.72,
+            445888,
+            11.77
+          ],
+          [
+            18002.82,
+            445968,
+            11.85
+          ],
+          [
+            19003.1,
+            446000,
+            11.92
+          ],
+          [
+            20002.18,
+            446032,
+            11.99
+          ],
+          [
+            21003.22,
+            446096,
+            12.05
+          ],
+          [
+            22003.39,
+            446112,
+            12.12
+          ],
+          [
+            23002.57,
+            446176,
+            12.18
+          ],
+          [
+            24004.25,
+            446208,
+            12.24
+          ],
+          [
+            25003.5,
+            446288,
+            12.31
+          ],
+          [
+            26002.5,
+            446304,
+            12.37
+          ],
+          [
+            27003.47,
+            446448,
+            12.45
+          ],
+          [
+            28003.28,
+            446464,
+            12.55
+          ],
+          [
+            29002.46,
+            446640,
+            12.72
+          ],
+          [
+            30003.76,
+            446688,
+            12.78
+          ]
+        ]
+      },
+      "jars": {
+        "adventure-api-5.1.0-patched.jar": "a8027eb496746183458dfce3d740ee936ebe1306d6dd4869806fe5ece836e557",
+        "adventure-key-5.1.0.jar": "2e2c4669cafc5498b825cfe79b5d5d0cde7f2d46a1546b6055843c1f983e7885",
+        "adventure-nbt-5.1.0.jar": "c09d184cd2f9c39e4bc9b1fbfeaa0873a159879ed3f7b379a755ea66ce15331b",
+        "adventure-text-logger-slf4j-5.1.0.jar": "db17ed3be25c31f81a8d7290b39504a87161566048bc01f329b1e0229e2c6440",
+        "adventure-text-serializer-ansi-5.1.0.jar": "816a299afcc140acf46933215fb9dee4c5e055d06cf86778133a93a834fd357f",
+        "adventure-text-serializer-commons-5.1.0.jar": "549772934cf997ce80c0ff78a6920a9c69f661417828377d2bc909d1a8ea5325",
+        "adventure-text-serializer-gson-5.1.0.jar": "d044b4956da35780db05c5ba2e6d8d97e5e74301dea874d5fdc9394fa3383339",
+        "adventure-text-serializer-json-5.1.0.jar": "182ca9cd09c2de5292d0910da0468e4eb296d1bbb8dc768ec77fbb754c2911ef",
+        "adventure-text-serializer-legacy-5.1.0.jar": "4f27896e9dc8da283e8df3be73d366fece032ed94d63ff26e2a1580e15d954e4",
+        "adventure-text-serializer-plain-5.1.0.jar": "f677966e839ce8dea3e15693666bd8c67059c4a9ba2555165d6650eb1c318516",
+        "annotations-26.1.0.jar": "ebc7aec252ed0c7d2d04c039d7f00e69f7b86b1f493c741d67b3ef31b986b054",
+        "ansi-1.1.1.jar": "b6c569e1a0925b9eeb349e12db35e2237556107e3336657e0b2ebde261d8afd7",
+        "core.jar": "997b3f1709a69ef60bb34c4b0fbb76b97883c5559925c90c3b88eb4e3395dab9",
+        "data-1.21.11-rv2.jar": "70b54a501435889f2b7553db0c6dee4e00d0651538b839cedddaea1e8db001fb",
+        "error_prone_annotations-2.48.0.jar": "b49c5c958316ed67a09c699dda9aa749caf434d51d863dea599ef36a49b9c855",
+        "fastutil-8.5.18.jar": "9094ae67d01d0ad246f886f11ad557fc2e79c72cbf3feed83e1512a8ae90a74a",
+        "flare-2.0.1.jar": "0ad79b73206c1cb7b1e270a7847329b804fed30a33d38347f41464eb98163087",
+        "flare-fastutil-2.0.1.jar": "a44e793c1f9e0b3cdc6084da18fd93083353a600b54b20dc7d6826aec64d041f",
+        "gson-2.14.0.jar": "2cbd119bf1961c28788310963dc80ba65f58cdeec1dd139c8bdb1240faa2c36f",
+        "jctools-core-4.0.6.jar": "374fb4660436a70ba131e15ca7bab8423424c737898a894fb276841c94bdd962",
+        "jspecify-1.0.0.jar": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+        "minestom-2026.05.17-1.21.11.jar": "0068ba7222c49346d1b84d3d7a41f59f283f33194e2d7d6c2bca4885bba41024",
+        "minestom.jar": "2922b4bd0b9b02e2995d4e589ca143224027a454586fd1be62747ca5b6f14ce0",
+        "option-1.1.0.jar": "97b69b4b17dfe02217c9131ad342564cbc9aebd04c75eb689639b5f78fd4b11c",
+        "slf4j-api-2.0.18.jar": "44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55",
+        "slf4j-simple-2.0.18.jar": "8268bd018a5709b07209e0d8ca6221a37584ba1bc12ba985b8335a82c648bdd0",
+        "snakeyaml-2.5.jar": "e6682acf1ace77508ef13649cbf4f8d09d2cf5457bdb61d25ffb6ac0233d78dd",
+        "storage.jar": "84ba0a96b8d7b17828fb8c982f62cec364d421423825e1170c0fc7487e15a8ed"
+      },
+      "probe": "eb0ed11456d0a52e2b4303592fbce0657bdacd6b5b96a28e06a4e895c0cebebe",
+      "windows": {
+        "empty": [
+          1797267548621,
+          1797267558623
+        ],
+        "lobby": [
+          1797267576179,
+          1797267606180
+        ],
+        "launch": [
+          1797267606336,
+          1797267607014
+        ],
+        "raid": [
+          1797267612171,
+          1797267642172
+        ]
+      },
+      "inputs": [
+        [
+          1797267612171,
+          "forward"
+        ],
+        [
+          1797267612669,
+          "back"
+        ],
+        [
+          1797267613172,
+          "forward"
+        ],
+        [
+          1797267613669,
+          "back"
+        ],
+        [
+          1797267614171,
+          "forward"
+        ],
+        [
+          1797267614669,
+          "back"
+        ],
+        [
+          1797267615172,
+          "forward"
+        ],
+        [
+          1797267615669,
+          "back"
+        ],
+        [
+          1797267616171,
+          "forward"
+        ],
+        [
+          1797267616669,
+          "back"
+        ],
+        [
+          1797267617171,
+          "forward"
+        ],
+        [
+          1797267617669,
+          "back"
+        ],
+        [
+          1797267618172,
+          "forward"
+        ],
+        [
+          1797267618669,
+          "back"
+        ],
+        [
+          1797267619172,
+          "forward"
+        ],
+        [
+          1797267619669,
+          "back"
+        ],
+        [
+          1797267620171,
+          "forward"
+        ],
+        [
+          1797267620669,
+          "back"
+        ],
+        [
+          1797267621171,
+          "forward"
+        ],
+        [
+          1797267621668,
+          "back"
+        ],
+        [
+          1797267622173,
+          "forward"
+        ],
+        [
+          1797267622670,
+          "back"
+        ],
+        [
+          1797267623171,
+          "forward"
+        ],
+        [
+          1797267623669,
+          "back"
+        ],
+        [
+          1797267624172,
+          "forward"
+        ],
+        [
+          1797267624669,
+          "back"
+        ],
+        [
+          1797267625173,
+          "forward"
+        ],
+        [
+          1797267625669,
+          "back"
+        ],
+        [
+          1797267626173,
+          "forward"
+        ],
+        [
+          1797267626670,
+          "back"
+        ],
+        [
+          1797267627171,
+          "forward"
+        ],
+        [
+          1797267627669,
+          "back"
+        ],
+        [
+          1797267628172,
+          "forward"
+        ],
+        [
+          1797267628668,
+          "back"
+        ],
+        [
+          1797267629171,
+          "forward"
+        ],
+        [
+          1797267629670,
+          "back"
+        ],
+        [
+          1797267630171,
+          "forward"
+        ],
+        [
+          1797267630669,
+          "back"
+        ],
+        [
+          1797267631172,
+          "forward"
+        ],
+        [
+          1797267631669,
+          "back"
+        ],
+        [
+          1797267632171,
+          "forward"
+        ],
+        [
+          1797267632669,
+          "back"
+        ],
+        [
+          1797267633172,
+          "forward"
+        ],
+        [
+          1797267633670,
+          "back"
+        ],
+        [
+          1797267634172,
+          "forward"
+        ],
+        [
+          1797267634669,
+          "back"
+        ],
+        [
+          1797267635171,
+          "forward"
+        ],
+        [
+          1797267635669,
+          "back"
+        ],
+        [
+          1797267636173,
+          "forward"
+        ],
+        [
+          1797267636670,
+          "back"
+        ],
+        [
+          1797267637172,
+          "forward"
+        ],
+        [
+          1797267637670,
+          "back"
+        ],
+        [
+          1797267638171,
+          "forward"
+        ],
+        [
+          1797267638669,
+          "back"
+        ],
+        [
+          1797267639172,
+          "forward"
+        ],
+        [
+          1797267639669,
+          "back"
+        ],
+        [
+          1797267640172,
+          "forward"
+        ],
+        [
+          1797267640669,
+          "back"
+        ],
+        [
+          1797267641171,
+          "forward"
+        ],
+        [
+          1797267641669,
+          "back"
+        ]
+      ],
+      "readyMs": 918.2,
+      "startUtc": "2026-12-14T16:59:08.470Z",
+      "lobby": [
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        }
+      ],
+      "launch": [
+        [
+          1.83,
+          437392,
+          9.6
+        ],
+        [
+          679.4,
+          441920,
+          10
+        ]
+      ],
+      "raidKeys": [
+        "56b40c0d-d993-457e-9a3a-43828f8ce075",
+        "56b40c0d-d993-457e-9a3a-43828f8ce075",
+        "56b40c0d-d993-457e-9a3a-43828f8ce075",
+        "56b40c0d-d993-457e-9a3a-43828f8ce075",
+        "fb7401fb-4697-4b79-a517-ccb815b38769",
+        "fb7401fb-4697-4b79-a517-ccb815b38769",
+        "fb7401fb-4697-4b79-a517-ccb815b38769",
+        "fb7401fb-4697-4b79-a517-ccb815b38769"
+      ],
+      "groups": [
+        [
+          "pb2ce8d802180",
+          "pb2ce8d802181",
+          "pb2ce8d802182",
+          "pb2ce8d802183"
+        ],
+        [
+          "pb2ce8d802184",
+          "pb2ce8d802185",
+          "pb2ce8d802186",
+          "pb2ce8d802187"
+        ]
+      ],
+      "entered": [
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        }
+      ],
+      "preMoveWarnings": 0,
+      "maxDisplacement": [
+        2.55,
+        2.98,
+        2.55,
+        2.55,
+        2.55,
+        2.55,
+        2.98,
+        2.55
+      ],
+      "moveWarnings": 0,
+      "finalPositions": [
+        [
+          14.19,
+          65,
+          95.5
+        ],
+        [
+          44.19,
+          65,
+          95.5
+        ],
+        [
+          73.76,
+          65,
+          95.5
+        ],
+        [
+          103.76,
+          65,
+          95.5
+        ],
+        [
+          14.19,
+          65,
+          95.5
+        ],
+        [
+          41.38,
+          65,
+          95.5
+        ],
+        [
+          72.25,
+          65,
+          95.5
+        ],
+        [
+          101.38,
+          65,
+          95.5
+        ]
+      ],
+      "finishedUtc": "2026-12-14T17:00:42.326Z",
+      "trace": "177030452944c1d43cfd4735754cf6cd8bb380cc4475a3cb380010e678c814b0",
+      "compassWarnings": 0
+    },
+    {
+      "target": "minestom",
+      "mode": "measure",
+      "tag": "4272b1f9d7",
+      "build": "af8e9fdc916cef7a861ee52fc946835aa610fe19",
+      "java": "openjdk 25 2025-09-16 LTS",
+      "jvm": [
+        "-Djava.awt.headless=true",
+        "-Xms512m",
+        "-Xmx4096m",
+        "-XX:+UseG1GC"
+      ],
+      "os": "Darwin 27.2.0 arm64",
+      "node": "v24.12.0",
+      "mineflayer": "4.39.0",
+      "packHash": "b86957acba0017904ea75c0ae08f436721261365",
+      "terrain": "c1dd2f4334957bc3a487170c33ed0e2f9297742ee9c82a83cfc1f79bbd702eda",
+      "terrainFiles": 24,
+      "pack": "9b030cad2dd587b7c9c3d26c62df6202d911100bf6b549c6d31cf9fcd4c9c74b",
+      "phases": {
+        "empty": [
+          [
+            1.82,
+            430128,
+            5.46
+          ],
+          [
+            1002.28,
+            430096,
+            5.5
+          ],
+          [
+            2004.18,
+            430112,
+            5.53
+          ],
+          [
+            3001.55,
+            430112,
+            5.56
+          ],
+          [
+            4002.93,
+            430128,
+            5.59
+          ],
+          [
+            5003.55,
+            430128,
+            5.63
+          ],
+          [
+            6003.71,
+            430128,
+            5.66
+          ],
+          [
+            7003.39,
+            430128,
+            5.69
+          ],
+          [
+            8004.29,
+            430128,
+            5.72
+          ],
+          [
+            9003.9,
+            430128,
+            5.75
+          ],
+          [
+            10002.34,
+            427840,
+            5.79
+          ]
+        ],
+        "lobby": [
+          [
+            1.65,
+            441968,
+            8.05
+          ],
+          [
+            1002.23,
+            442000,
+            8.1
+          ],
+          [
+            2003.51,
+            442000,
+            8.16
+          ],
+          [
+            3002.54,
+            441856,
+            8.24
+          ],
+          [
+            4003.57,
+            441856,
+            8.29
+          ],
+          [
+            5003.55,
+            441872,
+            8.34
+          ],
+          [
+            6003.37,
+            441888,
+            8.4
+          ],
+          [
+            7004.13,
+            441888,
+            8.46
+          ],
+          [
+            8002.6,
+            441888,
+            8.51
+          ],
+          [
+            9002.47,
+            441888,
+            8.56
+          ],
+          [
+            10003.09,
+            441920,
+            8.61
+          ],
+          [
+            11004.06,
+            441936,
+            8.67
+          ],
+          [
+            12003.53,
+            441936,
+            8.72
+          ],
+          [
+            13003.4,
+            441936,
+            8.77
+          ],
+          [
+            14003.57,
+            441968,
+            8.82
+          ],
+          [
+            15003.6,
+            442048,
+            8.91
+          ],
+          [
+            16002.36,
+            442128,
+            8.96
+          ],
+          [
+            17002.03,
+            442144,
+            9.02
+          ],
+          [
+            18003.28,
+            442192,
+            9.08
+          ],
+          [
+            19001.57,
+            442288,
+            9.17
+          ],
+          [
+            20002.39,
+            442320,
+            9.22
+          ],
+          [
+            21003.19,
+            442320,
+            9.27
+          ],
+          [
+            22002.69,
+            442352,
+            9.31
+          ],
+          [
+            23004.1,
+            442352,
+            9.36
+          ],
+          [
+            24003.68,
+            442384,
+            9.41
+          ],
+          [
+            25003.11,
+            442400,
+            9.47
+          ],
+          [
+            26003.39,
+            442480,
+            9.53
+          ],
+          [
+            27003.2,
+            442480,
+            9.57
+          ],
+          [
+            28003.66,
+            442480,
+            9.62
+          ],
+          [
+            29003.86,
+            442480,
+            9.67
+          ],
+          [
+            30002.39,
+            442480,
+            9.71
+          ]
+        ],
+        "raid": [
+          [
+            1.92,
+            448432,
+            10.6
+          ],
+          [
+            1003.49,
+            448880,
+            10.73
+          ],
+          [
+            2003.77,
+            449392,
+            10.88
+          ],
+          [
+            3003.17,
+            450128,
+            11
+          ],
+          [
+            4003.79,
+            450240,
+            11.11
+          ],
+          [
+            5002.37,
+            450192,
+            11.2
+          ],
+          [
+            6002.75,
+            450256,
+            11.27
+          ],
+          [
+            7002.08,
+            450384,
+            11.35
+          ],
+          [
+            8003.62,
+            450432,
+            11.42
+          ],
+          [
+            9003.29,
+            450480,
+            11.5
+          ],
+          [
+            10002.39,
+            450496,
+            11.56
+          ],
+          [
+            11002.9,
+            450528,
+            11.64
+          ],
+          [
+            12002.81,
+            450544,
+            11.72
+          ],
+          [
+            13002.54,
+            450608,
+            11.8
+          ],
+          [
+            14002.2,
+            450640,
+            11.86
+          ],
+          [
+            15002.95,
+            450704,
+            11.93
+          ],
+          [
+            16003.54,
+            450784,
+            12
+          ],
+          [
+            17004.14,
+            450832,
+            12.1
+          ],
+          [
+            18003.08,
+            450896,
+            12.18
+          ],
+          [
+            19003.76,
+            450960,
+            12.26
+          ],
+          [
+            20003.18,
+            451024,
+            12.34
+          ],
+          [
+            21002.11,
+            451088,
+            12.42
+          ],
+          [
+            22003.17,
+            451104,
+            12.49
+          ],
+          [
+            23002.84,
+            451120,
+            12.56
+          ],
+          [
+            24001.9,
+            451152,
+            12.63
+          ],
+          [
+            25003.4,
+            451168,
+            12.69
+          ],
+          [
+            26002.73,
+            451200,
+            12.75
+          ],
+          [
+            27003.08,
+            451376,
+            12.84
+          ],
+          [
+            28003.04,
+            451408,
+            12.95
+          ],
+          [
+            29002.04,
+            451568,
+            13.09
+          ],
+          [
+            30002.77,
+            451584,
+            13.15
+          ]
+        ]
+      },
+      "jars": {
+        "adventure-api-5.1.0-patched.jar": "a8027eb496746183458dfce3d740ee936ebe1306d6dd4869806fe5ece836e557",
+        "adventure-key-5.1.0.jar": "2e2c4669cafc5498b825cfe79b5d5d0cde7f2d46a1546b6055843c1f983e7885",
+        "adventure-nbt-5.1.0.jar": "c09d184cd2f9c39e4bc9b1fbfeaa0873a159879ed3f7b379a755ea66ce15331b",
+        "adventure-text-logger-slf4j-5.1.0.jar": "db17ed3be25c31f81a8d7290b39504a87161566048bc01f329b1e0229e2c6440",
+        "adventure-text-serializer-ansi-5.1.0.jar": "816a299afcc140acf46933215fb9dee4c5e055d06cf86778133a93a834fd357f",
+        "adventure-text-serializer-commons-5.1.0.jar": "549772934cf997ce80c0ff78a6920a9c69f661417828377d2bc909d1a8ea5325",
+        "adventure-text-serializer-gson-5.1.0.jar": "d044b4956da35780db05c5ba2e6d8d97e5e74301dea874d5fdc9394fa3383339",
+        "adventure-text-serializer-json-5.1.0.jar": "182ca9cd09c2de5292d0910da0468e4eb296d1bbb8dc768ec77fbb754c2911ef",
+        "adventure-text-serializer-legacy-5.1.0.jar": "4f27896e9dc8da283e8df3be73d366fece032ed94d63ff26e2a1580e15d954e4",
+        "adventure-text-serializer-plain-5.1.0.jar": "f677966e839ce8dea3e15693666bd8c67059c4a9ba2555165d6650eb1c318516",
+        "annotations-26.1.0.jar": "ebc7aec252ed0c7d2d04c039d7f00e69f7b86b1f493c741d67b3ef31b986b054",
+        "ansi-1.1.1.jar": "b6c569e1a0925b9eeb349e12db35e2237556107e3336657e0b2ebde261d8afd7",
+        "core.jar": "997b3f1709a69ef60bb34c4b0fbb76b97883c5559925c90c3b88eb4e3395dab9",
+        "data-1.21.11-rv2.jar": "70b54a501435889f2b7553db0c6dee4e00d0651538b839cedddaea1e8db001fb",
+        "error_prone_annotations-2.48.0.jar": "b49c5c958316ed67a09c699dda9aa749caf434d51d863dea599ef36a49b9c855",
+        "fastutil-8.5.18.jar": "9094ae67d01d0ad246f886f11ad557fc2e79c72cbf3feed83e1512a8ae90a74a",
+        "flare-2.0.1.jar": "0ad79b73206c1cb7b1e270a7847329b804fed30a33d38347f41464eb98163087",
+        "flare-fastutil-2.0.1.jar": "a44e793c1f9e0b3cdc6084da18fd93083353a600b54b20dc7d6826aec64d041f",
+        "gson-2.14.0.jar": "2cbd119bf1961c28788310963dc80ba65f58cdeec1dd139c8bdb1240faa2c36f",
+        "jctools-core-4.0.6.jar": "374fb4660436a70ba131e15ca7bab8423424c737898a894fb276841c94bdd962",
+        "jspecify-1.0.0.jar": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+        "minestom-2026.05.17-1.21.11.jar": "0068ba7222c49346d1b84d3d7a41f59f283f33194e2d7d6c2bca4885bba41024",
+        "minestom.jar": "2922b4bd0b9b02e2995d4e589ca143224027a454586fd1be62747ca5b6f14ce0",
+        "option-1.1.0.jar": "97b69b4b17dfe02217c9131ad342564cbc9aebd04c75eb689639b5f78fd4b11c",
+        "slf4j-api-2.0.18.jar": "44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55",
+        "slf4j-simple-2.0.18.jar": "8268bd018a5709b07209e0d8ca6221a37584ba1bc12ba985b8335a82c648bdd0",
+        "snakeyaml-2.5.jar": "e6682acf1ace77508ef13649cbf4f8d09d2cf5457bdb61d25ffb6ac0233d78dd",
+        "storage.jar": "84ba0a96b8d7b17828fb8c982f62cec364d421423825e1170c0fc7487e15a8ed"
+      },
+      "probe": "eb0ed11456d0a52e2b4303592fbce0657bdacd6b5b96a28e06a4e895c0cebebe",
+      "windows": {
+        "empty": [
+          1797267659410,
+          1797267669411
+        ],
+        "lobby": [
+          1797267686942,
+          1797267716943
+        ],
+        "launch": [
+          1797267717097,
+          1797267717813
+        ],
+        "raid": [
+          1797267722966,
+          1797267752967
+        ]
+      },
+      "inputs": [
+        [
+          1797267722966,
+          "forward"
+        ],
+        [
+          1797267723465,
+          "back"
+        ],
+        [
+          1797267723967,
+          "forward"
+        ],
+        [
+          1797267724464,
+          "back"
+        ],
+        [
+          1797267724968,
+          "forward"
+        ],
+        [
+          1797267725464,
+          "back"
+        ],
+        [
+          1797267725967,
+          "forward"
+        ],
+        [
+          1797267726464,
+          "back"
+        ],
+        [
+          1797267726968,
+          "forward"
+        ],
+        [
+          1797267727464,
+          "back"
+        ],
+        [
+          1797267727966,
+          "forward"
+        ],
+        [
+          1797267728465,
+          "back"
+        ],
+        [
+          1797267728967,
+          "forward"
+        ],
+        [
+          1797267729465,
+          "back"
+        ],
+        [
+          1797267729966,
+          "forward"
+        ],
+        [
+          1797267730464,
+          "back"
+        ],
+        [
+          1797267730967,
+          "forward"
+        ],
+        [
+          1797267731464,
+          "back"
+        ],
+        [
+          1797267731967,
+          "forward"
+        ],
+        [
+          1797267732465,
+          "back"
+        ],
+        [
+          1797267732966,
+          "forward"
+        ],
+        [
+          1797267733464,
+          "back"
+        ],
+        [
+          1797267733967,
+          "forward"
+        ],
+        [
+          1797267734464,
+          "back"
+        ],
+        [
+          1797267734967,
+          "forward"
+        ],
+        [
+          1797267735465,
+          "back"
+        ],
+        [
+          1797267735966,
+          "forward"
+        ],
+        [
+          1797267736465,
+          "back"
+        ],
+        [
+          1797267736966,
+          "forward"
+        ],
+        [
+          1797267737464,
+          "back"
+        ],
+        [
+          1797267737967,
+          "forward"
+        ],
+        [
+          1797267738465,
+          "back"
+        ],
+        [
+          1797267738967,
+          "forward"
+        ],
+        [
+          1797267739464,
+          "back"
+        ],
+        [
+          1797267739968,
+          "forward"
+        ],
+        [
+          1797267740465,
+          "back"
+        ],
+        [
+          1797267740967,
+          "forward"
+        ],
+        [
+          1797267741463,
+          "back"
+        ],
+        [
+          1797267741968,
+          "forward"
+        ],
+        [
+          1797267742465,
+          "back"
+        ],
+        [
+          1797267742967,
+          "forward"
+        ],
+        [
+          1797267743464,
+          "back"
+        ],
+        [
+          1797267743966,
+          "forward"
+        ],
+        [
+          1797267744463,
+          "back"
+        ],
+        [
+          1797267744967,
+          "forward"
+        ],
+        [
+          1797267745465,
+          "back"
+        ],
+        [
+          1797267745967,
+          "forward"
+        ],
+        [
+          1797267746465,
+          "back"
+        ],
+        [
+          1797267746966,
+          "forward"
+        ],
+        [
+          1797267747464,
+          "back"
+        ],
+        [
+          1797267747967,
+          "forward"
+        ],
+        [
+          1797267748464,
+          "back"
+        ],
+        [
+          1797267748967,
+          "forward"
+        ],
+        [
+          1797267749465,
+          "back"
+        ],
+        [
+          1797267749967,
+          "forward"
+        ],
+        [
+          1797267750463,
+          "back"
+        ],
+        [
+          1797267750967,
+          "forward"
+        ],
+        [
+          1797267751463,
+          "back"
+        ],
+        [
+          1797267751966,
+          "forward"
+        ],
+        [
+          1797267752464,
+          "back"
+        ]
+      ],
+      "readyMs": 869.7,
+      "startUtc": "2026-12-14T17:00:59.257Z",
+      "lobby": [
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        }
+      ],
+      "launch": [
+        [
+          2.25,
+          442480,
+          9.72
+        ],
+        [
+          719.06,
+          446880,
+          10.12
+        ]
+      ],
+      "raidKeys": [
+        "9e6db41a-98b4-4b32-b6dd-cf5ebd4e830f",
+        "9e6db41a-98b4-4b32-b6dd-cf5ebd4e830f",
+        "9e6db41a-98b4-4b32-b6dd-cf5ebd4e830f",
+        "9e6db41a-98b4-4b32-b6dd-cf5ebd4e830f",
+        "0dc9bf04-36d6-40a6-8e9d-39c70cddeb2b",
+        "0dc9bf04-36d6-40a6-8e9d-39c70cddeb2b",
+        "0dc9bf04-36d6-40a6-8e9d-39c70cddeb2b",
+        "0dc9bf04-36d6-40a6-8e9d-39c70cddeb2b"
+      ],
+      "groups": [
+        [
+          "pb4272b1f9d70",
+          "pb4272b1f9d71",
+          "pb4272b1f9d72",
+          "pb4272b1f9d73"
+        ],
+        [
+          "pb4272b1f9d74",
+          "pb4272b1f9d75",
+          "pb4272b1f9d76",
+          "pb4272b1f9d77"
+        ]
+      ],
+      "entered": [
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        }
+      ],
+      "preMoveWarnings": 0,
+      "maxDisplacement": [
+        3.2,
+        4.27,
+        3.84,
+        2.98,
+        4.27,
+        2.98,
+        3.41,
+        2.33
+      ],
+      "moveWarnings": 0,
+      "finalPositions": [
+        [
+          13.33,
+          65,
+          95.5
+        ],
+        [
+          44.84,
+          65,
+          95.5
+        ],
+        [
+          75.49,
+          65,
+          95.5
+        ],
+        [
+          104.62,
+          65,
+          95.5
+        ],
+        [
+          14.62,
+          65,
+          95.5
+        ],
+        [
+          44.62,
+          65,
+          95.5
+        ],
+        [
+          75.05,
+          65,
+          95.5
+        ],
+        [
+          102.89,
+          65,
+          95.5
+        ]
+      ],
+      "finishedUtc": "2026-12-14T17:02:33.117Z",
+      "trace": "cd23266e8a2f5e2f07ec55ac486ecf20a7f3bba0ba5e22160cb566e1a864e4df",
+      "compassWarnings": 0
+    },
+    {
+      "target": "paper",
+      "mode": "measure",
+      "tag": "4272b1f9d7",
+      "build": "af8e9fdc916cef7a861ee52fc946835aa610fe19",
+      "java": "openjdk 25 2025-09-16 LTS",
+      "jvm": [
+        "-Djava.awt.headless=true",
+        "-Xms512m",
+        "-Xmx4096m",
+        "-XX:+UseG1GC"
+      ],
+      "os": "Darwin 27.2.0 arm64",
+      "node": "v24.12.0",
+      "mineflayer": "4.39.0",
+      "packHash": "b86957acba0017904ea75c0ae08f436721261365",
+      "terrain": "c1dd2f4334957bc3a487170c33ed0e2f9297742ee9c82a83cfc1f79bbd702eda",
+      "terrainFiles": 24,
+      "pack": "9b030cad2dd587b7c9c3d26c62df6202d911100bf6b549c6d31cf9fcd4c9c74b",
+      "phases": {
+        "empty": [
+          [
+            2.16,
+            2387872,
+            47.39
+          ],
+          [
+            1003.28,
+            2387872,
+            47.42
+          ],
+          [
+            2003.13,
+            2387952,
+            47.45
+          ],
+          [
+            3003.04,
+            2387952,
+            47.48
+          ],
+          [
+            4003.09,
+            2387936,
+            47.5
+          ],
+          [
+            5003.13,
+            2387952,
+            47.53
+          ],
+          [
+            6003.03,
+            2387968,
+            47.56
+          ],
+          [
+            7003.19,
+            2387968,
+            47.58
+          ],
+          [
+            8003.85,
+            2387968,
+            47.61
+          ],
+          [
+            9002.51,
+            2387968,
+            47.64
+          ],
+          [
+            10004.34,
+            2387968,
+            47.67
+          ]
+        ],
+        "lobby": [
+          [
+            2.09,
+            2442400,
+            65.58
+          ],
+          [
+            1002.72,
+            2442544,
+            65.74
+          ],
+          [
+            2003.49,
+            2442704,
+            65.9
+          ],
+          [
+            3002.99,
+            2442800,
+            66.14
+          ],
+          [
+            4003.18,
+            2442944,
+            66.25
+          ],
+          [
+            5002.23,
+            2443088,
+            66.36
+          ],
+          [
+            6002.18,
+            2443424,
+            66.51
+          ],
+          [
+            7003.78,
+            2443408,
+            66.62
+          ],
+          [
+            8003.97,
+            2443392,
+            66.73
+          ],
+          [
+            9002.72,
+            2443504,
+            66.84
+          ],
+          [
+            10002.15,
+            2443568,
+            67.04
+          ],
+          [
+            11003.81,
+            2443824,
+            67.53
+          ],
+          [
+            12002.66,
+            2443872,
+            67.77
+          ],
+          [
+            13002.42,
+            2443888,
+            67.89
+          ],
+          [
+            14003.74,
+            2443936,
+            68.08
+          ],
+          [
+            15003.04,
+            2443952,
+            68.19
+          ],
+          [
+            16003.42,
+            2445600,
+            68.48
+          ],
+          [
+            17003.41,
+            2445568,
+            68.66
+          ],
+          [
+            18002.76,
+            2445632,
+            68.78
+          ],
+          [
+            19004.3,
+            2445680,
+            68.9
+          ],
+          [
+            20003.75,
+            2445840,
+            69.23
+          ],
+          [
+            21003.03,
+            2445808,
+            69.34
+          ],
+          [
+            22002.89,
+            2445808,
+            69.44
+          ],
+          [
+            23002.89,
+            2445792,
+            69.54
+          ],
+          [
+            24002.04,
+            2445824,
+            69.68
+          ],
+          [
+            25001.19,
+            2445936,
+            69.9
+          ],
+          [
+            26003.05,
+            2445872,
+            70
+          ],
+          [
+            27002.49,
+            2445872,
+            70.08
+          ],
+          [
+            28004.39,
+            2445872,
+            70.17
+          ],
+          [
+            29003.36,
+            2445872,
+            70.28
+          ],
+          [
+            30003.13,
+            2445984,
+            70.47
+          ]
+        ],
+        "raid": [
+          [
+            1.73,
+            2496960,
+            96.22
+          ],
+          [
+            1002.77,
+            2497168,
+            96.44
+          ],
+          [
+            2004.07,
+            2497392,
+            96.82
+          ],
+          [
+            3003.48,
+            2497520,
+            97.34
+          ],
+          [
+            4002.08,
+            2497488,
+            98.06
+          ],
+          [
+            5002.28,
+            2496560,
+            98.34
+          ],
+          [
+            6003.17,
+            2496608,
+            98.56
+          ],
+          [
+            7001.6,
+            2496608,
+            98.71
+          ],
+          [
+            8001.26,
+            2496624,
+            98.93
+          ],
+          [
+            9003.71,
+            2496688,
+            99.25
+          ],
+          [
+            10002.77,
+            2496688,
+            99.49
+          ],
+          [
+            11003.02,
+            2496720,
+            99.66
+          ],
+          [
+            12002.8,
+            2496688,
+            99.83
+          ],
+          [
+            13003.04,
+            2496752,
+            100.22
+          ],
+          [
+            14003.53,
+            2496704,
+            100.43
+          ],
+          [
+            15003.52,
+            2496704,
+            100.58
+          ],
+          [
+            16002.04,
+            2496736,
+            100.82
+          ],
+          [
+            17002.47,
+            2496720,
+            100.99
+          ],
+          [
+            18003.32,
+            2496752,
+            101.18
+          ],
+          [
+            19003.35,
+            2496752,
+            101.35
+          ],
+          [
+            20003.64,
+            2496800,
+            102
+          ],
+          [
+            21002.92,
+            2496848,
+            102.16
+          ],
+          [
+            22002.94,
+            2496816,
+            102.48
+          ],
+          [
+            23002.41,
+            2496816,
+            102.62
+          ],
+          [
+            24002.32,
+            2496832,
+            102.9
+          ],
+          [
+            25003.47,
+            2496832,
+            103.03
+          ],
+          [
+            26002.05,
+            2496880,
+            103.37
+          ],
+          [
+            27001.99,
+            2496864,
+            103.62
+          ],
+          [
+            28002.98,
+            2496864,
+            103.79
+          ],
+          [
+            29004.43,
+            2496864,
+            103.93
+          ],
+          [
+            30001.98,
+            2496864,
+            104.05
+          ]
+        ]
+      },
+      "jars": {
+        "paper.jar": "2b1e11c038d4ea44d7932c3bbd00c41b120f7e5b7824dd008fdc4dd18e5e8db1",
+        "plugins/Craftov.jar": "bd1a00922d2c2fff40c9849233c2a669dfbfc192a613a42166b31ce8dad5ccd2",
+        "plugins/BetterHud.jar": "f39d650aa0862b17f976bfc019eef9cc9db1fffb1089d73ce92b4ff6c4e841e3",
+        "plugins/CraftEngine.jar": "19535f1987e8a27ebe8c6d811e7deae9a1f05dbd3ef3359435aff5a3d819e0f9"
+      },
+      "probe": "c493b7c899db24d1a0f3a55256b946c317c8f66a39cda650b937a1baa1e4b130",
+      "windows": {
+        "empty": [
+          1797267780754,
+          1797267790756
+        ],
+        "lobby": [
+          1797267809697,
+          1797267839698
+        ],
+        "launch": [
+          1797267839846,
+          1797267848338
+        ],
+        "raid": [
+          1797267853488,
+          1797267883488
+        ]
+      },
+      "inputs": [
+        [
+          1797267853488,
+          "forward"
+        ],
+        [
+          1797267853987,
+          "back"
+        ],
+        [
+          1797267854489,
+          "forward"
+        ],
+        [
+          1797267854986,
+          "back"
+        ],
+        [
+          1797267855490,
+          "forward"
+        ],
+        [
+          1797267855986,
+          "back"
+        ],
+        [
+          1797267856489,
+          "forward"
+        ],
+        [
+          1797267856987,
+          "back"
+        ],
+        [
+          1797267857488,
+          "forward"
+        ],
+        [
+          1797267857986,
+          "back"
+        ],
+        [
+          1797267858488,
+          "forward"
+        ],
+        [
+          1797267858985,
+          "back"
+        ],
+        [
+          1797267859489,
+          "forward"
+        ],
+        [
+          1797267859986,
+          "back"
+        ],
+        [
+          1797267860487,
+          "forward"
+        ],
+        [
+          1797267860987,
+          "back"
+        ],
+        [
+          1797267861487,
+          "forward"
+        ],
+        [
+          1797267861986,
+          "back"
+        ],
+        [
+          1797267862490,
+          "forward"
+        ],
+        [
+          1797267862987,
+          "back"
+        ],
+        [
+          1797267863489,
+          "forward"
+        ],
+        [
+          1797267863986,
+          "back"
+        ],
+        [
+          1797267864489,
+          "forward"
+        ],
+        [
+          1797267864986,
+          "back"
+        ],
+        [
+          1797267865489,
+          "forward"
+        ],
+        [
+          1797267865987,
+          "back"
+        ],
+        [
+          1797267866489,
+          "forward"
+        ],
+        [
+          1797267866986,
+          "back"
+        ],
+        [
+          1797267867489,
+          "forward"
+        ],
+        [
+          1797267867987,
+          "back"
+        ],
+        [
+          1797267868489,
+          "forward"
+        ],
+        [
+          1797267868987,
+          "back"
+        ],
+        [
+          1797267869488,
+          "forward"
+        ],
+        [
+          1797267869986,
+          "back"
+        ],
+        [
+          1797267870488,
+          "forward"
+        ],
+        [
+          1797267870986,
+          "back"
+        ],
+        [
+          1797267871489,
+          "forward"
+        ],
+        [
+          1797267871986,
+          "back"
+        ],
+        [
+          1797267872489,
+          "forward"
+        ],
+        [
+          1797267872986,
+          "back"
+        ],
+        [
+          1797267873490,
+          "forward"
+        ],
+        [
+          1797267873987,
+          "back"
+        ],
+        [
+          1797267874489,
+          "forward"
+        ],
+        [
+          1797267874987,
+          "back"
+        ],
+        [
+          1797267875489,
+          "forward"
+        ],
+        [
+          1797267875987,
+          "back"
+        ],
+        [
+          1797267876488,
+          "forward"
+        ],
+        [
+          1797267876987,
+          "back"
+        ],
+        [
+          1797267877488,
+          "forward"
+        ],
+        [
+          1797267877985,
+          "back"
+        ],
+        [
+          1797267878489,
+          "forward"
+        ],
+        [
+          1797267878987,
+          "back"
+        ],
+        [
+          1797267879488,
+          "forward"
+        ],
+        [
+          1797267879985,
+          "back"
+        ],
+        [
+          1797267880488,
+          "forward"
+        ],
+        [
+          1797267880986,
+          "back"
+        ],
+        [
+          1797267881489,
+          "forward"
+        ],
+        [
+          1797267881986,
+          "back"
+        ],
+        [
+          1797267882490,
+          "forward"
+        ],
+        [
+          1797267882986,
+          "back"
+        ]
+      ],
+      "readyMs": 9183.17,
+      "paperVersion": "1.21.11-133-ver/1.21.11@55000b1 (2026-12-12T19:24:53Z) (Implementing API version 1.21.11-R0.1-SNAPSHOT)",
+      "startUtc": "2026-12-14T17:03:00.600Z",
+      "lobby": [
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        }
+      ],
+      "launch": [
+        [
+          1.79,
+          2445984,
+          70.5
+        ],
+        [
+          8493.11,
+          2495056,
+          91.7
+        ]
+      ],
+      "raidKeys": [
+        "R1-mxniv925",
+        "R1-mxniv925",
+        "R1-mxniv925",
+        "R1-mxniv925",
+        "R2-mxniv9tb",
+        "R2-mxniv9tb",
+        "R2-mxniv9tb",
+        "R2-mxniv9tb"
+      ],
+      "groups": [
+        [
+          "pb4272b1f9d70",
+          "pb4272b1f9d71",
+          "pb4272b1f9d72",
+          "pb4272b1f9d73"
+        ],
+        [
+          "pb4272b1f9d74",
+          "pb4272b1f9d75",
+          "pb4272b1f9d76",
+          "pb4272b1f9d77"
+        ]
+      ],
+      "entered": [
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_40264_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_40264_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_40264_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_40264_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_41267_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_41267_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_41267_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_41267_2",
+          "mode": "adventure"
+        }
+      ],
+      "preMoveWarnings": 69,
+      "maxDisplacement": [
+        3.2,
+        3.41,
+        3.41,
+        2.98,
+        3.2,
+        3.2,
+        2.55,
+        2.55
+      ],
+      "moveWarnings": 0,
+      "finalPositions": [
+        [
+          104.41,
+          65,
+          95.5
+        ],
+        [
+          45.05,
+          65,
+          95.5
+        ],
+        [
+          15.05,
+          65,
+          95.5
+        ],
+        [
+          74.62,
+          65,
+          95.5
+        ],
+        [
+          44.84,
+          65,
+          95.5
+        ],
+        [
+          104.84,
+          65,
+          95.5
+        ],
+        [
+          13.33,
+          65,
+          95.5
+        ],
+        [
+          73.54,
+          65,
+          95.5
+        ]
+      ],
+      "finishedUtc": "2026-12-14T17:04:43.635Z",
+      "blockedLookups": [
+        "[01:02:40 ERROR]: Failed to request yggdrasil public key",
+        "[01:02:45 ERROR]: [PaperVersionFetcher] Error while parsing version list",
+        "[01:02:45 ERROR]: [PaperVersionFetcher] Error while parsing version",
+        "[01:02:45 ERROR]: *** Error obtaining version information! Cannot fetch version info ***"
+      ],
+      "trace": "7655ecaa300bda01049860c4e967fd2cdbba8ff33bb9a0d876f8def6621307df",
+      "compassWarnings": 0
+    },
+    {
+      "target": "paper",
+      "mode": "measure",
+      "tag": "becb6b9072",
+      "build": "af8e9fdc916cef7a861ee52fc946835aa610fe19",
+      "java": "openjdk 25 2025-09-16 LTS",
+      "jvm": [
+        "-Djava.awt.headless=true",
+        "-Xms512m",
+        "-Xmx4096m",
+        "-XX:+UseG1GC"
+      ],
+      "os": "Darwin 27.2.0 arm64",
+      "node": "v24.12.0",
+      "mineflayer": "4.39.0",
+      "packHash": "b86957acba0017904ea75c0ae08f436721261365",
+      "terrain": "c1dd2f4334957bc3a487170c33ed0e2f9297742ee9c82a83cfc1f79bbd702eda",
+      "terrainFiles": 24,
+      "pack": "9b030cad2dd587b7c9c3d26c62df6202d911100bf6b549c6d31cf9fcd4c9c74b",
+      "phases": {
+        "empty": [
+          [
+            1.91,
+            2271920,
+            49.83
+          ],
+          [
+            1002.02,
+            2271888,
+            49.86
+          ],
+          [
+            2002.38,
+            2272096,
+            49.89
+          ],
+          [
+            3002.35,
+            2272096,
+            49.92
+          ],
+          [
+            4002.86,
+            2272096,
+            49.94
+          ],
+          [
+            5003.1,
+            2272144,
+            49.97
+          ],
+          [
+            6002.91,
+            2272192,
+            50
+          ],
+          [
+            7002.34,
+            2272192,
+            50.03
+          ],
+          [
+            8004.04,
+            2272208,
+            50.06
+          ],
+          [
+            9002.6,
+            2272224,
+            50.08
+          ],
+          [
+            10003.76,
+            2272464,
+            50.12
+          ]
+        ],
+        "lobby": [
+          [
+            1.66,
+            2338976,
+            67.67
+          ],
+          [
+            1003.29,
+            2339104,
+            67.81
+          ],
+          [
+            2003.06,
+            2339360,
+            68.01
+          ],
+          [
+            3003.7,
+            2339440,
+            68.23
+          ],
+          [
+            4002.12,
+            2339472,
+            68.36
+          ],
+          [
+            5004.02,
+            2339600,
+            68.5
+          ],
+          [
+            6001.14,
+            2339856,
+            68.64
+          ],
+          [
+            7001.96,
+            2339824,
+            68.74
+          ],
+          [
+            8003.09,
+            2339792,
+            68.85
+          ],
+          [
+            9004.2,
+            2339824,
+            68.96
+          ],
+          [
+            10002.64,
+            2339984,
+            69.2
+          ],
+          [
+            11004.07,
+            2340208,
+            69.71
+          ],
+          [
+            12004.06,
+            2340224,
+            69.95
+          ],
+          [
+            13002.95,
+            2340256,
+            70.07
+          ],
+          [
+            14003.03,
+            2340336,
+            70.28
+          ],
+          [
+            15004.46,
+            2340336,
+            70.37
+          ],
+          [
+            16004.2,
+            2342176,
+            70.67
+          ],
+          [
+            17003.09,
+            2342160,
+            70.86
+          ],
+          [
+            18003.13,
+            2342208,
+            71
+          ],
+          [
+            19004.24,
+            2342208,
+            71.15
+          ],
+          [
+            20002.23,
+            2342368,
+            71.47
+          ],
+          [
+            21002.27,
+            2342288,
+            71.55
+          ],
+          [
+            22003.74,
+            2342304,
+            71.68
+          ],
+          [
+            23001.25,
+            2342288,
+            71.79
+          ],
+          [
+            24003.43,
+            2342272,
+            71.93
+          ],
+          [
+            25001.2,
+            2342352,
+            72.1
+          ],
+          [
+            26002.96,
+            2342320,
+            72.19
+          ],
+          [
+            27004.33,
+            2342288,
+            72.27
+          ],
+          [
+            28002.66,
+            2342288,
+            72.36
+          ],
+          [
+            29002.96,
+            2342288,
+            72.46
+          ],
+          [
+            30004.22,
+            2342432,
+            72.63
+          ]
+        ],
+        "raid": [
+          [
+            2.04,
+            2361856,
+            98.85
+          ],
+          [
+            1003.02,
+            2362144,
+            99.72
+          ],
+          [
+            2003.49,
+            2362176,
+            100.02
+          ],
+          [
+            3003.65,
+            2362208,
+            100.31
+          ],
+          [
+            4002.54,
+            2362176,
+            100.63
+          ],
+          [
+            5001.96,
+            2361120,
+            100.95
+          ],
+          [
+            6001.71,
+            2361168,
+            101.21
+          ],
+          [
+            7003.89,
+            2361168,
+            101.4
+          ],
+          [
+            8002.56,
+            2361184,
+            101.6
+          ],
+          [
+            9002.99,
+            2361232,
+            101.94
+          ],
+          [
+            10002.17,
+            2361280,
+            102.14
+          ],
+          [
+            11001.72,
+            2361360,
+            102.5
+          ],
+          [
+            12003.8,
+            2361344,
+            102.7
+          ],
+          [
+            13002.02,
+            2361344,
+            102.91
+          ],
+          [
+            14003.32,
+            2361360,
+            103.05
+          ],
+          [
+            15001.32,
+            2361360,
+            103.2
+          ],
+          [
+            16002.46,
+            2361424,
+            103.87
+          ],
+          [
+            17004.16,
+            2361408,
+            103.99
+          ],
+          [
+            18003.41,
+            2361408,
+            104.23
+          ],
+          [
+            19002.42,
+            2361408,
+            104.37
+          ],
+          [
+            20003.4,
+            2361472,
+            104.65
+          ],
+          [
+            21002.33,
+            2361440,
+            104.81
+          ],
+          [
+            22002.34,
+            2361456,
+            105.02
+          ],
+          [
+            23003.94,
+            2361456,
+            105.16
+          ],
+          [
+            24002.06,
+            2361616,
+            105.43
+          ],
+          [
+            25002.72,
+            2361616,
+            105.57
+          ],
+          [
+            26002.31,
+            2361632,
+            105.86
+          ],
+          [
+            27002.4,
+            2361632,
+            106.11
+          ],
+          [
+            28002.83,
+            2361632,
+            106.35
+          ],
+          [
+            29003.5,
+            2361632,
+            106.53
+          ],
+          [
+            30002.21,
+            2361632,
+            106.65
+          ]
+        ]
+      },
+      "jars": {
+        "paper.jar": "2b1e11c038d4ea44d7932c3bbd00c41b120f7e5b7824dd008fdc4dd18e5e8db1",
+        "plugins/Craftov.jar": "bd1a00922d2c2fff40c9849233c2a669dfbfc192a613a42166b31ce8dad5ccd2",
+        "plugins/BetterHud.jar": "f39d650aa0862b17f976bfc019eef9cc9db1fffb1089d73ce92b4ff6c4e841e3",
+        "plugins/CraftEngine.jar": "19535f1987e8a27ebe8c6d811e7deae9a1f05dbd3ef3359435aff5a3d819e0f9"
+      },
+      "probe": "c493b7c899db24d1a0f3a55256b946c317c8f66a39cda650b937a1baa1e4b130",
+      "windows": {
+        "empty": [
+          1797267912244,
+          1797267922246
+        ],
+        "lobby": [
+          1797267941179,
+          1797267971181
+        ],
+        "launch": [
+          1797267971339,
+          1797267979867
+        ],
+        "raid": [
+          1797267985020,
+          1797268015020
+        ]
+      },
+      "inputs": [
+        [
+          1797267985020,
+          "forward"
+        ],
+        [
+          1797267985518,
+          "back"
+        ],
+        [
+          1797267986021,
+          "forward"
+        ],
+        [
+          1797267986518,
+          "back"
+        ],
+        [
+          1797267987022,
+          "forward"
+        ],
+        [
+          1797267987519,
+          "back"
+        ],
+        [
+          1797267988022,
+          "forward"
+        ],
+        [
+          1797267988520,
+          "back"
+        ],
+        [
+          1797267989021,
+          "forward"
+        ],
+        [
+          1797267989519,
+          "back"
+        ],
+        [
+          1797267990020,
+          "forward"
+        ],
+        [
+          1797267990519,
+          "back"
+        ],
+        [
+          1797267991020,
+          "forward"
+        ],
+        [
+          1797267991519,
+          "back"
+        ],
+        [
+          1797267992022,
+          "forward"
+        ],
+        [
+          1797267992519,
+          "back"
+        ],
+        [
+          1797267993021,
+          "forward"
+        ],
+        [
+          1797267993520,
+          "back"
+        ],
+        [
+          1797267994021,
+          "forward"
+        ],
+        [
+          1797267994518,
+          "back"
+        ],
+        [
+          1797267995020,
+          "forward"
+        ],
+        [
+          1797267995518,
+          "back"
+        ],
+        [
+          1797267996020,
+          "forward"
+        ],
+        [
+          1797267996519,
+          "back"
+        ],
+        [
+          1797267997022,
+          "forward"
+        ],
+        [
+          1797267997520,
+          "back"
+        ],
+        [
+          1797267998020,
+          "forward"
+        ],
+        [
+          1797267998518,
+          "back"
+        ],
+        [
+          1797267999021,
+          "forward"
+        ],
+        [
+          1797267999519,
+          "back"
+        ],
+        [
+          1797268000019,
+          "forward"
+        ],
+        [
+          1797268000518,
+          "back"
+        ],
+        [
+          1797268001021,
+          "forward"
+        ],
+        [
+          1797268001520,
+          "back"
+        ],
+        [
+          1797268002022,
+          "forward"
+        ],
+        [
+          1797268002519,
+          "back"
+        ],
+        [
+          1797268003022,
+          "forward"
+        ],
+        [
+          1797268003519,
+          "back"
+        ],
+        [
+          1797268004021,
+          "forward"
+        ],
+        [
+          1797268004518,
+          "back"
+        ],
+        [
+          1797268005022,
+          "forward"
+        ],
+        [
+          1797268005518,
+          "back"
+        ],
+        [
+          1797268006020,
+          "forward"
+        ],
+        [
+          1797268006518,
+          "back"
+        ],
+        [
+          1797268007020,
+          "forward"
+        ],
+        [
+          1797268007518,
+          "back"
+        ],
+        [
+          1797268008022,
+          "forward"
+        ],
+        [
+          1797268008520,
+          "back"
+        ],
+        [
+          1797268009020,
+          "forward"
+        ],
+        [
+          1797268009518,
+          "back"
+        ],
+        [
+          1797268010021,
+          "forward"
+        ],
+        [
+          1797268010518,
+          "back"
+        ],
+        [
+          1797268011020,
+          "forward"
+        ],
+        [
+          1797268011518,
+          "back"
+        ],
+        [
+          1797268012021,
+          "forward"
+        ],
+        [
+          1797268012519,
+          "back"
+        ],
+        [
+          1797268013021,
+          "forward"
+        ],
+        [
+          1797268013518,
+          "back"
+        ],
+        [
+          1797268014022,
+          "forward"
+        ],
+        [
+          1797268014519,
+          "back"
+        ]
+      ],
+      "readyMs": 9384.03,
+      "paperVersion": "1.21.11-133-ver/1.21.11@55000b1 (2026-12-12T19:24:53Z) (Implementing API version 1.21.11-R0.1-SNAPSHOT)",
+      "startUtc": "2026-12-14T17:05:12.090Z",
+      "lobby": [
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "minecraft:craftov_lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        }
+      ],
+      "launch": [
+        [
+          2,
+          2342432,
+          72.64
+        ],
+        [
+          8529.43,
+          2360976,
+          94.28
+        ]
+      ],
+      "raidKeys": [
+        "R1-mxniy2ia",
+        "R1-mxniy2ia",
+        "R1-mxniy2ia",
+        "R1-mxniy2ia",
+        "R2-mxniy39b",
+        "R2-mxniy39b",
+        "R2-mxniy39b",
+        "R2-mxniy39b"
+      ],
+      "groups": [
+        [
+          "pbbecb6b90720",
+          "pbbecb6b90721",
+          "pbbecb6b90722",
+          "pbbecb6b90723"
+        ],
+        [
+          "pbbecb6b90724",
+          "pbbecb6b90725",
+          "pbbecb6b90726",
+          "pbbecb6b90727"
+        ]
+      ],
+      "entered": [
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_71741_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_71741_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_71741_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_71741_1",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_72736_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_72736_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_72736_2",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:craftov_raid_72736_2",
+          "mode": "adventure"
+        }
+      ],
+      "preMoveWarnings": 70,
+      "maxDisplacement": [
+        2.33,
+        2.76,
+        2.55,
+        2.76,
+        2.76,
+        2.33,
+        2.55,
+        2.98
+      ],
+      "moveWarnings": 0,
+      "finalPositions": [
+        [
+          13.54,
+          65,
+          95.5
+        ],
+        [
+          103.97,
+          65,
+          95.5
+        ],
+        [
+          42.89,
+          65,
+          95.5
+        ],
+        [
+          73.33,
+          65,
+          95.5
+        ],
+        [
+          14.62,
+          65,
+          95.5
+        ],
+        [
+          72.25,
+          65,
+          95.5
+        ],
+        [
+          104.19,
+          65,
+          95.5
+        ],
+        [
+          44.62,
+          65,
+          95.5
+        ]
+      ],
+      "finishedUtc": "2026-12-14T17:06:55.169Z",
+      "blockedLookups": [
+        "[01:04:51 ERROR]: Failed to request yggdrasil public key",
+        "[01:04:57 ERROR]: [PaperVersionFetcher] Error while parsing version list",
+        "[01:04:57 ERROR]: [PaperVersionFetcher] Error while parsing version",
+        "[01:04:57 ERROR]: *** Error obtaining version information! Cannot fetch version info ***"
+      ],
+      "trace": "9ac81da673e4af171af05bc50245adc531daf22b78b33c3799afb5b4db750327",
+      "compassWarnings": 0
+    },
+    {
+      "target": "minestom",
+      "mode": "measure",
+      "tag": "becb6b9072",
+      "build": "af8e9fdc916cef7a861ee52fc946835aa610fe19",
+      "java": "openjdk 25 2025-09-16 LTS",
+      "jvm": [
+        "-Djava.awt.headless=true",
+        "-Xms512m",
+        "-Xmx4096m",
+        "-XX:+UseG1GC"
+      ],
+      "os": "Darwin 27.2.0 arm64",
+      "node": "v24.12.0",
+      "mineflayer": "4.39.0",
+      "packHash": "b86957acba0017904ea75c0ae08f436721261365",
+      "terrain": "c1dd2f4334957bc3a487170c33ed0e2f9297742ee9c82a83cfc1f79bbd702eda",
+      "terrainFiles": 24,
+      "pack": "9b030cad2dd587b7c9c3d26c62df6202d911100bf6b549c6d31cf9fcd4c9c74b",
+      "phases": {
+        "empty": [
+          [
+            1.62,
+            430176,
+            5.32
+          ],
+          [
+            1002.76,
+            430112,
+            5.34
+          ],
+          [
+            2003.03,
+            430160,
+            5.37
+          ],
+          [
+            3002.96,
+            430160,
+            5.39
+          ],
+          [
+            4002.48,
+            430176,
+            5.41
+          ],
+          [
+            5003.68,
+            430176,
+            5.44
+          ],
+          [
+            6003.83,
+            430176,
+            5.47
+          ],
+          [
+            7002.45,
+            430176,
+            5.49
+          ],
+          [
+            8003.43,
+            430176,
+            5.51
+          ],
+          [
+            9002.87,
+            430080,
+            5.54
+          ],
+          [
+            10002.8,
+            430080,
+            5.57
+          ]
+        ],
+        "lobby": [
+          [
+            2.02,
+            442208,
+            7.61
+          ],
+          [
+            1003.8,
+            442208,
+            7.67
+          ],
+          [
+            2002.92,
+            439856,
+            7.72
+          ],
+          [
+            3003.69,
+            439888,
+            7.78
+          ],
+          [
+            4002.79,
+            439936,
+            7.84
+          ],
+          [
+            5002.13,
+            439968,
+            7.89
+          ],
+          [
+            6004.36,
+            439968,
+            7.94
+          ],
+          [
+            7002.22,
+            440000,
+            8
+          ],
+          [
+            8002.71,
+            440016,
+            8.05
+          ],
+          [
+            9004.12,
+            440016,
+            8.09
+          ],
+          [
+            10004.07,
+            440016,
+            8.14
+          ],
+          [
+            11003.7,
+            440016,
+            8.19
+          ],
+          [
+            12003.92,
+            440032,
+            8.23
+          ],
+          [
+            13002.39,
+            440048,
+            8.27
+          ],
+          [
+            14004.22,
+            440048,
+            8.32
+          ],
+          [
+            15004.32,
+            440064,
+            8.36
+          ],
+          [
+            16002.29,
+            440144,
+            8.41
+          ],
+          [
+            17003.48,
+            440160,
+            8.46
+          ],
+          [
+            18003.14,
+            440192,
+            8.51
+          ],
+          [
+            19003.09,
+            440224,
+            8.58
+          ],
+          [
+            20003.82,
+            440288,
+            8.63
+          ],
+          [
+            21002.51,
+            440288,
+            8.67
+          ],
+          [
+            22002.68,
+            440320,
+            8.71
+          ],
+          [
+            23003.63,
+            440320,
+            8.76
+          ],
+          [
+            24002.54,
+            440320,
+            8.81
+          ],
+          [
+            25003.07,
+            440352,
+            8.86
+          ],
+          [
+            26005.22,
+            440512,
+            8.94
+          ],
+          [
+            27004.37,
+            440512,
+            8.98
+          ],
+          [
+            28002.36,
+            440512,
+            9.02
+          ],
+          [
+            29003.35,
+            440480,
+            9.06
+          ],
+          [
+            30004.59,
+            440480,
+            9.11
+          ]
+        ],
+        "raid": [
+          [
+            1.67,
+            446448,
+            10.12
+          ],
+          [
+            1001.68,
+            446960,
+            10.24
+          ],
+          [
+            2002.98,
+            447408,
+            10.38
+          ],
+          [
+            3003.07,
+            448000,
+            10.48
+          ],
+          [
+            4001.53,
+            448032,
+            10.56
+          ],
+          [
+            5004.37,
+            448016,
+            10.64
+          ],
+          [
+            6001.48,
+            448096,
+            10.71
+          ],
+          [
+            7002.1,
+            448208,
+            10.78
+          ],
+          [
+            8003.91,
+            448240,
+            10.85
+          ],
+          [
+            9002.59,
+            448272,
+            10.92
+          ],
+          [
+            10002.85,
+            448304,
+            10.99
+          ],
+          [
+            11002.8,
+            448320,
+            11.06
+          ],
+          [
+            12002.53,
+            448352,
+            11.14
+          ],
+          [
+            13003.34,
+            448416,
+            11.22
+          ],
+          [
+            14003.45,
+            448448,
+            11.29
+          ],
+          [
+            15002.68,
+            448528,
+            11.36
+          ],
+          [
+            16002.96,
+            448592,
+            11.43
+          ],
+          [
+            17003.06,
+            448640,
+            11.51
+          ],
+          [
+            18002.95,
+            448688,
+            11.59
+          ],
+          [
+            19004.08,
+            448736,
+            11.66
+          ],
+          [
+            20002.52,
+            448768,
+            11.73
+          ],
+          [
+            21001.41,
+            448800,
+            11.8
+          ],
+          [
+            22003.47,
+            448832,
+            11.87
+          ],
+          [
+            23004.03,
+            448912,
+            11.94
+          ],
+          [
+            24002.9,
+            448912,
+            12
+          ],
+          [
+            25002.9,
+            448976,
+            12.07
+          ],
+          [
+            26001.46,
+            448880,
+            12.13
+          ],
+          [
+            27003.41,
+            449088,
+            12.22
+          ],
+          [
+            28002.56,
+            449088,
+            12.31
+          ],
+          [
+            29003.29,
+            449312,
+            12.47
+          ],
+          [
+            30003.71,
+            449408,
+            12.55
+          ]
+        ]
+      },
+      "jars": {
+        "adventure-api-5.1.0-patched.jar": "a8027eb496746183458dfce3d740ee936ebe1306d6dd4869806fe5ece836e557",
+        "adventure-key-5.1.0.jar": "2e2c4669cafc5498b825cfe79b5d5d0cde7f2d46a1546b6055843c1f983e7885",
+        "adventure-nbt-5.1.0.jar": "c09d184cd2f9c39e4bc9b1fbfeaa0873a159879ed3f7b379a755ea66ce15331b",
+        "adventure-text-logger-slf4j-5.1.0.jar": "db17ed3be25c31f81a8d7290b39504a87161566048bc01f329b1e0229e2c6440",
+        "adventure-text-serializer-ansi-5.1.0.jar": "816a299afcc140acf46933215fb9dee4c5e055d06cf86778133a93a834fd357f",
+        "adventure-text-serializer-commons-5.1.0.jar": "549772934cf997ce80c0ff78a6920a9c69f661417828377d2bc909d1a8ea5325",
+        "adventure-text-serializer-gson-5.1.0.jar": "d044b4956da35780db05c5ba2e6d8d97e5e74301dea874d5fdc9394fa3383339",
+        "adventure-text-serializer-json-5.1.0.jar": "182ca9cd09c2de5292d0910da0468e4eb296d1bbb8dc768ec77fbb754c2911ef",
+        "adventure-text-serializer-legacy-5.1.0.jar": "4f27896e9dc8da283e8df3be73d366fece032ed94d63ff26e2a1580e15d954e4",
+        "adventure-text-serializer-plain-5.1.0.jar": "f677966e839ce8dea3e15693666bd8c67059c4a9ba2555165d6650eb1c318516",
+        "annotations-26.1.0.jar": "ebc7aec252ed0c7d2d04c039d7f00e69f7b86b1f493c741d67b3ef31b986b054",
+        "ansi-1.1.1.jar": "b6c569e1a0925b9eeb349e12db35e2237556107e3336657e0b2ebde261d8afd7",
+        "core.jar": "997b3f1709a69ef60bb34c4b0fbb76b97883c5559925c90c3b88eb4e3395dab9",
+        "data-1.21.11-rv2.jar": "70b54a501435889f2b7553db0c6dee4e00d0651538b839cedddaea1e8db001fb",
+        "error_prone_annotations-2.48.0.jar": "b49c5c958316ed67a09c699dda9aa749caf434d51d863dea599ef36a49b9c855",
+        "fastutil-8.5.18.jar": "9094ae67d01d0ad246f886f11ad557fc2e79c72cbf3feed83e1512a8ae90a74a",
+        "flare-2.0.1.jar": "0ad79b73206c1cb7b1e270a7847329b804fed30a33d38347f41464eb98163087",
+        "flare-fastutil-2.0.1.jar": "a44e793c1f9e0b3cdc6084da18fd93083353a600b54b20dc7d6826aec64d041f",
+        "gson-2.14.0.jar": "2cbd119bf1961c28788310963dc80ba65f58cdeec1dd139c8bdb1240faa2c36f",
+        "jctools-core-4.0.6.jar": "374fb4660436a70ba131e15ca7bab8423424c737898a894fb276841c94bdd962",
+        "jspecify-1.0.0.jar": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+        "minestom-2026.05.17-1.21.11.jar": "0068ba7222c49346d1b84d3d7a41f59f283f33194e2d7d6c2bca4885bba41024",
+        "minestom.jar": "2922b4bd0b9b02e2995d4e589ca143224027a454586fd1be62747ca5b6f14ce0",
+        "option-1.1.0.jar": "97b69b4b17dfe02217c9131ad342564cbc9aebd04c75eb689639b5f78fd4b11c",
+        "slf4j-api-2.0.18.jar": "44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55",
+        "slf4j-simple-2.0.18.jar": "8268bd018a5709b07209e0d8ca6221a37584ba1bc12ba985b8335a82c648bdd0",
+        "snakeyaml-2.5.jar": "e6682acf1ace77508ef13649cbf4f8d09d2cf5457bdb61d25ffb6ac0233d78dd",
+        "storage.jar": "84ba0a96b8d7b17828fb8c982f62cec364d421423825e1170c0fc7487e15a8ed"
+      },
+      "probe": "eb0ed11456d0a52e2b4303592fbce0657bdacd6b5b96a28e06a4e895c0cebebe",
+      "windows": {
+        "empty": [
+          1797268032730,
+          1797268042731
+        ],
+        "lobby": [
+          1797268060260,
+          1797268090263
+        ],
+        "launch": [
+          1797268090419,
+          1797268091139
+        ],
+        "raid": [
+          1797268096288,
+          1797268126290
+        ]
+      },
+      "inputs": [
+        [
+          1797268096288,
+          "forward"
+        ],
+        [
+          1797268096790,
+          "back"
+        ],
+        [
+          1797268097288,
+          "forward"
+        ],
+        [
+          1797268097788,
+          "back"
+        ],
+        [
+          1797268098289,
+          "forward"
+        ],
+        [
+          1797268098787,
+          "back"
+        ],
+        [
+          1797268099289,
+          "forward"
+        ],
+        [
+          1797268099787,
+          "back"
+        ],
+        [
+          1797268100288,
+          "forward"
+        ],
+        [
+          1797268100787,
+          "back"
+        ],
+        [
+          1797268101291,
+          "forward"
+        ],
+        [
+          1797268101786,
+          "back"
+        ],
+        [
+          1797268102288,
+          "forward"
+        ],
+        [
+          1797268102787,
+          "back"
+        ],
+        [
+          1797268103289,
+          "forward"
+        ],
+        [
+          1797268103786,
+          "back"
+        ],
+        [
+          1797268104290,
+          "forward"
+        ],
+        [
+          1797268104787,
+          "back"
+        ],
+        [
+          1797268105289,
+          "forward"
+        ],
+        [
+          1797268105787,
+          "back"
+        ],
+        [
+          1797268106289,
+          "forward"
+        ],
+        [
+          1797268106788,
+          "back"
+        ],
+        [
+          1797268107289,
+          "forward"
+        ],
+        [
+          1797268107787,
+          "back"
+        ],
+        [
+          1797268108289,
+          "forward"
+        ],
+        [
+          1797268108787,
+          "back"
+        ],
+        [
+          1797268109290,
+          "forward"
+        ],
+        [
+          1797268109786,
+          "back"
+        ],
+        [
+          1797268110290,
+          "forward"
+        ],
+        [
+          1797268110787,
+          "back"
+        ],
+        [
+          1797268111289,
+          "forward"
+        ],
+        [
+          1797268111787,
+          "back"
+        ],
+        [
+          1797268112289,
+          "forward"
+        ],
+        [
+          1797268112787,
+          "back"
+        ],
+        [
+          1797268113290,
+          "forward"
+        ],
+        [
+          1797268113786,
+          "back"
+        ],
+        [
+          1797268114289,
+          "forward"
+        ],
+        [
+          1797268114787,
+          "back"
+        ],
+        [
+          1797268115291,
+          "forward"
+        ],
+        [
+          1797268115786,
+          "back"
+        ],
+        [
+          1797268116289,
+          "forward"
+        ],
+        [
+          1797268116786,
+          "back"
+        ],
+        [
+          1797268117288,
+          "forward"
+        ],
+        [
+          1797268117786,
+          "back"
+        ],
+        [
+          1797268118290,
+          "forward"
+        ],
+        [
+          1797268118787,
+          "back"
+        ],
+        [
+          1797268119290,
+          "forward"
+        ],
+        [
+          1797268119786,
+          "back"
+        ],
+        [
+          1797268120289,
+          "forward"
+        ],
+        [
+          1797268120786,
+          "back"
+        ],
+        [
+          1797268121289,
+          "forward"
+        ],
+        [
+          1797268121787,
+          "back"
+        ],
+        [
+          1797268122288,
+          "forward"
+        ],
+        [
+          1797268122787,
+          "back"
+        ],
+        [
+          1797268123290,
+          "forward"
+        ],
+        [
+          1797268123787,
+          "back"
+        ],
+        [
+          1797268124289,
+          "forward"
+        ],
+        [
+          1797268124788,
+          "back"
+        ],
+        [
+          1797268125290,
+          "forward"
+        ],
+        [
+          1797268125787,
+          "back"
+        ]
+      ],
+      "readyMs": 869.94,
+      "startUtc": "2026-12-14T17:07:12.576Z",
+      "lobby": [
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        },
+        {
+          "pos": [
+            0.5,
+            65,
+            18.5
+          ],
+          "dimension": "craftov:lobby",
+          "packs": [
+            "b86957acba0017904ea75c0ae08f436721261365"
+          ]
+        }
+      ],
+      "launch": [
+        [
+          1.89,
+          440480,
+          9.12
+        ],
+        [
+          721.84,
+          444736,
+          9.54
+        ]
+      ],
+      "raidKeys": [
+        "c95b4625-5964-4809-9f47-a0f17717c22d",
+        "c95b4625-5964-4809-9f47-a0f17717c22d",
+        "c95b4625-5964-4809-9f47-a0f17717c22d",
+        "c95b4625-5964-4809-9f47-a0f17717c22d",
+        "36e70067-e68e-45f8-87a8-987243300235",
+        "36e70067-e68e-45f8-87a8-987243300235",
+        "36e70067-e68e-45f8-87a8-987243300235",
+        "36e70067-e68e-45f8-87a8-987243300235"
+      ],
+      "groups": [
+        [
+          "pbbecb6b90720",
+          "pbbecb6b90721",
+          "pbbecb6b90722",
+          "pbbecb6b90723"
+        ],
+        [
+          "pbbecb6b90724",
+          "pbbecb6b90725",
+          "pbbecb6b90726",
+          "pbbecb6b90727"
+        ]
+      ],
+      "entered": [
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            13.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            43.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            73.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        },
+        {
+          "pos": [
+            103.5,
+            65,
+            95.5
+          ],
+          "dimension": "minecraft:overworld",
+          "mode": "adventure"
+        }
+      ],
+      "preMoveWarnings": 0,
+      "maxDisplacement": [
+        2.76,
+        3.41,
+        4.92,
+        5.35,
+        4.92,
+        6.43,
+        2.55,
+        6.22
+      ],
+      "moveWarnings": 0,
+      "finalPositions": [
+        [
+          14.41,
+          65,
+          95.5
+        ],
+        [
+          44.84,
+          65,
+          95.5
+        ],
+        [
+          76.56,
+          65,
+          95.5
+        ],
+        [
+          107,
+          65,
+          95.5
+        ],
+        [
+          16.56,
+          65,
+          95.5
+        ],
+        [
+          47.86,
+          65,
+          95.5
+        ],
+        [
+          74.41,
+          65,
+          95.5
+        ],
+        [
+          107.86,
+          65,
+          95.5
+        ]
+      ],
+      "finishedUtc": "2026-12-14T17:08:46.450Z",
+      "trace": "e6c4558b130105567fbf9196f69413ee58f2f93f22635a5974f1a9870dbf3804",
+      "compassWarnings": 0
+    }
+  ]
+}

@@ -292,8 +292,9 @@ public final class Crates {
             };
             java.util.function.IntConsumer deposit = null;
             String type = search.point().type();
-            if (catalog.rolled(type) && !salvage.containsKey(hit)) {
-                var handoff = new SharedDeposit(crate, catalog.cells(type)).snapshot(bag);
+            var handoff = catalog.rolled(type) && !salvage.containsKey(hit)
+                    ? new SharedDeposit(crate, catalog.cells(type)).snapshot(bag) : null;
+            if (handoff != null) {
                 deposit = from -> {
                     if (!view.stale() && crate.deposit(handoff, bag, from)) {
                         refresh.run();
@@ -302,8 +303,25 @@ public final class Crates {
                     show(p, hit, search, bag, luck, active, refresh, false);
                 };
             }
+            var keys = new CrateKeys(bag, handoff);
+            CrateMenu.NumberKey number = (slot, key, bottom) -> {
+                if (view.stale()) p.sendMessage("箱内物品已变化，请重新选择。");
+                else if (bottom) {
+                    if (keys.swap(view, slot, key)) {
+                        refresh.run();
+                        p.sendMessage("已调整随身物资位置。");
+                    } else p.sendMessage("无法换位，请检查格位类型和随身物资。");
+                } else {
+                    int moved = keys.take(crate, view, slot, key, pickups, items -> found.accept(p, items));
+                    if (moved > 0) {
+                        refresh.run();
+                        p.sendMessage("已放入快捷栏第 " + (key + 1) + " 格，共 " + moved + " 件。");
+                    } else p.sendMessage("无法放入该快捷栏，物品类型不符或原物品不可转交。");
+                }
+                show(p, hit, search, bag, luck, active, refresh, false);
+            };
             return menu.loot(p, search.name(), view, hit, () -> nearby(p, hit) && active.getAsBoolean(),
-                    select, reveal, deposit);
+                    select, reveal, deposit, number);
         };
         var opened = job.clock.ready()
                 ? crate.open(luck, search.point().type(), search.point().zone(),

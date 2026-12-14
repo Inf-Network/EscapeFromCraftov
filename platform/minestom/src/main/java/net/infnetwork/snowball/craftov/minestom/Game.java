@@ -80,6 +80,7 @@ final class Game {
     private final Map<UUID, Practice> practice = new HashMap<>();
     private final Map<UUID, Long> cooldown = new HashMap<>();
     private final MarketMenu market;
+    private final EscortMenu escorts;
     private final Set<UUID> exchanging = new HashSet<>();
     private final Map<UUID, java.util.EnumSet<Guide.Step>> deferredGuide = new HashMap<>();
     private final RewardsMenu rewards;
@@ -263,9 +264,10 @@ final class Game {
         this.settings = settings;
         this.worlds = worlds;
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
-        parties = new Parties(online, this::busy, this::practicing, network::name);
+        parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::loaded);
+        escorts = new EscortMenu(this, terminal, accounts, parties, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
         equipment.appearance(p -> command(p, new String[]{"skins"}));
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
@@ -669,6 +671,7 @@ final class Game {
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
             case "preset", "presets", "skins" -> cosmetics.open(player, !sub.equals("skins"));
             case "market" -> market.command(player, args);
+            case "escort" -> escorts.command(player, args);
             case "hideout" -> hideout.open(player);
             case "expand" -> hideout.capacity(player);
             case "tasks", "season", "collection" -> rewards.command(player, sub, args);
@@ -730,7 +733,7 @@ final class Game {
                     + "\n/cv tasks 每日任务 · /cv season 赛季通行证 · /cv collection 收藏室"
                     + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
                     + "\n/cv hideout 藏身处 · /cv expand 仓库与安全箱扩容"
-                    + "\n/cv trader 商人 · /cv market 交易行 · /cv kit 免费补给 · /cv mail 系统邮件"
+                    + "\n/cv escort 护航大厅 · /cv trader 商人 · /cv market 交易行 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv presets 配装方案 · /cv skins 外观与点券"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
                     + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv queue <地图> <难度> <solo|trio> [casual|ranked] [fill|nofill]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
@@ -830,7 +833,7 @@ final class Game {
         });
     }
 
-    private void submitLobbyEdit(Player player, Supplier<CompletableFuture<Void>> write, Runnable success) {
+    void submitLobbyEdit(Player player, Supplier<CompletableFuture<Void>> write, Runnable success) {
         UUID id = player.getUuid();
         settling.start(id, null, write, error -> {
             if (stopping) return;
@@ -1119,8 +1122,11 @@ final class Game {
             }
             for (int i = 0; i < squads.size(); i++) {
                 List<UUID> members = squads.get(i).members();
-                for (UUID id : members) {
-                    String key = raid.world().getUuid().toString();
+                String key = raid.world().getUuid().toString();
+                accounts.contracts().lock(key, members);
+                // Queue escort snapshots first. The client's ready callback then observes the
+                // final eligible roster even if they leave immediately after deployment.
+                for (UUID id : accounts.contracts().deploymentOrder(members)) {
                     Seat seat = new Seat(raid, i + 1, spawns.get(i), members, squads.get(i).ranked(id),
                             network.name(online.get(id)),
                             accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now),
@@ -1516,6 +1522,7 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
+        if (error == null && seat.receipt.payment != null) escorts.paid(seat.receipt.payment, gate != null);
         if (gate == null && error == null && !cancelled && !seat.receipt.remains.isEmpty()) {
             var containers = crates.get(seat.raid.world());
             if (containers != null) containers.leave(seat.resume, seat.name + " 的遗留物资", seat.receipt.remains);

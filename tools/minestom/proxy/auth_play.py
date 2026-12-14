@@ -74,6 +74,9 @@ def connect(client, password, returning=False):
         client.session.clear_chat()
         verify_identity(client.cmd('cv identity', '群组身份'))
         client.cmd('cv status', '大厅')
+    if client.fabric:
+        from inf_fixture import verify
+        verify(client, 'RAID' if returning else 'LOBBY')
     print(f'PASS {client.version} {action} and backend transfer', flush=True)
 
 
@@ -90,6 +93,9 @@ def step_aside(client):
 
 def main():
     directory, proxy, game, *solo = sys.argv[1:]
+    enhanced = solo == ['--inf-play']
+    if enhanced:
+        solo = []
     if solo and (len(solo) != 1 or solo[0] not in VERSIONS):
         raise SystemExit('Expected a single cached vanilla version')
     run = Path(directory).resolve()
@@ -101,6 +107,7 @@ def main():
     with contextlib.ExitStack() as stack:
         def player(version, name):
             client = Client(run, version, name, False, int(proxy), int(game))
+            client.fabric = enhanced and version == '1.21.11'
             stack.callback(client.stop)
             return client
 
@@ -132,6 +139,11 @@ def main():
         if not solo:
             step_aside(b)
         print('PASS solo deployment' if solo else 'PASS shared raid and squad', entries[0], flush=True)
+        if enhanced:
+            from inf_fixture import verify
+            verify(a, 'RAID')
+            a.session.clear_chat()
+            a.session.shot('inf-squad')
         for current, password in clients:
             current.disconnect()
             again = player(current.version, current.name)
@@ -147,6 +159,8 @@ def main():
             again.session.key('Escape')
             time.sleep(.5)
             again.cmd('cv status', '大厅')
+            if again.fabric:
+                verify(again, 'LOBBY')
             again.disconnect()
         for name, profile in snapshot(folder, original).items():
             check_settlement(profile, original[name]['uuid'])

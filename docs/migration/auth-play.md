@@ -40,3 +40,21 @@ node tools/minestom/proxy/social.js --auth-solo=26.2
 ```
 
 本轮只检查单人试验场的主动放弃路径。同队实测只覆盖 1.21.11 和 26.4，未验证七个版本同时在场。共享代理安装的插件版本、正版绑定和比赛资格需另行确认。
+
+## INF 与原版同队验证（#477）
+
+普通服允许 INF 1.5.0（Fabric 1.21.11）和原版 26.4 组队。实测使用上文的独立候选认证入口。两人各自注册、下载资源包、组队进入试验场，先后断开并用新客户端登录，回到原局，确认放弃后返回大厅。临时库中只有两个合成账号，四次转入、四次退出。普通服未要求比赛登记。未接触共享代理和真实账户。
+
+INF 首次入厅和重新登录时都检查本次连接的握手、HUD 协商和最新游戏阶段。客户端调试日志中大厅为 `LOBBY`、对局为 `RAID`。聊天文本不计入握手证据。HUD 内容另看实机截图，`inf-squad.png` 和 `rejoin-1.21.11.png` 均显示队友距离与生命、撤离点、行动剩余时间、本人生命和体力。原版同队玩家沿用原版顶栏。比赛设备证明和正版绑定不在该场景内。
+
+复跑需先准备上文的 1.21.11 和 26.4 原版缓存、插件及导出地图。`build/clients/mc/versions` 下另需 `fabric-loader-0.20.1-1.21.11` 描述文件，对应本地库位于同一缓存的 `libraries`。将 `fabric-api-0.141.7+1.21.11.jar` 放到 `build/clients/fabric/`。脚本检查模组包内外 INF 文件一致，核对本地 API 和 Fabric 运行库的文件摘要。每次新建测试目录，仅加载测试用截图库、INF 和 Fabric API。保留七张截图，清理客户端目录和临时账号数据。
+
+```sh
+./gradlew --offline -Djava.awt.headless=true -p client build
+./gradlew --offline -Djava.awt.headless=true :platform:velocity:jar :platform:minestom:installDist
+export SHOTS_PYTHON=/opt/homebrew/bin/python3
+node --test tools/minestom/proxy/social-harness-test.js
+node tools/minestom/proxy/social.js --inf-play
+```
+
+`--inf-play` 单独使用。保留 `--auth-play` 双原版对照和 `--auth-solo` 单人场景。详见[本轮脱敏结果](evidence/inf-play-477.txt)。

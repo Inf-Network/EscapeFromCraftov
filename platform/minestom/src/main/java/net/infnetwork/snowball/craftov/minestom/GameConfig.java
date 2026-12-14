@@ -43,7 +43,10 @@ final class GameConfig {
     private static final Set<String> SHARES = Set.of("events.night-chance", "escort.failure-share", "market.listing-fee",
             "market.sale-tax", "market.virtual-max-value", "footsteps.wall-share", "footsteps.sneak-speed",
             "stamina.max-penalty", "slide.friction", "slide.friction-downhill", "slide.friction-uphill");
-    private static final Set<String> POSITIVE = Set.of("training.switch-countdown-seconds", "range.targets.hp",
+    // SlidePath.floor visits every block layer between these offsets, plus the support layer.
+    private static final Map<String, BigDecimal> SLIDE_LIMITS = Map.of(
+            "slide.step-up", BigDecimal.ONE, "slide.max-drop", BigDecimal.valueOf(3));
+    private static final Set<String> POSITIVE = Set.of("bounty.step", "training.switch-countdown-seconds", "range.targets.hp",
             "range.targets.down-seconds", "downed.first-seconds", "downed.second-seconds", "downed.revive-seconds",
             "market.listing-hours", "market.reference-multiplier", "market.max-price-multiplier", "slide.max-ticks");
 
@@ -164,6 +167,10 @@ final class GameConfig {
                 if (expected instanceof Integer && integer) return checked(path, Integer.parseInt(raw));
                 if (expected instanceof Double && (integer || Tag.FLOAT.equals(node.getTag()) && DECIMAL.matcher(raw).matches())) {
                     var decimal = new BigDecimal(raw);
+                    var limit = SLIDE_LIMITS.get(path);
+                    if (limit != null && decimal.compareTo(limit) > 0) {
+                        throw invalid(path, "滑铲高度不能超过 " + limit + " 格");
+                    }
                     if (isShare(path) && decimal.compareTo(BigDecimal.ONE) > 0) {
                         throw invalid(path, "比例应在 0 到 1 之间");
                     }

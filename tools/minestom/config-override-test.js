@@ -124,8 +124,15 @@ async function run () {
   await exercise('invalid', 'tutorial: {reward: 1.5}\n', /tutorial\.reward/)
   await exercise('unknown', 'insurance: {rat: 0}\n', /insurance\.rat/)
   await exercise('duplicate', 'training: {enabled: true, enabled: false}\n', /training\.enabled/)
+  await exercise('step-up', 'slide: {step-up: 1.00000000000000001}\n', /slide\.step-up/)
+  await exercise('max-drop', 'slide: {max-drop: 2147483647}\n', /slide\.max-drop/)
+  await exercise('zero-bounty', 'bounty: {step: 0}\n', /bounty\.step/)
   await exercise('default')
-  await exercise('override', 'insurance: {rate: 0, rarity-rate: {GOLD: 0, RED: 0}}\ntiers: {NORMAL: {entry-fee: 4321}}\n')
+  await exercise('override', `insurance: {rate: 0, rarity-rate: {GOLD: 0, RED: 0}}
+tiers: {NORMAL: {entry-fee: 4321}}
+slide: {step-up: 1, max-drop: 3}
+bounty: {step: 1}
+`)
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })
 run().catch(error => {

@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -130,6 +131,34 @@ final class GameConfigTest {
         var error = assertThrows(IllegalArgumentException.class, () -> read(yaml));
         assertTrue(error.getMessage().contains(GameConfig.ENV));
         assertTrue(error.getMessage().contains("game.yml"));
+    }
+
+    @ParameterizedTest @CsvSource({"0, 0", "0.5, 1.0", "1, 3", "1.0, 3.0"})
+    void slideScanAcceptsZeroDefaultsAndExactLimits(String up, String drop) throws IOException {
+        var config = read("slide: {step-up: " + up + ", max-drop: " + drop + "}");
+        var slide = (Map<?, ?>) config.get("slide");
+        assertEquals(Double.valueOf(up), slide.get("step-up"));
+        assertEquals(Double.valueOf(drop), slide.get("max-drop"));
+    }
+
+    @ParameterizedTest @CsvSource({
+            "step-up, -0.001", "step-up, 1.00000000000000001", "step-up, 2", "step-up, 1.0e+30",
+            "max-drop, -0.001", "max-drop, 3.00000000000000001", "max-drop, 4", "max-drop, 2147483647"
+    })
+    void slideScanRejectsUnboundedOrRoundedValues(String field, String value) {
+        var error = assertThrows(IllegalArgumentException.class, () -> read("slide: {" + field + ": " + value + "}"));
+        assertTrue(error.getMessage().contains("slide." + field));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"0", "-1", "0.5", "2147483648"})
+    void bountyStepRequiresAPositiveInteger(String step) {
+        var error = assertThrows(IllegalArgumentException.class, () -> read("bounty: {step: " + step + "}"));
+        assertTrue(error.getMessage().contains("bounty.step"));
+    }
+
+    @Test void minimumBountyStepDoesNotPreventDisablingTheChampionReward() throws IOException {
+        var config = read("bounty: {step: 1, champion: 0, champion-min-value: 0}");
+        assertEquals(Map.of("step", 1, "champion", 0, "champion-min-value", 0), config.get("bounty"));
     }
 
     @Test void aRejectedLateSectionDoesNotModifyAnyDefaults() {

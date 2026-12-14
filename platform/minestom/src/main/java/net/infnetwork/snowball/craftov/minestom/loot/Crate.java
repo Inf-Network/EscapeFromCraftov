@@ -117,6 +117,27 @@ public final class Crate {
         int hidden() { return hidden; }
         boolean firstDisplay() { return displayed && first; }
         public boolean stale() { return expected != revision; }
+        boolean shared(int index) {
+            return displayed && !stale() && index >= 0 && index < items.size() && items.get(index) != personal;
+        }
+
+        /** Only deposited units can be combined without obscuring the original roll. */
+        boolean topUp(int index, Cargo bag, int slot, int amount, int limit) {
+            if (!shared(index) || contents == null || index >= contents.size() || origins == null) return false;
+            var target = items.get(index);
+            var source = bag.at(slot);
+            if (contents.get(index) != target || !origins.contains(target) || !bag.shareable(slot, source)
+                    || !Cargo.canMerge(source, target)) return false;
+            int moved = Math.min(amount, limit - target.amount);
+            if (moved <= 0) return false;
+            var combined = target.copy();
+            combined.amount += moved;
+            if (!bag.consume(slot, source, moved)) return false;
+            contents.set(index, combined);
+            replaced(target, combined);
+            revision++;
+            return true;
+        }
 
         public boolean transfer(int index, Predicate<ItemRecord> accept) {
             if (!displayed || stale() || index < 0 || index >= items.size()) return false;
@@ -219,7 +240,12 @@ public final class Crate {
 
     /** Deposit one displayed carry stack on the game tick. No roll, private award or search tick. */
     public boolean deposit(SharedDeposit.Snapshot snapshot, Cargo bag, int slot) {
-        if (!presented || contents == null || !snapshot.insert(this, bag, slot, contents)) return false;
+        var item = bag.at(slot);
+        return item != null && deposit(snapshot, bag, slot, item.amount);
+    }
+
+    boolean deposit(SharedDeposit.Snapshot snapshot, Cargo bag, int slot, int amount) {
+        if (!presented || contents == null || !snapshot.insert(this, bag, slot, contents, amount)) return false;
         if (clock != null) clock.insertVisible();
         revision++;
         return true;

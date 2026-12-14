@@ -1,0 +1,192 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class CrateCursorTest {
+    private static final LootCatalog CATALOG = new LootCatalog();
+    private final Profile owner = new Profile(UUID.randomUUID(), "Owner");
+    private final LootPickups pickups = new LootPickups();
+    private final List<LootPickups.Find> finds = new ArrayList<>();
+    private final Crate box = new Crate(() -> List.of(new ItemRecord("screws", 5)));
+
+    private CrateCursor cursor(Cargo bag) {
+        return cursor(bag, box.view(null, "crate", 0, new Random(2), 10), new SharedDeposit(box, 3).snapshot(bag));
+    }
+
+    private CrateCursor cursor(Cargo bag, Crate.View view, SharedDeposit.Snapshot handoff) {
+        return new CrateCursor(box, view, bag, new CrateKeys(bag, handoff), handoff, pickups, finds::addAll, CATALOG);
+    }
+
+    @Test void twoSelectionsGrantNothingAndOnlyOneCanCommit() {
+        var a = new Cargo(CATALOG, owner, true);
+        var b = new Cargo(CATALOG, new Profile(UUID.randomUUID(), "Rival"), true);
+        var first = cursor(a);
+        var second = cursor(b);
+        var left = first.select(false, 0, false);
+        var right = second.select(false, 0, false);
+        assertEquals(5, box.search().getFirst().amount);
+        assertEquals(0, a.used() + b.used());
+        assertTrue(finds.isEmpty());
+        assertTrue(second.place(right, true, 4, false));
+        assertFalse(first.place(left, true, 3, false));
+        assertFalse(second.place(right, true, 5, false));
+        assertEquals(1, finds.size());
+        assertTrue(box.search().isEmpty());
+        assertEquals(0, a.used());
+        assertEquals(5, b.at(4).amount);
+    }
+
+    @Test void exactBagTargetsSplitAndMergeWithoutUsingLockedOrFixedCells() {
+        owner.loadout.put(Cargo.PACK, new ItemRecord("pack_1", 1));
+        var bag = new Cargo(CATALOG, owner, true);
+        var cursor = cursor(bag);
+        var top = cursor.select(false, 0, false);
+        for (int slot : new int[]{-1, 0, 2, 8, 9, 36, 37, 40}) assertFalse(cursor.place(top, true, slot, false));
+        assertTrue(cursor.place(top, true, 18, true));
+        assertEquals(1, bag.at(18).amount);
+        assertEquals(4, box.search().getFirst().amount);
+        cursor = cursor(bag);
+        assertTrue(cursor.place(cursor.select(false, 0, false), true, 18, false));
+        assertEquals(finds.getFirst().origin(), finds.getLast().origin());
+        assertEquals(5, bag.at(18).amount);
+        cursor = cursor(bag);
+        var half = cursor.select(true, 18, true);
+        assertEquals(3, half.amount());
+        assertTrue(cursor.place(half, true, 3, false));
+        assertEquals(3, bag.at(3).amount);
+        assertEquals(2, bag.at(18).amount);
+        assertFalse(cursor.place(half, true, 4, true));
+        cursor = cursor(bag);
+        assertTrue(cursor.place(cursor.select(true, 3, false), true, 18, true));
+        assertEquals(2, bag.at(3).amount);
+        assertEquals(3, bag.at(18).amount);
+    }
+
+    @Test void aReturnedStackKeepsItsOriginEvenWhenToppedUpAndTakenInParts() {
+        var bag = new Cargo(CATALOG, owner, true);
+        assertTrue(bag.accept(new ItemRecord("tape", 5), -1));
+        var c = cursor(bag);
+        assertTrue(c.place(c.select(true, 3, true), false, 5, false));
+        assertEquals(3, box.search().get(1).amount);
+        c = cursor(bag);
+        assertTrue(c.place(c.select(true, 3, false), false, 1, true));
+        assertEquals(4, box.search().get(1).amount);
+        assertEquals(1, bag.at(3).amount);
+        c = cursor(bag);
+        assertTrue(c.place(c.select(false, 1, false), true, 4, true));
+        assertEquals(3, box.search().get(1).amount);
+        assertEquals(1, box.natural(box.search()).size());
+        assertTrue(finds.isEmpty());
+        c = cursor(bag);
+        assertTrue(c.place(c.select(true, 4, false), false, 0, false));
+        assertEquals("screws", bag.at(4).id);
+        assertEquals(5, bag.at(4).amount);
+        assertTrue(box.natural(box.search()).isEmpty());
+        assertEquals(1, finds.size());
+        assertEquals(5, bag.at(3).amount + box.search().stream().mapToInt(i -> i.amount).sum());
+    }
+
+    @Test void changedSourceDestinationAndPublicEligibilityRejectEvenWhenIconsMatch() {
+        var bag = new Cargo(CATALOG, owner, true);
+        assertTrue(bag.accept(new ItemRecord("tape", 2), -1));
+        var c = cursor(bag);
+        var selected = c.select(true, 3, false);
+        assertTrue(bag.consume(3, bag.at(3), 2));
+        assertTrue(bag.accept(new ItemRecord("tape", 2), -1));
+        assertFalse(c.place(selected, false, 4, false));
+        assertFalse(c.place(c.select(false, 0, false), true, 3, false));
+        c = cursor(bag);
+        selected = c.select(true, 3, false);
+        bag.at(3).extraJson = "{\"bound\":true}";
+        assertFalse(c.place(selected, false, 0, false));
+        assertEquals(0, box.revision());
+        assertEquals(2, bag.at(3).amount);
+        assertEquals(5, box.search().getFirst().amount);
+    }
+
+    @Test void deploymentStockAndBoundItemsCannotEnterPublicCellsInEitherDirection() {
+        owner.loadout.put(3, new ItemRecord("tape", 3));
+        for (Consumer<ItemRecord> mark : List.<Consumer<ItemRecord>>of(
+                i -> i.kit = true, i -> i.test = true, i -> i.insured = "ticket", i -> i.uid = "award",
+                i -> i.extraJson = "{\"future\":1}")) {
+            var fresh = new Cargo(CATALOG, owner, true);
+            assertTrue(fresh.accept(new ItemRecord("battery", 1), -1));
+            mark.accept(fresh.at(4));
+            var c = cursor(fresh);
+            for (int slot : new int[]{3, 4}) {
+                var source = c.select(true, slot, false);
+                assertFalse(c.place(source, false, 1, false));
+                assertFalse(c.place(source, false, 0, false));
+                assertFalse(c.place(c.select(false, 0, false), true, slot, false));
+            }
+        }
+        assertEquals(0, box.revision());
+        assertTrue(finds.isEmpty());
+    }
+
+    @Test void neverMixNaturalAndDepositedQuantitiesOrExpandTheSharedCapacity() {
+        var bag = new Cargo(CATALOG, owner, true);
+        assertTrue(bag.accept(new ItemRecord("screws", 3), -1));
+        var picker = new Cargo(CATALOG, new Profile(UUID.randomUUID(), "Picker"), true);
+        var first = cursor(picker);
+        assertTrue(first.place(first.select(false, 0, false), true, 4, true));
+        var view = box.view(null, "crate", 0, new Random(1), 0);
+        var full = cursor(bag, view, new SharedDeposit(box, 1).snapshot(bag));
+        var choice = full.select(true, 3, false);
+        assertFalse(full.place(choice, false, 0, true));
+        assertFalse(full.place(choice, false, 1, false));
+        assertEquals(3, bag.at(3).amount);
+        assertEquals(4, box.search().getFirst().amount);
+        assertEquals(box.search(), box.natural(box.search()));
+        var readOnly = cursor(bag, view, null);
+        assertFalse(readOnly.place(readOnly.select(true, 3, false), false, 1, false));
+        assertEquals(1, box.revision());
+    }
+
+    @Test void indivisibleExtensionsSurviveWholeTransfersAndRejectSingles() {
+        var bag = new Cargo(CATALOG, owner, true);
+        var record = box.search().getFirst();
+        record.extraJson = "{\"future\":7}";
+        var c = cursor(bag);
+        var choice = c.select(false, 0, false);
+        assertFalse(c.place(choice, true, 3, true));
+        assertTrue(c.place(choice, true, 3, false));
+        assertEquals(record.extraJson, bag.at(3).extraJson);
+        c = cursor(bag);
+        var half = c.select(true, 3, true);
+        assertEquals(5, half.amount());
+        assertFalse(c.place(half, true, 4, true));
+        assertFalse(c.place(half, false, 0, false));
+        assertEquals(5, bag.at(3).amount);
+        assertTrue(box.search().isEmpty());
+    }
+
+    @Test void rewardIsOnlyConsumedWhenPlacedAndCanNeverBeReturned() {
+        owner.luck.jackpots.put("master_chip", 1000);
+        var luck = new PersonalLuck(CATALOG, owner.uuid, "raid", "NORMAL", 0, owner.luck);
+        var bag = new Cargo(CATALOG, owner, true);
+        assertTrue(bag.accept(new ItemRecord("tape", 1), -1));
+        var view = box.view(luck, "crate", 0, new Random(3), 1);
+        var c = cursor(bag, view, new SharedDeposit(box, 2).snapshot(bag));
+        var reward = c.select(false, 1, false);
+        assertNotNull(reward);
+        assertFalse(c.place(reward, true, 3, false));
+        assertFalse(c.place(c.select(true, 3, false), false, 1, false));
+        assertTrue(c.place(reward, true, 4, false));
+        assertFalse(c.place(reward, true, 5, false));
+        assertNotNull(bag.at(4).uid);
+        assertEquals(view.items().get(1).uid, bag.at(4).uid);
+        assertEquals(1, finds.size());
+        assertEquals(1, box.view(luck, "crate", 0, new Random(3), 2).items().size());
+    }
+}

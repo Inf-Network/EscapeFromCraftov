@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /** A private chest preview. Only the raid's take callback can grant a real item. */
@@ -33,6 +34,7 @@ public final class CrateMenu {
     enum Pickup { CARRY, SECURE, ALL }
     @FunctionalInterface interface Transfer { void select(int index, Pickup mode); }
     @FunctionalInterface interface NumberKey { void select(int slot, int key, boolean bottom); }
+    record CursorActions(CrateCursor cursor, Consumer<Boolean> complete) {}
     private static final int PAGE_SIZE = 45;
     private static final int PREVIOUS = 45, NEXT = 53;
     private static final InventoryType[] CHESTS = {
@@ -70,49 +72,18 @@ public final class CrateMenu {
             // Even clicks in the player's bottom inventory can move stacks across the boundary.
             // Cancelling here also lets Minestom resync both inventories and the predicted cursor.
             event.setCancelled(true);
-            Click click = event.getClick();
-            if (click instanceof Click.HotbarSwap swap) {
-                var clicked = page.snapshot;
-                int key = swap.hotbarSlot(), slot = swap.slot();
-                boolean bottom = event.getInventory() == player.getInventory();
-                if (clicked.keys == null || key < 0 || key > 8 || key == Cargo.KNIFE || key == Cargo.TERMINAL
-                        || slot < 0 || !player.getInventory().getCursorItem().isAir()) return;
-                if (bottom) {
-                    if (slot >= Cargo.PACK) return;
-                } else if (event.getInventory() != page || slot >= page.getSize() || page.navigation(slot)
-                        || slot == page.allSlot() || page.offset + slot >= clicked.visible || page.getItemStack(slot).isAir()) return;
-                MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
-                    if (player.isOnline() && player.getOpenInventory() == page && page.snapshot == clicked
-                            && player.getInventory().getCursorItem().isAir() && clicked.accessible.getAsBoolean()) {
-                        clicked.keys.select(bottom ? slot : page.offset + slot, key, bottom);
-                    }
-                });
-                return;
-            }
-            if (event.getInventory() == player.getInventory() && click instanceof Click.LeftShift) {
-                var clicked = page.snapshot;
-                int from = click.slot();
-                if (clicked.deposit == null || from < 0 || from >= Cargo.PACK
-                        || !player.getInventory().getCursorItem().isAir()) return;
-                MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
-                    if (player.isOnline() && player.getOpenInventory() == page && page.snapshot == clicked
-                            && player.getInventory().getCursorItem().isAir() && clicked.accessible.getAsBoolean()) {
-                        clicked.deposit.accept(from);
-                    }
-                });
-                return;
-            }
-            boolean secure = click instanceof Click.LeftShift && page.snapshot.view != null;
-            if (event.getInventory() != page || !(secure || click instanceof Click.Left || click instanceof Click.Right)
-                    || !player.getInventory().getCursorItem().isAir()) return;
-            int slot = click.slot();
-            if (slot < 0 || slot >= page.getSize() || page.getItemStack(slot).isAir()) return;
-            if (page.snapshot.take == null && !page.navigation(slot)) return;
-            // A reveal can redraw the same window before this click runs. The queued
-            // action may only use the exact cells that were selectable at receipt.
+            if (!player.getInventory().getCursorItem().isAir()) return;
+            boolean bottom = event.getInventory() == player.getInventory();
+            if (!bottom && event.getInventory() != page) return;
             var clicked = page.snapshot;
+            int revision = page.revision;
+            Click click = event.getClick();
+            // The window may stay open while another item is revealed or a selection changes.
             MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
-                if (page.snapshot == clicked) page.select(player, slot, secure);
+                if (player.isOnline() && player.getOpenInventory() == page && page.snapshot == clicked
+                        && page.revision == revision && player.getInventory().getCursorItem().isAir()) {
+                    page.click(player, click, bottom);
+                }
             });
         });
     }
@@ -129,7 +100,7 @@ public final class CrateMenu {
                  BooleanSupplier accessible, @Nullable IntConsumer take) {
         // Render now, including the later pages. ItemRecord and the source list are mutable.
         ItemStack[] items = records.stream().map(record -> icon(record, take != null, false)).toArray(ItemStack[]::new);
-        var page = new Page(p, new Snapshot(title, items, source, accessible, take == null ? null : (i, mode) -> take.accept(i), items.length, null, null, null), 0);
+        var page = new Page(p, new Snapshot(title, items, source, accessible, take == null ? null : (i, mode) -> take.accept(i), items.length, null, null, null, null), 0);
         return p.openInventory(page) && p.getOpenInventory() == page;
     }
 
@@ -144,6 +115,12 @@ public final class CrateMenu {
 
     boolean loot(Player player, String title, Crate.View view, Entity source, BooleanSupplier accessible,
                  Transfer take, boolean reveal, @Nullable IntConsumer deposit, @Nullable NumberKey keys) {
+        return loot(player, title, view, source, accessible, take, reveal, deposit, keys, null);
+    }
+
+    boolean loot(Player player, String title, Crate.View view, Entity source, BooleanSupplier accessible,
+                 Transfer take, boolean reveal, @Nullable IntConsumer deposit, @Nullable NumberKey keys,
+                 @Nullable CursorActions cursor) {
         int visible = view.items().size();
         var items = new ItemStack[visible + view.hidden()];
         for (int i = 0; i < visible; i++) items[i] = icon(view.items().get(i), true, true);
@@ -151,16 +128,17 @@ public final class CrateMenu {
             items[visible] = action(Material.CLOCK, "search_active", "搜索中…保持窗口打开");
             Arrays.fill(items, visible + 1, items.length, action(Material.GRAY_STAINED_GLASS_PANE, "search_hidden", "未搜索"));
         }
-        var next = new Snapshot(title, items, source, accessible, take, visible, view, deposit, keys);
+        var next = new Snapshot(title, items, source, accessible, take, visible, view, deposit, keys, cursor);
         if (reveal && player.getOpenInventory() instanceof Page page && page.owner == this
                 && page.snapshot.source == source && page.snapshot.items.length == items.length
                 && page.snapshot.view != null && !page.snapshot.view.stale()) {
             // A newly visible slot does not change the indices. Keep the pointer and page
             // steady. A removal or transfer always creates a new window instead.
+            boolean selected = page.choice != null;
             page.draw(player, next);
             // Reveals on another page may leave all visible icons unchanged. Still send the
             // current state so a client never needs a rejected click to learn it.
-            if (next.paged()) page.update(player);
+            if (next.paged() || selected) page.update(player);
             return true;
         }
         var page = new Page(player, next, 0);
@@ -192,6 +170,7 @@ public final class CrateMenu {
         if (canTake) lore.add(label("点击取走", NamedTextColor.GRAY));
         if (secure) lore.add(label("Shift + 左键 · 直接存入安全箱", NamedTextColor.AQUA));
         if (secure) lore.add(label("数字键 · 放入对应快捷栏或换位", NamedTextColor.GRAY));
+        if (secure) lore.add(label("Shift + 右键选中，再点击下方目标格", NamedTextColor.AQUA));
         return ItemStack.builder(Material.PAPER)
                 .set(DataComponents.ITEM_MODEL, catalog.model(id))
                 .maxStackSize(limit).amount(Math.min(record.amount, limit))
@@ -206,7 +185,7 @@ public final class CrateMenu {
 
     private record Snapshot(String title, ItemStack[] items, @Nullable Entity source, BooleanSupplier accessible,
                             @Nullable Transfer take, int visible, @Nullable Crate.View view, @Nullable IntConsumer deposit,
-                            @Nullable NumberKey keys) {
+                            @Nullable NumberKey keys, @Nullable CursorActions cursor) {
         int cells() { return items.length + (view == null ? 0 : 1); }
         boolean paged() { return cells() > 54; }
     }
@@ -216,7 +195,8 @@ public final class CrateMenu {
         private Snapshot snapshot;
         private final int offset;
         private final int readyRevision;
-        private int revision;
+        private volatile int revision;
+        private volatile CrateCursor.@Nullable Choice choice;
 
         Page(Player player, Snapshot snapshot, int offset) {
             super(CHESTS[Math.clamp((snapshot.cells() - 1) / 9, 0, 5)], label(snapshot.title, NamedTextColor.GOLD));
@@ -230,6 +210,17 @@ public final class CrateMenu {
             var items = new ArrayList<>(List.of(getItemStacks()));
             var inventory = player.getInventory();
             for (int i = 0; i < 36; i++) items.add(inventory.getItemStack((i + 9) % 36));
+            // The carried item in the packet is always the real (empty) cursor. Only this
+            // viewer's copy of the selected slot is highlighted, never the shared stack.
+            var selected = choice;
+            if (selected != null) {
+                int index = selected.bottom() ? getSize() + (selected.index() + 27) % 36 : selected.index() - offset;
+                var icon = items.get(index);
+                items.set(index, icon.with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true));
+                items.set(allSlot(), items.get(allSlot()).withLore(List.of(
+                        label("已选中「" + selected.name() + "」×" + selected.amount(), NamedTextColor.GOLD),
+                        label("左键放置 · 右键放一个 · 再点原格取消", NamedTextColor.AQUA))));
+            }
             player.sendPacket(new WindowItemsPacket(getWindowId(), revision, items, inventory.getCursorItem()));
         }
 
@@ -244,14 +235,17 @@ public final class CrateMenu {
             revision = snapshot.view != null && snapshot.view.hidden() > 0
                     ? WindowRevisions.issue(player, getWindowId(), false) : readyRevision;
             this.snapshot = snapshot;
+            if (choice != null && (snapshot.cursor == null || !snapshot.cursor.cursor.valid(choice))) choice = null;
             int count = snapshot.paged() ? PAGE_SIZE : getSize();
             for (int slot = 0; slot < count && offset + slot < snapshot.items.length; slot++) {
                 setItemStack(slot, snapshot.items[offset + slot]);
             }
             if (snapshot.view != null) {
                 var all = action(Material.HOPPER, "info_take_all", "全部拾取 · 仅已发现的物资");
-                if (snapshot.deposit != null) all = all.withLore(List.of(
-                        label("Shift + 左键点击下方物资，可将本局新物资放入共享箱。", NamedTextColor.AQUA)));
+                var hints = new ArrayList<Component>();
+                if (snapshot.deposit != null) hints.add(label("Shift + 左键点击下方物资，可将本局新物资放入共享箱。", NamedTextColor.AQUA));
+                if (snapshot.cursor != null) hints.add(label("下方左键选整叠，右键选半叠，再点目标格放置", NamedTextColor.AQUA));
+                if (!hints.isEmpty()) all = all.withLore(hints);
                 setItemStack(allSlot(), all);
             }
             if (snapshot.paged()) {
@@ -268,13 +262,62 @@ public final class CrateMenu {
             return snapshot.paged() && (slot == PREVIOUS || slot == NEXT);
         }
 
-        void select(Player player, int slot, boolean secure) {
-            // A close, another page or a fresh show() invalidates all outstanding clicks.
-            if (!player.isOnline() || player.getOpenInventory() != this || getItemStack(slot).isAir()) return;
+        private void click(Player player, Click click, boolean bottom) {
+            int slot = click.slot();
+            if (slot < 0 || slot >= (bottom ? Cargo.PACK : getSize())) return;
             if (!snapshot.accessible.getAsBoolean()) {
-                player.closeInventory();
+                if (!bottom && !(click instanceof Click.HotbarSwap)) player.closeInventory();
                 return;
             }
+            int index = bottom ? slot : offset + slot;
+            boolean control = !bottom && (snapshot.paged() ? slot >= PAGE_SIZE : slot == allSlot());
+            if (click instanceof Click.HotbarSwap swap) {
+                int key = swap.hotbarSlot();
+                if (snapshot.keys == null || key < 0 || key > 8 || key == Cargo.KNIFE || key == Cargo.TERMINAL
+                        || control || !bottom && (index >= snapshot.visible || getItemStack(slot).isAir())) return;
+                snapshot.keys.select(index, key, bottom);
+                return;
+            }
+            if (bottom && click instanceof Click.LeftShift) {
+                if (snapshot.deposit != null) snapshot.deposit.accept(slot);
+                return;
+            }
+            boolean plain = click instanceof Click.Left || click instanceof Click.Right;
+            if (snapshot.cursor != null && !control && (plain && (bottom || choice != null)
+                    || !bottom && click instanceof Click.RightShift)) {
+                cursor(player, bottom, index, click);
+                return;
+            }
+            boolean secure = click instanceof Click.LeftShift && snapshot.view != null;
+            if (!bottom && (plain || secure) && !getItemStack(slot).isAir()) select(player, slot, secure);
+        }
+
+        private void cursor(Player player, boolean bottom, int index, Click click) {
+            var actions = snapshot.cursor;
+            if (actions == null || snapshot.view == null || snapshot.view.stale()) return;
+            if (!bottom && index >= snapshot.visible && index < snapshot.items.length) return;
+            var selected = choice;
+            if (selected != null && selected.bottom() == bottom && selected.index() == index) {
+                choice = null;
+                player.sendMessage("已取消选择。");
+            } else if (selected != null && (click instanceof Click.Left || click instanceof Click.Right)) {
+                choice = null;
+                actions.complete.accept(actions.cursor.place(selected, bottom, index, click instanceof Click.Right));
+                return;
+            } else {
+                // Shift+right always selects a source, even with a transferable carry stack selected.
+                var next = actions.cursor.select(bottom, index, click instanceof Click.Right);
+                if (next == null) return;
+                choice = next;
+                player.sendMessage("已选中「" + next.name() + "」×" + next.amount()
+                        + "，左键放置，右键放一个，再点原格取消。");
+            }
+            // Reject both queued double clicks and late packets for the previous selection.
+            revision = WindowRevisions.issue(player, getWindowId(), false);
+            update(player);
+        }
+
+        private void select(Player player, int slot, boolean secure) {
             if (secure && (navigation(slot) || slot == allSlot())) return;
             if (navigation(slot)) {
                 player.openInventory(new Page(player, snapshot, offset + (slot == NEXT ? PAGE_SIZE : -PAGE_SIZE)));

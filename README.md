@@ -48,6 +48,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅点击「小队」或输入 `/party` 可查看成员、邀请队友、接受邀请和离队。邀请在 60 秒内有效，聊天中也可直接点击接受。匹配开始后名单固定。详见[小队菜单](docs/migration/party-menu.md)。
 
+组队后打开 `/cv deploy` 查看[出发准备情况](docs/migration/party-readiness.md)。队长能看到全员是否就绪和未就绪人数，队员只能查自己的条件。切换难度或排位会重新计算，队友换装后请重开部署页。查看报价不扣费，报名和开局时会再次核对。
+
 进入对局后，只有本局队友显示[小队色轮廓和头顶名牌](docs/migration/squad-view.md)。回到机库后恢复大厅显示。 队友取得金色或红色物资、断线和重连时，会在[小队消息](docs/migration/squad-feed.md)里提示。物资只在成功拾取后播报，同一来源不会重复提醒。
 
 单人训练完成、超时或主动退出后，回到机库会显示[训练结算清单](docs/migration/training-summary.md)，列出六课进度、用时和下次练习重点。训练不写入正式战报。
@@ -109,6 +111,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 终端里的「每日任务」「赛季通行证」「收藏室」也可用 `/cv tasks`、`/cv season`、`/cv collection` 打开。每天 04:00 更新任务。收录、领奖与行动结算共用原有档案。详见[任务和成长奖励](docs/migration/rewards.md)。
 
 搜索普通箱子时，第一件物资出现后就能取走，问号格仍在等待搜索。点击右侧「全部拾取」只收已发现且放得下的物资。Shift 左键点击已发现的物品可以[直接存入安全箱](docs/migration/direct-secure.md)，背包已满也可以使用。所有人关窗后暂停，重新打开继续。详见[逐格搜索](docs/migration/progressive-loot.md)。
+
+搜箱时，按住 Shift 右键点击上方已揭示的物资可[选中或改选一叠](docs/migration/crate-cursor.md)。点击下方随身格也可选择，左键选整叠，右键选半叠。选中后，左键点击目标格放入选中数量，右键只放一件。放置成功前物资仍留在原格，关窗或断线会取消选择。
 
 搜箱时，清空光标并指向已经揭示的物资，按[数字键取物或换位](docs/migration/crate-keys.md)。普通小件可放到 4 至 8 号格，同类半叠会优先补满。目标格已有其他物品时，只有可转交的物资才能换回共享箱。
 

@@ -73,7 +73,7 @@ final class Accounts {
 
     Accounts(ProfileStore store, long compensation, LootCatalog catalog, DeploymentPolicy policy, DailyTasks daily) {
         this.daily = daily;
-        this.bounties = new Bounties(store.rankings().join(), java.time.Clock.systemDefaultZone());
+        this.bounties = new Bounties(store.openBounties().join(), java.time.Clock.systemDefaultZone());
         this.book = new CollectionBook(catalog);
         this.policy = policy;
         this.catalog = catalog;

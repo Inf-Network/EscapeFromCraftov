@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -39,7 +40,7 @@ final class BountyWrites {
         if (stamp != null) stamp.apply(snapshot);
     }
 
-    Map<UUID, Integer> rankings() throws IOException {
+    Map<UUID, Integer> initialize(long compensation) throws IOException {
         var ranks = new HashMap<UUID, Integer>();
         try (var paths = Files.newDirectoryStream(files.data().resolve("players"), "*.json")) {
             for (var path : paths) {
@@ -48,8 +49,11 @@ final class BountyWrites {
                     UUID id = UUID.fromString(name.substring(0, name.length() - 5));
                     if (!name.equals(id + ".json")) continue;
                     var p = files.read(id);
-                    if (p != null) ranks.put(id, p.rankPoints);
-                } catch (IOException | IllegalArgumentException invalid) {
+                    if (p == null) continue;
+                    if (p.deployment != null && !p.deployment.bounties.isEmpty()) reverseLegacy(p, compensation);
+                    ranks.put(id, p.rankPoints);
+                } catch (IOException | IllegalArgumentException | IllegalStateException | ArithmeticException invalid) {
+                    journal.check();
                     // A broken profile is not a candidate. Login still rejects it without rewriting it.
                     System.getLogger(BountyWrites.class.getName()).log(System.Logger.Level.WARNING,
                             "Skipping invalid leaderboard record " + name, invalid);
@@ -57,6 +61,32 @@ final class BountyWrites {
             }
         }
         return Map.copyOf(ranks);
+    }
+
+    /** Old Paper saves already removed the mark. Reverse only complete, unambiguous claims
+     * before attaching any participant. A missing peer leaves the original debt intact. */
+    private void reverseLegacy(Profile owner, long compensation) throws IOException {
+        if (!loaded.isEmpty() || owner.deployment.training) throw new IOException("Unsafe legacy bounty recovery");
+        var before = new LinkedHashMap<UUID, String>();
+        var after = new LinkedHashMap<UUID, Profile>();
+        before.put(owner.uuid, read(owner.uuid));
+        for (var claim : owner.deployment.bounties) {
+            if (claim == null || claim.victim == null || before.containsKey(claim.victim) || claim.placed < 0
+                    || !claim.house && claim.placed == 0 || claim.house && (claim.day < 0 || claim.dayBefore >= claim.day)) {
+                throw new IOException("Invalid legacy bounty on " + owner.uuid);
+            }
+            String original = read(claim.victim);
+            var target = ProfileJson.read(claim.victim, original);
+            if (target.bounty < 0) throw new IOException("Invalid mark on " + target.uuid);
+            target.bounty = Math.addExact(target.bounty, claim.placed);
+            if (claim.house && target.houseBountyDay == claim.day) target.houseBountyDay = claim.dayBefore;
+            before.put(target.uuid, original);
+            after.put(target.uuid, target);
+        }
+        owner.deployment.bounties.clear();
+        RaidRecovery.voidRaid(owner, compensation);
+        after.put(owner.uuid, owner);
+        journal.settle(before, after);
     }
 
     private String read(UUID id) throws IOException {

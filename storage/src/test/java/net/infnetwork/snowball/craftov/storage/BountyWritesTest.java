@@ -104,4 +104,53 @@ final class BountyWritesTest {
             assertEquals(11, saved.points);
         }
     }
+
+    @ParameterizedTest @ValueSource(longs = {5, 6})
+    void legacyRecoveryReturnsTheOriginalMarkButKeepsANewerHouseDay(long currentDay) throws IOException {
+        try (var store = ProfileStore.open(root, 5000)) {
+            var owner = store.load(a, "owner", p -> p.money = 1000).join();
+            RaidRecovery.begin(owner, "old", "proving", "NORMAL", false, 0, 0);
+            owner.money += 30000;
+            owner.earnedInRaid(30000);
+            var legacy = new Profile.BountyClaim();
+            legacy.victim = b;
+            legacy.placed = 10000;
+            legacy.house = true;
+            legacy.dayBefore = 3;
+            legacy.day = 5;
+            owner.deployment.bounties.add(legacy);
+            store.save(owner).join();
+            store.load(b, "victim", p -> { p.bounty = 2000; p.houseBountyDay = currentDay; }).join();
+        }
+        for (int i = 0; i < 2; i++) try (var store = ProfileStore.open(root, 5000)) {
+            assertEquals(2, store.openBounties().join().size());
+            var owner = store.load(a, "owner").join();
+            var target = store.load(b, "victim").join();
+            assertEquals(1000, owner.money);
+            assertNull(owner.deployment);
+            assertEquals(1, owner.mail.size());
+            assertEquals(12000, target.bounty);
+            assertEquals(currentDay == 5 ? 3 : 6, target.houseBountyDay);
+        }
+    }
+
+    @Test void unresolvedLegacyClaimPreservesTheOriginalAndCreatesNoPeer() throws Exception {
+        try (var store = ProfileStore.open(root, 0)) {
+            var owner = store.load(a, "owner", p -> p.money = 50).join();
+            RaidRecovery.begin(owner, "old", "proving", "NORMAL", false, 0, 0);
+            var claim = new Profile.BountyClaim();
+            claim.victim = b;
+            claim.placed = 10;
+            owner.deployment.bounties.add(claim);
+            store.save(owner).join();
+        }
+        var dir = root.resolve("minestom-data/players");
+        var original = Files.readAllBytes(dir.resolve(a + ".json"));
+        try (var reopened = ProfileStore.open(root, 0)) {
+            assertTrue(reopened.openBounties().join().isEmpty());
+            assertThrows(CompletionException.class, () -> reopened.load(a, "owner").join());
+        }
+        assertArrayEquals(original, Files.readAllBytes(dir.resolve(a + ".json")));
+        assertFalse(Files.exists(dir.resolve(b + ".json")));
+    }
 }

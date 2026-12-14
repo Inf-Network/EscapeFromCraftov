@@ -139,8 +139,10 @@ public final class ProfileStore implements AutoCloseable {
         });
     }
 
-    /** Index existing players once on startup, without attaching them or running login recovery. */
-    public CompletableFuture<Map<UUID, Integer>> rankings() { return submit(bounties::rankings); }
+    /** Run once before admitting logins, after any interrupted journal has been installed. */
+    public CompletableFuture<Map<UUID, Integer>> openBounties() {
+        return submit(() -> bounties.initialize(compensation));
+    }
 
     public CompletableFuture<@Nullable String> placeBounty(Profile payer, Profile target, long step, Object monitor) {
         return submit(() -> bounties.place(payer, target, step, monitor));

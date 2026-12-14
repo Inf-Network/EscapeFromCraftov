@@ -17,20 +17,26 @@ public final class RaidProbe {
         var memory = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
         if (!memory.isThreadAllocatedMemoryEnabled()) throw new IllegalStateException("Allocation tracking is disabled");
         var os = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
+        boolean soak = Boolean.getBoolean("craftov.soak");
+        var collectors = ManagementFactory.getGarbageCollectorMXBeans();
+        var runtime = Runtime.getRuntime();
         var events = MinecraftServer.getGlobalEventHandler();
         events.addListener(InstanceRegisterEvent.class, e -> {
             if (e.getInstance() instanceof SharedInstance raid) mark("open", raid);
+            else if (soak) System.out.println("base-open " + e.getInstance().getUuid());
         });
         events.addListener(PlayerSpawnEvent.class, e -> {
             if (e.getInstance() instanceof SharedInstance raid) mark("spawn", raid);
         });
         events.addListener(InstanceUnregisterEvent.class, e -> {
             if (e.getInstance() instanceof SharedInstance raid) mark("close", raid);
+            else if (soak) System.out.println("base-close " + e.getInstance().getUuid());
         });
         events.addListener(ServerTickMonitorEvent.class, e -> {
-            int raids = 0, players = 0, entities = 0, chunks = 0, attached = 0;
+            int raids = 0, players = 0, entities = 0, chunks = 0, attached = 0, bases = 0;
             for (var instance : MinecraftServer.getInstanceManager().getInstances()) {
                 if (instance instanceof InstanceContainer base) {
+                    bases++;
                     chunks += base.getChunks().size();
                     attached += base.getSharedInstances().size();
                 } else if (instance instanceof SharedInstance) {
@@ -39,10 +45,21 @@ public final class RaidProbe {
                     entities += instance.getEntities().size();
                 }
             }
+            String extra = "";
+            if (soak) {
+                long gcCount = 0, gcMillis = 0;
+                for (var gc : collectors) {
+                    gcCount += gc.getCollectionCount();
+                    gcMillis += gc.getCollectionTime();
+                }
+                long committed = runtime.totalMemory();
+                extra = " " + System.nanoTime() / 1_000_000.0 + " " + bases + " " + (committed - runtime.freeMemory())
+                        + " " + committed + " " + gcCount + " " + gcMillis;
+            }
             System.out.println("tick " + System.currentTimeMillis() + " " + e.getTickMonitor().getTickTime()
                     + " " + MinecraftServer.getConnectionManager().getOnlinePlayerCount() + " " + raids
                     + " " + players + " " + entities + " " + chunks + " " + attached
-                    + " " + memory.getTotalThreadAllocatedBytes() + " " + os.getProcessCpuTime());
+                    + " " + memory.getTotalThreadAllocatedBytes() + " " + os.getProcessCpuTime() + extra);
         });
         System.out.println("probe ready");
     }

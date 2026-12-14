@@ -9,10 +9,16 @@ const { createInterface } = require('node:readline')
 const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = Number(process.env.PORT || 26190)
 const label = process.argv[2]
-const checkAdmission = process.env.CHECK_ADMISSION === '1'
-assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216].includes(port), 'Usage: [PORT=26190|26191|26215|26216] node tools/minestom/perf/run.js before|after')
+const soak = label === 'soak'
+const port = Number(process.env.PORT || (soak ? 26215 : 26190))
+const rounds = soak ? Number(process.argv[3] || 41) : 3
+const checkAdmission = soak || process.env.CHECK_ADMISSION === '1'
+if (soak) {
+  assert.equal(port, 26215, 'Use PORT=26215 for soak')
+  assert(Number.isInteger(rounds) && rounds >= 2 && rounds <= 60, 'Expected 2..60 rounds')
+  assert(!process.env.PROFILE && !process.env.HEAP_TRIAL, 'Run soak separately from profiling and heap trials')
+} else assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216].includes(port), 'Usage: [PORT=26190|26191|26215|26216] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
 const heapTrial = process.env.HEAP_TRIAL === '1'
 const lib = path.join(root, !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
@@ -27,17 +33,27 @@ exec('javac', '-cp', classpath, '-d', cwd, path.join(__dirname, 'RaidProbe.java'
 const listen = ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']
 assert.equal(spawnSync('lsof', listen).status, 1, 'Port in use')
 const tag = 'load' + randomBytes(4).toString('hex')
-const pocketValue = Number(exec('java', '-Djava.awt.headless=true', '-cp', classpath, path.join(__dirname, 'SeedProfiles.java'), tag))
+const pocketValue = Number(exec('java', '-Djava.awt.headless=true', '-cp', classpath, path.join(__dirname, 'SeedProfiles.java'), tag, String(rounds)))
 assert(pocketValue >= 250000)
 // For the heap experiment use the same build and staging settings on both sides.
-const jvm = heapTrial
-  ? ['-Djava.awt.headless=true', '-Dminestom.chunk-view-distance=6', label === 'before' ? '-Xms128m' : '-Xms64m', '-Xmx1024m', '-XX:+UseG1GC']
+const jvm = heapTrial || soak
+  ? ['-Djava.awt.headless=true', '-Dminestom.chunk-view-distance=6', label !== 'after' ? '-Xms128m' : '-Xms64m', '-Xmx1024m', '-XX:+UseG1GC']
   : ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
+if (soak) jvm.push('-Dcraftov.soak=true')
 if (process.env.PROFILE) {
   const settings = process.env.PROFILE === '1' ? 'profile' : fs.realpathSync(process.env.PROFILE)
   jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
 }
 const report = { label, checkAdmission, pocketValue, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
+if (soak) {
+  const digest = createHash('sha256')
+  for (const file of fs.readdirSync(content, { recursive: true }).sort()) {
+    const full = path.join(content, file)
+    if (fs.statSync(full).isFile()) digest.update(file).update('\0').update(fs.readFileSync(full))
+  }
+  Object.assign(report, { rounds, content: digest.digest('hex'), commit: exec('git', 'rev-parse', 'HEAD'),
+    java: exec('java', '--version').split('\n')[0], os: exec('uname', '-smr'), node: process.version, rss: [] })
+}
 const child = spawn('java', [...jvm, '-cp', classpath, 'RaidProbe'], {
   cwd, env: { PATH: process.env.PATH, LANG: 'en_US.UTF-8', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
     CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: content }
@@ -92,7 +108,7 @@ function sample () {
 async function phase (name, seconds, count, moving = false) {
   const start = ticks.length
   markerUpdates = 0
-  const rows = [sample()]
+  const rows = [soak ? { t: performance.now() } : sample()]
   for (let i = 0; i < seconds * 2; i++) {
     live()
     if (moving) {
@@ -102,14 +118,18 @@ async function phase (name, seconds, count, moving = false) {
       }
     }
     await sleep(rows[0].t + (i + 1) * 500 - performance.now())
-    if (i % 2) rows.push(sample())
+    if (!soak && i % 2) rows.push(sample())
   }
   for (const bot of bots) bot.clearControlStates()
   live()
   const last = rows.at(-1)
   const window = ticks.slice(start)
-  const times = window.map(row => row[1]).sort((a, b) => a - b)
   assert(window.length && window.every(([, , online, active, playing, , , refs]) => online === 8 && active === count && refs === count && playing === (count ? 8 : 0)), name)
+  if (soak) {
+    report.phases.push({ name, start, end: ticks.length, markerUpdates, nights: [...raids.values()].filter(r => r.night).length })
+    return
+  }
+  const times = window.map(row => row[1]).sort((a, b) => a - b)
   const allocated = window.at(-1)[8] - ticks[start - 1][8]
   assert(allocated > 0, 'Missing JVM allocation counters')
   const summary = { name, ticks: times.length, allocatedMiB: round(allocated / 2 ** 20),
@@ -144,7 +164,7 @@ async function join (i) {
   await bot.command('', 'Craftov 迁移测试')
   assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
   bot.profile = () => JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')))
-  assert.equal(bot.profile().money, 1000000)
+  assert.equal(bot.profile().money, Math.max(1000000, rounds * 43000))
 }
 function funded (bot) {
   const { name, loadout, money } = bot.profile()
@@ -174,6 +194,7 @@ async function quote (bot, pool) {
 }
 
 async function roundTrip (name, concurrent) {
+  const from = ticks.length
   // UI and disk confirmation are outside both the queue and play timing windows.
   await Promise.all(bots.map(restock))
   assert(bots.every(funded))
@@ -193,9 +214,10 @@ async function roundTrip (name, concurrent) {
   const launchAllocatedMiB = round((ticks.at(-1)[8] - ticks[first - 1][8]) / 2 ** 20)
   const launchMaxTick = round(Math.max(...ticks.slice(first).map(r => r[1])))
   await sleep(1500)
-  await phase(name, 10, n, true)
-  assert(visibleGuards.size > 0, `${name} had no visible guards`)
-  if (heapTrial || label === 'after') assert.equal(markerUpdates, 0, `${name} streamed stationary markers`)
+  await phase(name, soak ? 16 : 10, n, true)
+  // Random spawns can be out of sight. Keep every round in a continuous run.
+  if (!soak) assert(visibleGuards.size > 0, `${name} had no visible guards`)
+  if (soak || heapTrial || label === 'after') assert.equal(markerUpdates, 0, `${name} streamed stationary markers`)
   if (quotes) {
     for (const [i, bot] of bots.entries()) {
       const { map, tier, fee, remaining } = quotes[i]
@@ -212,16 +234,54 @@ async function roundTrip (name, concurrent) {
   const checkpoint = emptyConfirmations
   child.stdin.write('list\n')
   await wait(() => emptyConfirmations > checkpoint, 'all seats released after ' + name)
+  const closed = ticks.length
+  let rewards = 0
   if (quotes) {
     for (const [i, bot] of bots.entries()) {
       const saved = bot.profile()
-      assert(!saved.activeRaid && !saved.deployment && saved.money === quotes[i].remaining, bot.username)
+      const reward = soak ? saved.reports[0].levelReward || 0 : 0
+      assert(!saved.activeRaid && !saved.deployment && saved.money === quotes[i].remaining + reward, bot.username)
+      if (soak) {
+        assert.deepEqual([saved.stats.raids, saved.stats.deaths], [name, name], bot.username)
+        rewards += reward
+      }
     }
     console.log(`PASS ${name}: eight quotes, deployment fees and settled balances`)
   }
   const launch = { clientMs, launches, launchMaxTick, launchAllocatedMiB, closeMs, visibleGuards: visibleGuards.size }
+  if (soak) {
+    const warm = ticks[report.phases[0].end - 1]
+    const restored = row => row[2] === 8 && row[3] === 0 && row[4] === 0 && row[5] === 0 &&
+      row[6] === warm[6] && row[7] === 0 && row[11] === warm[11]
+    await wait(() => ticks.length >= closed + 100 && ticks.slice(-100).every(restored), 'stable warm templates')
+    Object.assign(launch, { from, queue: first, closed, released: ticks.length, rewards })
+    console.log(`Restored ${warm[11]} bases, ${warm[6]} chunks at tick ${ticks.length}, RSS ${report.rss.at(-1)[1]} MiB`)
+  }
   Object.assign(report.phases.at(-1), launch)
   console.log(JSON.stringify(launch))
+}
+async function repeatRaids () {
+  // Associate each external RSS sample with the last complete tick seen by the driver.
+  function record () {
+    try {
+      live()
+      const { rss } = sample()
+      assert(rss > 0)
+      report.rss.push([ticks.length - 1, round(rss)])
+    } catch (error) { failure ||= error }
+  }
+  record()
+  const timer = setInterval(record, 1000)
+  try {
+    await phase('lobby', 6, 0)
+    report.pools = pools
+    for (let i = 1; i <= rounds; i++) {
+      await roundTrip(i, true)
+      fs.writeFileSync(path.join(cwd, 'checkpoint.json'), JSON.stringify(report))
+    }
+    record()
+    live()
+  } finally { clearInterval(timer) }
 }
 async function run () {
   await wait(() => ready && ticks.length, 'probe')
@@ -232,16 +292,19 @@ async function run () {
     await bots[i + 1].command('party accept', '已加入小队')
   }
   await sleep(2000)
-  await phase('lobby', 5, 0)
-  await roundTrip('same', false)
-  await roundTrip('parallel', true)
-  await roundTrip('repeat', true)
-  await phase('released', 15, 0)
+  if (soak) await repeatRaids()
+  else {
+    await phase('lobby', 5, 0)
+    await roundTrip('same', false)
+    await roundTrip('parallel', true)
+    await roundTrip('repeat', true)
+    await phase('released', 15, 0)
+  }
   // Include login, chunk streaming, lobby transitions and retirement. Stop before forced GC.
   report.totalAllocatedMiB = round((ticks.at(-1)[8] - ticks[0][8]) / 2 ** 20)
   report.processCpuSec = round((ticks.at(-1)[9] - ticks[0][9]) / 1e9)
   report.elapsedSec = round((ticks.at(-1)[0] - ticks[0][0]) / 1000)
-  const warm = report.phases[0].chunks
+  const warm = soak ? ticks[report.phases[0].end - 1][6] : report.phases[0].chunks
   assert(ticks.slice(-100).every(tick => tick[6] === warm), 'last 100 ticks must hold only the warm map set')
   child.stdin.write('list\n')
   exec('jcmd', child.pid, 'GC.run')

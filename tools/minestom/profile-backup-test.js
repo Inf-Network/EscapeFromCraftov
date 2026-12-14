@@ -24,7 +24,7 @@ async function wait (check, what, timeout = 16000) {
   const until = Date.now() + timeout
   while (true) {
     if (interrupted || server.error) throw interrupted || server.error
-    if (!server.stopping && server.closed) throw Error('Unexpected server exit')
+    if (!server.stopping && !server.expectMissingMarket && server.closed) throw Error('Unexpected server exit')
     const value = check()
     if (value) return value
     if (Date.now() > until) throw Error(`Timeout waiting for ${what}`)
@@ -32,14 +32,14 @@ async function wait (check, what, timeout = 16000) {
   }
 }
 
-async function start (cwd, enabled = true) {
+async function start (cwd, enabled = true, expectMissingMarket = false) {
   assert(!server || server.closed)
   const child = spawn('java', [...java, 'net.infnetwork.snowball.craftov.minestom.Server'], { cwd, env: {
     ...env, CRAFTOV_CONTENT: path.join(root, 'build/world-content'), CRAFTOV_AUTH: 'local',
     CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '1', CRAFTOV_BACKUP_ENABLED: String(enabled),
-    CRAFTOV_BACKUP_FIRST_DELAY_MINUTES: '0', CRAFTOV_BACKUP_KEEP_DAILY: '1', CRAFTOV_BACKUP_KEEP_SHUTDOWN: '1'
+    CRAFTOV_BACKUP_FIRST_DELAY_MINUTES: expectMissingMarket ? '10' : '0', CRAFTOV_BACKUP_KEEP_DAILY: '1', CRAFTOV_BACKUP_KEEP_SHUTDOWN: '1'
   } })
-  const run = { cwd, child, log: '', stdout: '' }
+  const run = { cwd, child, log: '', stdout: '', expectMissingMarket }
   server = run
   child.once('close', () => { run.closed = true })
   child.on('error', error => { run.error = error })
@@ -50,7 +50,14 @@ async function start (cwd, enabled = true) {
       if (stream === child.stdout) run.stdout += text
     })
   }
-  await wait(() => run.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own listener', 45000)
+  const ready = () => run.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`))
+  if (!expectMissingMarket) return wait(ready, 'own listener', 45000)
+  await wait(() => run.closed || ready(), 'startup rejection', 45000)
+  assert(!ready() && run.closed, 'missing market must prevent service startup')
+  assert.equal(child.signalCode, null)
+  assert.notEqual(child.exitCode, 0)
+  assert.match(run.log, /Missing market\.json at startup/)
+  assert(run.log.includes(path.basename(backups('shutdown')[0])), run.log)
 }
 
 async function stop () {
@@ -177,23 +184,43 @@ async function run () {
   fs.renameSync(daily, path.join(path.dirname(daily), 'craftov-20000101-000000-000-auto.zip'))
   const history = () => [...backups('auto'), ...backups('shutdown')].map(file => [file, fs.readFileSync(file)])
   const saved = history()
-  await start(original)
-  await wait(() => server.log.includes('Refusing snapshot without market.json'), 'daily market warning')
-  await stop()
-  assert(server.log.match(/Refusing snapshot without market\.json/g)?.length >= 2, server.log)
-  assert.deepEqual(history(), saved)
+  for (const enabled of [true, false]) {
+    await start(original, enabled, true)
+    assert(!fs.existsSync(path.join(original, market)))
+    assert(!fs.existsSync(path.join(original, 'minestom-data/market.pending')))
+    assert.deepEqual(history(), saved)
+    assert.deepEqual(files.slice(0, 2).map(name => fs.readFileSync(path.join(original, name))), before.slice(0, 2))
+  }
+  console.log('PASS missing market prevents startup before the first check, even with backups disabled')
+
   const retained = path.join(working, 'retained')
   restore(backups('shutdown')[0], retained)
-  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(retained, market))).listings), [remaining])
-  console.log('PASS missing market with both players present preserves the only archive with the outstanding order')
+  assert.deepEqual(files.map(name => fs.readFileSync(path.join(retained, name))), before)
+  // These synthetic profiles match the archived book byte for byte. Restore only the missing file.
+  fs.copyFileSync(path.join(retained, market), path.join(original, market), fs.constants.COPYFILE_EXCL)
+  await start(original)
+  const recoveredSeller = await login('S'), recoveredBuyer = await login('B')
+  await recoveredBuyer.ask(`market buy ${remaining}`, '已存入仓库')
+  await recoveredBuyer.ask(`market buy ${remaining}`, '商品不存在')
+  await stop()
+  assert.equal(recoveredSeller.profile().money, baseline + 950)
+  assert.equal(recoveredBuyer.profile().money, 9000)
+  assert.deepEqual(recoveredBuyer.profile().stash, [stack, stack])
+  await start(original)
+  assert.deepEqual(book().listings, {})
+  await stop()
+  console.log('PASS restored original order sells once and the empty market survives restart')
 
-  // Now model a missing data mount after the synthetic host has fully stopped.
+  // Keep a valid empty market to test the separate zero-player guard.
   fs.renameSync(path.join(original, 'minestom-data/players'), path.join(working, 'saved-players'))
+  const latest = backups('auto')[0]
+  fs.renameSync(latest, path.join(path.dirname(latest), 'craftov-20000101-000000-000-auto.zip'))
+  const beforeLoss = history()
   await start(original)
   await wait(() => server.log.includes('Refusing empty snapshot'), 'daily backup warning')
   await stop()
   assert(server.log.match(/Refusing empty snapshot/g)?.length >= 2, server.log)
-  assert.deepEqual(history(), saved)
+  assert.deepEqual(history(), beforeLoss)
   console.log('PASS missing player data raises daily and shutdown alarms without rotating either archive')
 }
 

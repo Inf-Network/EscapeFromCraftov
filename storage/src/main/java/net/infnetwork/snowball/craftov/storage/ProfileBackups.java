@@ -1,5 +1,7 @@
 package net.infnetwork.snowball.craftov.storage;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -22,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.zip.ZipFile;
 
 /** Serial archive worker. Only the short version-pinning barrier runs on the profile writer. */
 final class ProfileBackups {
@@ -59,6 +62,35 @@ final class ProfileBackups {
     void daily() throws IOException { save(true, policy.keepDaily()); }
     void shutdown() throws IOException { save(false, policy.keepShutdown()); }
 
+    private static @Nullable Instant archiveTime(String name) {
+        var match = ARCHIVE.matcher(name);
+        if (!match.matches()) return null;
+        try {
+            return LocalDateTime.parse(match.group(1), STAMP).toInstant(ZoneOffset.UTC);
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    /** Under the store lock, before journal replay or the first order could create a new book. */
+    static void checkMissingMarket(Path data) throws IOException {
+        Path folder = data.resolve("backups");
+        if (Files.notExists(folder, LinkOption.NOFOLLOW_LINKS)) return;
+        ProfileFiles.requireLocal(folder);
+        try (var paths = Files.newDirectoryStream(folder)) {
+            for (Path path : paths) {
+                if (archiveTime(path.getFileName().toString()) == null) continue;
+                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid backup: " + path);
+                try (var zip = new ZipFile(path.toFile())) {
+                    if (zip.getEntry("market.json") != null) {
+                        throw new IOException("Missing market.json at startup. Restore matching data before restarting. "
+                                + "Market history found in " + path);
+                    }
+                }
+            }
+        }
+    }
+
     private void save(boolean daily, int keep) throws IOException {
         if (keep == 0) return;
         String suffix = daily ? "-auto.zip" : "-shutdown.zip";
@@ -71,15 +103,10 @@ final class ProfileBackups {
                 if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue;
                 String name = path.getFileName().toString();
                 if (PARTIAL.matcher(name).matches()) Files.delete(path);
-                var match = ARCHIVE.matcher(name);
-                if (!match.matches()) continue;
-                try {
-                    var time = LocalDateTime.parse(match.group(1), STAMP);
-                    archives.add(path);
-                    if (name.endsWith(suffix)) history.put(time.toInstant(ZoneOffset.UTC), path);
-                } catch (DateTimeParseException ignored) {
-                    // Never rotate unrelated or manually named archives.
-                }
+                var time = archiveTime(name);
+                if (time == null) continue;
+                archives.add(path);
+                if (name.endsWith(suffix)) history.put(time, path);
             }
         }
         // A clock correction must neither defer the next daily copy nor date new files in the future.

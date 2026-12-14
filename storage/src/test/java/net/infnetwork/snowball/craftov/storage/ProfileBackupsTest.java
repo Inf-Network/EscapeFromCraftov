@@ -122,17 +122,94 @@ final class ProfileBackupsTest {
 
     private void listItem(ProfileStore store) {
         store.load(id, "seller", player -> player.stash.add(new ItemRecord("screws", 2))).join();
-        store.exchange(Set.of(id), Map.of(), (market, parties) -> {
+        listItem(store, id, "sale");
+    }
+
+    private void listItem(ProfileStore store, UUID owner, String order) {
+        store.exchange(Set.of(owner), Map.of(), (market, parties) -> {
             var listing = new MarketBook.Listing();
-            listing.id = "sale";
-            listing.seller = id;
-            listing.sellerName = "seller";
+            listing.id = order;
+            listing.seller = owner;
+            listing.sellerName = parties.get(owner).name;
             listing.price = 500;
             listing.expires = 100;
-            listing.item = parties.get(id).stash.removeFirst();
+            listing.item = parties.get(owner).stash.removeFirst();
             market.listings.put(listing.id, listing);
             return null;
         }).join();
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void missingMarketBlocksRelistingBeforeTheFirstBackupUntilRestored(boolean daily) throws IOException {
+        var second = UUID.randomUUID();
+        try (var store = ProfileStore.open(root, 0)) {
+            listItem(store);
+            store.load(second, "new seller", p -> p.stash.add(new ItemRecord("screws", 3))).join();
+            if (daily) service(store, 0).daily();
+            else service(store, 0).shutdown();
+        }
+        var old = folder().resolve(files().getFirst());
+        var archive = Files.readAllBytes(old);
+        var seller = data().resolve("players/" + second + ".json");
+        var before = Files.readAllBytes(seller);
+        var market = data().resolve("market.json");
+        Files.delete(market);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var error = assertThrows(IOException.class, () -> {
+                try (var store = ProfileStore.open(root, 0)) {
+                    store.startBackups(new BackupPolicy(true, 10, 24, 1, 1));
+                    listItem(store, second, "replacement");
+                    assertEquals(Set.of("replacement"), store.market().join().listings.keySet());
+                }
+            });
+            assertTrue(error.getMessage().contains("market.json"));
+            assertTrue(error.getMessage().contains(old.getFileName().toString()));
+            assertFalse(Files.exists(market));
+            assertFalse(Files.exists(data().resolve("market.pending")));
+            assertArrayEquals(before, Files.readAllBytes(seller));
+            assertEquals(List.of(old.getFileName().toString()), files());
+            assertArrayEquals(archive, Files.readAllBytes(old));
+        }
+        var restored = root.resolve("recovered");
+        assertEquals(new ProfileArchive.Summary(2, 1, 1), RestoreDrill.restore(old, restored));
+        // Both profile images are still the exact peers of this recovered book.
+        for (var owner : Set.of(id, second)) {
+            String name = "minestom-data/players/" + owner + ".json";
+            assertEquals(-1, Files.mismatch(root.resolve(name), restored.resolve(name)));
+        }
+        Files.copy(restored.resolve("minestom-data/market.json"), market);
+        try (var store = ProfileStore.open(root, 0)) {
+            assertEquals(Set.of("sale"), store.market().join().listings.keySet());
+            assertEquals(3, store.load(second, "new seller").join().stash.getFirst().amount);
+            store.exchange(Set.of(id), Map.of(), (book, parties) -> {
+                parties.get(id).stash.add(book.listings.remove("sale").item);
+                return null;
+            }).join();
+        }
+        try (var store = ProfileStore.open(root, 0)) {
+            assertEquals(2, store.market().join().revision);
+            assertTrue(store.market().join().listings.isEmpty());
+            assertEquals(2, store.load(id, "seller").join().stash.getFirst().amount);
+        }
+    }
+
+    @Test void firstMarketCommitStillReplaysWithPlayerOnlyHistory() throws IOException {
+        var store = new ProfileStore(root, 0, step -> {
+            if (step == 0) throw new IllegalStateException("interrupted first order");
+        });
+        store.load(id, "seller", p -> p.stash.add(new ItemRecord("screws", 2))).join();
+        service(store, 0).daily();
+        assertThrows(CompletionException.class, () -> listItem(store, id, "sale"));
+        assertThrows(IOException.class, store::close);
+        assertFalse(Files.exists(data().resolve("market.json")));
+        assertTrue(Files.exists(data().resolve("market.pending")));
+        try (var recovered = ProfileStore.open(root, 0)) {
+            assertEquals(Set.of("sale"), recovered.market().join().listings.keySet());
+            assertTrue(recovered.load(id, "seller").join().stash.isEmpty());
+            assertFalse(Files.exists(data().resolve("market.pending")));
+            Files.delete(data().resolve("market.json"));
+            assertThrows(CompletionException.class, () -> recovered.exchange(Set.of(id), Map.of(), (book, parties) -> null).join());
+        }
     }
 
     @Test void missingMarketCannotReplaceTheOnlyShutdownCopyWhilePlayersRemain() throws IOException {
@@ -142,9 +219,11 @@ final class ProfileBackupsTest {
         }
         var old = folder().resolve(files().getFirst());
         var bytes = Files.readAllBytes(old);
-        Files.delete(data().resolve("market.json"));
         try (var store = ProfileStore.open(root, 0)) {
+            Files.delete(data().resolve("market.json"));
             assertTrue(store.load(id, "seller").join().stash.isEmpty());
+            assertThrows(CompletionException.class, () -> store.exchange(Set.of(id), Map.of(), (book, parties) -> null).join());
+            assertFalse(Files.exists(data().resolve("market.json")));
             store.startBackups(policy);
             var error = assertThrows(IOException.class, store::close);
             assertTrue(error.getMessage().contains("market.json"));
@@ -169,12 +248,13 @@ final class ProfileBackupsTest {
         }
         var old = folder().resolve(files().getFirst());
         assertEquals(new ProfileArchive.Summary(1, 2, 0), ProfileArchive.check(old, null));
-        Files.delete(data().resolve("market.json"));
         try (var store = ProfileStore.open(root, 0)) {
+            Files.delete(data().resolve("market.json"));
             assertThrows(IOException.class, () -> service(store, 24).daily());
             assertThrows(IOException.class, () -> service(store, 24).shutdown());
             assertEquals(List.of(old.getFileName().toString()), files());
         }
+        assertThrows(IOException.class, () -> ProfileStore.open(root, 0));
     }
 
     @Test void emptyHistoryIsAllowedButCannotHideAnOlderPopulatedDailyCopy() throws IOException {
@@ -294,11 +374,13 @@ final class ProfileBackupsTest {
         }
         assertFalse(Files.exists(folder()));
         var external = Files.createDirectory(root.resolve("other"));
-        Files.createSymbolicLink(folder(), external);
         var store = ProfileStore.open(root, 0);
+        Files.createSymbolicLink(folder(), external);
         store.startBackups(policy);
         assertThrows(IOException.class, store::close);
         try (var files = Files.list(external)) { assertEquals(0, files.count()); }
+        assertThrows(IOException.class, () -> ProfileStore.open(root, 0));
+        Files.delete(folder());
         try (var reopened = ProfileStore.open(root, 0)) { reopened.flush().join(); }
     }
 }

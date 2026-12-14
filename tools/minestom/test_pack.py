@@ -21,6 +21,20 @@ class CompatiblePackTest(unittest.TestCase):
                 src.writestr(self.shader, b'old lines')
         return output.getvalue()
 
+    def test_compact_font_requires_every_sheet(self):
+        root = pack.ROOT / 'src/main/resources'
+        manifest = json.loads((root / 'ui/reward-panels.json').read_bytes())
+        sheets = [name for name in manifest if '/compact_' in name]
+        self.assertTrue(sheets)
+        for skip in (None, sheets[0]):
+            output = io.BytesIO()
+            with zipfile.ZipFile(output, 'w') as archive:
+                for name in manifest:
+                    if name != skip:
+                        archive.write(root / 'pack/craftov/resourcepack' / name, name)
+            with zipfile.ZipFile(io.BytesIO(output.getvalue())) as archive:
+                self.assertEqual(skip is None, pack.has_reward_panels(archive))
+
     def test_versioned_shader(self):
         original = self.source([{'directory': 'existing'}])
         converted = pack.compatible(original)

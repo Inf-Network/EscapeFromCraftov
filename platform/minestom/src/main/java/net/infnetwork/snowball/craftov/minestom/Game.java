@@ -21,6 +21,7 @@ import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
 import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
+import net.infnetwork.snowball.craftov.storage.RankIndex;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -51,6 +52,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -81,6 +83,8 @@ final class Game {
     private final CrateMenu menu;
     private final CargoMenu equipment;
     private final TerminalMenu terminal;
+    private final RankIndex standings;
+    private final RankPanel rankPanel;
     private final TradeMenu trades;
     private final @Nullable Course course;
     private final Map<UUID, Practice> practice = new HashMap<>();
@@ -298,6 +302,9 @@ final class Game {
         parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::rewardPanels, trades);
+        // Match Server.launch's separate tournament profile root. Simulations never start the reader.
+        standings = new RankIndex(Path.of(environment.containsKey("CRAFTOV_TOURNAMENT_ROSTER") ? "competition" : "."));
+        rankPanel = new RankPanel(this, terminal, standings);
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
@@ -318,7 +325,10 @@ final class Game {
         equipment.install();
         trades.install();
         market.install();
+        standings.start();
     }
+
+    RankPanel rankPanel() { return rankPanel; }
 
     String summary() {
         return "在线 " + online.size() + " · 活动对局 " + raids.size() + " · 保留席位 " + seats.size()
@@ -371,6 +381,7 @@ final class Game {
                 return;
             }
             accounts.attach(profile);
+            standings.update(profile);
             enter(player);
         }));
     }
@@ -1045,6 +1056,7 @@ final class Game {
 
     void shutdown() {
         stopping = true;
+        standings.close();
         replay.shutdown();
         accounts.shutdown();
     }
@@ -1661,6 +1673,11 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
+        // Include offline settlements before release. Never publish a provisional score.
+        if (error == null && !cancelled) {
+            Profile settled = accounts.lobbyProfile(id);
+            if (settled != null) standings.update(settled);
+        }
         if (error != null) accounts.contracts().failed(id, seat.raid.world().getUuid().toString());
         if (error == null && seat.receipt.payment != null) escorts.paid(seat.receipt.payment, gate != null);
         if (gate == null && error == null && !cancelled && !seat.receipt.remains.isEmpty()) {

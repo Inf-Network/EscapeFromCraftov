@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -20,9 +22,11 @@ final class Parties {
     private final Predicate<UUID> busy;
     private final Function<Player, String> display;
     private final Predicate<Player> privateSession;
+    private final Consumer<UUID> departed;
 
     Parties(Map<UUID, Player> online, Predicate<UUID> busy, Predicate<Player> privateSession,
-            Function<Player, String> display) {
+            Function<Player, String> display, Consumer<UUID> departed) {
+        this.departed = departed;
         this.privateSession = privateSession;
         this.display = display;
         this.online = online;
@@ -78,6 +82,19 @@ final class Parties {
         return "/party invite <玩家> | accept | leave | kick <玩家>";
     }
 
+    @Nullable String escort(UUID client, UUID guard) {
+        var party = group(client);
+        if (!online.containsKey(client)) return "委托人不在线。";
+        if (party.stream().anyMatch(id -> !online.containsKey(id) || busy.test(id)) || group(guard).stream().anyMatch(busy)) {
+            return "请等双方小队回到大厅并取消匹配后再接取。";
+        }
+        if (party.contains(guard)) return null;
+        if (party.size() >= 3) return "委托人的小队已满。";
+        leave(guard);
+        assign(Stream.concat(party.stream(), Stream.of(guard)).toList());
+        return null;
+    }
+
     void clearInvitations(UUID member) {
         invites.remove(member);
         invites.values().removeIf(invitation -> invitation.leader().equals(member));
@@ -86,7 +103,10 @@ final class Parties {
     void leave(UUID member) {
         clearInvitations(member);
         List<UUID> group = parties.remove(member);
-        if (group != null) assign(group.stream().filter(id -> !id.equals(member)).toList());
+        if (group != null) {
+            departed.accept(member);
+            assign(group.stream().filter(id -> !id.equals(member)).toList());
+        }
     }
 
     private void assign(List<UUID> roster) {

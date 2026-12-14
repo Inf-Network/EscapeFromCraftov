@@ -33,7 +33,7 @@ final class BountyWritesTest {
         payee.leaveRaid();
         payee.money += 30000;
         return store.settle(payee, "r", Map.of(), Map.of(), Map.of(), new LuckRules(Map.of()), monitor,
-                Map.of(b, new BountyDebit(10000, 5)));
+                Map.of(b, new BountyDebit(10000, 5)), null);
     }
 
     @ParameterizedTest @ValueSource(ints = {0, 1, 2})

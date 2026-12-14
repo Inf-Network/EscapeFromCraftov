@@ -91,7 +91,8 @@ final class Game {
     private final Map<Instance, Actions> actions = new HashMap<>();
     private final Map<Instance, Crates> crates = new HashMap<>();
     private final Map<Instance, RaidEvents> events = new HashMap<>();
-    private final Map<UUID, Player> loading = new HashMap<>();
+    private record Login(Player player) {}
+    private final Map<UUID, Login> loading = new HashMap<>();
     private final Settlements settling = new Settlements(Server::next);
     private final Settings settings;
     private final Worlds worlds;
@@ -216,9 +217,7 @@ final class Game {
             }
             Player viewer = online.get(id);
             finish(id, "行动中阵亡 · " + cause + "。仅保留安全箱。");
-            if (viewer != null && (settling.contains(id) || seat.life.waiting())) {
-                // A pending kill credit delays the write, but must not leave a live camera in the raid.
-                if (seat.life.waiting()) detach(viewer, seat);
+            if (viewer != null && settling.contains(id)) {
                 replay.begin(viewer, this, seat.members, source, cause, now);
                 refreshTab = true;
             }
@@ -328,24 +327,29 @@ final class Game {
                 || settling.contains(id) || seats.containsKey(id) || queue.queued(id) || transfers.busy(online.get(id));
     }
 
+    private boolean loginBlocked(UUID id) {
+        Seat seat = seats.get(id);
+        return settling.contains(id) || exchanging.contains(id) || seat != null && seat.life.waiting();
+    }
+
     void join(Player player) {
         if (stopping || !player.isOnline() || player.isRemoved()) return;
         refreshTab = true;
         UUID id = player.getUuid();
         Player old = online.get(id);
         if (old != null) quit(old);
-        loading.put(id, player);
-        // A settling profile is no longer a valid reconnect snapshot. Resume login only after
-        // the write callback has either released it or reported failure to this connection.
-        if (settling.contains(id) || exchanging.contains(id)) return;
+        // A resumed login may use the very same connection. A callback from its previous
+        // attempt must not attach a profile obtained before the terminal write.
+        Login attempt = new Login(player);
+        loading.put(id, attempt);
+        if (loginBlocked(id)) return;
         accounts.load(id, player.getUsername()).whenComplete((profile, error) -> Server.next(() -> {
-            if (!loading.remove(id, player) || stopping || !player.isOnline() || player.isRemoved()) return;
+            if (loading.get(id) != attempt) return;
+            if (loginBlocked(id)) return;
+            loading.remove(id);
+            if (stopping || !player.isOnline() || player.isRemoved()) return;
             if (error != null) {
                 failure(player, error);
-                return;
-            }
-            if (settling.contains(id) || exchanging.contains(id)) {
-                loading.put(id, player);
                 return;
             }
             accounts.attach(profile);
@@ -497,7 +501,7 @@ final class Game {
         packs.quit(player);
         identity.quit(player);
         UUID id = player.getUuid();
-        loading.remove(id, player);
+        loading.computeIfPresent(id, (key, attempt) -> attempt.player() == player ? null : attempt);
         if (online.get(id) != player) return;
         var session = practice.remove(id);
         if (session != null) session.close();
@@ -1320,6 +1324,7 @@ final class Game {
     }
 
     private void deploy(Player player, Seat seat) {
+        if (seat.life.waiting() || settling.contains(player.getUuid())) return;
         terminal.close(player);
         menu.close(player);
         equipment.close(player);
@@ -1448,9 +1453,9 @@ final class Game {
         boolean startRaid(UUID id, SeatLifecycle life, RaidExits.@Nullable Gate gate,
                           Supplier<@Nullable CompletableFuture<Void>> write, Consumer<@Nullable Throwable> complete) {
             if (!life.pending()) return start(id, gate, write, complete);
-            if (gate == null || gate.lever == null) return false;
-            // The shared departure disappears at endTick. Claim this place and freeze the seat
-            // now, but wait for every outstanding credit before taking the settlement snapshot.
+            if (gate != null && gate.lever == null) return false;
+            // Death and shared departures are final now. Keep the login lock through credit
+            // confirmation, the subsequent write and its tick callback, without a gap.
             return start(id, gate, () -> {
                 var ready = new CompletableFuture<Void>();
                 life.defer(() -> ready.complete(null));
@@ -1521,12 +1526,8 @@ final class Game {
             return;
         }
         if (!started) {
-            if (seat.life.pending()) {
-                // Personal exits recheck live eligibility on the next heartbeat. Other terminal
-                // outcomes keep their cause until all dependent writes have completed.
-                if (gate == null) seat.life.defer(() -> finish(id, message, null, cancelled));
-                return;
-            }
+            // Personal exits recheck live eligibility on the next heartbeat.
+            if (seat.life.pending()) return;
             seat.hold.reset();
             // The account recheck rejected this exit. Keep both HUD surfaces and the live seat.
             if (previous != null) {
@@ -1603,8 +1604,9 @@ final class Game {
     }
 
     private void resumeLogin(UUID id, @Nullable Throwable error) {
-        Player waiting = loading.remove(id);
-        if (waiting != null && waiting.isOnline()) {
+        Login attempt = loading.remove(id);
+        if (attempt != null && attempt.player().isOnline()) {
+            Player waiting = attempt.player();
             if (error == null) join(waiting);
             else failure(waiting, error);
         }

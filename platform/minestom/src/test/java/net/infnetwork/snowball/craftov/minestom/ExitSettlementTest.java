@@ -175,6 +175,44 @@ final class ExitSettlementTest {
     }
 
     @Test
+    void deathBlocksReconnectFromOutstandingCreditThroughTheTerminalCallback() {
+        var ticks = new ArrayDeque<Runnable>();
+        var settling = new Game.Settlements(ticks::add);
+        var life = new SeatLifecycle();
+        life.arrived();
+        life.reserve();
+        life.reserve();
+        var saved = new CompletableFuture<Void>();
+        var log = new java.util.ArrayList<String>();
+        assertTrue(settling.startRaid(id, life, null, () -> {
+            assertTrue(settling.contains(id));
+            log.add("write");
+            return saved;
+        }, error -> {
+            assertNull(error);
+            assertFalse(settling.contains(id));
+            log.add("resume login");
+        }));
+        life.disconnect(10, 60);
+        assertTrue(life.reconnecting());
+        assertTrue(life.waiting());
+        assertTrue(settling.contains(id));
+        assertFalse(settling.startRaid(id, life, null, () -> fail(), error -> fail()));
+        life.confirm(true, () -> log.add("credit"));
+        assertEquals(List.of("credit"), log);
+        assertTrue(settling.contains(id));
+        life.confirm(false, () -> fail());
+        assertFalse(life.waiting());
+        assertTrue(settling.contains(id));
+        assertEquals(List.of("credit", "write"), log);
+        saved.complete(null);
+        assertTrue(settling.contains(id));
+        ticks.remove().run();
+        assertEquals(List.of("credit", "write", "resume login"), log);
+        assertTrue(ticks.isEmpty());
+    }
+
+    @Test
     void failedDeferredDepartureReleasesItsPlaceAndPersonalExitsStillRecheck() {
         var lever = new ExitLayout.Lever("s", "电闸", new BlockVec(2, 65, 1));
         var home = new Exit("home", "常驻", Pos.ZERO, 2, Type.ALWAYS, 1, 0, 0, 0, "", 0, 1);

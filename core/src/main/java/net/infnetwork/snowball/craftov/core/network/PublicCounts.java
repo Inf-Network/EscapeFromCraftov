@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Locale;
 
 /** Aggregate presence for lobby signs. No player identity, party or map is shared with another server. */
@@ -56,6 +58,11 @@ public record PublicCounts(long updated, int lobby, int queued, int playing, int
         try {
             Files.writeString(temp, "v1 " + updated + " " + lobby + " " + queued + " " + playing + " " + practice
                     + " " + raids + "\n", StandardCharsets.US_ASCII);
+            // The shared directory can be setgid for a read-only Paper group. A temp file
+            // would otherwise remain 0600 even after it is moved into place.
+            if (Files.getFileAttributeView(temp, PosixFileAttributeView.class) != null) {
+                Files.setPosixFilePermissions(temp, PosixFilePermissions.fromString("rw-r-----"));
+            }
             Files.move(temp, directory.resolve(FILE), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(temp);

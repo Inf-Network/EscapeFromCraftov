@@ -287,8 +287,10 @@ final class Game {
         for (var entry : online.entrySet()) {
             UUID id = entry.getKey();
             if (!entry.getValue().isOnline()) continue;
-            if (seats.containsKey(id)) playing++;
-            else if (practice.containsKey(id)) training++;
+            // During a return the seat may already be gone while the old instance is still visible.
+            Instance current = entry.getValue().getInstance();
+            if (current instanceof PracticeWorld) training++;
+            else if (current != worlds.lobby()) playing++;
             else if (queue.queued(id)) waiting++;
             else home++;
         }

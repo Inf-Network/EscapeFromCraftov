@@ -7,6 +7,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 
 /** A Paper lobby can render live Minestom totals without accessing its database or holding a game connection. */
@@ -37,9 +38,10 @@ public final class CraftovPaperBridge extends JavaPlugin {
         registered = false;
     }
 
-    private static final class CountsExpansion extends PlaceholderExpansion {
+    private final class CountsExpansion extends PlaceholderExpansion {
         private volatile PublicCounts latest = PublicCounts.OFFLINE;
         private boolean reading;
+        private boolean warned;
 
         @Override public String getIdentifier() { return "craftov"; }
         @Override public String getAuthor() { return "Inf-Network"; }
@@ -57,8 +59,13 @@ public final class CraftovPaperBridge extends JavaPlugin {
             }
             try {
                 latest = PublicCounts.load(directory);
+                warned = false;
+            } catch (NoSuchFileException absent) {
+                latest = PublicCounts.OFFLINE;
             } catch (IOException | SecurityException unavailable) {
                 latest = PublicCounts.OFFLINE;
+                if (!warned) getLogger().warning("无法读取公开人数文件，请检查文件与共享组权限。" + unavailable.getMessage());
+                warned = true;
             } finally {
                 synchronized (this) { reading = false; }
             }

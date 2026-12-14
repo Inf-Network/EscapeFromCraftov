@@ -14,6 +14,10 @@ final class PublicCountsTest {
     @Test void cachedValuesExpireEvenWhenTheReaderStopsPolling(@TempDir Path dir) throws Exception {
         var fresh = new PublicCounts(1000, 4, 2, 3, 1, 2);
         fresh.publish(dir);
+        if (dir.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            assertEquals("rw-r-----", java.nio.file.attribute.PosixFilePermissions.toString(
+                    Files.getPosixFilePermissions(dir.resolve(PublicCounts.FILE))));
+        }
         var counts = PublicCounts.load(dir);
         assertEquals(fresh, counts);
         assertEquals("10", counts.value("ONLINE", 5999));

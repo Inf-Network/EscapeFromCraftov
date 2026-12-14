@@ -78,17 +78,26 @@ final class QueueFeedbackTest {
         feedback.join(b, NORMAL, new Squad(List.of(b.getUuid()), false), "试验场", 6, 4, 40);
         feedback.join(other, new Pool("proving", "SECRET"), new Squad(List.of(other.getUuid()), false), "试验场", 6, 4, 40);
         feedback.tick(40, 30, p -> MATCHING);
-        assertTrue(a.last().contains("00:02 · 试验场 常规 · 同场 2 人 · 小队 2/4 · 28 秒后出发"));
-        assertTrue(b.last().contains("00:00 · 试验场 常规 · 同场 2 人 · 小队 2/4 · 28 秒后出发"));
-        assertTrue(other.last().contains("绝密 · 同场 1 人 · 小队 1/4 · 30 秒后出发"));
+        assertTrue(a.last().contains("00:02  试验场 常规  2人 2/4队  28秒出发"));
+        assertTrue(b.last().contains("00:00  试验场 常规  2人 2/4队  28秒出发"));
+        assertTrue(other.last().contains("绝密  1人 1/4队  30秒出发"));
         assertTrue(b.last().contains("/cv cancel"));
         feedback.tick(45, 30, p -> MATCHING);
         assertEquals(1, a.lines.size());
         feedback.cancel(a.getUuid(), a);
         feedback.tick(50, 30, p -> MATCHING);
         assertEquals("已取消匹配", a.last());
-        assertTrue(b.last().contains("同场 1 人 · 小队 1/4 · 30 秒后出发"));
+        assertTrue(b.last().contains("1人 1/4队  30秒出发"));
         assertEquals(1, other.lines.size());
+    }
+
+    @Test void customNamesCannotPushTheCancelCommandOffTheActionBar() {
+        var player = new Viewer(UUID.randomUUID());
+        var party = new Squad(List.of(player.getUuid()), false);
+        feedback.join(player, NORMAL, party, "一二三四五六七八九十", 4, 4, 0);
+        feedback.tick(0, 30, p -> MATCHING);
+        assertTrue(player.last().contains("一二三四… 常规"));
+        assertTrue(player.last().endsWith("/cv cancel"));
     }
 
     @Test void deploymentRestartsTheClockAndNeverClearsAReplacementHud() {

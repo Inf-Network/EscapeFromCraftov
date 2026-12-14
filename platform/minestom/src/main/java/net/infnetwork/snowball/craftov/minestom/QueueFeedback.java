@@ -59,7 +59,10 @@ final class QueueFeedback {
             this.viewer = viewer;
             this.pool = pool;
             this.signup = signup;
-            this.destination = map + " " + TerminalMenu.Tier.valueOf(pool.tier()).label;
+            // A client may have just 320 logical pixels for the entire action bar.
+            String shortName = map.codePointCount(0, map.length()) > 5
+                    ? map.substring(0, map.offsetByCodePoints(0, 4)) + "…" : map;
+            this.destination = shortName + " " + TerminalMenu.Tier.valueOf(pool.tier()).label;
             this.capacity = capacity;
             this.since = since;
         }
@@ -119,10 +122,10 @@ final class QueueFeedback {
             var counts = pools.get(ticket.pool);
             long left = counts.secondsLeft(now, waitSeconds, ticket.capacity);
             ticket.show(Component.text("匹配中 " + elapsed, NamedTextColor.GOLD)
-                    .append(Component.text(" · " + ticket.destination + " · 同场 " + counts.players + " 人 · 小队 "
-                            + counts.teams() + "/" + ticket.capacity, NamedTextColor.WHITE))
-                    .append(Component.text(left == 0 ? " · 即将出发" : " · " + left + " 秒后出发", NamedTextColor.YELLOW))
-                    .append(Component.text(" · /cv cancel 取消", NamedTextColor.AQUA)));
+                    .append(Component.text("  " + ticket.destination + "  " + counts.players + "人 "
+                            + counts.teams() + "/" + ticket.capacity + "队", NamedTextColor.WHITE))
+                    .append(Component.text(left == 0 ? "  即将出发" : "  " + left + "秒出发", NamedTextColor.YELLOW))
+                    .append(Component.text("  /cv cancel", NamedTextColor.AQUA)));
         }
     }
 

@@ -68,6 +68,8 @@ final class GroundWindowTest {
         assertSame(other, sent.getLast());
         menu.render(player, new Cargo(catalog, profile, false));
         player.getInventory().update(player);
-        assertEquals(0, assertInstanceOf(WindowItemsPacket.class, sent.getLast()).stateId());
+        var lobby = assertInstanceOf(WindowItemsPacket.class, sent.getLast());
+        assertTrue(lobby.stateId() > 0);
+        assertNotEquals(current, lobby.stateId());
     }
 }

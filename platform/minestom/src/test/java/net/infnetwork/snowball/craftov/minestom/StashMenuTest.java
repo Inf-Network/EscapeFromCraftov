@@ -13,6 +13,8 @@ import net.minestom.server.network.ConnectionState;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
 import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
+import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
 import org.junit.jupiter.api.AfterEach;
@@ -45,11 +47,15 @@ final class StashMenuTest {
         menu.install();
     }
 
+    private int carryState;
     private final PlayerConnection connection = new PlayerConnection() {
-        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof WindowItemsPacket full && full.windowId() == 0) carryState = full.stateId();
+            if (packet instanceof SetSlotPacket slot && slot.windowId() == 0) carryState = slot.stateId();
+        }
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     };
-    private final Player player = new Player(connection, new GameProfile(UUID.randomUUID(), "StashTest"));
+    private final Player player = new SquadPlayer(connection, new GameProfile(UUID.randomUUID(), "StashTest"), new InventoryIcons(CATALOG));
     private final Profile profile = new Profile(player.getUuid(), "StashTest");
     private final List<Trade> submitted = new ArrayList<>();
     private final Cargo bag;
@@ -228,6 +234,38 @@ final class StashMenuTest {
         assertNotNull(shown.at(Cargo.PACK));
         assertNotNull(profile.loadout.get(Cargo.PACK));
         assertEquals(26, profile.stash.size());
+    }
+
+    private void shiftPack(int state) {
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                0, state, (short) 8, (byte) 0, QUICK_MOVE, Map.of(), ItemStack.Hash.AIR), connection);
+    }
+
+    @Test void windowZeroRejectsQueuedAndLateShiftsEvenWhenTheReplacementLooksIdentical() {
+        var original = packed();
+        menu.close(player);
+        menu.render(player, original);
+        int previous = carryState;
+        shiftPack(previous);
+        profile.loadout.get(18).uid = "new-owner";
+        var replacement = new Cargo(CATALOG, profile, false);
+        bags.put(player, replacement);
+        menu.render(player, replacement);
+        tick();
+        assertTrue(submitted.isEmpty());
+        int next = carryState;
+        shiftPack(previous);
+        shiftPack(0);
+        tick();
+        assertTrue(submitted.isEmpty());
+        assertTrue(next > 0 && previous > 0);
+        assertNotEquals(previous, next);
+        assertEquals(next, carryState);
+        assertEquals("new-owner", replacement.at(18).uid);
+        shiftPack(next);
+        tick();
+        assertEquals(1, submitted.size());
+        assertTrue(submitted.getFirst().result().changed());
     }
 
     private int window() { return player.getOpenInventory().getWindowId(); }

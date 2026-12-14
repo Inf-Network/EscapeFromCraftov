@@ -67,10 +67,15 @@ async function start () {
   const modelsReady = modelPack.attach(session)
   bot = session
   session.lines = []
+  session.carrySync = 0
   session.on('messagestr', (line, type) => { if (type !== 'game_info') session.lines.push(line) })
   session.on('windowOpen', window => opened.add(window))
   for (const event of ['window_items', 'set_slot']) session._client.on(event, packet => {
     if (session.currentWindow?.id === packet.windowId) session.currentWindow.revision = packet.stateId
+    if (packet.windowId === 0) {
+      session.carryRevision = packet.stateId
+      if (event === 'window_items') session.carrySync++
+    }
     if (packet.carriedItem?.itemCount) current.error = Error('Unexpected cursor item')
   })
   session.on('error', error => { session.failure = error })
@@ -248,6 +253,11 @@ async function failedSave (kind = 'sale') {
   console.log('PASS write failure disconnect, no acknowledgement, original save and clean restart', kind)
 }
 
+function windowZero () {
+  assert(bot.carryRevision > 0, 'missing player inventory revision')
+  return { id: 0, revision: bot.carryRevision }
+}
+
 async function carrierSwaps () {
   await stop()
   const item = (id, uid, contents) => ({ id, uid, amount: 1, future: { tag: uid }, ...(contents ? { contents } : {}) })
@@ -322,7 +332,7 @@ async function carrierSwaps () {
   bot.closeWindow(bot.currentWindow)
   await sleep(180)
   const mark = bot.lines.length
-  tap({ id: 0 }, 7, 1)
+  tap(windowZero(), 7, 1)
   await message('容器和内容已入库', mark)
   assert.deepEqual(profile().loadout, {})
   assert.deepEqual(profile().stash, [...stored, repacked, { ...oldRig, contents: [pocket] }])
@@ -332,27 +342,39 @@ async function carrierSwaps () {
   // packed into storage, the same incoming rig can be worn and its contents unpacked.
   seed({ ...setup, stashCapacity: 13 })
   await start()
-  const window0 = { id: 0 }
+  const previousRig = windowZero()
   const before = profile()
   async function swapRig (expected) {
     const mark = bot.lines.length
-    tap(window0, 18)
+    tap(windowZero(), 18)
     await message('已选中', mark)
-    tap(window0, 7)
+    tap(windowZero(), 7)
     await message(expected, mark)
   }
   await swapRig('无法移动')
   assert.deepEqual(profile(), before)
-  tap(window0, 7, 1)
+  tap(windowZero(), 7, 1)
   await message('容器和内容已入库', 0)
   await swapRig('已更换容器')
   const equipped = profile()
   assert.deepEqual(equipped.loadout, { 36: first, 29: inside[1], 37: item('rig_1', 'nested'), 9: inside[0].contents[0] })
   assert.deepEqual(equipped.stash, [...stored, { ...oldRig, contents: [pocket] }])
+  const fresh = windowZero()
+  assert.notEqual(fresh.revision, previousRig.revision)
+  const sync = bot.carrySync
+  tap(previousRig, 7, 1)
+  tap({ id: 0, revision: 0 }, 7, 1)
+  await wait(() => bot.carrySync >= sync + 2, 'rejected stale and zero revisions resynced')
+  assert.deepEqual(windowZero(), fresh)
+  assert.deepEqual(profile(), equipped)
   await stop()
   await start()
   assert.deepEqual(profile(), equipped)
+  tap(windowZero(), 7, 1)
+  await message('容器和内容已入库', 0)
+  assert.deepEqual(profile().stash.at(-1), inside[0])
   await stop()
+  console.log('PASS stale and zero window-zero replay rejected after replacement, current Shift accepted')
   console.log('PASS rejected packed return to a carry cell, legal equip after deposit and restart')
   seed(setup)
   await start()

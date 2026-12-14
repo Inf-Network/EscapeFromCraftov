@@ -16,7 +16,7 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 按[本地发行说明](tools/minestom/release.md)生成带地图与资源包的服务端 ZIP、INF 整合包、Fabric 模组、两个可选的群组插件和 SHA-256 校验清单。解压服务端后进入 `craftov` 目录，在 macOS 和 Linux 运行 `sh local.sh`，Windows 运行 `local.bat`。本地试运行仅监听 `127.0.0.1:26142`，需要 JDK 25。
 
-[混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。隔离测试还检查了 [UniversalAuth 入口兼容性](docs/migration/limbo.md)。旧构建拒绝 26.4，独立候选构建已让 1.21.11 至 26.4 的七个实测版本显示注册提示，并验证 26.3 和 26.4 能站稳。原版 1.21.11 和 26.4 还在该组合下用临时离线账号完成了[注册、转服、同队入局和重连结算](docs/migration/auth-play.md)。共享代理未切换，正版绑定未验证。
+[混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。隔离测试还检查了 [UniversalAuth 入口兼容性](docs/migration/limbo.md)。旧构建拒绝 26.4。候选构建下，七个实测版本分别完成了[注册、转服、单人入局、原局重连和放弃结算](docs/migration/auth-play.md)。原版 1.21.11 和 26.4 还通过了同队实测。所有账号均为临时离线账号。共享代理未切换，正版绑定未验证。
 
 机库里可右键展台打开部署、仓库、商人、交易行、干员、护航大厅、收藏室和战绩，也可以直接走到个人靶场入口或赛季榜台。未加载资源包时使用原版图标。详见[大厅站点位置和用法](docs/migration/lobby-stations.md)。
 

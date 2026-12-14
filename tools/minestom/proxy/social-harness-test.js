@@ -248,3 +248,40 @@ test('a failed shutdown or database cleanup cannot strand client history or the 
     assert(fs.existsSync(path.join(run, 'shots/test.png')))
   } finally { fs.rmSync(run, { recursive: true, force: true }) }
 })
+
+test('authenticated solo accepts one exact cached version and no other switches', () => {
+  for (const args of [['--auth-solo'], ['--auth-solo='], ['--auth-solo=26.5'], ['--auth-solo=26.1=26.4'],
+    ['--auth-solo=26.1.1', '--auth-play'], ['--limbo', '--auth-solo=26.3'],
+    ['--auth-solo=26.2', '--auth-solo=26.2'], ['--auth-solo=26.4', '--no-fixture']]) {
+    const result = spawnSync(process.execPath, ['social.js', ...args], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Use --auth-solo=VERSION alone/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('the solo matrix covers the pinned clients and removes every version’s input and history', async () => {
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-matrix-'))
+  try {
+    const versions = ['1.21.11', '26.1', '26.1.1', '26.1.2', '26.2', '26.3', '26.4']
+    const result = spawnSync(python, ['-B', '-c', `from mixed import VERSIONS
+from limbo import PROTOCOLS
+assert set(VERSIONS) == set(PROTOCOLS)
+assert all(len(digest) == 40 for digest in VERSIONS.values())
+print(' '.join(VERSIONS))`], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.stdout.trim().split(' '), versions)
+    const script = fs.readFileSync(path.join(__dirname, 'auth-matrix.sh'), 'utf8')
+    assert(script.includes(`for version in ${versions.join(' ')}; do`))
+    for (const v of versions) {
+      for (const prefix of ['client', 'rejoin']) {
+        const dir = path.join(run, `${prefix}-${v}`)
+        fs.mkdirSync(dir)
+        fs.writeFileSync(path.join(dir, 'command_history.txt'), 'test')
+      }
+    }
+    fs.mkdirSync(path.join(run, 'shots'))
+    await require('./social-cleanup')({ run, services: [], authPlay: true, listeners: () => [] })
+    assert.deepEqual(fs.readdirSync(run), ['shots'])
+  } finally { fs.rmSync(run, { recursive: true, force: true }) }
+})

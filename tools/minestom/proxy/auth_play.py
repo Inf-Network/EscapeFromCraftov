@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from mixed import Client, ROOT, client_wrapper, verify_identity
+from mixed import Client, ROOT, VERSIONS, client_wrapper, verify_identity
 
 
 def snapshot(folder, names):
@@ -89,7 +89,9 @@ def step_aside(client):
 
 
 def main():
-    directory, proxy, game = sys.argv[1:]
+    directory, proxy, game, *solo = sys.argv[1:]
+    if solo and (len(solo) != 1 or solo[0] not in VERSIONS):
+        raise SystemExit('Expected a single cached vanilla version')
     run = Path(directory).resolve()
     if (sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file()
             or run.parent != ROOT / 'build/social' or not run.name.startswith('run-')
@@ -103,29 +105,33 @@ def main():
             return client
 
         clients = []
-        for version in ('1.21.11', '26.4'):
+        for version in solo or ('1.21.11', '26.4'):
             current = player(version, 'Play' + secrets.token_hex(4))
             password = 'Px' + secrets.token_hex(12)
             connect(current, password)
             clients.append((current, password))
             current.session.shot('lobby-' + version)
-            if len(clients) == 1:
+            if not solo and len(clients) == 1:
                 step_aside(current)
-        a, b = (entry[0] for entry in clients)
-        a.cmd('party invite ' + b.name, '已发出邀请')
-        b.cmd('party accept', '已加入小队')
+        party = [entry[0] for entry in clients]
+        a = party[0]
+        if not solo:
+            b = party[1]
+            a.cmd('party invite ' + b.name, '已发出邀请')
+            b.cmd('party accept', '已加入小队')
         a.cmd('cv queue proving NORMAL', '已加入匹配')
-        entries = [re.search(r'行动 #\d+ · proving · 小队 \d+', c.expect('行动 #')).group() for c in (a, b)]
-        if entries[0] != entries[1]:
+        entries = [re.search(r'行动 #\d+ · proving · 小队 \d+', c.expect('行动 #')).group() for c in party]
+        if len(set(entries)) != 1:
             raise RuntimeError('Players did not land together')
         time.sleep(3)
         folder = run / 'game/minestom-data/players'
-        original = snapshot(folder, [a.name, b.name])
+        original = snapshot(folder, [c.name for c in party])
         raid = original[a.name]['activeRaid']
         for profile in original.values():
             check_raid(profile, profile['uuid'], raid)
-        step_aside(b)
-        print('PASS shared raid and squad', entries[0], flush=True)
+        if not solo:
+            step_aside(b)
+        print('PASS solo deployment' if solo else 'PASS shared raid and squad', entries[0], flush=True)
         for current, password in clients:
             current.disconnect()
             again = player(current.version, current.name)
@@ -144,7 +150,10 @@ def main():
             again.disconnect()
         for name, profile in snapshot(folder, original).items():
             check_settlement(profile, original[name]['uuid'])
-        print('PASS two players restored their original squad and settled once each', flush=True)
+        if solo:
+            print('PASS', solo[0], 'solo rejoin and single settlement', flush=True)
+        else:
+            print('PASS two players restored their original squad and settled once each', flush=True)
 
 
 if __name__ == '__main__':

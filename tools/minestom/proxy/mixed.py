@@ -17,7 +17,15 @@ import sdl
 
 ROOT = Path(__file__).resolve().parents[3]
 GAME = ROOT / 'build/clients/mc'
-VERSIONS = {'1.21.11': 'ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd', '26.4': '4c2bf9e253762186ec9d85a4583ace96caa2a82e'}
+VERSIONS = {
+    '1.21.11': 'ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd',
+    '26.1': '191771837687b766537a8c4607cb6fad79c533a1',
+    '26.1.1': '377031a9e733ba8ab4d355959a8f6fb8eb707556',
+    '26.1.2': '4e618f09a0c649dde3fdf829df443ce0b8831e65',
+    '26.2': '2dc72797acbc1b63fc16a11c4ac393605f453754',
+    '26.3': 'e877b6a07acd633fb3bb475002175cec036e7b87',
+    '26.4': '4c2bf9e253762186ec9d85a4583ace96caa2a82e',
+}
 PROXY, PACK, CONTROL = 26230, 26176, 26179
 
 
@@ -115,8 +123,9 @@ class Client:
     def launch(self):
         shots = self.shots
         jar = GAME / 'versions' / self.version / (self.version + '.jar')
-        assert hashlib.sha1(jar.read_bytes()).hexdigest() == VERSIONS[self.version]
-        if self.version == '1.21.11' and shots.listener_pid(CONTROL):
+        if hashlib.sha1(jar.read_bytes()).hexdigest() != VERSIONS[self.version]:
+            raise RuntimeError(f'Unexpected vanilla client build for {self.version}')
+        if self.version not in sdl.VERSIONS and shots.listener_pid(CONTROL):
             raise RuntimeError('GLFW control port busy')
         self.check_owner()
         cfg = SimpleNamespace(java=str(self.run / 'local-java'), name=self.name, size='1600x900',

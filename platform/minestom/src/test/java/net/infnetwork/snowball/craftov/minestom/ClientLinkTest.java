@@ -29,19 +29,23 @@ final class ClientLinkTest {
         var link = new ClientLink();
         link.acknowledge(1, 0);
         link.update(player, RAID);
-        assertFalse(link.drawsHud(1));
+        assertFalse(link.drawsHud(player, 1));
         link.accept(player);
-        assertFalse(link.drawsHud(2));
+        assertFalse(link.drawsHud(player, 2));
         link.acknowledge(2, 3);
-        assertFalse(link.drawsHud(4));
+        assertFalse(link.drawsHud(player, 4));
         link.acknowledge(1, 5);
-        assertTrue(link.drawsHud(64));
+        assertTrue(link.drawsHud(player, 64));
         link.update(player, EXTRACTING);
-        assertFalse(link.drawsHud(65));
+        assertFalse(link.drawsHud(player, 65));
         link.acknowledge(1, 66);
-        assertTrue(link.drawsHud(67));
+        assertFalse(link.drawsHud(player, 67));
+        link.update(player, LOBBY);
+        link.update(player, RAID);
+        link.acknowledge(1, 67);
+        assertTrue(link.drawsHud(player, 67));
         link.acknowledge(0, 68);
-        assertFalse(link.drawsHud(69));
+        assertFalse(link.drawsHud(player, 69));
     }
 
     @Test void lobbyAndQueueDoNotConsumeTheRaidLease() {
@@ -49,13 +53,13 @@ final class ClientLinkTest {
         link.accept(player);
         link.acknowledge(1, 1);
         link.update(player, QUEUED);
-        assertFalse(link.drawsHud(1000));
+        assertFalse(link.drawsHud(player, 1000));
         link.update(player, RAID);
-        assertTrue(link.drawsHud(5000));
+        assertTrue(link.drawsHud(player, 5000));
         link.update(player, LOBBY);
-        assertFalse(link.drawsHud(5010));
+        assertFalse(link.drawsHud(player, 5010));
         link.update(player, RAID);
-        assertTrue(link.drawsHud(9000));
-        assertFalse(new ClientLink().drawsHud(9000));
+        assertTrue(link.drawsHud(player, 9000));
+        assertFalse(new ClientLink().drawsHud(player, 9000));
     }
 }

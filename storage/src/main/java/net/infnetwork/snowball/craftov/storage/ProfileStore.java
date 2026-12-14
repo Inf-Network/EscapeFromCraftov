@@ -35,6 +35,7 @@ import java.util.concurrent.TimeUnit;
 public final class ProfileStore implements AutoCloseable {
     private final ProfileFiles files;
     private final MarketJournal market;
+    private final BountyWrites bounties;
     private final long compensation;
     private volatile Thread worker;
     private final ExecutorService io = Executors.newSingleThreadExecutor(task -> {
@@ -87,6 +88,7 @@ public final class ProfileStore implements AutoCloseable {
         files = new ProfileFiles(root);
         try {
             market = new MarketJournal(files, checkpoint);
+            bounties = new BountyWrites(files, market, loaded, failed);
         } catch (IOException | RuntimeException error) {
             files.close();
             throw error;
@@ -137,6 +139,15 @@ public final class ProfileStore implements AutoCloseable {
         });
     }
 
+    /** Run once before admitting logins, after any interrupted journal has been installed. */
+    public CompletableFuture<Map<UUID, Integer>> openBounties() {
+        return submit(() -> bounties.initialize(compensation));
+    }
+
+    public CompletableFuture<@Nullable String> placeBounty(Profile payer, Profile target, long step, Object monitor) {
+        return submit(() -> bounties.place(payer, target, step, monitor));
+    }
+
     /** Snapshot synchronously on the owner thread. Only the immutable JSON is written later. */
     public CompletableFuture<Void> save(Profile profile) {
         UUID uuid = Objects.requireNonNull(profile.uuid);
@@ -147,9 +158,10 @@ public final class ProfileStore implements AutoCloseable {
                 throw new IllegalStateException("Unknown or superseded profile: " + uuid);
             }
             try {
-                if (revisions.containsKey(profile)) {
+                if (revisions.containsKey(profile) || bounties.modified(profile)) {
                     Profile snapshot = ProfileJson.read(uuid, json);
-                    for (var change : revisions.get(profile)) change.apply(snapshot);
+                    for (var change : revisions.getOrDefault(profile, List.of())) change.apply(snapshot);
+                    bounties.protect(profile, snapshot);
                     files.write(uuid, ProfileJson.write(snapshot));
                 } else files.write(uuid, json);
                 failed.remove(uuid);
@@ -175,6 +187,13 @@ public final class ProfileStore implements AutoCloseable {
     public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered,
                                           Map<UUID, Set<String>> kept, Map<UUID, Long> squadCredits,
                                           LuckRules rules, Object monitor) {
+        return settle(player, raid, recovered, kept, squadCredits, rules, monitor, Map.of());
+    }
+
+    public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered,
+                                          Map<UUID, Set<String>> kept, Map<UUID, Long> squadCredits,
+                                          LuckRules rules, Object monitor, Map<UUID, BountyDebit> claimed) {
+        var debits = Map.copyOf(claimed);
         UUID id = player.uuid;
         var generation = loaded.get(id);
         String json = ProfileJson.write(player);
@@ -201,6 +220,7 @@ public final class ProfileStore implements AutoCloseable {
                     throw new IOException("Invalid raid settlement: " + id);
                 }
                 for (var change : revisions.getOrDefault(player, List.of())) change.apply(result);
+                bounties.protect(player, result);
                 before.put(id, current);
                 after.put(id, result);
                 for (var entry : changes.entrySet()) {
@@ -229,11 +249,13 @@ public final class ProfileStore implements AutoCloseable {
                     before.put(owner, original);
                     after.put(owner, draft);
                 }
+                bounties.stage(id, debits, before, after);
                 market.settle(before, after);
                 synchronized (monitor) {
                     // A snapshot taken before settlement cannot put the raid marker back.
                     loaded.put(id, new WeakReference<>(player));
                     changes.forEach(this::merge);
+                    debits.keySet().forEach(target -> bounties.publish(target, after.get(target)));
                 }
             } catch (IOException error) {
                 failed.put(id, error);

@@ -10,6 +10,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 按[本地发行说明](tools/minestom/release.md)生成带地图与资源包的服务端 ZIP、INF 整合包、Fabric 模组、两个可选的群组插件和 SHA-256 校验清单。解压服务端后进入 `craftov` 目录，在 macOS 和 Linux 运行 `sh local.sh`，Windows 运行 `local.bat`。本地试运行仅监听 `127.0.0.1:26142`，需要 JDK 25。
 
+[混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。真实 Meta 与 UniversalAuth 已通过空库启动检查，实际账户登录和 Limbo 尚待验证。
+
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)，从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 
 Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和六种撤离条件。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。使用 `/cv profile` 查看测试行动次数、撤离记录和邮件数量。测试档案单独保存，关服或中断的对局恢复出发前记录并发一封补偿邮件。默认补偿 5,000 块币，环境变量 `CRAFTOV_VOID_MONEY` 可调整。[存档与回归测试](docs/migration/storage.md)。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
@@ -26,6 +28,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 [地图门禁与局内事件](docs/migration/mapplay.md)沿用原地图。用对应钥匙右键开门，第一次解锁消耗一次使用次数，优先用试用品。同一张地图的不同对局独立记录门、玻璃和电闸，重连会恢复本局状态。夜间、断电、增援和空投等事件仅影响所在对局。
 
+大厅输入 `/cv bounty` 或打开[悬赏榜](docs/migration/bounty.md)，每次可为在线玩家追加 ◈10,000 悬赏。排位榜首本人参加排位且出发战备达到 ◈60,000 时，另有每日一次的 ◈20,000 系统悬赏。领取通知只发给双方小队。
+
 局内可右键[遗留物资包](docs/migration/salvage.md)，多人共享同一份物品，取空后消失。安全箱、外观和试用品不会掉进遗留包。其他人成功带出已投保的物品会撤销对应理赔，队友帮忙带回的出发装备按开局队伍核算，不重复计入收益。
 
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。
@@ -35,6 +39,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 可选的 [Velocity 权限适配器](docs/migration/proxy.md) 读取 LuckPerms 群组和聊天前缀。`/cv identity` 显示群组身份，有 `craftov.admin` 权限时可用 `/cv instances` 查询测试服对局数量。
 
 大厅聊天和小队聊天分开。已配置代理适配器的群组服可使用 `/ac`、`/sc`、`/bc` 切换权限频道，`/nc` 回到本地聊天。见[昵称与跨服聊天配置及验证](docs/migration/social-test.md)。
+
+[原版行动状态栏](docs/migration/vanilla-hud.md)显示生命、体力、负重、干员技能冷却和队友状态。本地试运行默认开启。Velocity 服确认没有其他插件占用侧栏后可设置 `CRAFTOV_STATUS_PANEL=true`。INF 接管后自动清除原版面板。
 
 对局顶部显示地图、剩余时间、当前可用撤离点的方向和距离，进入撤离区后显示读秒。快捷栏上方显示坐标、队友距离与断线状态。用 `/cv exits` 查看本局撤离点和开关。常驻、限时、付费、拉闸、禁背包、限员六种条件分别按地图配置生效。地面光圈标明状态，站圈倒计时中离开会重置，成功撤离才扣费。详见[撤离与电闸](docs/migration/exits.md)。
 

@@ -157,14 +157,17 @@ def release(fd, expected=None):
     pack = name[:-4] + '.mrpack'
     candidates = {n for n in os.listdir(fd) if n.lower().startswith('inf-client-')
                   and n.lower().endswith(('.jar', '.mrpack'))}
-    require(candidates in ({name}, {name, pack}), '发行目录有重复 INF 文件或与清单不一致')
+    declared = {n for n, _ in sums.values() if n.lower().startswith('inf-client-')
+                and n.lower().endswith(('.jar', '.mrpack'))}
+    require(declared in ({name}, {name, pack}) and candidates == declared,
+            '发行目录与 SHA256SUMS 的 INF JAR 或整合包不一致')
     data = read(fd, name)
     digest = sha(data)
     require(digest == sums[name][1], 'INF JAR 与 SHA256SUMS 不符')
     require(expected is None or digest == expected.lower(), 'INF JAR 与指定的可信摘要不符')
     mod = inspect_inf(name, data)
     require(mod.version == INF_JAR.fullmatch(name)[1], '文件名与 INF 内部版本不符')
-    if info(fd, pack) is not None:
+    if pack in declared:
         packed = read(fd, pack)
         require(sums.get(pack) == (pack, sha(packed)), 'INF 整合包与 SHA256SUMS 不符')
         with zipfile.ZipFile(io.BytesIO(packed)) as z:

@@ -153,6 +153,22 @@ class UpdateTest(unittest.TestCase):
         self.assertIn('内嵌', self.call('install', '--apply', ok=False))
         self.assertEqual(self.snapshot(), self.original)
 
+    def test_manifest_and_directory_must_agree_on_optional_pack(self):
+        jar_only = self.sums.read_bytes()
+        pack = self.add_pack(self.new)
+        full = self.sums.read_bytes()
+        self.sums.write_bytes(jar_only)
+        self.call('verify', ok=False)
+        pack.unlink()
+        self.sums.write_bytes(full)
+        self.assertIn('整合包', self.call('verify', ok=False))
+        self.call('install', '--apply', ok=False)
+        self.assertEqual(self.snapshot(), self.original)
+        self.sums.write_bytes(jar_only)
+        self.call('verify')
+        self.call('install', '--apply')
+        self.assertEqual(self.active.read_bytes(), self.new)
+
     def test_bad_checksums_or_ambiguous_inputs_make_no_changes(self):
         valid = self.sums.read_text()
         self.call('install', '--apply', '--sha256', 'f' * 64, ok=False)

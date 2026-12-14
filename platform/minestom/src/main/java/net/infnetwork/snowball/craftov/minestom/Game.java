@@ -340,6 +340,7 @@ final class Game {
     // Constructors are also used by offline simulations. Install listeners only on the live host.
     void installMenus() {
         tab.install();
+        ChestTerminal.install();
         menu.install();
         equipment.install();
         trades.install();
@@ -789,6 +790,9 @@ final class Game {
             return;
         }
         terminal.close(player);
+        boolean layout = args.length == 2 && (sub.equals("menu") || sub.equals("deploy"))
+                && (args[1].equalsIgnoreCase("chest") || args[1].equalsIgnoreCase("dialog"));
+        if (layout && canUseTerminal(player)) terminal.useChests(player, args[1].equalsIgnoreCase("chest"));
         if (sub.equals("menu") && canUseTerminal(player)) {
             terminal.main(player);
             return;
@@ -797,7 +801,7 @@ final class Game {
             raidTerminal(player);
             return;
         }
-        if (sub.equals("deploy") && args.length == 1) {
+        if (sub.equals("deploy") && (args.length == 1 || layout)) {
             if (canUseTerminal(player)) terminal.deploy(player);
             else player.sendMessage("请先回到大厅。");
             return;

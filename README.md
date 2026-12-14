@@ -34,6 +34,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局，原版客户端无需更改 GUI 缩放。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
 
+习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。
+
 输入 `/cv ` 或 `/party ` 后按 Tab 可查看[当前可用的命令和参数](docs/migration/completion.md)。地图只列出本服开放的难度，邀请和移除只列出当前小队可以操作的人。
 
 大厅点击「小队」或输入 `/party` 可查看成员、邀请队友、接受邀请和离队。邀请在 60 秒内有效，聊天中也可直接点击接受。匹配开始后名单固定。详见[小队菜单](docs/migration/party-menu.md)。

@@ -280,8 +280,13 @@ async function run () {
   await close()
   const safe = await panel('secure', '安全箱')
   const mark = bot.lines.length
-  await bot.clickWindow(safe.inventoryStart + 27 + 3, 0, 0)
-  await message('无法移动', mark)
+  const trialSlot = safe.inventoryStart + 27 + 3
+  const trialModel = model(safe.slots[trialSlot])
+  assert(trialModel)
+  await bot.clickWindow(trialSlot, 0, 0)
+  await message('安全箱空间不足或无法存入此物品', mark)
+  await wait(() => model(safe.slots[trialSlot]) === trialModel && !safe.selectedItem, 'rejected trial restored')
+  assert.equal(safe.slots[0], null)
   assert.equal(bot.currentWindow, safe)
   const protectedPage = await click(safe.inventoryStart + 27 + 4, '安全箱 1/3')
   assert.equal(model(protectedPage.slots[0]), 'craftov:medkit_s')

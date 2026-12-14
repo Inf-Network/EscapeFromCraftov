@@ -50,14 +50,39 @@ final class RaidOverlay {
         String squad = "INF   /   小队 " + sample.squad() + (sample.mates().isEmpty() ? " · 单人" : "");
         g.drawString(font, trim(font, squad, squadW - 12), squadX - squadW + 6, squadY + 4, GOLD, false);
         int y = squadY + 17;
-        for (String mate : sample.mates()) {
-            g.drawString(font, trim(font, mate, squadW - 12), squadX - squadW + 6, y, INK, false);
+        var detail = sample.detail();
+        for (int i = 0; i < sample.mates().size(); i++) {
+            String mate = sample.mates().get(i);
+            int hp = detail == null ? HudFrame.DISCONNECTED : detail.health().get(i);
+            String status = hp == HudFrame.DOWNED ? "倒地" : hp == HudFrame.DISCONNECTED ? "" : hp + "%";
+            int w = status.isEmpty() ? 0 : font.width(status) + 6;
+            // Both protocols end each row in a distance or connection state. Reserve it
+            // before trimming the display name, including names that contain spaces.
+            int split = mate.lastIndexOf(' ');
+            String suffix = split < 0 ? "" : mate.substring(split);
+            String name = split < 0 ? mate : mate.substring(0, split);
+            int available = squadW - 12 - w;
+            int remaining = available - font.width(suffix);
+            String row = remaining < font.width("…") ? trim(font, mate, available) : trim(font, name, remaining) + suffix;
+            g.drawString(font, row, squadX - squadW + 6, y, INK, false);
+            if (w > 0) g.drawString(font, status, squadX - w, y, hp == HudFrame.DOWNED || hp <= 30 ? RED : GREEN, false);
             y += 12;
         }
         String coordinates = "X " + sample.x() + "  Y " + sample.y() + "  Z " + sample.z();
         g.drawString(font, trim(font, coordinates, squadW - 12), squadX - squadW + 6, y, SUB, false);
 
         int bottom = g.guiHeight() - (g.guiWidth() < 440 ? 36 : 8);
+        if (detail != null && !detail.skill().isEmpty() && !down && bottom - 52 > height + 16) {
+            int top = bottom - 51;
+            boolean ready = detail.cooldown() == 0;
+            String text = ready ? "就绪" : detail.cooldown() + " 秒";
+            int w = font.width(text);
+            g.fill(left, top, left + 112, bottom - 33, PANEL);
+            g.drawString(font, trim(font, detail.operator() + " · " + detail.skill(), 95 - w), left + 6, top + 3, INK, false);
+            g.drawString(font, text, left + 106 - w, top + 3, ready ? GREEN : GOLD, false);
+            float ratio = ready ? 1 : 1 - (float) detail.cooldown() / detail.duration();
+            meter(g, left + 6, top + 13, 100, ratio, ready ? GREEN : GOLD);
+        }
         g.fill(left, bottom - 31, left + 112, bottom, PANEL);
         vital(g, font, left + 6, bottom - 26, "生命", sample.health(), motion.health(now), sample.health() < 35 ? RED : GREEN);
         String label = sample.has(HudFrame.HEAVY) ? "超载" : sample.has(HudFrame.TIRED) ? "力竭" : "体力";

@@ -40,6 +40,12 @@ final class InfPayloads {
         @Override public Type<HudAck> type() { return TYPE; }
     }
 
+    record HudCaps(int version) implements CustomPacketPayload {
+        static final Type<HudCaps> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hud_caps"));
+        static final StreamCodec<ByteBuf, HudCaps> CODEC = singleByte(HudCaps::new, HudCaps::version);
+        @Override public Type<HudCaps> type() { return TYPE; }
+    }
+
     record Display(byte[] bytes) implements CustomPacketPayload {
         static final Type<Display> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hud"));
         static final StreamCodec<ByteBuf, Display> CODEC = StreamCodec.of((buf, value) -> buf.writeBytes(value.bytes), buf -> {

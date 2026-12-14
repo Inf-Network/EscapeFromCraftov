@@ -22,6 +22,7 @@ import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
 import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
+import net.infnetwork.snowball.craftov.storage.RankIndex;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -52,6 +53,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -82,6 +84,8 @@ final class Game {
     private final CrateMenu menu;
     private final CargoMenu equipment;
     private final TerminalMenu terminal;
+    private final RankIndex standings;
+    private final RankPanel rankPanel;
     private final TradeMenu trades;
     private final @Nullable Course course;
     private final Map<UUID, Practice> practice = new HashMap<>();
@@ -188,6 +192,7 @@ final class Game {
             }
             match.hit(victim, source, points, cause);
             if (downed(victim.getUuid())) {
+                terminal.close(victim);
                 menu.close(victim);
                 equipment.close(victim);
                 seats.get(victim.getUuid()).hold.reset();
@@ -299,13 +304,17 @@ final class Game {
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
         parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave);
         this.packs = packs;
-        terminal = new TerminalMenu(this, worlds, packs::loaded);
+        terminal = new TerminalMenu(this, worlds, packs::rewardPanels, trades);
+        // Match Server.launch's separate tournament profile root. Simulations never start the reader.
+        standings = new RankIndex(Path.of(environment.containsKey("CRAFTOV_TOURNAMENT_ROSTER") ? "competition" : "."));
+        rankPanel = new RankPanel(this, terminal, standings);
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
         equipment.appearance(p -> command(p, new String[]{"skins"}));
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
         equipment.connect(trades, hideout);
+        equipment.stash(this::lobbyEditor, this::submitTrade);
         rewards = new RewardsMenu(accounts, catalog, terminal, packs::rewardPanels, this::editable, this::submitTrade);
         // A proxy may already own the sidebar. Only a standalone local trial can assume it is free.
         hud = new RaidHud(packs, Boolean.parseBoolean(environment.getOrDefault("CRAFTOV_STATUS_PANEL",
@@ -319,7 +328,10 @@ final class Game {
         equipment.install();
         trades.install();
         market.install();
+        standings.start();
     }
+
+    RankPanel rankPanel() { return rankPanel; }
 
     String summary() {
         return "在线 " + online.size() + " · 活动对局 " + raids.size() + " · 保留席位 " + seats.size()
@@ -372,6 +384,7 @@ final class Game {
                 return;
             }
             accounts.attach(profile);
+            standings.update(profile);
             enter(player);
         }));
     }
@@ -497,6 +510,11 @@ final class Game {
         else network.select(p, channel, args);
     }
 
+    void hudCapabilities(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null) link.capabilities(version);
+    }
+
     void hudAck(Player player, int version) {
         ClientLink link = links.get(player);
         if (link != null) link.acknowledge(version, now);
@@ -544,10 +562,17 @@ final class Game {
     }
 
     void party(Player player, String[] args) {
-        if (!links.containsKey(player)) return;
-        if (replay.watching(player)) return;
-        if (practicing(player)) player.sendMessage("练习期间无法操作小队。");
-        else player.sendMessage(parties.command(player, args, now));
+        if (stopping || online.get(player.getUuid()) != player || !links.containsKey(player) || replay.watching(player)) return;
+        if (practicing(player)) {
+            player.sendMessage("练习期间无法操作小队。");
+            return;
+        }
+        // Direct /party invocations can change the roster under an open deployment preview.
+        // Its existing submit button must still revalidate and redraw the changed squad.
+        if (args.length != 0) player.sendMessage(parties.command(player, args, now));
+        else if (!canUseTerminal(player)) player.sendMessage("请先回到大厅，再查看小队。");
+        else new PartyMenu(player, parties, () -> now, page -> terminal.show(player, page, "返回终端",
+                () -> terminal.main(player), () -> canUseTerminal(player) && !replay.watching(player))).open(0);
     }
 
     boolean canUseTerminal(Player player) {
@@ -1046,6 +1071,7 @@ final class Game {
 
     void shutdown() {
         stopping = true;
+        standings.close();
         replay.shutdown();
         accounts.shutdown();
     }
@@ -1509,6 +1535,14 @@ final class Game {
             return;
         }
         var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
+        if (links.get(player).detailed()) {
+            Operator operator = seat.operator;
+            var states = view.mates().stream().limit(2).map(mate -> mate.position() == null ? HudFrame.DISCONNECTED
+                    : mate.down() ? HudFrame.DOWNED : mate.health()).toList();
+            var cooldown = cooldowns.progress(id, now, operator);
+            frame = frame.withDetail(new HudFrame.Detail(operator == null ? "" : operator.label,
+                    operator == null ? "" : operator.skill, cooldown.remaining(), cooldown.duration(), states));
+        }
         player.sendPluginMessage("craftov:hud", frame.encode());
         hud.clear(player);
     }
@@ -1662,6 +1696,11 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
+        // Include offline settlements before release. Never publish a provisional score.
+        if (error == null && !cancelled) {
+            Profile settled = accounts.lobbyProfile(id);
+            if (settled != null) standings.update(settled);
+        }
         if (error != null) accounts.contracts().failed(id, seat.raid.world().getUuid().toString());
         if (error == null && seat.receipt.payment != null) escorts.paid(seat.receipt.payment, gate != null);
         if (gate == null && error == null && !cancelled && !seat.receipt.remains.isEmpty()) {

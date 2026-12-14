@@ -1996,8 +1996,10 @@ final class Game {
         Profile profile = accounts.lobbyProfile(id);
         if (profile == null) return null;
         try {
+            var match = actions.get(seat.raid.world());
             return SettlementScreen.capture(profile, extracted, Math.addExact(seat.gear, seat.initialSecure),
-                    seat.bag, seat.receipt, catalog, seat.award == null ? null : seat.award.seat().name);
+                    seat.bag, seat.receipt, catalog, seat.award == null ? null : seat.award.seat().name,
+                    seat.started, match == null ? null : match.recap(id));
         } catch (RuntimeException error) {
             LOG.warn("Could not prepare raid result for {}", id, error);
             return null;

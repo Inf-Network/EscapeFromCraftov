@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.movement.LoadSummary;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
@@ -377,6 +378,12 @@ final class CargoMenu {
             setItemStack(51, button("icon_secure", "安全箱 · 点击下方物资存入"));
             if (stash != null) stashButtons();
             if (view == View.MAIL || view == View.STASH) mailboxButtons(p);
+            if (view == View.STASH || view == View.BAG) {
+                var overview = getItemStack(49);
+                var lore = new ArrayList<>(LoadSummary.lore(cargo, catalog));
+                lore.addAll(overview.get(DataComponents.LORE, List.of()));
+                setItemStack(49, overview.withLore(lore));
+            }
         }
 
         private ItemStack stored(ItemRecord item) {

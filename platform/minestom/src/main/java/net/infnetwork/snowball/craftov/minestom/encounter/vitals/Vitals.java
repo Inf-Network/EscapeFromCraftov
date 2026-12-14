@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom.encounter.vitals;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.InjuryRecap.Result;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.VitalRules.Effect;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.VitalRules.Med;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
@@ -35,6 +36,7 @@ public final class Vitals {
     private final RandomGenerator random;
     private final Map<UUID, State> states = new HashMap<>();
     private final Set<UUID> finished = new HashSet<>();
+    private final Map<UUID, InjuryRecap.History> recaps = new HashMap<>();
     private long now;
     private boolean closed;
 
@@ -74,6 +76,19 @@ public final class Vitals {
     Vitals(RaidAccess access, RandomGenerator random) {
         this.access = access;
         this.random = random;
+    }
+
+    /** Settlement can read this after removal, without rebinding the player or advancing the clock. */
+    public InjuryRecap recap(UUID id) {
+        var history = recaps.get(id);
+        return history == null ? InjuryRecap.EMPTY : history.snapshot();
+    }
+
+    private void record(State s, String cause, double before, Result result) {
+        if (result == Result.RECOVERED && s.hp == before) return;
+        Double after = result == Result.ELIMINATED ? null : s.hp;
+        recaps.computeIfAbsent(s.id, ignored -> new InjuryRecap.History())
+                .add(new InjuryRecap.Entry(now, cause, before, after, result, s.player == null));
     }
 
     public int health(UUID id) {
@@ -174,12 +189,14 @@ public final class Vitals {
             s.updated = now;
             if (s.downTicks > 0) {
                 if (s.player != null && !standingMate(s.id) && injectorSlot(access.inventory(s.id)) < 0) {
+                    record(s, "倒地后无法获救", s.hp, Result.ELIMINATED);
                     eliminate(s, s.source, s.cause);
                     continue;
                 }
                 if (!rescue(s)) {
                     s.downTicks -= elapsed;
                     if (s.downTicks <= 0) {
+                        record(s, "倒地超时", s.hp, Result.ELIMINATED);
                         eliminate(s, s.source, s.cause);
                         continue;
                     }
@@ -210,6 +227,8 @@ public final class Vitals {
                 s.cause = cause;
             }
             s.downTicks -= points * 12; // Paper removes 0.6 seconds per point.
+            // The latest event can differ from the existing elimination credit.
+            record(s, cause, s.hp, s.downTicks <= 0 ? Result.ELIMINATED : Result.DOWN_HIT);
             if (s.downTicks <= 0) eliminate(s, s.source, s.cause);
             return;
         }
@@ -221,19 +240,24 @@ public final class Vitals {
     public boolean pulse(Player player) {
         if (!active(player) || downed(player.getUuid())) return false;
         State s = bind(player);
+        double before = s.hp;
         s.hp = Math.min(MAX_HP, s.hp + 30);
         s.wounds.clearBleeds();
+        record(s, "技能恢复", before, Result.RECOVERED);
         display(s);
         return true;
     }
 
     private void damage(State s, @Nullable UUID source, double points, String cause) {
+        double before = s.hp;
         if (s.hp > points) {
             s.hp -= points;
+            record(s, cause, before, Result.HURT);
             return;
         }
         Player player = s.player;
         if (player == null || s.downs >= RULES.maxDowns() || !standingMate(s.id) && injectorSlot(access.inventory(s.id)) < 0) {
+            record(s, cause, before, Result.ELIMINATED);
             eliminate(s, source, cause);
             return;
         }
@@ -244,6 +268,7 @@ public final class Vitals {
         s.updated = now;
         s.source = source;
         s.cause = cause;
+        record(s, cause, before, Result.DOWNED);
         if (player.getOpenInventory() != null) player.closeInventory();
         player.sendMessage("第" + s.downs + "次倒地，等待队友救援或使用自救注射器。");
         for (Player mate : access.players()) {
@@ -335,8 +360,10 @@ public final class Vitals {
     }
 
     private void revive(State s) {
+        double before = s.hp;
         s.downTicks = 0;
         s.hp = s.downs == 1 ? 35 : 20;
+        record(s, s.rescue == null ? "自救" : "队友救援", before, Result.REVIVED);
         s.getUpUntil = now + RULES.getUpTicks();
         s.nextBleed = now + 30;
         s.source = null;
@@ -418,7 +445,9 @@ public final class Vitals {
         if (result.remaining() > .5) use.item().dura = result.remaining();
         else if (!cargo.consume(use.slot(), use.item(), 1)) return;
         s.wounds = result.after();
+        double before = s.hp;
         s.hp += result.heal();
+        if (med.effect() != Effect.SELF_REVIVE) record(s, "物品恢复", before, Result.RECOVERED);
         switch (med.effect()) {
             case PAINKILLER -> s.painkillerUntil = now + med.effectTicks();
             case ADRENALINE -> s.adrenalineUntil = now + med.effectTicks();
@@ -489,5 +518,6 @@ public final class Vitals {
         for (UUID id : List.copyOf(states.keySet())) disconnect(id);
         states.clear();
         finished.clear();
+        recaps.clear();
     }
 }

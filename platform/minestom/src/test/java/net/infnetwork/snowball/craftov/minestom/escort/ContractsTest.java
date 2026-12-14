@@ -1,0 +1,101 @@
+package net.infnetwork.snowball.craftov.minestom.escort;
+
+import net.infnetwork.snowball.craftov.profile.Profile;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class ContractsTest {
+    private final Contracts book = new Contracts();
+    private final UUID client = UUID.randomUUID(), first = UUID.randomUUID(), second = UUID.randomUUID();
+    private final Profile profile = new Profile(client, "Client");
+    private final Contracts.Edit post = new Contracts.Edit(client, "Client", 50000, null);
+
+    private String open() {
+        profile.money = 150000;
+        book.begin(profile, post);
+        book.complete(profile, post, true);
+        return book.current(client).id();
+    }
+
+    private void join(UUID guard, String id) {
+        assertNull(book.accept(guard, id, (owner, who) -> null));
+    }
+
+    @Test void failedPublicationAndCancellationAreInvisibleAndRollbackTheWholeTransfer() {
+        profile.money = 150000;
+        book.begin(profile, post);
+        assertTrue(book.listings().isEmpty());
+        assertThrows(IllegalStateException.class, () -> book.begin(profile, post));
+        assertEquals(100000, profile.money);
+        book.complete(profile, post, false);
+        assertNull(book.current(client));
+        assertEquals(150000, profile.money);
+        assertEquals(0, profile.escortEscrow);
+        var id = open();
+        var cancel = new Contracts.Edit(client, "Client", post.reward(), id);
+        book.begin(profile, cancel);
+        assertNotNull(book.accept(first, id, (owner, who) -> fail()));
+        book.complete(profile, cancel, false);
+        assertEquals(50000, profile.escortEscrow);
+        assertEquals(100000, profile.money);
+        book.begin(profile, cancel);
+        book.complete(profile, cancel, true);
+        assertEquals(150000, profile.money);
+        open();
+        assertNotNull(book.refusal(profile, cancel));
+    }
+
+    @Test void cannotJoinTwiceAndAFailedPartyJoinDoesNotReserveASlot() {
+        String id = open();
+        assertNotNull(book.accept(client, id, (owner, who) -> fail()));
+        assertEquals("满员", book.accept(first, id, (owner, who) -> "满员"));
+        assertNull(book.current(first));
+        join(first, id);
+        assertNotNull(book.accept(first, id, (owner, who) -> fail()));
+        join(second, id);
+        assertNotNull(book.accept(UUID.randomUUID(), id, (owner, who) -> fail()));
+        book.leave(first);
+        assertEquals(List.of(second), book.current(client).guards());
+        book.leave(client);
+        assertTrue(book.current(client).guards().isEmpty());
+        assertNull(book.current(second));
+        assertEquals(50000, profile.escortEscrow);
+    }
+
+    @Test void onlyConfirmedDeparturesFromTheOriginalTeamShareTheReward() {
+        var id = open();
+        join(first, id);
+        join(second, id);
+        book.lock("elsewhere", List.of(second));
+        assertFalse(book.current(client).locked());
+        book.lock("raid", List.of(client, first, UUID.randomUUID()));
+        book.deployed(first, "raid", true);
+        book.deployed(second, "elsewhere", true);
+        book.finished(first, "raid", false);
+        book.leave(first);
+        assertTrue(book.current(first).locked());
+        assertNull(book.payment(first, "raid", true));
+        assertNull(book.payment(client, "elsewhere", true));
+        assertEquals(Map.of(first, 50000L), book.payment(client, "raid", true).payouts());
+        assertEquals(35000, book.payment(client, "raid", false).refund());
+        book.finished(client, "raid", false);
+        assertNull(book.current(first));
+        assertNull(book.payment(client, "raid", true));
+    }
+
+    @Test void noEscortMeansAFullRefundAndALocalVoidUnlocksTheContract() {
+        join(first, open());
+        book.lock("r", List.of(client, first));
+        book.deployed(first, "r", false);
+        assertEquals(50000, book.payment(client, "r", true).refund());
+        book.finished(client, "r", true);
+        assertFalse(book.current(client).locked());
+        assertNull(book.payment(client, "r", false));
+        assertEquals(50000, profile.escortEscrow);
+    }
+}

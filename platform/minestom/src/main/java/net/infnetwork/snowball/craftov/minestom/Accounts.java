@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
+import net.infnetwork.snowball.craftov.minestom.escort.Contracts;
+import net.infnetwork.snowball.craftov.storage.EscortPayment;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.cosmetic.LegacyLooks;
@@ -43,6 +45,7 @@ final class Accounts {
     private static final Logger LOG = LoggerFactory.getLogger(Accounts.class);
     private final Map<UUID, Profile> profiles = new HashMap<>();
     private final ProfileStore store;
+    private final Contracts contracts = new Contracts();
     private final long compensation;
     private final LootCatalog catalog;
     private final DeploymentPolicy policy;
@@ -146,6 +149,22 @@ final class Accounts {
             p.operator = previous;
             return CompletableFuture.failedFuture(error);
         }
+    }
+
+    Contracts contracts() { return contracts; }
+
+    synchronized CompletableFuture<Void> escrow(Contracts.Edit order) {
+        var p = lobbyProfile(order.client());
+        if (p == null || stoppingMarket) return CompletableFuture.failedFuture(new IllegalStateException("Unavailable client"));
+        contracts.begin(p, order);
+        CompletableFuture<Void> save;
+        try { save = store.save(p); }
+        catch (RuntimeException error) { save = CompletableFuture.failedFuture(error); }
+        var write = save.whenComplete((unused, error) -> {
+            synchronized (Accounts.this) { contracts.complete(p, order, error == null); }
+        });
+        lastExchange = write.handle((unused, error) -> null);
+        return write;
     }
 
     synchronized CompletableFuture<Void> trade(UUID id, Trade trade) {
@@ -343,7 +362,7 @@ final class Accounts {
         RaidRecovery.begin(p, raid, pool.map(), pool.tier(), false, cost.entry(), cost.charged());
         ownership.computeIfAbsent(raid, ignored -> new RaidOwnership(catalog)).begin(id, bag, squad);
         if (cost.charged() > 0) policy.insure(bag, id, raid);
-        return store.save(p);
+        return store.save(p).whenComplete((ignored, error) -> contracts.deployed(id, raid, error == null));
     }
 
     synchronized RaidExits.Access access(UUID id, Cargo bag, boolean packedCursor) {
@@ -374,6 +393,7 @@ final class Accounts {
         final List<String> messages = new ArrayList<>();
         List<String> found = List.of();
         List<ItemRecord> remains = List.of();
+        @Nullable EscortPayment payment;
     }
 
     synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
@@ -387,7 +407,7 @@ final class Accounts {
         if (cancelled) {
             if (exit != null) throw new IllegalArgumentException("Cancelled extraction");
             RaidRecovery.voidRaid(p, compensation);
-            return store.save(p);
+            return store.save(p).thenRun(() -> contracts.finished(id, raid, true));
         }
         if (exit != null && (exit.type() == Type.PAID && p.money < exit.fee()
                 || exit.type() == Type.NO_BACKPACK && access(id, bag, packedCursor).backpack())) return null;
@@ -402,7 +422,7 @@ final class Accounts {
         var deployment = p.deployment;
         var oldLuck = p.luck;
         var luckSnapshot = oldLuck.deployed;
-        long money = p.money;
+        long money = p.money, escrow = p.escortEscrow;
         int level = p.level, points = p.rankPoints, tutorial = p.tutorialMask;
         boolean tutorialDone = p.tutorialDone;
         long xp = p.xp, seasonXp = p.seasonXp;
@@ -418,6 +438,7 @@ final class Accounts {
         Runnable restore = () -> {
             if (allocation != null) allocation.release();
             p.money = money;
+            p.escortEscrow = escrow;
             p.level = level;
             p.xp = xp;
             p.rankPoints = points;
@@ -475,18 +496,22 @@ final class Accounts {
             }
             if (personal != null) {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
-                        exit == null ? 0 : exit.fee(), alongside, tick, now, pending, remains,
+                        exit == null ? 0 : exit.fee(), alongside + (contracts.serving(id, raid) ? 1 : 0), tick, now, pending, remains,
                         field == null ? Set.of() : field.brought(id), allocation == null ? 0 : allocation.fromSquad(),
                         exit == null && field != null && field.hasSquad(id) && !remains.isEmpty());
             }
             var kept = field == null ? Map.<UUID, Set<String>>of() : field.kept(p, mailbox.size());
             var unsettled = personal == null ? null : p.luck.raids.getFirst().pending;
             var credits = allocation == null ? Map.<UUID, Long>of() : allocation.credits();
-            var write = store.settle(p, raid, recovered, kept, credits, catalog.luck(), this).whenComplete((ignored, error) -> {
+            var payment = contracts.payment(id, raid, exit != null);
+            if (payment != null) payment.release(p);
+            var write = store.settle(p, raid, recovered, kept, credits, catalog.luck(), this, payment).whenComplete((ignored, error) -> {
                 synchronized (Accounts.this) {
                     if (error != null) restore.run();
                     else {
                         if (exit == null && field != null) field.lost(id, p.secure, remains, unsettled != null && unsettled.squadOpen);
+                        contracts.finished(id, raid, false);
+                        receipt.payment = payment;
                         receipt.remains = remains;
                         if (unsettled != null && field != null) field.register(id, unsettled);
                         if ((returns || unsettled != null) && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
@@ -495,7 +520,7 @@ final class Accounts {
             });
             // Only foreign claims need to merge before closing the owners' next deployments.
             // Ordinary writes drain through store.close(), outside the account lock.
-            if (!recovered.isEmpty() || !kept.isEmpty() || !credits.isEmpty()) lastExchange = write.handle((ignored, error) -> null);
+            if (payment != null || !recovered.isEmpty() || !kept.isEmpty() || !credits.isEmpty()) lastExchange = write.handle((ignored, error) -> null);
             return write;
         } catch (RuntimeException error) {
             restore.run();
@@ -517,6 +542,10 @@ final class Accounts {
                 LOG.error("Failed to void raid for {}", p.uuid, e);
             }
         }
+        // Queue refunds after void snapshots, including any client who has since logged out.
+        contracts.outstanding().forEach((id, held) -> store.refundEscort(id, held).whenComplete((unused, error) -> {
+            if (error != null) LOG.error("Escort refund deferred until restart for {}", id, error);
+        }));
         return true;
     }
 

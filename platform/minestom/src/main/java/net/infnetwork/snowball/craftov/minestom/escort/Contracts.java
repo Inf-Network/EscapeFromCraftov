@@ -29,6 +29,7 @@ public final class Contracts {
         final List<UUID> guards = new ArrayList<>();
         final Set<UUID> eligible = new HashSet<>();
         final Set<UUID> arrived = new HashSet<>();
+        final Set<UUID> departed = new HashSet<>();
         @Nullable String raid;
         boolean writing;
         Job(Edit order) { client = order.client; name = order.name; reward = order.reward; }
@@ -122,7 +123,12 @@ public final class Contracts {
 
     public synchronized void leave(UUID id) {
         Job job = members.get(id);
-        if (job == null || job.raid != null) return;
+        if (job == null) return;
+        if (job.raid != null) {
+            // Leaving during a live job keeps the frozen share, but a void reopens a lobby job.
+            job.departed.add(id);
+            return;
+        }
         if (job.client.equals(id)) {
             for (UUID guard : job.guards) members.remove(guard, job);
             job.guards.clear();
@@ -170,6 +176,8 @@ public final class Contracts {
         job.raid = null;
         job.eligible.clear();
         job.arrived.clear();
+        for (UUID id : job.departed) leave(id);
+        job.departed.clear();
     }
 
     /** A failed map launch can have locked clients whose seats were never constructed. */

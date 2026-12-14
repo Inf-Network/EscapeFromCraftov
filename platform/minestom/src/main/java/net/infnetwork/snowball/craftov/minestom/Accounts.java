@@ -432,6 +432,13 @@ final class Accounts {
     synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
             boolean packedCursor, boolean cancelled, Cargo bag, @Nullable RaidProgress result,
             @Nullable PersonalLuck personal, int alongside, long tick, Receipt receipt) {
+        return settle(id, raid, exit, packedCursor, cancelled, bag, result, personal, alongside, tick, receipt,
+                cancelled ? null : contracts.payment(id, raid, exit != null));
+    }
+
+    synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
+            boolean packedCursor, boolean cancelled, Cargo bag, @Nullable RaidProgress result,
+            @Nullable PersonalLuck personal, int alongside, long tick, Receipt receipt, @Nullable EscortPayment payment) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
         if (p == null || !raid.equals(p.activeRaid) || p.deployment == null || !raid.equals(p.deployment.raid)) {
@@ -542,7 +549,6 @@ final class Accounts {
             var unsettled = personal == null ? null : p.luck.raids.getFirst().pending;
             var credits = allocation == null ? Map.<UUID, Long>of() : allocation.credits();
             var debits = bounties.debits(raid, id);
-            var payment = contracts.payment(id, raid, exit != null);
             if (payment != null) payment.release(p);
             var write = store.settle(p, raid, recovered, kept, credits, catalog.luck(), this, debits, payment).whenComplete((ignored, error) -> {
                 synchronized (Accounts.this) {

@@ -161,6 +161,40 @@ final class ContractsTest {
         assertNotNull(book.refusal(profile, post));
     }
 
+    @Test void lateArrivalCannotChangeACapturedShare() {
+        String key = open();
+        join(first, key);
+        join(second, key);
+        book.lock("r", List.of(client, first, second));
+        book.arrived(client, "r");
+        book.arrived(first, "r");
+        var payment = book.payment(client, "r", false);
+        book.arrived(second, "r");
+        assertEquals(Map.of(first, 15000L), payment.payouts());
+        assertEquals(35000, payment.refund());
+    }
+
+    @Test void voidingAClientReleasesDepartedGuardsOnly() {
+        String key = open();
+        join(first, key);
+        join(second, key);
+        book.lock("r", List.of(client, first, second));
+        book.arrived(client, "r");
+        book.arrived(first, "r");
+        book.finished(first, "r", false);
+        book.leave(first);
+        assertEquals(Map.of(first, 50000L), book.payment(client, "r", true).payouts());
+        book.finished(client, "r", true);
+        assertNull(book.current(first));
+        assertEquals(List.of(second), book.current(client).guards());
+        assertFalse(book.current(second).locked());
+        book.lock("next", List.of(client, second));
+        book.leave(client);
+        book.abortLaunch("next");
+        assertNull(book.current(second));
+        assertTrue(book.current(client).guards().isEmpty());
+    }
+
     @Test void noEscortMeansAFullRefundAndALocalVoidUnlocksTheContract() {
         join(first, open());
         book.lock("r", List.of(client, first));

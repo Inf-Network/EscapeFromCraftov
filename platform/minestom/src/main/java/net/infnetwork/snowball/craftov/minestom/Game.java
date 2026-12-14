@@ -1412,6 +1412,11 @@ final class Game {
             UUID id = player.getUuid();
             if (stopping || online.get(id) != player || seats.get(id) != seat || settling.contains(id)
                     || player.getInstance() != seat.raid.world() || !player.isOnline() || player.isRemoved()) return;
+            if (seat.life.expired(now) || now >= seat.raid.end()) {
+                // Loading can outlive the reconnect deadline between two normal heartbeats.
+                advance(id, seat);
+                return;
+            }
             if (!seat.life.reconnecting() && seat.luck != null && seat.luck.boostAtDeploy() > 0) {
                 player.sendMessage("补偿局 · 搜索时更容易额外出现金色和红色物资，还剩 " + seat.luck.boostAtDeploy() + " 局。");
             }
@@ -1611,8 +1616,12 @@ final class Game {
             long finishedAt = now;
             boolean packed = previous != null && packedCursor(previous);
             int mates = gate != null && previous != null ? alongside(previous, seat) : 0;
-            started = settling.startRaid(id, seat.life, gate, () -> accounts.settle(id, seat.raid.world().getUuid().toString(),
-                    gate == null ? null : gate.exit, packed, cancelled, seat.bag, progress, seat.luck, mates, finishedAt, seat.receipt),
+            String raidKey = seat.raid.world().getUuid().toString();
+            // A delayed defeat credit must not allow later arrivals to dilute an existing escort share.
+            var payment = cancelled ? null : accounts.contracts().payment(id, raidKey, gate != null);
+            started = settling.startRaid(id, seat.life, gate, () -> accounts.settle(id, raidKey,
+                    gate == null ? null : gate.exit, packed, cancelled, seat.bag, progress, seat.luck, mates, finishedAt,
+                    seat.receipt, payment),
                     error -> settled(id, seat, gate, message, cancelled, error));
         } catch (RuntimeException error) {
             settled(id, seat, gate, message, cancelled, error);

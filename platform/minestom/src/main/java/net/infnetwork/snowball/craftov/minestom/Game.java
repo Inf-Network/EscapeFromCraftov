@@ -282,8 +282,11 @@ final class Game {
                 replay.begin(viewer, this, seat.members, source, cause, now, mate -> {
                     Seat target = seats.get(mate.getUuid());
                     if (target == null || target.raid != raid || target.squad != squad || !active(mate)) return null;
-                    // A pending nickname lookup can leave the login name in the seat temporarily.
-                    return spectatorAliases && target.name.equalsIgnoreCase(mate.getUsername()) ? "" : target.name;
+                    if (!spectatorAliases) return target.name;
+                    // A seat outlives its connection. Pending and empty Meta replies both resolve
+                    // to the current login name, which is never a spectator alias.
+                    String current = network.name(mate);
+                    return current.equalsIgnoreCase(mate.getUsername()) ? "" : current;
                 });
                 refreshTab = true;
             }

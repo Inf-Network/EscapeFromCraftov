@@ -12,7 +12,7 @@
 进入队友视角时，蓝色顶栏会显示「正在观战队友 流云（2 号） · 按 Shift 返回大厅」。动作栏短暂显示所跟随的队友，聊天里也有一条切换提示。编号从 1 开始，按开局时小队名单的顺序固定。即使两名队友同名，或有人已经离开，也能按编号区分。观战中输入 `/cv status` 可再次确认当前目标。
 
 - 每帧核对开局名单、原对局、队伍编号、当前连接和有效席位。跳过隐身玩家、旁观模式和断线替身。目标退出后，服务器跟随下一名可用队友并更新原顶栏。切换前查询只提示正在切换。所有队友离开后沿用原流程返厅。
-- 名称只取本局席位的显示名。开启 `CRAFTOV_META=true` 时，若席位名仍与登录名相同，只显示队内编号。空白、过长或含格式控制符的名称也只显示编号。显示名变化时更新顶栏和动作栏，不追加聊天播报。
+- 默认使用本局席位的显示名。开启 `CRAFTOV_META=true` 时，只显示当前连接已确认的昵称。队友重连后保留原队内编号，旧连接的昵称立即失效。新连接尚未确认、返回空昵称或昵称与登录名相同（忽略大小写）时，顶栏、动作栏和查询提示只显示编号。空白、过长或含格式控制符的名称也只显示编号。新昵称确认后更新顶栏和动作栏，不追加聊天播报。
 - 标识只发给当前观看者。回放阶段不预告下一名队友，画面里的替身仍匿名。没有新增位置、距离、方向、血量、队伍包或其他玩家的标记。
 
 ### 实机入口
@@ -49,10 +49,10 @@ PORT=26273 node tools/minestom/encounter-test.js
 
 ### 观战目标专项回归
 
-`SpectatorLabelsTest` 使用临时实例验证同名队友、席位改名、无效标签、旧连接、隐身、同图另一局、指令与切换的时序，以及末位离开后的清理。准备好本工作树导出的地图和 bot 依赖后，依次运行以下命令。专项脚本只使用自己的无头子进程和 `127.0.0.1:26445`。
+`SpectatorReconnectTest` 在本地模拟 Meta 回执，验证同一席位断线重连后再次被跟随，覆盖未确认、空昵称、登录名、迟到的旧回执、新昵称生效和再次清空。`SpectatorLabelsTest` 使用临时实例验证同名队友、席位改名、无效标签、旧连接、隐身、同图另一局、指令与切换的时序，以及末位离开后的清理。准备好本工作树导出的地图和 bot 依赖后，依次运行以下命令。专项脚本只使用自己的无头子进程和 `127.0.0.1:26445`。
 
 ```sh
-./gradlew --offline -Djava.awt.headless=true :platform:minestom:test --tests '*SpectatorLabelsTest' :platform:minestom:installDist
+./gradlew --offline -Djava.awt.headless=true :platform:minestom:test --tests '*SpectatorLabelsTest' --tests '*SpectatorReconnectTest' :platform:minestom:installDist
 node tools/minestom/spectator-labels-test.js
 node tools/minestom/spectator-labels-test.js --private
 ```

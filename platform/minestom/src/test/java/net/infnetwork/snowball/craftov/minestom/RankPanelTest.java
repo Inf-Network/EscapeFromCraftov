@@ -108,7 +108,9 @@ final class RankPanelTest {
             var page = RankPanel.list(p, offset, i -> {}, i -> {}, () -> {});
             var dialog = assertInstanceOf(Dialog.MultiAction.class, page.build("返回", () -> {}));
             assertTrue(dialog.actions().size() <= 6);
-            assertTrue(body(page).lines().count() <= 11);
+            assertEquals(2 * Math.min(3, 20 - offset), body(page).lines().count());
+            var hint = assertInstanceOf(TextComponent.class, dialog.actions().getFirst().tooltip());
+            assertTrue(hint.content().contains("干员 2 / 守卫 3"));
             assertTrue(body(page).contains("…"));
             assertFalse(body(page).contains("夜班"));
             assertTrue(body(RankPanel.single(p, offset, i -> {})).contains("夜班"));
@@ -130,6 +132,8 @@ final class RankPanelTest {
         assertTrue(detail.contains("升级奖励 ◈20,000"));
         assertTrue(detail.contains("经验 +205 · 排位分 +12"));
         assertTrue(detail.contains("2分17秒"));
+        assertTrue(detail.contains("击败干员 2 · 击败守卫 3"));
+        assertEquals(5, detail.lines().count());
         assertTrue(body(RankPanel.single(p, 1, i -> {})).contains("损失 ◈2,400"));
         assertTrue(body(RankPanel.single(p, 2, i -> {})).contains("带出 ◈5,000"));
         var empty = new Profile();

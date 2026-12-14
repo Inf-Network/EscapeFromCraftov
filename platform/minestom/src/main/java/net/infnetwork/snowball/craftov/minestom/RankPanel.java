@@ -21,7 +21,7 @@ import static net.infnetwork.snowball.craftov.minestom.trader.Trader.money;
 
 /** Read-only vanilla lobby pages. Only the owner can navigate their private raid history. */
 final class RankPanel {
-    // Three records and up to six actions fit together at 320 x 240.
+    // Three records and up to six actions fit together at 320 x 180.
     private static final int PAGE = 3;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
             .withZone(ZoneId.systemDefault());
@@ -85,7 +85,7 @@ final class RankPanel {
         else if (board.incomplete()) section(page, "status", List.of("部分档案无法读取，榜单仅含有效战绩。"));
         section(page, "rank", leaders(board.points(), true));
         section(page, "value", leaders(board.extracted(), false));
-        section(page, "recent", recent(p, 0, 5));
+        section(page, "recent", recent(p));
         page.button("个人战报", "查看行动详情", history);
         page.button("刷新榜单", "更新排位分与累计带出榜", refresh);
         return page;
@@ -108,11 +108,18 @@ final class RankPanel {
         int pages = Math.max(1, Math.ceilDiv(size, PAGE));
         int first = Math.clamp(offset / PAGE, 0, pages - 1) * PAGE;
         var page = new TerminalDialog(null, "个人战报 · " + (first / PAGE + 1) + "/" + pages);
-        section(page, "reports", recent(p, first, PAGE));
+        var lines = new ArrayList<String>();
         for (int i = first; i < Math.min(first + PAGE, size); i++) {
             int index = i;
-            if (p.reports.get(i) != null) page.button("战报 #" + (i + 1), "查看本场详情", () -> select.accept(index));
+            var r = p.reports.get(i);
+            if (r == null) continue;
+            lines.add("#" + (i + 1) + " · " + date(r) + " · " + plain(r.map, 7) + " · " + plain(r.tier, 8) + " · " + duration(r));
+            lines.add(plain(r.outcome, 12) + " · " + result(r) + " · 排位 " + signed(r.rankDelta));
+            page.button("战报 #" + (i + 1), "查看本场详情 · 干员 " + r.kills + " / 守卫 " + r.aiKills,
+                    () -> select.accept(index));
         }
+        if (lines.isEmpty()) lines.add("还没有行动记录");
+        section(page, "reports", lines);
         if (first > 0) page.button("上一页", "较新的行动", () -> turn.accept(first - PAGE));
         if (first + PAGE < size) page.button("下一页", "较早的行动", () -> turn.accept(first + PAGE));
         page.button("排位战绩", "查看累计战绩和榜单", overview);
@@ -121,13 +128,12 @@ final class RankPanel {
 
     private static int size(Profile p) { return Math.min(RaidProgress.HISTORY, p.reports.size()); }
 
-    private static List<String> recent(Profile p, int first, int count) {
+    private static List<String> recent(Profile p) {
         var lines = new ArrayList<String>();
-        int end = Math.min(first + count, size(p));
-        for (int i = first; i < end; i++) {
+        int end = Math.min(5, size(p));
+        for (int i = 0; i < end; i++) {
             var r = p.reports.get(i);
             if (r == null) continue;
-            if (!lines.isEmpty() && count == PAGE) lines.add("");
             lines.add("#" + (i + 1) + " · " + date(r) + " · " + plain(r.outcome, 12));
             lines.add(plain(r.map, 12) + " · " + plain(r.tier, 8) + " · " + duration(r));
             lines.add("干员 " + r.kills + " / 守卫 " + r.aiKills + " · " + result(r) + " · 排位 " + signed(r.rankDelta));
@@ -139,11 +145,11 @@ final class RankPanel {
     static TerminalDialog single(Profile p, int index, IntConsumer move) {
         var r = p.reports.get(index);
         var page = new TerminalDialog(null, "战报 #" + (index + 1) + " · " + date(r));
-        var lines = new ArrayList<>(List.of(plain(r.map, 48) + " · " + plain(r.tier, 32),
-                plain(r.outcome, 64) + " · " + duration(r),
-                "击败干员 " + r.kills + " · 击败守卫 " + r.aiKills,
-                result(r), "经验 +" + r.xp + " · 排位分 " + signed(r.rankDelta)));
-        if (r.levelReward != null) lines.add("升级奖励 " + money(r.levelReward));
+        // Let the two long names wrap independently. One button row leaves eight text lines.
+        var lines = List.of(plain(r.map, 48), plain(r.outcome, 64),
+                plain(r.tier, 32) + " · " + duration(r) + " · 击败干员 " + r.kills + " · 击败守卫 " + r.aiKills,
+                result(r) + (r.levelReward == null ? "" : " · 升级奖励 " + money(r.levelReward)),
+                "经验 +" + r.xp + " · 排位分 " + signed(r.rankDelta));
         section(page, "detail", lines);
         if (index > 0 && p.reports.get(index - 1) != null) page.button("较新一场", "", () -> move.accept(index - 1));
         if (index + 1 < size(p) && p.reports.get(index + 1) != null) page.button("较早一场", "", () -> move.accept(index + 1));

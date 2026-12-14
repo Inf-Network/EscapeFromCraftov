@@ -33,17 +33,17 @@ final class SettlementScreen {
 
     // Only the frozen presentation travels between pages. Each click gets fresh terminal tokens.
     record Section(String title, String label, List<String> rows) {
-        private static final int PAGE = 5;
-
         Section { rows = List.copyOf(rows); }
 
         TerminalDialog page(int offset, IntConsumer turn) {
-            int pages = Math.ceilDiv(rows.size(), PAGE);
-            int first = Math.clamp(offset / PAGE, 0, pages - 1) * PAGE;
-            var page = new TerminalDialog(null, title + " · " + (first / PAGE + 1) + "/" + pages);
-            page.rows("entries", List.of(label + "\n" + String.join("\n", rows.subList(first, Math.min(first + PAGE, rows.size())))));
-            if (first > 0) page.button("上一页", "", () -> turn.accept(first - PAGE));
-            if (first + PAGE < rows.size()) page.button("下一页", "", () -> turn.accept(first + PAGE));
+            // Long sources can wrap to two lines. Use a stable page size in both directions.
+            int limit = rows.stream().anyMatch(row -> row.codePointCount(0, row.length()) > 31) ? 3 : 5;
+            int pages = Math.ceilDiv(rows.size(), limit);
+            int first = Math.clamp(offset / limit, 0, pages - 1) * limit;
+            var page = new TerminalDialog(null, title + " · " + (first / limit + 1) + "/" + pages);
+            page.rows("entries", List.of(label + "\n" + String.join("\n", rows.subList(first, Math.min(first + limit, rows.size())))));
+            if (first > 0) page.button("上一页", "", () -> turn.accept(first - limit));
+            if (first + limit < rows.size()) page.button("下一页", "", () -> turn.accept(first + limit));
             return page;
         }
     }
@@ -78,14 +78,20 @@ final class SettlementScreen {
         }
         long out = kept.stream().mapToLong(catalog::gearValue).reduce(0L, Math::addExact);
         String net = report.profit != null ? "净收益 " + signed(report.profit) : "损失 " + money(report.lostValue);
+        // A 180-high vanilla dialog has 114 pixels between header and footer. Six text lines
+        // leave room for both action rows. Keep the numbers and the attribution on the receipt.
+        boolean attributed = !extracted && defeatedBy != null;
+        String result = extracted ? "撤离成功" : attributed ? RankPanel.plain(report.outcome, 6) : "行动失败";
+        String heading = result + " · " + net + " · " + RankPanel.plain(report.tier, 8)
+                + " · " + report.seconds / 60 + "分" + report.seconds % 60 + "秒";
         var lines = new ArrayList<String>();
-        lines.add(RankPanel.plain(report.outcome, 24));
-        if (!extracted && defeatedBy != null) lines.add("击败者 · " + RankPanel.plain(defeatedBy, 16));
-        lines.add(RankPanel.plain(report.map, 12) + " · " + RankPanel.plain(report.tier, 8) + " · " + report.seconds / 60 + "分" + report.seconds % 60 + "秒");
-        lines.add("击败干员 " + report.kills + " · 击败守卫 " + report.aiKills);
-        lines.add("经验 +" + report.xp + " · 排位分 " + (report.rankDelta > 0 ? "+" : "") + report.rankDelta);
-        lines.add("当前 Lv." + profile.level + " · " + RankRules.division(profile.rankPoints) + " · " + profile.rankPoints + " 分");
-        if (report.levelReward != null) lines.add("升级奖励 " + money(report.levelReward));
+        String outcome = attributed ? "击败者 · " + RankPanel.plain(defeatedBy, 16)
+                : RankPanel.plain(report.outcome, 19);
+        lines.add(RankPanel.plain(report.map, 8) + " · " + outcome);
+        lines.add("击败干员 " + report.kills + " · 击败守卫 " + report.aiKills
+                + " · 经验 +" + report.xp + " · 排位分 " + (report.rankDelta > 0 ? "+" : "") + report.rankDelta);
+        lines.add("当前 Lv." + profile.level + " · " + RankRules.division(profile.rankPoints) + " · " + profile.rankPoints + " 分"
+                + (report.levelReward == null ? "" : " · 升级奖励 " + money(report.levelReward)));
         lines.add("带入价值 " + money(broughtIn) + (extracted ? " · 带出价值 " : " · 安全箱带出 ") + money(out));
         var sections = new ArrayList<Section>();
         var stacks = new ArrayList<Stack>();
@@ -95,10 +101,12 @@ final class SettlementScreen {
         }
         stacks.sort(Comparator.comparingLong(Stack::value).reversed());
         String label = extracted ? "带出物资" : "遗失物资";
-        if (stacks.isEmpty()) lines.add(label + " · 无");
+        boolean unhurt = recap != null && recap.entries().isEmpty();
+        String note = unhurt ? " · 本局受伤记录 · 无" : "";
+        if (stacks.isEmpty()) lines.add(label + " · 无" + note);
         else {
-            var names = stacks.stream().limit(2).map(stack -> RankPanel.plain(stack.name, 7)).toList();
-            lines.add(label + " · " + String.join("、", names) + (stacks.size() > 2 ? "等 " + stacks.size() + " 组" : ""));
+            var names = stacks.stream().limit(2).map(stack -> RankPanel.plain(stack.name, unhurt ? 4 : 7)).toList();
+            lines.add(label + " · " + String.join("、", names) + (stacks.size() > 2 ? "等 " + stacks.size() + " 组" : "") + note);
             var rows = stacks.stream().limit(10).map(stack -> stack.name + " ×" + stack.count + "    " + money(stack.value)).toList();
             sections.add(new Section("物资明细", label + " · 按价值排序" + (stacks.size() > 10 ? "，前 10 组" : ""), rows));
         }
@@ -106,12 +114,8 @@ final class SettlementScreen {
             sections.add(new Section("新收藏品", "新收藏品 · 共 " + receipt.found.size() + " 件",
                     receipt.found.stream().map(SettlementScreen::clean).toList()));
         }
-        if (recap != null) {
-            if (recap.entries().isEmpty()) lines.add("本局受伤记录 · 无");
-            else sections.add(history(started, recap));
-        }
-        return new SettlementScreen(profile.uuid, report, extracted, (extracted ? "撤离成功" : "行动失败") + " · " + net,
-                String.join("\n", lines), sections);
+        if (recap != null && !unhurt) sections.add(history(started, recap));
+        return new SettlementScreen(profile.uuid, report, extracted, heading, String.join("\n", lines), sections);
     }
 
     // Keep absolute entry order and the original raid clock across page boundaries.
@@ -162,7 +166,7 @@ final class SettlementScreen {
         var page = new TerminalDialog(null, "行动结算");
         // Each extra vanilla body widget costs vertical padding, even for one line.
         page.card("outcome", "normal", "", Component.text(heading, extracted ? NamedTextColor.GREEN : NamedTextColor.RED)
-                .append(Component.text("\n\n" + details, NamedTextColor.WHITE)));
+                .append(Component.text("\n" + details, NamedTextColor.WHITE)));
         page.button("打开仓库", "整理配装与带回的物资", stash);
         page.button("个人战报", "查看历次行动详情", history);
         page.button("再来一局", "选择地图与难度", again);

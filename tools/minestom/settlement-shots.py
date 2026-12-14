@@ -1,4 +1,4 @@
-"""Drive a local, packed vanilla result and report history on macOS without scrolling."""
+"""Drive a local, packed vanilla result and report history on macOS. Only the terminal may scroll."""
 import argparse
 import hashlib
 import json
@@ -24,7 +24,10 @@ BUILD = ROOT / 'build'
 INPUT = BUILD / 'proxy/input'
 PACK = BUILD / 'minestom/pack/craftov.zip'
 BACKEND, ORIGIN, mixed.CONTROL, PROXY = 26666, 26667, 26668, 26672
-CASES = {'narrow': (1280, 960, 4), 'normal': (1600, 900, 3)}
+# Framebuffer, requested GUI scale (0 = auto), force Unicode, expected measured scale.
+CASES = {'narrow': (1280, 960, 4, False, 4), 'normal': (1600, 900, 3, False, 3),
+         'auto': (1280, 720, 0, False, 3), 'manual': (1280, 720, 4, False, 3),
+         'unicode': (1280, 720, 0, True, 4)}
 
 
 def seed(folder, uid, name, full):
@@ -32,6 +35,9 @@ def seed(folder, uid, name, full):
                     map=f'沿海运输中心第{i + 1}站·' + '风暴过后的临时停靠区和检票中心' * 2,
                     outcome='撤离成功 · 远洋码头西侧地下通道入口·暂时开放的撤离点', seconds=197,
                     kills=1, aiKills=3, xp=233, rankDelta=12, profit=12345678, levelReward=20000) for i in range(19)]
+    # After settlement this is report #4, the first entry on page two.
+    reports[2].update(map='沿海运输中心第3站' + '海上旅客码头' * 8,
+                      outcome='撤离成功 · ' + '远洋码头西侧地下通道' * 7, seconds=1796)
     gear = ['pocket_watch', 'gold_bar', 'toolset', 'circuit', 'copper_coil', 'terminal', 'tape', 'battery', 'lighter']
     loadout = {str(i): dict(id=item, amount=1) for i, item in zip([3, 4, 5, 6, 7, 18, 19, 20, 21], gear)}
     loadout['36'] = dict(id='pack_1', amount=1)
@@ -111,6 +117,25 @@ def button_tops(frame, offset, unit):
     return [y for i, y in enumerate(ys) if not i or y > ys[i - 1] + 1]
 
 
+def measured_scale(frame):
+    # The exit button is fixed outside the scroll pane. Measure its 150 GUI pixels even
+    # when clipping has hidden the action grid, independently of the requested scale.
+    edge = (44, 51, 61)
+    for y in range(frame.height - 1, frame.height - 100, -1):
+        center = frame.width // 2
+        if frame.getpixel((center, y)) != edge:
+            continue
+        left = right = center
+        while left and frame.getpixel((left - 1, y)) == edge:
+            left -= 1
+        while right < frame.width and frame.getpixel((right, y)) == edge:
+            right += 1
+        span = right - left
+        if span >= 150 and span % 150 == 0:
+            return span // 150
+    raise RuntimeError('No full-width footer border')
+
+
 def verify_actions(frame, unit, full):
     rows = [button_tops(frame, dx, unit) for dx in (-94, 0, 94)]
     if any(not row for row in rows) or len({row[0] for row in rows}) != 1:
@@ -122,7 +147,7 @@ def verify_actions(frame, unit, full):
 
 def exercise(shots, run, case, version, account, cfg, state, peer):
     full = peer is not None
-    width, height, unit = CASES[case]
+    width, height, requested, unicode_font, unit = CASES[case]
     shots.GAME_DIR, shots.AGENT_DIR, shots.OUT = run / 'client', run / 'agent', run / 'shots'
     wrapper = Path(cfg.java)
     wrapper.write_text(f'''#!/bin/sh
@@ -214,6 +239,11 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
     elif '放弃' not in report['outcome'] or report['lostValue'] != 160990 or saved['stats']['deaths'] != 1:
         raise RuntimeError('Expected one loss')
     summary = capture('settlement', '行动结算')
+    measured = measured_scale(summary)
+    print(f'GUI {requested}, forceUnicodeFont={unicode_font}, measured {measured}x, '
+          f'logical {-(-width // measured)}x{-(-height // measured)}', flush=True)
+    if measured != unit:
+        raise RuntimeError(f'Expected {unit}x, got {measured}x')
     verify_actions(summary, unit, full)
     if full:
         for dx, tag, title in [(0, 'collectibles', '新收藏品'), (94, 'injuries', '受伤记录')]:
@@ -247,6 +277,12 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         second = capture('next', '个人战报 · 2/7')
         tap(second, -94, 0)
         detail = capture('detail', '战报 #4')
+        tap(detail, 47, 0)
+        older = capture('older', '战报 #5')
+        tap(older, -47, 0)
+        restored = capture('newer', '战报 #4')
+        if not heading(detail) or heading(detail) == heading(older) or heading(restored) != heading(detail):
+            raise RuntimeError('Report detail navigation did not restore #4')
         if full:
             if heading(first) == heading(second) or heading(second) == heading(detail):
                 raise RuntimeError('Expected different report pages before Escape')
@@ -260,8 +296,22 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
             session.key('Escape')
         else:
             tap(previous, 0, 2)
-        if heading(capture('home', '战术终端')) == heading(previous):
+        home = capture('home', '战术终端')
+        if heading(home) == heading(previous):
             raise RuntimeError('Report list did not close')
+        # Verify the real shortcut and its return path, independently of the settlement entry.
+        if len(button_tops(home, 0, unit)) < 2:
+            session.mouse_to(width // 2, height // 2)
+            for _ in range(10):
+                session.xdo('click', '5')
+            home = capture('terminal-bottom', '战术终端')
+        tap(home, 0, 0)
+        reopened = capture('terminal-reports', '个人战报 · 1/7')
+        if heading(reopened) != heading(first):
+            raise RuntimeError('Terminal did not open the first report page')
+        tap(reopened, 0, 2)
+        if heading(capture('terminal-return', '战术终端')) != heading(home):
+            raise RuntimeError('Footer did not return to terminal')
     if json.loads(account.read_text()) != saved or connected().count('行动结算 · ' + report['map']) != 1:
         raise RuntimeError('Repeated settlement or profile mutation')
 
@@ -297,7 +347,8 @@ def run_case(case, version, full, esc_lobby):
     name = 'Gui' + secrets.token_hex(5)
     account = seed(run / 'game', shots.offline_uuid(name), name, full)
     content = extraction_map(run) if full else BUILD / 'world-content'
-    width, height, scale = CASES[case]
+    width, height, scale, unicode_font, _ = CASES[case]
+    shots.OPTIONS['forceUnicodeFont'] = str(unicode_font).lower()
     cfg = SimpleNamespace(port=PROXY if version in sdl.VERSIONS else BACKEND, java=str(run / 'local-java'),
                           size=f'{width}x{height}', lang='zh_cn', gui_scale=scale, name=name, managed_group=True, esc_lobby=esc_lobby)
     try:

@@ -1,7 +1,7 @@
-// node tools/minestom/stash-actions-test.js [--wire-fixture] after :platform:minestom:installDist.
+// node tools/minestom/stash-actions-test.js after :platform:minestom:installDist.
 // Use local exported templates. Fixtures are only written while the private server is stopped.
 const assert = require('node:assert/strict')
-const { spawn, spawnSync, execFileSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -13,8 +13,6 @@ const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/cr
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = 26291
 const username = 'Stash' + randomBytes(4).toString('hex')
-let command = launcher
-let args = []
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
 
@@ -39,7 +37,7 @@ async function start () {
   bot = null
   assert(fs.existsSync(path.join(root, 'build/world-content/maps/proving.yml')))
   assert.deepEqual(listener(), [])
-  const child = spawn(command, args, {
+  const child = spawn(launcher, [], {
     cwd,
     env: {
       PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
@@ -97,23 +95,6 @@ function listener () {
   const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
   if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
   return result.stdout.split('\n').filter(s => /^[pn]/.test(s))
-}
-
-// The parent integration owns Game.java. This optional fixture compiles a private copy
-// with only the agreed callback registration and never rewrites the installed jar.
-function wireFixture () {
-  const file = 'platform/minestom/src/main/java/net/infnetwork/snowball/craftov/minestom/Game.java'
-  const source = fs.readFileSync(path.join(root, file), 'utf8')
-  const marker = 'equipment.connect(trades, hideout);'
-  const hookup = 'equipment.stash(this::lobbyEditor, this::submitTrade);'
-  assert.equal(source.split(marker).length, 2)
-  assert(!source.includes(hookup), 'Already wired. Run without --wire-fixture')
-  const lib = path.join(root, 'platform/minestom/build/install/craftov/lib/*')
-  fs.writeFileSync(path.join(cwd, 'Game.java'), source.replace(marker, marker + '\n        ' + hookup), { flag: 'wx' })
-  execFileSync('javac', ['-J-Djava.awt.headless=true', '-proc:none', '-cp', lib, '-d', 'classes', 'Game.java'], { cwd })
-  command = 'java'
-  args = ['-Djava.awt.headless=true', '-cp', 'classes' + path.delimiter + lib, 'net.infnetwork.snowball.craftov.minestom.Server']
-  console.log('Testing private Game fixture with', hookup)
 }
 
 function profile () {
@@ -262,7 +243,6 @@ async function run () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use an independent worktree')
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/stash-actions-'))
-  if (process.argv.includes('--wire-fixture')) wireFixture()
   await start()
   await exercise()
   await failedSave()

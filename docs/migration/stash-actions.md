@@ -1,14 +1,6 @@
 # 仓库排序、多选与批量出售（#348）
 
-## 大厅接线
-
-本分支按分工只改仓库菜单。启用出售需要在 `Game` 构造器的 `equipment.connect(trades, hideout);` 后注册已有的大厅档案访问和交易提交回调。
-
-```java
-equipment.stash(this::lobbyEditor, this::submitTrade);
-```
-
-未接线时可以排序、多选和穿戴，出售按钮会拒绝提交。`CargoMenu` 原有的配装保存回调只保存物品，无法原子更新余额和出售统计。新接口复用 `Game.submitTrade`、`Accounts.trade` 和 `Trade.commit`，由大厅已有的结算锁、断线处理和存档失败保护管理整笔操作。
+仓库批量出售复用 `Game.submitTrade` 和档案交易，在同一次写入中保存余额、物品与统计。
 
 ## 操作
 
@@ -34,11 +26,11 @@ equipment.stash(this::lobbyEditor, this::submitTrade);
 
 ## 本地验证
 
-工作树内使用已导出的 `build/world-content`，`tools/bot` 安装依赖后运行。接线前的 `--wire-fixture` 仅在 `build/` 随机临时目录中编译含上述一行接线的 `Game` 副本，不写回项目源码或安装包。接线并重新构建后，去掉该参数即可验证实际安装包。
+工作树内使用已导出的 `build/world-content`，`tools/bot` 安装依赖后运行。
 
 ```sh
 ./gradlew --offline --rerun-tasks :core:test :storage:test :platform:minestom:test :platform:minestom:installDist :jar
-node tools/minestom/stash-actions-test.js --wire-fixture
+node tools/minestom/stash-actions-test.js
 ```
 
 2026-12-14 全量 JUnit 通过 501 项，含 core 34 项、storage 77 项、Minestom 390 项，无跳过。`StashActionsTest` 验证排序、同价替换、内层变化、合并堆叠、无效报价、溢出、失败回滚和重试。`StashMenuTest` 用真实窗口包验证跨页与跨分类选择、右键穿戴、过期、关闭和延迟提交时连点。

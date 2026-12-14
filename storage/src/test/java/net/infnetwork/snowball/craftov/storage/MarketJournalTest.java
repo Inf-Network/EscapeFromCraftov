@@ -1,15 +1,21 @@
 package net.infnetwork.snowball.craftov.storage;
 
+import com.google.gson.JsonParser;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -111,6 +117,63 @@ final class MarketJournalTest {
             assertTrue(store.market().join().listings.containsKey("order"));
             assertFalse(Files.exists(pending()));
         }
+    }
+
+    enum Conflict { PROFILE, MARKET }
+
+    @ParameterizedTest @EnumSource(Conflict.class)
+    void publicationDoesNotWaiveTheSecondDiskCheck(Conflict conflict) throws IOException {
+        try (var store = ProfileStore.open(root, 0)) { prepare(store); }
+        Path market = pending().resolveSibling("market.json");
+        String oldSeller = Files.readString(file(seller));
+        String oldBuyer = Files.readString(file(buyer));
+        String oldMarket = Files.readString(market);
+        var writer = new ProfileStore(root, 0, step -> {
+            assertEquals(0, step, "No profile may be installed after a conflict");
+            try {
+                Files.writeString(conflict == Conflict.PROFILE ? file(buyer) : market, "changed");
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        var error = assertThrows(CompletionException.class,
+                () -> writer.exchange(Set.of(seller, buyer), Map.of(), purchase()).join());
+        assertInstanceOf(IOException.class, error.getCause());
+        assertThrows(IOException.class, writer::close);
+        assertEquals(oldSeller, Files.readString(file(seller)));
+        assertEquals(conflict == Conflict.PROFILE ? "changed" : oldBuyer, Files.readString(file(buyer)));
+        assertEquals(conflict == Conflict.MARKET ? "changed" : oldMarket, Files.readString(market));
+        assertTrue(Files.exists(pending()));
+        assertThrows(IOException.class, () -> ProfileStore.open(root, 0));
+    }
+
+    @ParameterizedTest @EnumSource(Conflict.class)
+    void validChecksumDoesNotBypassImageValidationOnRecovery(Conflict invalid) throws Exception {
+        try (var store = ProfileStore.open(root, 0)) { prepare(store); }
+        var writer = new ProfileStore(root, 0, step -> { throw new IllegalStateException("stop after publish"); });
+        assertThrows(CompletionException.class,
+                () -> writer.exchange(Set.of(seller, buyer), Map.of(), purchase()).join());
+        assertThrows(IOException.class, writer::close);
+        var original = Files.readString(pending());
+        var batch = JsonParser.parseString(original.substring(65)).getAsJsonObject();
+        if (invalid == Conflict.PROFILE) {
+            batch.getAsJsonObject("after").addProperty(buyer.toString(),
+                    "{\"uuid\":\"" + buyer + "\",\"money\":9223372036854775808}");
+        } else batch.addProperty("book", "{\"revision\":2}");
+        String body = batch.toString();
+        String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(body.getBytes(StandardCharsets.UTF_8)));
+        String modified = checksum + "\n" + body;
+        Files.writeString(pending(), modified);
+        var sellerFile = Files.readString(file(seller));
+        var buyerFile = Files.readString(file(buyer));
+        var market = pending().resolveSibling("market.json");
+        var book = Files.readString(market);
+        assertThrows(IOException.class, () -> ProfileStore.open(root, 0));
+        assertEquals(sellerFile, Files.readString(file(seller)));
+        assertEquals(buyerFile, Files.readString(file(buyer)));
+        assertEquals(book, Files.readString(market));
+        assertEquals(modified, Files.readString(pending()));
     }
 
     @Test void corruptedJournalAndConflictingProfileRemainLocked() throws IOException {

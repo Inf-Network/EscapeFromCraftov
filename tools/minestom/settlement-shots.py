@@ -1,4 +1,4 @@
-"""Drive a local, packed vanilla result and report history on macOS. Only the terminal may scroll."""
+"""Drive a local, packed vanilla result and report history on macOS. Exercise the lobby shortcuts without scrolling."""
 import argparse
 import hashlib
 import json
@@ -30,7 +30,7 @@ CASES = {'narrow': (1280, 960, 4, False, 4), 'normal': (1600, 900, 3, False, 3),
          'unicode': (1280, 720, 0, True, 4)}
 
 
-def seed(folder, uid, name, full):
+def seed(folder, uid, name, full, guide=False):
     reports = [dict(time=1767225600000 - i * 86400000, tier='常规 · 排位',
                     map=f'沿海运输中心第{i + 1}站·' + '风暴过后的临时停靠区和检票中心' * 2,
                     outcome='撤离成功 · 远洋码头西侧地下通道入口·暂时开放的撤离点', seconds=197,
@@ -44,6 +44,8 @@ def seed(folder, uid, name, full):
     profile = dict(name=name, uuid=uid, level=6, money=75000, rankPoints=1000, receivedStarter=True,
                    briefed=True, tutorialDone=True, reports=reports, loadout=loadout,
                    secure=[dict(id='screws', amount=2)], stats={'raids': 19, 'extracts': 19})
+    if guide:
+        profile.update(tutorialDone=False, tutorialMask=1)
     if full:
         profile['xp'] = 7511  # One point below level seven.
     path = folder / 'minestom-data/players' / (uid + '.json')
@@ -107,20 +109,21 @@ def sandbox(*ports):
     return policy + '(deny network-inbound (local ip "*:*"))(allow network-inbound (local ip "localhost:*"))'
 
 
-def button_tops(frame, offset, unit):
-    # The pack draws one GUI pixel of border on each end of a 20 px button.
-    # Sample outside the text. A partially clipped button must never count.
-    x = frame.width // 2 + (offset + 37) * unit
-    edge = (44, 51, 61)
-    ys = [y for y in range(frame.height // 3, frame.height - 19 * unit)
+def button_tops(frame, offset, unit, *, plain=False):
+    # Sample both edges of a 20 px button outside its text. Plain lobby rows
+    # share their left edge, which stays visible under the first-join toast.
+    x = frame.width // 2 + (-128 if plain else offset + 37) * unit
+    edge = (0, 0, 0) if plain else (44, 51, 61)
+    start = 32 * unit if plain else frame.height // 3
+    ys = [y for y in range(start, frame.height - 19 * unit)
           if frame.getpixel((x, y)) == edge and frame.getpixel((x, y + 19 * unit)) == edge]
     return [y for i, y in enumerate(ys) if not i or y > ys[i - 1] + 1]
 
 
-def measured_scale(frame):
+def measured_scale(frame, plain=False):
     # The exit button is fixed outside the scroll pane. Measure its 150 GUI pixels even
     # when clipping has hidden the action grid, independently of the requested scale.
-    edge = (44, 51, 61)
+    edge = (0, 0, 0) if plain else (44, 51, 61)
     for y in range(frame.height - 1, frame.height - 100, -1):
         center = frame.width // 2
         if frame.getpixel((center, y)) != edge:
@@ -188,7 +191,8 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         # The GLFW agent has no screen introspection. Match only gold title pixels, ignoring
         # the world behind the dialog. Page numbers are part of the title.
         strip = frame.crop((width // 2 - 110 * unit, 9 * unit, width // 2 + 110 * unit, 25 * unit))
-        return {i for i, rgb in enumerate(strip.getdata()) if rgb == (255, 170, 0)}
+        # Vanilla 1.21.11 without the pack shades the gold title slightly darker.
+        return {i for i, rgb in enumerate(strip.getdata()) if rgb in ((255, 170, 0), (252, 168, 0))}
 
     def escape(tag, title, expected):
         session.key('Escape')
@@ -198,22 +202,79 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
             raise RuntimeError(f'Escape from {tag} did not restore {title}')
         return returned
 
-    def tap(frame, offset, row):
+    def tap(frame, offset, row, *, plain=False):
         x = width // 2 + offset * unit
-        tops = button_tops(frame, offset, unit)
+        tops = button_tops(frame, offset, unit, plain=plain)
         if len(tops) <= row:
             raise RuntimeError(f'Button row {row} missing at {x}, found {tops} in {shots.OUT}')
-        session.mouse_to(x, tops[row] + 10 * unit)
+        if plain:
+            print('Plain grid rows', tops, 'click', x, tops[row] + 10 * unit, flush=True)
+        click(x, tops[row] + 10 * unit)
+
+    def loaded():
+        text = connected()
+        if cfg.plain:
+            return '独立测试档案' in text and 'server/00000000/' not in text
+        reload = text.rsplit('Reloading ResourceManager:', 1)[-1]
+        return 'server/00000000/' in reload and 'blocks.png-atlas' in reload
+
+    def click(x, y):
+        session.mouse_to(x, y)
         time.sleep(.25)
         session.xdo('click', '1')
 
-    def loaded():
-        reload = connected().rsplit('Reloading ResourceManager:', 1)[-1]
-        return 'server/00000000/' in reload and 'blocks.png-atlas' in reload
+    def shortcut(frame, index):
+        if measured_scale(frame, cfg.plain) != unit:
+            raise RuntimeError('Unexpected GUI scale')
+        if cfg.plain:
+            # The plain lobby has four columns, with these three controls on row three.
+            tap(frame, index * 68 - 102, 2, plain=True)
+        else:
+            # Sample the gold labels above the panel, independent of the vertical centering.
+            x = width // 2 + (index - 1) * 80 * unit
+            ys = [y for y in range(33 * unit, 90 * unit) if any(
+                frame.getpixel((xx, y)) == (255, 170, 0) for xx in range(x - 12 * unit, x + 12 * unit, 2))]
+            if not ys:
+                raise RuntimeError(f'Missing top shortcut {index}')
+            click(x, ys[0] + 4 * unit)
 
     session.wait_until(loaded, 65, 'pack')
     time.sleep(4)
     session.clear_chat()
+    if cfg.terminal:
+        session.cmd('cv')
+        time.sleep(9 if cfg.plain else 5)  # Do not compare a title covered by the first-join toast.
+        home = capture('terminal', '战术终端')
+        shortcut(home, 1)
+        reports = capture('reports', '个人战报 · 1/7')
+        if not heading(reports) or heading(reports) == heading(home):
+            raise RuntimeError('Report shortcut did not change the page')
+        click(width // 2, height - 16 * unit)
+        returned = capture('report-return', '战术终端')
+        if heading(returned) != heading(home):
+            raise RuntimeError('Report footer did not restore the terminal')
+        for index, tag, title in [(0, 'mail', '系统邮件'), (2, 'mailbox', '暂存箱')]:
+            shortcut(returned, index)
+            inventory = capture(tag, title)
+            if heading(inventory) == heading(home):
+                raise RuntimeError(f'{tag} did not open')
+            session.key('Escape')
+            time.sleep(.5)
+            session.cmd('cv')
+            returned = capture('after-' + tag, '战术终端')
+        if cfg.plain:
+            tap(returned, -102, 0, plain=True)
+        elif cfg.guide and case == 'normal':
+            click(500, 220)  # The existing two-version deployment regression.
+        else:
+            click(width // 2 - 84 * unit, 92 * unit)
+        deploy = capture('deploy', '部署行动')
+        if not heading(deploy) or heading(deploy) == heading(home):
+            raise RuntimeError('Deployment tile did not open')
+        session.key('Escape')
+        if heading(capture('deploy-return', '战术终端')) != heading(home):
+            raise RuntimeError('Escape from deployment did not restore the terminal')
+        return
     if full:
         if peer.poll() is not None:
             raise RuntimeError(f'Peer exited early, see {run / "peer.log"}')
@@ -299,13 +360,7 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         home = capture('home', '战术终端')
         if heading(home) == heading(previous):
             raise RuntimeError('Report list did not close')
-        # Verify the real shortcut and its return path, independently of the settlement entry.
-        if len(button_tops(home, 0, unit)) < 2:
-            session.mouse_to(width // 2, height // 2)
-            for _ in range(10):
-                session.xdo('click', '5')
-            home = capture('terminal-bottom', '战术终端')
-        tap(home, 0, 0)
+        shortcut(home, 1)
         reopened = capture('terminal-reports', '个人战报 · 1/7')
         if heading(reopened) != heading(first):
             raise RuntimeError('Terminal did not open the first report page')
@@ -316,7 +371,7 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         raise RuntimeError('Repeated settlement or profile mutation')
 
 
-def run_case(case, version, full, esc_lobby):
+def run_case(case, version, full, esc_lobby, terminal=None):
     shots = mixed.load_shots()
     shots.VERSION, shots.MC_DIR = version, mixed.GAME
     jar = mixed.GAME / 'versions' / version / f'{version}.jar'
@@ -345,17 +400,20 @@ def run_case(case, version, full, esc_lobby):
             raise RuntimeError('Unexpected local process')
 
     name = 'Gui' + secrets.token_hex(5)
-    account = seed(run / 'game', shots.offline_uuid(name), name, full)
+    guide = terminal == 'guide'
+    account = seed(run / 'game', shots.offline_uuid(name), name, full, guide)
     content = extraction_map(run) if full else BUILD / 'world-content'
     width, height, scale, unicode_font, _ = CASES[case]
     shots.OPTIONS['forceUnicodeFont'] = str(unicode_font).lower()
     cfg = SimpleNamespace(port=PROXY if version in sdl.VERSIONS else BACKEND, java=str(run / 'local-java'),
-                          size=f'{width}x{height}', lang='zh_cn', gui_scale=scale, name=name, managed_group=True, esc_lobby=esc_lobby)
+                          size=f'{width}x{height}', lang='zh_cn', gui_scale=scale, name=name, managed_group=True, esc_lobby=esc_lobby,
+                          terminal=terminal, plain=terminal == 'plain', guide=guide)
     try:
         lib = ROOT / 'platform/minestom/build/install/craftov/lib'
-        start(run / 'game', [BACKEND, ORIGIN], ['-cp', str(lib / '*'), 'net.infnetwork.snowball.craftov.minestom.Server'],
+        pack = {} if cfg.plain else dict(CRAFTOV_PACK_FILE=str(PACK), CRAFTOV_PACK_PORT=str(ORIGIN))
+        start(run / 'game', [BACKEND] if cfg.plain else [BACKEND, ORIGIN], ['-cp', str(lib / '*'), 'net.infnetwork.snowball.craftov.minestom.Server'],
               b'stop\n', CRAFTOV_AUTH='local', CRAFTOV_PORT=str(BACKEND), CRAFTOV_CONTENT=str(content),
-              CRAFTOV_PACK_FILE=str(PACK), CRAFTOV_PACK_PORT=str(ORIGIN), CRAFTOV_WAIT_SECONDS='4' if full else '2')
+              CRAFTOV_WAIT_SECONDS='4' if full else '2', **pack)
         peer = None
         if full:
             with (run / 'peer.log').open('xb') as log:
@@ -379,7 +437,7 @@ def run_case(case, version, full, esc_lobby):
             finally:
                 mixed.stop_child(proc)
     loaded = (run / 'game/server.log').read_text().count('status=SUCCESSFULLY_LOADED')
-    if any(proc.returncode for proc, done in services if done) or loaded != 1:
+    if any(proc.returncode for proc, done in services if done) or loaded != int(not cfg.plain):
         raise RuntimeError('Unexpected pack acknowledgement or server exit')
     print('PASS', version, case, run / 'shots')
 
@@ -390,8 +448,11 @@ if __name__ == '__main__':
     parser.add_argument('version', choices=mixed.VERSIONS)
     parser.add_argument('--full', action='store_true', help='Extract with all six buttons and use Escape to go back')
     parser.add_argument('--esc-lobby', action='store_true', help='Close the summary with Escape instead of opening reports')
+    parser.add_argument('--terminal', choices=('packed', 'plain', 'guide'), help='Exercise lobby shortcuts directly')
     args = parser.parse_args()
+    if args.terminal and (args.full or args.esc_lobby):
+        parser.error('Choose terminal or settlement checks separately')
     if sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
         raise SystemExit('Use a linked macOS worktree without SHOTS_JOIN')
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    run_case(args.case, args.version, args.full, args.esc_lobby)
+    run_case(args.case, args.version, args.full, args.esc_lobby, args.terminal)

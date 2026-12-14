@@ -222,6 +222,10 @@ final class TerminalMenu {
         page.tile("party", "小队", "normal", "查看队员、邀请玩家与接受邀请", () -> game.party(p, new String[0]));
         trades.repairTile(p, page, () -> main(p));
         page.tile("help", "操作说明", "normal", "查看指令", () -> game.command(p, new String[]{"help"}));
+        // Plain mode places the shortcuts on the third row, even below a guide hint.
+        page.shortcut("mail", "邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
+        page.shortcut("report", "个人战报", "查看最近 20 场行动", () -> game.rankPanel().reports(p));
+        page.shortcut("mailbox", "暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
         page.tile("hideout", "藏身处", "normal", "设施、生产、情报与扩容", () -> game.command(p, new String[]{"hideout"}));
         page.tile("escort", "护航大厅", "normal", "发布委托或入队护航", () -> game.command(p, new String[]{"escort"}));
@@ -235,9 +239,6 @@ final class TerminalMenu {
         page.tile("preset", "配装方案", "normal", "保存与补齐配装", () -> game.command(p, new String[]{"presets"}));
         page.tile("skins", "外观", "normal", "切换外观和皮肤", () -> game.command(p, new String[]{"skins"}));
         page.tile("operator", "干员", "normal", "选择干员与查看技能", () -> game.operator(p, null, true));
-        page.shortcut("mail", "邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
-        page.shortcut("report", "个人战报", "查看最近 20 场行动", () -> game.rankPanel().reports(p));
-        page.shortcut("mailbox", "暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
         show(p, page, "关闭", () -> {});
     }
 

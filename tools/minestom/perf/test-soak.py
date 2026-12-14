@@ -14,6 +14,7 @@ def exercise(source, work):
     copied = work / 'server.log'
     copied.write_text(log)
     result = collect(work, smoke=True)
+    assert len(result['intervalsOver75ms']) == result['overall']['gapsOver75ms']
     assert result['counts']['close'] == 4 * report['rounds']
     assert result['counts']['spawn'] == 8 * report['rounds']
     assert result['overall']['gcCount'] == sum(p['gcCount'] for p in result['phases'].values())

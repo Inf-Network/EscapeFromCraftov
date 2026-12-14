@@ -172,6 +172,16 @@ def collect(folder, smoke=False):
           'Less than 10 minutes, use --smoke only for validation')
     phases = {key: summarize(ticks, rss, indices) for key, indices in sections.items()}
     check(sum(p['ticks'] for p in phases.values()) == end - start, 'Unaccounted ticks')
+    # A long interval may end with a short tick. Select by interval alone.
+    long_intervals = []
+    for i in range(start, end):
+        tick, before = ticks[i], ticks[i - 1]
+        gap = tick.clock - before.clock
+        if gap > 75:
+            long_intervals.append(dict(tick=i - start + 1, phase=next(k for k, v in sections.items() if i in v),
+                                       round=next((r['name'] for r in rounds if r['from'] <= i < r['released']), None),
+                                       intervalMs=round(gap, 3), tickMs=round(tick.ms, 3),
+                                       gcCount=tick.gc - before.gc, gcMs=tick.gc_ms - before.gc_ms))
     post_gc = [ticks[i].heap / MIB for i in range(start, end) if ticks[i].gc > ticks[i - 1].gc]
     # Separate the cold first launch from fixed-size groups. Preserve the final partial group.
     windows = []
@@ -190,7 +200,7 @@ def collect(folder, smoke=False):
                 run={k: report[k] for k in ('commit', 'jar', 'content', 'os', 'java', 'node', 'jvm', 'pools', 'rounds')},
                 rawSha256={'server.log': hashlib.sha256(log).hexdigest(), 'report.json': hashlib.sha256(raw).hexdigest()},
                 counts=dict(Counter(e[1] for e in events)), warm=dict(bases=warm.bases, chunks=warm.chunks, ticks=100),
-                overall=overall, phases=phases,
+                overall=overall, phases=phases, intervalsOver75ms=long_intervals,
                 lifecycleMs=dict(arrivalMs=tail(ms for r in results for ms in r['arrivalMs']),
                                  **{key: tail(r[key] for r in results) for key in ('queueMs', 'leaveMs', 'restoreMs')}),
                 afterNaturalGcMiB=dict(samples=len(post_gc), min=round(min(post_gc), 2),

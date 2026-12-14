@@ -48,14 +48,29 @@ public final class ProfileStore implements AutoCloseable {
     // A queued save may still contain a claim cancelled by an earlier extraction. Keep the
     // fence only for the lifetime of that session, including a load awaiting tick attachment.
     private record Revision(String raid, Set<String> claims, Set<String> kept, String carrier, long credit,
-                            long now, LuckRules rules, boolean close) {
-        void apply(Profile p) {
-            if (!claims.isEmpty()) p.claims.removeIf(c -> raid.equals(c.waitingFor) && c.item.uid != null && claims.contains(c.item.uid));
+                            long now, LuckRules rules, @Nullable Long readyAt) {
+        boolean apply(Profile p) {
+            boolean changed = false;
+            if (readyAt != null) {
+                // Apply the original close deadline even to a snapshot taken before attachment.
+                for (var claim : p.claims) {
+                    if (!raid.equals(claim.waitingFor)) continue;
+                    claim.waitingFor = null;
+                    claim.readyAt = readyAt;
+                    changed = true;
+                }
+            } else if (!claims.isEmpty()) {
+                changed = p.claims.removeIf(c -> raid.equals(c.waitingFor) && c.item.uid != null && claims.contains(c.item.uid));
+            }
             for (var line : p.luck.raids) {
                 if (!raid.equals(line.raid) || line.pending == null) continue;
-                if (close) rules.close(p.luck, line, now);
-                else rules.recovered(p.luck, line, claims, kept, now, carrier, credit);
+                if (readyAt != null) changed |= rules.close(p.luck, line, now);
+                else {
+                    rules.recovered(p.luck, line, claims, kept, now, carrier, credit);
+                    changed = true;
+                }
             }
+            return changed;
         }
     }
     private final Map<Profile, List<Revision>> revisions = new WeakHashMap<>();
@@ -169,7 +184,7 @@ public final class ProfileStore implements AutoCloseable {
         owners.addAll(squadCredits.keySet());
         long now = System.currentTimeMillis();
         for (var owner : owners) changes.put(owner, new Revision(raid, Set.copyOf(recovered.getOrDefault(owner, Set.of())),
-                Set.copyOf(kept.getOrDefault(owner, Set.of())), id.toString(), squadCredits.getOrDefault(owner, 0L), now, rules, false));
+                Set.copyOf(kept.getOrDefault(owner, Set.of())), id.toString(), squadCredits.getOrDefault(owner, 0L), now, rules, null));
         return submit(() -> {
             if (generation == null || generation != loaded.get(id) || !generation.refersTo(player)) {
                 throw new IOException("Superseded raid session: " + id);
@@ -241,19 +256,10 @@ public final class ProfileStore implements AutoCloseable {
         return submit(() -> {
             Profile committed = files.read(uuid);
             if (committed == null) throw new IOException("No committed claim owner: " + uuid);
-            boolean changed = false;
-            for (var claim : committed.claims) {
-                if (!raid.equals(claim.waitingFor)) continue;
-                claim.waitingFor = null;
-                claim.readyAt = readyAt;
-                changed = true;
-            }
-            long now = System.currentTimeMillis();
-            boolean luck = false;
-            for (var line : committed.luck.raids) if (raid.equals(line.raid)) luck |= rules.close(committed.luck, line, now);
-            if (changed || luck) files.write(uuid, ProfileJson.write(committed));
-            if (luck) synchronized (monitor) {
-                merge(uuid, new Revision(raid, Set.of(), Set.of(), "", 0, now, rules, true));
+            var close = new Revision(raid, Set.of(), Set.of(), "", 0, System.currentTimeMillis(), rules, readyAt);
+            if (close.apply(committed)) {
+                files.write(uuid, ProfileJson.write(committed));
+                synchronized (monitor) { merge(uuid, close); }
             }
             return null;
         });

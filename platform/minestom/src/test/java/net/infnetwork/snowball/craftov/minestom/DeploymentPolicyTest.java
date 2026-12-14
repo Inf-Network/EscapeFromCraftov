@@ -104,6 +104,38 @@ final class DeploymentPolicyTest {
         } finally { accounts.shutdown(); }
     }
 
+    @Test void reconnectLoadedBeforeRaidCloseAttachesWithTheCommittedDeadline(@TempDir Path root) throws Exception {
+        var store = ProfileStore.open(root, 5000);
+        var policy = new DeploymentPolicy(ITEMS, Map.of("tiers", Map.of("CONFIDENTIAL", Map.of()),
+                "insurance", Map.of("loss-chance", 0, "return-minutes", 30)));
+        var accounts = new Accounts(store, 5000, ITEMS, policy);
+        try {
+            load(accounts);
+            Cargo bag = accounts.cargo(id, true);
+            accounts.begin(id, "old", POOL, bag).join();
+            var luck = accounts.personal(id, "old", POOL, false, 0);
+            accounts.settle(id, "old", null, false, false, bag, null, luck, 0, 10).join();
+            accounts.release(id);
+            var joining = accounts.load(id, "Fixture").join();
+            assertEquals("old", joining.claims.getFirst().waitingFor);
+            long earliest = policy.deadline(System.currentTimeMillis());
+            accounts.closeRaid("old");
+            store.flush().join();
+            accounts.attach(joining);
+            var claim = joining.claims.getFirst();
+            assertNull(claim.waitingFor);
+            assertTrue(claim.readyAt >= earliest);
+            assertNull(joining.luck.raids.getFirst().pending);
+            var lobby = accounts.cargo(id, false);
+            assertEquals(0, accounts.deliver(id, lobby));
+            accounts.save(id, lobby).join();
+            accounts.release(id);
+            var saved = accounts.load(id, "Fixture").join().claims.getFirst();
+            assertNull(saved.waitingFor);
+            assertEquals(claim.readyAt, saved.readyAt);
+        } finally { accounts.shutdown(); }
+    }
+
     @Test void delayedReturnWaitsForSuccessfulRetry(@TempDir Path root) throws Exception {
         var store = ProfileStore.open(root, 5000);
         var accounts = new Accounts(store, 5000, ITEMS, immediate(0));

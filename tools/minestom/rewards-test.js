@@ -1,5 +1,5 @@
-// node tools/minestom/rewards-test.js after installDist and export_maps.py. Only the spawned host is used.
-const lootWindow = require('./loot-window')
+// node tools/minestom/rewards-test.js [--pack] after installDist and export_maps.py.
+const rewardsWindow = require('./rewards-window')
 const assert = require('node:assert/strict')
 const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -15,7 +15,11 @@ const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const port = Number(process.env.PORT || 26223)
-assert([26223, 26224, 26245].includes(port))
+assert([26223, 26224, 26245, 26930, 26931].includes(port))
+const args = process.argv.slice(2)
+assert(args.length === 0 || (args.length === 1 && args[0] === '--pack'), 'Usage: rewards-test.js [--pack]')
+const packed = args.length === 1
+const modelPack = require('./model-pack')(port)
 const prefix = 'rw' + randomBytes(4).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -38,6 +42,7 @@ async function start (exported = false) {
   assert(!server || server.closed)
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
+    ...(packed ? modelPack.env : {}),
     CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5',
     TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: exported ? 'exported' : 'content'
   } })
@@ -72,9 +77,12 @@ function file (suffix) {
 async function login (suffix) {
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
+  const ready = packed ? modelPack.attach(bot) : () => bot.inventory.slots[44]?.componentMap.get('item_model')?.data === 'minecraft:compass'
   clients.add(bot)
   bot.lines = []
   bot.dialogs = []
+  bot.opened = new WeakSet()
+  bot.on('windowOpen', window => bot.opened.add(window))
   bot._client.on('show_dialog', packet => bot.dialogs.push(nbt.simplify(packet.dialog.data)))
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.once('end', () => clients.delete(bot))
@@ -92,6 +100,7 @@ async function login (suffix) {
   }
   bot.profile = () => JSON.parse(fs.readFileSync(file(suffix), 'utf8'))
   await bot.expect('独立测试档案')
+  await wait(ready, 'terminal model for ' + username)
   assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
   return bot
 }
@@ -231,10 +240,20 @@ async function startSearch (bot, x) {
 }
 
 async function search (bot, x) {
+  const title = x === 6.5 ? '测试军械库 · 医疗' : '杂物箱'
+  const previous = bot.currentWindow
   const mark = bot.lines.length
   await startSearch(bot, x)
-  await wait(() => lootWindow.revealed(bot.currentWindow) || bot.lines.slice(mark).some(s => s.includes('箱子已空')), 'search')
-  if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
+  const page = await wait(() => {
+    if (bot.failure) throw bot.failure
+    const current = bot.currentWindow
+    if (current && current !== previous && bot.opened.has(current)) {
+      return rewardsWindow(current, title, packed, modelPack.text)
+    }
+    // Only the randomized crate can legitimately have an empty roll.
+    if (x === 10.5 && !current && bot.lines.slice(mark).includes('箱子已空。')) return 'empty'
+  }, 'complete search of ' + title)
+  if (page !== 'empty') bot.closeWindow(page)
 }
 
 async function interruptSearch (bot) {
@@ -391,6 +410,7 @@ data['spawns'] = [dict(group=1,x=point['x'],y=point['y'],z=point['z'])]
 }
 
 async function run () {
+  console.log('Reward regression', packed ? 'simulated loaded pack' : 'vanilla fallback', `127.0.0.1:${port}`)
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-rewards-'))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })

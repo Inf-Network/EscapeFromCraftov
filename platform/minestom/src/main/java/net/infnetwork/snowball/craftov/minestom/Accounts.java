@@ -486,7 +486,7 @@ final class Accounts {
                 synchronized (Accounts.this) {
                     if (error != null) restore.run();
                     else {
-                        if (exit == null && field != null) field.lost(id, p.secure, unsettled != null && unsettled.squadOpen);
+                        if (exit == null && field != null) field.lost(id, p.secure, remains, unsettled != null && unsettled.squadOpen);
                         receipt.remains = remains;
                         if (unsettled != null && field != null) field.register(id, unsettled);
                         if ((returns || unsettled != null) && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);

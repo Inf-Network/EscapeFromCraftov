@@ -38,16 +38,20 @@ final class RaidOwnership {
         starts.put(player, start);
     }
 
-    /** Only a committed loss can be looted. Keep the secure items out of the missing counts. */
-    void lost(UUID player, List<ItemRecord> secure, boolean squadOpen) {
+    /** Only the published contents can change hands. Missing gear may have been consumed. */
+    void lost(UUID player, List<ItemRecord> secure, List<ItemRecord> remains, boolean squadOpen) {
         var start = starts.get(player);
-        if (start == null) return;
+        if (start == null || remains.isEmpty()) return;
+        var dropped = new Inventory();
+        for (var item : remains) dropped.visit(item, false, Map.of());
         var kept = new Inventory();
         for (var item : secure) kept.visit(item, false, Map.of());
-        for (String uid : start.ids) if (!kept.ids.contains(uid)) original.put(uid, player);
+        for (String uid : start.ids) {
+            if (dropped.ids.contains(uid) && !kept.ids.contains(uid)) original.put(uid, player);
+        }
         var missing = new HashMap<String, Long>();
         start.counts.forEach((id, count) -> {
-            long amount = count - kept.counts.getOrDefault(id, 0L);
+            long amount = Math.min(count - kept.counts.getOrDefault(id, 0L), dropped.counts.getOrDefault(id, 0L));
             if (amount > 0) missing.put(id, amount);
         });
         remaining.put(player, missing);

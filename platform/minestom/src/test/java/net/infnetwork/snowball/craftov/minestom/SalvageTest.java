@@ -340,6 +340,36 @@ final class SalvageTest {
         assertEquals(0, owner.luck.raids.getFirst().net);
     }
 
+    @Test void consumedStackDoesNotReduceATeammatesIndependentFind() {
+        verifyConsumedStack(1, 0);
+    }
+
+    @Test void onlyTheOneRemainingUnitCanBeDeductedAfterPartialConsumption() {
+        verifyConsumedStack(2, 1);
+    }
+
+    private void verifyConsumedStack(int initial, int left) {
+        owner.autoInsure = false;
+        owner.loadout.clear();
+        owner.loadout.put(3, ITEMS.create("painkiller", initial));
+        owner.loadout.put(4, ITEMS.create("screws", 1)); // Keep a body even after consuming the entire stack.
+        var a = join(owner, 1);
+        var b = join(carrier, 1);
+        assertTrue(a.consume(3, a.at(3), 1));
+        var receipt = new Accounts.Receipt();
+        accounts.settle(owner.uuid, "r", null, false, false, a, null,
+                accounts.personal(owner.uuid, "r", POOL, false, 0), 0, 10, receipt).join();
+        assertEquals(left, receipt.remains.stream().filter(i -> i.id.equals("painkiller")).mapToInt(i -> i.amount).sum());
+        for (var item : receipt.remains) if (item.id.equals("painkiller")) assertTrue(b.accept(item, -1));
+        assertTrue(b.accept(ITEMS.create("painkiller", 1), -1));
+        accounts.settle(carrier.uuid, "r", HOME, false, false, b, null,
+                accounts.personal(carrier.uuid, "r", POOL, false, 0), 0, 10).join();
+        long price = ITEMS.value("painkiller");
+        assertEquals(price, carrier.reports.getFirst().profit);
+        assertEquals(price, carrier.luck.raids.getFirst().net);
+        assertEquals(-price - ITEMS.value("screws"), owner.luck.raids.getFirst().net);
+    }
+
     @Test void failedDeathCannotExposeASearchableCopy() throws IOException {
         var bag = deploy(owner);
         var receipt = new Accounts.Receipt();

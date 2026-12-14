@@ -1,5 +1,6 @@
 // Run after :platform:minestom:installDist with the exported proving map.
 // Only the JVM launched below owns the fixture, accounts, console and loopback listener.
+const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { createHash, randomBytes } = require('node:crypto')
@@ -154,8 +155,8 @@ async function walk (bot, z) {
 
 async function open (bot, hit) {
   await bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
-  const page = await wait(() => bot.opened.has(bot.currentWindow) && bot.currentWindow, 'loot menu')
-  return page.slots.slice(0, page.inventoryStart).filter(Boolean).map(i => i.componentMap.get('item_model').data)
+  const page = await wait(() => bot.opened.has(bot.currentWindow) && lootWindow.revealed(bot.currentWindow), 'loot menu')
+  return lootWindow.stacks(page).map(i => i.componentMap.get('item_model').data)
 }
 
 const watch = 'craftov:pocket_watch'

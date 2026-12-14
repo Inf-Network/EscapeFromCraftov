@@ -75,9 +75,13 @@ def main():
         key = f'fabric-loader-{loader}-{mc}'
         profile = game / 'versions' / key / (key + '.json')
         profile.parent.mkdir()
-        profile.write_text(json.dumps(dict(id=key, inheritsFrom=mc, mainClass=installer['mainClass']['client'],
-                                           libraries=[dict(name='net.fabricmc:fabric-loader:' + loader),
-                                                      dict(name='net.fabricmc:intermediary:' + mc)])))
+        loader_coord = 'net.fabricmc:fabric-loader:' + loader
+
+        def select_loader(library):
+            profile.write_text(json.dumps(dict(id=key, inheritsFrom=mc, mainClass=installer['mainClass']['client'],
+                                               libraries=[library, dict(name='net.fabricmc:intermediary:' + mc)])))
+
+        select_loader(dict(name=loader_coord))
         shutil.copyfile(api_jar, mods / api_jar.name)
         with zipfile.ZipFile(pack) as z:
             (mods / inf.name).write_bytes(z.read('overrides/mods/' + inf.name))
@@ -87,6 +91,13 @@ def main():
         run(game, *base, '--release', dist, message='SHA256SUMS')
         run(game, *base, '--mrpack', pack, message='SHA-512')
         run(game, *base, '--jar', inf, message='只读检查通过')
+        select_loader(dict(name=loader_coord + ':sources'))
+        run(game, *base, code=1, message='缺少或重复声明 Fabric Loader')
+        select_loader(dict(name=loader_coord, rules=[{'action': 'disallow'}]))
+        run(game, *base, code=1, message='缺少或重复声明 Fabric Loader')
+        select_loader(dict(name=loader_coord, rules=[{'action': 'allow', 'features': {'custom': True}}]))
+        run(game, *base, code=3, message='适用规则')
+        select_loader(dict(name=loader_coord))
         run(game, '--version-id', mc, '--java', '21', code=1, message='缺少或重复声明 Fabric Loader')
         run(game, *base, '--minecraft', '1.21.10', code=1, message='游戏版本不符')
         run(game, '--minecraft', mc, '--loader', '0.19.0', '--java', '17', code=1, message='Loader 版本过低')

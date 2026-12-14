@@ -24,7 +24,13 @@ const args = process.argv.slice(2)
 const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
 const clients = ['26.3', '26.4', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
 const limbo = args.find(arg => /^--limbo(?:-778)?(?:=|$)/.test(arg))
-const candidate = !!limbo && limbo.split('=')[0] === '--limbo-778'
+const authPlay = args.includes('--auth-play')
+if (authPlay && args.length !== 1) {
+  console.error('Use --auth-play alone with the isolated protocol 778 build')
+  process.exit(2)
+}
+if (authPlay) supported.push('--auth-play')
+const candidate = authPlay || !!limbo && limbo.split('=')[0] === '--limbo-778'
 const limboVersion = limbo?.split('=')[1]
 if (limbo && (args.length !== 1 || limbo.split('=').length > 2 ||
     (limboVersion !== undefined && !clients.includes(limboVersion)))) {
@@ -33,7 +39,7 @@ if (limbo && (args.length !== 1 || limbo.split('=').length > 2 ||
 }
 if (limbo) supported.push(limbo)
 const mixed = args.includes('--mixed')
-const metaProbe = !!limbo || args.includes('--meta-probe')
+const metaProbe = authPlay || !!limbo || args.includes('--meta-probe')
 const tabProfile = args.includes('--craftov-tab')
 function version (flag, jars, fallback) {
   const options = [flag, ...Object.keys(jars).map(v => `${flag}=${v}`)]
@@ -47,7 +53,7 @@ function version (flag, jars, fallback) {
   return selections[0]?.split('=')[1] ?? fallback
 }
 const packets = version('--packetevents', packetJars, '2.15.1')
-const scoreboard = version('--scoreboard', scoreboardJars, limbo ? '2.1.2' : '2.1.1')
+const scoreboard = version('--scoreboard', scoreboardJars, limbo || authPlay ? '2.1.2' : '2.1.1')
 for (const arg of args) {
   if (!supported.includes(arg)) {
     console.error(`Unknown argument ${arg}. Supported: ${supported.join(' ')}`)
@@ -59,6 +65,7 @@ const velocity = path.join(common, combined ? 'velocity-4.4.0-1.jar' : 'velocity
 const via = path.join(common, 'ViaVersion-5.13.0.jar')
 const packBridge = path.join(common, 'PackBridge-0.1.0.jar')
 const pack = path.join(common, 'craftov.zip')
+const content = path.join(root, 'build/world-content')
 const digest = (file, hash = 'sha256') => createHash(hash).update(fs.readFileSync(local(file))).digest('hex')
 const host = '127.0.0.1'
 const port = { proxy: 26230, game: 26231, peer: 26232, ...(combined ? { origin: 26175, bridge: 26176 } : {}), ...(metaProbe ? { pg: 26177 } : {}) }
@@ -71,7 +78,8 @@ if (probe && (mixed || !withMeta || (metaProbe && args.includes('--probe')))) {
 console.log(`Velocity ${combined ? '4.4.0-1 + ViaVersion 5.13.0 + PackBridge' : '4.2.1-SNAPSHOT-36'} | ` +
   `LuckPerms + TAB + TrChat${!probe || combined ? ' + Craftov Bridge' : ''}` +
   `${packets ? ` + PacketEvents ${packets}` : ''}${scoreboard ? ` + VelocityScoreboardAPI ${scoreboard}` : ''} | ` +
-  (limbo ? `Meta + UniversalAuth + temporary PostgreSQL | first screen only ${limbo}` :
+  (authPlay ? 'Meta + UniversalAuth + temporary PostgreSQL | synthetic account play' :
+    limbo ? `Meta + UniversalAuth + temporary PostgreSQL | first screen only ${limbo}` :
     metaProbe ? 'Meta + UniversalAuth + temporary PostgreSQL | startup only, no logins' : probe ? 'startup only' :
     `${withMeta ? 'nickname fixture' : 'no Meta responder'} | six bots${mixed ? ' + vanilla 1.21.11 & 26.4' : ''}`) +
   ` | TAB ${tabProfile ? 'per-server' : 'default'}`)
@@ -126,7 +134,7 @@ function configure (proxy) {
     // A candidate must never silently replace the old comparison input.
     const auth = candidate ? 'UniversalAuth-778.jar' : 'UniversalAuth-1.0-SNAPSHOT-all.jar'
     const jar = path.join(input, auth)
-    if (limbo) {
+    if (limbo || authPlay) {
       const expected = candidate
         ? '7489f9eab80861f6b066d75542b94743e0d87dd5a93464c8ae11a12558d8748d'
         : '2b0f4f861c2a21490ee8e9d6691cdb4a52cf2981975854a9b889537370eba970'
@@ -287,6 +295,12 @@ function checkErrors (service) {
 async function main () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
   assert.deepEqual(listeners(), [], 'A social test port is already in use')
+  if (authPlay) {
+    for (const item of ['templates/craftov_lobby/region', 'templates/craftov_tpl_proving/region', 'maps/proving.yml']) {
+      local(path.join(content, item))
+    }
+    assert.equal(digest(pack), digest(path.join(root, 'build/minestom/pack/craftov.zip')), 'Use the exported pack')
+  }
   const run = fs.mkdtempSync(path.join(local(build), 'run-'))
   console.log(run)
   const proxy = path.join(run, 'proxy')
@@ -303,15 +317,18 @@ async function main () {
       channel.CRAFTOV_PROBE_DB_PASSWORD = pg.password
     }
     let game, peer
-    if (!probe) {
-      console.log(withMeta ? 'Meta protocol fixture' : 'No Meta responder')
+    if (!probe || authPlay) {
       for (const file of [path.join(lib, 'minestom.jar'), adapter]) {
         console.log(path.basename(file), createHash('sha256').update(fs.readFileSync(local(file))).digest('hex'))
       }
-      const fixtures = require('./social-fixtures')(run, velocity, lib, withMeta)
       const forward = { CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret }
-      peer = await start(run, 'peer', ['-cp', fixtures + ':' + lib + '/*', 'SocialPeer', String(port.peer)], forward, port.peer, /PEER READY/)
+      if (!authPlay) {
+        console.log(withMeta ? 'Meta protocol fixture' : 'No Meta responder')
+        const fixtures = require('./social-fixtures')(run, velocity, lib, withMeta)
+        peer = await start(run, 'peer', ['-cp', fixtures + ':' + lib + '/*', 'SocialPeer', String(port.peer)], forward, port.peer, /PEER READY/)
+      }
       game = await start(run, 'game', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
+        ...(authPlay ? { CRAFTOV_CONTENT: content } : {}),
         ...(combined ? { CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin) } : {}),
         // Opt into the private sidebar only on this backend, where the proxy has no scoreboard layout.
         ...(process.env.CRAFTOV_STATUS_PANEL === 'true' ? { CRAFTOV_STATUS_PANEL: 'true' } : {}),
@@ -379,6 +396,16 @@ async function main () {
       }
       checkErrors(gateway)
     }
+    if (authPlay) {
+      assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.4,/)
+      const script = ['-B', path.join(__dirname, 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
+      await require('./mixed-process')(process.env.SHOTS_PYTHON || 'python3', script, { cwd: root, stdio: 'inherit', env: {
+        PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
+      } }, wait)
+      assert.equal(pg.accounts(), '2', 'Expected exactly two temporary accounts after reconnect')
+      for (const service of services) checkErrors(service)
+      console.log('PASS two temporary accounts after authenticated play')
+    }
     if (!probe) {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)
       await require('./social-clients')({ gateway, game, peer, withMeta, host, port, wait, tabProfile })
@@ -397,6 +424,14 @@ async function main () {
     } finally {
       for (const file of [key, secret]) fs.rmSync(file, { force: true })
       if (pg) pg.stop()
+      // A real client saves slash commands, including disposable passwords, in its game directory.
+      if (authPlay) {
+        for (const child of fs.readdirSync(run)) {
+          if (/^(?:client|rejoin)-(?:1\.21\.11|26\.4)$/.test(child)) {
+            fs.rmSync(path.join(run, child), { recursive: true, force: true })
+          }
+        }
+      }
     }
     assert.deepEqual(listeners(), [], 'Listener left after shutdown')
     console.log('Stopped test services and released listeners')

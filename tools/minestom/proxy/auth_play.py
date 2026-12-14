@@ -1,0 +1,150 @@
+"""Exercise normal registration and sign-in using disposable players in the owned local stack."""
+import contextlib
+import json
+import os
+import re
+import secrets
+import signal
+import sys
+import time
+from pathlib import Path
+
+from mixed import Client, ROOT, client_wrapper, verify_identity
+
+
+def snapshot(folder, names):
+    profiles = {}
+    for file in folder.glob('*.json'):
+        profile = json.loads(file.read_text(encoding='utf-8'))
+        name = profile['name']
+        if name in profiles or profile['uuid'] != file.stem:
+            raise RuntimeError('Duplicated player or wrong profile key')
+        profiles[name] = profile
+    if profiles.keys() != set(names):
+        raise RuntimeError('Unexpected set of players in the isolated backend')
+    return profiles
+
+
+def check_raid(profile, account, raid):
+    if (not raid or profile['uuid'] != account or profile.get('activeRaid') != raid
+            or (profile.get('deployment') or {}).get('raid') != raid or profile.get('reports')):
+        raise RuntimeError('Player did not retain the original deployment and profile')
+
+
+def check_settlement(profile, account):
+    reports = profile.get('reports') or []
+    if (profile['uuid'] != account or profile.get('activeRaid') or profile.get('deployment')
+            or len(reports) != 1 or '放弃' not in reports[0]['outcome'] or reports[0]['map'] != '试验场'):
+        raise RuntimeError('Expected a single settled Proving Ground raid')
+
+
+def connect(client, password, returning=False):
+    # Each launch has a fresh game directory. No chat history or downloaded pack can carry over.
+    proxy = client.run / 'proxy/console.log'
+    game = client.run / 'game/console.log'
+    prefix = proxy.stat().st_size
+    start = game.stat().st_size
+    client.launch()
+    action = 'login' if returning else 'register'
+    client.until(lambda: any(f'请输入 /{action} ' in msg for msg in client.messages()), 'account prompt', 40)
+    time.sleep(2)
+    client.check_owner()
+    before = proxy.read_bytes()[prefix:].decode(errors='replace')
+    if f'Login route: username={client.name},' not in before or '[server connection]' in before:
+        raise RuntimeError('Expected a fresh account prompt with no backend transfer')
+    if game.stat().st_size != start and f'player={client.name} ' in game.read_bytes()[start:].decode(errors='replace'):
+        raise RuntimeError('Backend already saw the player before authentication')
+    client.session.cmd(f'login {password}' if returning else f'register {password} {password}')
+    client.until(lambda: client.loaded() and f'player={client.name} status=SUCCESSFULLY_LOADED' in
+                 game.read_bytes()[start:].decode(errors='replace'), 'authenticated pack load', 70)
+    after = proxy.read_bytes()[prefix:].decode(errors='replace')
+    connected = f'[server connection] {client.name} -> craftov-test has connected'
+    if after.count(connected) != 1 or not any('认证成功' in line for line in client.messages()):
+        raise RuntimeError('Missing authentication confirmation or unique backend transfer')
+    time.sleep(3)
+    client.verify_pack()
+    client.check_owner()
+    if not returning:
+        client.session.key('Escape')
+        time.sleep(.5)
+        client.session.clear_chat()
+        verify_identity(client.cmd('cv identity', '群组身份'))
+        client.cmd('cv status', '大厅')
+    print(f'PASS {client.version} {action} and backend transfer', flush=True)
+
+
+def step_aside(client):
+    # The squad spawns together. Keep a stationary teammate out of the next screenshot.
+    client.check_owner()
+    client.session.down('s')
+    try:
+        time.sleep(.55)
+    finally:
+        client.session.up('s')
+    time.sleep(.5)
+
+
+def main():
+    directory, proxy, game = sys.argv[1:]
+    run = Path(directory).resolve()
+    if (sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file()
+            or run.parent != ROOT / 'build/social' or not run.name.startswith('run-')
+            or not (run / 'pg-data/postmaster.pid').is_file()):
+        raise SystemExit('Expected the isolated social fixture and temporary database')
+    client_wrapper(run, allow_pack=True)
+    with contextlib.ExitStack() as stack:
+        def player(version, name):
+            client = Client(run, version, name, False, int(proxy), int(game))
+            stack.callback(client.stop)
+            return client
+
+        clients = []
+        for version in ('1.21.11', '26.4'):
+            current = player(version, 'Play' + secrets.token_hex(4))
+            password = 'Px' + secrets.token_hex(12)
+            connect(current, password)
+            clients.append((current, password))
+            current.session.shot('lobby-' + version)
+            if len(clients) == 1:
+                step_aside(current)
+        a, b = (entry[0] for entry in clients)
+        a.cmd('party invite ' + b.name, '已发出邀请')
+        b.cmd('party accept', '已加入小队')
+        a.cmd('cv queue proving NORMAL', '已加入匹配')
+        entries = [re.search(r'行动 #\d+ · proving · 小队 \d+', c.expect('行动 #')).group() for c in (a, b)]
+        if entries[0] != entries[1]:
+            raise RuntimeError('Players did not land together')
+        time.sleep(3)
+        folder = run / 'game/minestom-data/players'
+        original = snapshot(folder, [a.name, b.name])
+        raid = original[a.name]['activeRaid']
+        for profile in original.values():
+            check_raid(profile, profile['uuid'], raid)
+        step_aside(b)
+        print('PASS shared raid and squad', entries[0], flush=True)
+        for current, password in clients:
+            current.disconnect()
+            again = player(current.version, current.name)
+            again.shots.GAME_DIR = run / ('rejoin-' + current.version)
+            again.log = again.shots.GAME_DIR / 'client-console.log'
+            connect(again, password, returning=True)
+            again.expect(entries[0])
+            check_raid(snapshot(folder, original)[again.name], original[again.name]['uuid'], raid)
+            again.session.shot('rejoin-' + again.version)
+            again.cmd('cv leave confirm', '行动结算')
+            time.sleep(2)
+            again.session.shot('settlement-' + again.version)
+            again.session.key('Escape')
+            time.sleep(.5)
+            again.cmd('cv status', '大厅')
+            again.disconnect()
+        for name, profile in snapshot(folder, original).items():
+            check_settlement(profile, original[name]['uuid'])
+        print('PASS two players restored their original squad and settled once each', flush=True)
+
+
+if __name__ == '__main__':
+    def terminate(*_):
+        raise SystemExit(130)
+    signal.signal(signal.SIGTERM, terminate)
+    main()

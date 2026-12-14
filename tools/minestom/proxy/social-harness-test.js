@@ -146,3 +146,50 @@ time.sleep(12)`
     }
   } finally { fs.rmSync(cwd, { recursive: true, force: true }) }
 })
+
+test('disposable account play cannot run in combination with any probe or nickname fixture', () => {
+  for (const arg of ['--limbo', '--limbo-778', '--mixed', '--auth-play', '--meta-probe', '--no-fixture', '--probe', '--proxy44']) {
+    const result = spawnSync(process.execPath, ['social.js', '--auth-play', arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Use --auth-play alone/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('returning players need the original account and deployment with exactly one final report', () => {
+  const code = `from auth_play import check_raid, check_settlement, snapshot
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+
+def rejected(fn, *args):
+    try:
+        fn(*args)
+    except RuntimeError:
+        return
+    raise AssertionError(fn.__name__)
+
+live = dict(name='One', uuid='first', activeRaid='match', deployment={'raid':'match'}, reports=[])
+report = dict(outcome='放弃', map='试验场')
+settled = dict(name='One', uuid='first', reports=[report])
+with TemporaryDirectory() as directory:
+    folder = Path(directory)
+    (folder / 'first.json').write_text(json.dumps(live))
+    assert snapshot(folder, ['One'])['One'] == live
+    rejected(snapshot, folder, ['One', 'Two'])
+    (folder / 'second.json').write_text(json.dumps(dict(live, uuid='second')))
+    rejected(snapshot, folder, ['One'])
+    (folder / 'second.json').write_text(json.dumps(dict(live, name='Two')))
+    rejected(snapshot, folder, ['One', 'Two'])
+check_raid(live, 'first', 'match')
+check_settlement(settled, 'first')
+for change in (dict(uuid='other'), dict(activeRaid='new'), dict(deployment=None),
+               dict(deployment={'raid':'new'}), dict(reports=[report])):
+    rejected(check_raid, dict(live, **change), 'first', 'match')
+for change in (dict(uuid='other'), dict(activeRaid='match'), dict(deployment=live['deployment']),
+               dict(reports=[]), dict(reports=[report,report]), dict(reports=[dict(report, outcome='失踪')]),
+               dict(reports=[dict(report, map='别处')])):
+    rejected(check_settlement, dict(settled, **change), 'first')`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})

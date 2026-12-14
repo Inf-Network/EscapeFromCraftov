@@ -112,7 +112,7 @@ class Client:
         if version in sdl.VERSIONS:
             sdl.install(shots)
 
-    def start(self):
+    def launch(self):
         shots = self.shots
         jar = GAME / 'versions' / self.version / (self.version + '.jar')
         assert hashlib.sha1(jar.read_bytes()).hexdigest() == VERSIONS[self.version]
@@ -126,6 +126,10 @@ class Client:
                     else launch_glfw(shots, cfg, state))
         self.session = shots.Session(cfg, None, state['agent'])
 
+    def start(self):
+        self.launch()
+        shots = self.shots
+
         def ready():
             if self.version in sdl.VERSIONS and 'DisconnectedScreen' in self.session.screen():
                 # The initial splash overlay can still cover an early disconnect.
@@ -135,18 +139,21 @@ class Client:
             return self.loaded() and any('[+]' in line and self.label in line for line in self.messages())
         self.until(ready, 'pack and lobby presence', 65)
         time.sleep(3)
-        downloads = shots.GAME_DIR / 'downloads'
-        record = json.loads((downloads / 'log.json').read_text().splitlines()[-1])
-        assert record['url'].startswith(f'http://127.0.0.1:{PACK}/r/')
-        checksum = hashlib.sha1((ROOT / 'build/proxy/input/craftov.zip').read_bytes()).hexdigest()
-        assert checksum == record['hash'] == hashlib.sha1((downloads / record['file']['name']).read_bytes()).hexdigest()
-        print('PASS', self.version, 'PackBridge', record['file']['size'], checksum, flush=True)
+        self.verify_pack()
         self.session.key('Escape')
         self.session.clear_chat()
         verify_identity(self.cmd('cv identity', '群组身份'))
         print(f'PASS {self.version} identity default, ordinary player', flush=True)
         self.cmd('cv status', '大厅')
         print(f'PASS {self.version} {self.name} loaded {VERSIONS[self.version]}', flush=True)
+
+    def verify_pack(self):
+        downloads = self.shots.GAME_DIR / 'downloads'
+        record = json.loads((downloads / 'log.json').read_text().splitlines()[-1])
+        assert record['url'].startswith(f'http://127.0.0.1:{PACK}/r/')
+        checksum = hashlib.sha1((ROOT / 'build/proxy/input/craftov.zip').read_bytes()).hexdigest()
+        assert checksum == record['hash'] == hashlib.sha1((downloads / record['file']['name']).read_bytes()).hexdigest()
+        print('PASS', self.version, 'PackBridge', record['file']['size'], checksum, flush=True)
 
     def check_owner(self):
         for port, pid, name in [(PROXY, self.proxy, 'proxy'), (PACK, self.proxy, 'proxy'), (26231, self.game, 'game')]:

@@ -68,6 +68,8 @@ final class EnduranceTest {
         private int reads;
         private boolean downed;
         private boolean boost;
+        private boolean hud;
+        @Override public boolean drawsHud(Player p) { return hud; }
         @Override public boolean boosted(UUID id) { return boost; }
         @Override public List<Player> players() { return players; }
         @Override public boolean active(Player player) { return players.contains(player); }
@@ -305,6 +307,74 @@ final class EnduranceTest {
         assertEquals(4, player.getFood());
         endurance.remove(id);
         assertEquals(4, player.getFood());
+    }
+
+    @Test void disconnectedExhaustionFreezesUntilActiveTicksResumeAndClearsOnSettlement() {
+        player.setFood(17);
+        player.setExp(.4f);
+        player.setSprinting(true);
+        endurance.tick(1);
+        endurance.tick(500);
+        assertTrue(endurance.exhausted(id));
+        assertEquals(6, player.getFood());
+        endurance.disconnect(id);
+        endurance.disconnect(id);
+        raid.players.clear();
+        endurance.tick(1200);
+        assertEquals(17, player.getFood());
+        assertEquals(.4f, connection.bars.getLast().percentage());
+        assertEquals(0, endurance.percent(id));
+        assertTrue(endurance.exhausted(id));
+        var nextConnection = new Connection();
+        var next = new Runner(id, nextConnection);
+        next.setFood(16);
+        next.setSprinting(true);
+        raid.players.add(next);
+        raid.hud = true;
+        endurance.tick(1400);
+        assertFalse(next.isSprinting());
+        assertEquals(6, next.getFood());
+        assertTrue(nextConnection.bars.isEmpty());
+        assertTrue(endurance.exhausted(id));
+        assertEquals(0, endurance.percent(id));
+        raid.hud = false;
+        endurance.tick(1410);
+        assertEquals(0, nextConnection.bars.getLast().percentage());
+        endurance.tick(1451);
+        assertTrue(endurance.exhausted(id));
+        endurance.tick(1452);
+        assertFalse(endurance.exhausted(id));
+        assertEquals(16, next.getFood());
+        endurance.disconnect(id);
+        endurance.remove(id);
+        assertEquals(100, endurance.percent(id));
+        endurance.tick(1500);
+        assertEquals(100, endurance.percent(id));
+    }
+
+    @Test void lostViewerAndDirectPlayerReplacementPreservePartialStaminaAndRegenDelay() {
+        player.setSprinting(true);
+        endurance.tick(1);
+        endurance.tick(100);
+        assertEquals(80, endurance.percent(id));
+        player.setSprinting(false);
+        endurance.tick(106);
+        raid.players.clear();
+        endurance.tick(107);
+        var next = new Runner(id, new Connection());
+        raid.players.add(next);
+        endurance.tick(400);
+        assertEquals(80, endurance.percent(id));
+        endurance.tick(404);
+        assertEquals(80, endurance.percent(id));
+        endurance.tick(405);
+        assertEquals(81, endurance.percent(id));
+        var third = new Runner(id, new Connection());
+        raid.players.set(0, third);
+        endurance.tick(800);
+        assertEquals(81, endurance.percent(id));
+        endurance.tick(801);
+        assertEquals(82, endurance.percent(id));
     }
 
     @Test void transferAndCloseRestoreOnlyOwnedChanges() {

@@ -141,7 +141,7 @@ public final class Actions {
         locomotion.disconnect(id);
         lastAction.remove(id);
         items.remove(id);
-        endurance.remove(id);
+        endurance.disconnect(id);
         skills.disconnect(id);
         vitals.disconnect(id);
     }

@@ -109,6 +109,12 @@ async function login (suffix) {
   })
   b.gone = new Set()
   b._client.on('entity_destroy', p => p.entityIds.forEach(id => b.gone.add(id)))
+  b.energyRows = []
+  b._client.on('scoreboard_score', packet => {
+    if (packet.scoreName !== 'craftov_status') return
+    const row = JSON.stringify(packet)
+    if (row.includes('体力')) b.energyRows.push(row.match(/力竭|\d+%/)?.[0])
+  })
   b.stamina = []
   b._client.on('experience', p => b.stamina.push(p.experienceBar))
   b._client.on('sound_effect', p => {
@@ -237,10 +243,29 @@ async function run () {
     await tap(c)
     await wait(() => c.rides.length, 'other instance slide')
     c = await reconnect(c)
+    await wait(() => c.energyRows.length, 'status panel after reconnect')
+    assert.match(c.energyRows[0], /^\d+%$/)
+    assert(parseInt(c.energyRows[0]) < 100, `stamina reset: ${c.energyRows}`)
+    assert(c.stamina.some(value => value > 0 && value < 1))
     await sleep(450)
     assert(!c.vehicle && !c.rides.length)
     assert.deepEqual(a.sounds, prior)
     console.log('PASS private seat and disconnect cleanup')
+    // Keep sprinting back and forth until the live meter and the new vanilla panel agree.
+    await move(c, true)
+    for (let i = 0; i < 30 && !c.energyRows.includes('力竭'); i++) {
+      await c.look(i % 2 ? -Math.PI / 2 : Math.PI / 2, 0, true)
+      await sleep(1000)
+    }
+    assert(c.energyRows.includes('力竭'), c.energyRows.slice(-8))
+    assert.equal(c.food, 6)
+    c = await reconnect(c)
+    await wait(() => c.energyRows.length && c.food === 6, 'restored sprint lock', 2000)
+    assert.equal(c.energyRows[0], '力竭')
+    await wait(() => c.food > 6 && /%$/.test(c.energyRows.at(-1)), 'recover after active rest', 5000)
+    assert(parseInt(c.energyRows.at(-1)) >= 25)
+    assert(parseInt(c.energyRows.at(-1)) < 40)
+    console.log('PASS partial and exhausted reconnect, sidebar, sprint lock and normal recovery')
     await Promise.all([a, b, c].map(p => p.ask('leave', '已放弃')))
     await sleep(350)
     await c.ask('range', '已进入个人靶场')

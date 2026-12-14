@@ -377,10 +377,11 @@ final class Game {
 
     void packChanged(Player player) {
         if (online.get(player.getUuid()) != player) return;
+        // Pack receipts may repeat. Only an actual transition changes the visible crate models.
+        if (player instanceof SquadPlayer viewer && !viewer.packLoaded(packs.loaded(player))) return;
         stations.packChanged();
         var containers = crates.get(player.getInstance());
         if (containers != null) containers.packChanged(player);
-        if (player instanceof SquadPlayer viewer) viewer.packLoaded(packs.loaded(player));
     }
 
     void lobbyStation(Player player, Entity target) {

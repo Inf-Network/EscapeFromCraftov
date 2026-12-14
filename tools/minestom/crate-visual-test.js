@@ -199,6 +199,11 @@ async function run () {
   assert(itemModel(packed.slots[0]).startsWith('craftov:'))
   const original = itemModel(packed.slots[0])
   const updates = b.custom.length
+  b.reply(0)
+  await b.ask('status', '行动')
+  await sleep(200)
+  assert.equal(b.custom.length, updates, 'repeated pack receipts must not resend crate models')
+  console.log('PASS unchanged resource state sends no additional crate models')
   a.reply(4)
   await sleep(200)
   assert.equal(a.custom.length, 0)

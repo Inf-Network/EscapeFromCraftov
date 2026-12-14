@@ -52,7 +52,7 @@ public final class ProfileStore implements AutoCloseable {
             if (!claims.isEmpty()) p.claims.removeIf(c -> raid.equals(c.waitingFor) && c.item.uid != null && claims.contains(c.item.uid));
             for (var line : p.luck.raids) {
                 if (!raid.equals(line.raid) || line.pending == null) continue;
-                if (close) rules.close(p.luck, line);
+                if (close) rules.close(p.luck, line, now);
                 else rules.recovered(p.luck, line, claims, kept, now);
             }
         }
@@ -113,7 +113,7 @@ public final class ProfileStore implements AutoCloseable {
             if (!loaded.containsKey(uuid)) {
                 boolean changed = RaidRecovery.voidRaid(profile, compensation);
                 // After redo replay no seat from a previous process can extract another UID.
-                for (var line : profile.luck.raids) changed |= rules.close(profile.luck, line);
+                for (var line : profile.luck.raids) changed |= rules.close(profile.luck, line, System.currentTimeMillis());
                 if (changed) files.write(uuid, ProfileJson.write(profile));
             }
             loaded.put(uuid, new WeakReference<>(profile));
@@ -235,11 +235,12 @@ public final class ProfileStore implements AutoCloseable {
                 claim.readyAt = readyAt;
                 changed = true;
             }
+            long now = System.currentTimeMillis();
             boolean luck = false;
-            for (var line : committed.luck.raids) if (raid.equals(line.raid)) luck |= rules.close(committed.luck, line);
+            for (var line : committed.luck.raids) if (raid.equals(line.raid)) luck |= rules.close(committed.luck, line, now);
             if (changed || luck) files.write(uuid, ProfileJson.write(committed));
             if (luck) synchronized (monitor) {
-                merge(uuid, new Revision(raid, Set.of(), Set.of(), 0, rules, true));
+                merge(uuid, new Revision(raid, Set.of(), Set.of(), now, rules, true));
             }
             return null;
         });

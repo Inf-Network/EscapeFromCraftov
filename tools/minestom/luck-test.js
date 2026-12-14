@@ -262,7 +262,8 @@ async function exercise () {
   assert.equal(settled.luck.raids.length, 1)
   assert.equal(settled.luck.raids[0].raid, current)
   assert.equal(settled.luck.raids[0].net, net)
-  assert.equal(settled.luck.boostRaids, net <= -200000 ? 3 : 0)
+  const earnedBoost = net <= -200000 ? 3 : 0
+  assert.equal(settled.luck.boostRaids, pending.length ? 0 : earnedBoost)
   await leave(a)
   await wait(() => profile(insured).claims.every(c => !c.waitingFor), 'claim deadlines on raid close')
   // Closing retires the provisional insurance ledger. No loss or benefit should be applied twice.
@@ -271,6 +272,8 @@ async function exercise () {
     assert(settled.luck.raids[0].open)
     delete settled.luck.raids[0].pending
     settled.luck.raids[0].open = false
+    settled.luck.raids[0].compensated = earnedBoost > 0
+    settled.luck.boostRaids = earnedBoost
   }
   assert.deepEqual(profile(insured).luck, settled.luck)
   assert.equal(insured.lines.filter(line => line.includes('行动结算')).length, 1)

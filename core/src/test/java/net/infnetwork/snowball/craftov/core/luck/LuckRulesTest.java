@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.core.luck;
 
 import net.infnetwork.snowball.craftov.profile.Profile.Luck;
+import net.infnetwork.snowball.craftov.profile.Profile.PendingLuck;
 import net.infnetwork.snowball.craftov.profile.Profile.LuckRaid;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +23,29 @@ final class LuckRulesTest {
         line.tier = tier;
         line.net = net;
         return line;
+    }
+
+    @Test void partialRevocationWaitsForTheFinalLossAndDoesNotSpendAnUnrelatedWindow() {
+        var first = line("first", "NORMAL", -100000);
+        first.pending = new PendingLuck();
+        first.pending.beforeInsurance = -360000;
+        first.pending.returns.putAll(Map.of("a", 180000L, "b", 80000L));
+        luck.raids.add(first);
+        rules.recovered(luck, first, Set.of("a"), Set.of(), NOW);
+        assertEquals(-280000, first.net);
+        assertEquals(0, rules.lossScore(luck, NOW));
+        assertEquals(0, luck.boostRaids);
+        rules.finish(luck, line("second", "NORMAL", -220000), 0, 0, 0, false, List.of(), Set.of());
+        assertEquals(3, luck.boostRaids);
+        assertFalse(first.compensated);
+        luck.boostRaids = 0;
+        assertTrue(rules.close(luck, first, NOW));
+        assertEquals(3, luck.boostRaids);
+        assertTrue(first.compensated);
+        luck.boostRaids = 0;
+        assertFalse(rules.close(luck, first, NOW));
+        assertEquals(0, rules.lossScore(luck, NOW));
+        assertEquals(0, luck.boostRaids);
     }
 
     @Test void hardAndSoftBoundaries() {

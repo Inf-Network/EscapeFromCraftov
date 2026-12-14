@@ -124,10 +124,16 @@ public final class LuckRules {
         return Math.max(1, number("compensation.threshold." + tier, fallback).longValue());
     }
 
+    // A provisional return can still disappear. Do not consume the loss in another raid's
+    // compensation window until every return is revoked or the originating raid closes.
+    private static boolean finalLoss(LuckRaid line) {
+        return line.pending == null || line.pending.returns.isEmpty();
+    }
+
     public double lossScore(Luck luck, long now) {
         double score = 0;
         for (var line : luck.raids) {
-            if (!line.compensated && line.time > now - window()) score -= line.net / (double) threshold(line.tier);
+            if (finalLoss(line) && !line.compensated && line.time > now - window()) score -= line.net / (double) threshold(line.tier);
         }
         return score;
     }
@@ -162,7 +168,7 @@ public final class LuckRules {
         int length = count("compensation.raids", 3);
         if (luck.boostRaids == 0 && length > 0 && lossScore(luck, now) >= 1) {
             luck.boostRaids = length;
-            for (var old : luck.raids) if (old.time > now - window()) old.compensated = true;
+            for (var old : luck.raids) if (finalLoss(old) && old.time > now - window()) old.compensated = true;
         }
     }
 
@@ -178,16 +184,18 @@ public final class LuckRules {
                 net = Math.min(0, Math.addExact(net, value));
             }
             line.net = net;
-            if (!line.compensated) compensate(luck, now);
+            if (finalLoss(line) && !line.compensated) compensate(luck, now);
         }
     }
 
     /** Closing or recovering the same raid twice must never add quota twice. */
-    public boolean close(Luck luck, LuckRaid line) {
+    public boolean close(Luck luck, LuckRaid line, long now) {
         if (line.pending == null) return false;
+        boolean unresolved = !finalLoss(line);
         for (long amount : line.pending.refunds.values()) credit(luck, amount);
         line.pending = null;
         line.open = false;
+        if (unresolved && !line.compensated) compensate(luck, now);
         return true;
     }
 

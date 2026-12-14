@@ -767,6 +767,9 @@ final class Game {
             return;
         }
         terminal.close(player);
+        boolean chest = args.length == 2 && args[1].equalsIgnoreCase("chest")
+                && (sub.equals("menu") || sub.equals("deploy"));
+        if (chest && canUseTerminal(player)) terminal.useChests(player);
         if (sub.equals("menu") && canUseTerminal(player)) {
             terminal.main(player);
             return;
@@ -775,7 +778,7 @@ final class Game {
             raidTerminal(player);
             return;
         }
-        if (sub.equals("deploy") && args.length == 1) {
+        if (sub.equals("deploy") && (args.length == 1 || chest)) {
             if (canUseTerminal(player)) terminal.deploy(player);
             else player.sendMessage("请先回到大厅。");
             return;

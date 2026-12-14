@@ -24,6 +24,7 @@ import java.util.UUID;
 final class TerminalDialog {
     private final @Nullable PanelLayout panel;
     private final Component title;
+    private final @Nullable ChestTerminal chest;
     private final Map<String, PanelLayout.Tile> tiles = new HashMap<>();
     private final List<DialogBody> previews = new ArrayList<>();
     private final List<DialogActionButton> buttons = new ArrayList<>();
@@ -32,6 +33,11 @@ final class TerminalDialog {
     private @Nullable Component roster;
 
     TerminalDialog(@Nullable PanelLayout panel, String title) {
+        this(panel, title, null);
+    }
+
+    TerminalDialog(@Nullable PanelLayout panel, String title, @Nullable ChestTerminal chest) {
+        this.chest = chest;
         this.panel = panel;
         this.title = Component.text(title, NamedTextColor.GOLD);
     }
@@ -60,6 +66,10 @@ final class TerminalDialog {
     }
 
     void tile(String id, String label, String variant, String hint, @Nullable Runnable action) {
+        if (chest != null) {
+            chest.tile(id, label, variant, hint, action);
+            return;
+        }
         if (panel == null) {
             if (action != null) button((variant.equals("next") ? "✔ " : "") + label, hint, action);
             return;
@@ -74,6 +84,16 @@ final class TerminalDialog {
         var label = new DialogBody.PlainMessage(Component.text(title + "\n" + lore), 220);
         previews.add(new DialogBody.Item(icon, label, false, false, 38, 38));
     }
+
+    void shortcut(String id, String label, String hint, Runnable action) {
+        if (chest != null) chest.tile(id, label, "normal", hint, action);
+        else button(label, hint, action);
+    }
+
+    @Nullable ChestTerminal chest() { return chest; }
+    Component title() { return title; }
+    @Nullable Component roster() { return roster; }
+    List<Component> quote() { return rows.getOrDefault("info", List.of()); }
 
     void button(String label, String hint, Runnable action) {
         buttons.add(new DialogActionButton(Component.text(label), hint.isEmpty() ? null : Component.text(hint),

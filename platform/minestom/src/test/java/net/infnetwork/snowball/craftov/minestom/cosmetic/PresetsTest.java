@@ -107,6 +107,75 @@ final class PresetsTest {
         assertEquals(0, p.money);
     }
 
+    @Test void oneOfFourReportsTheRemainderBeforeAndAfterWithoutBuyingOrMutatingTheSource() {
+        var plan = new Profile.Preset("补给");
+        p.presets.add(plan);
+        p.money = 10000;
+        plan.slots.put(3, "screws");
+        plan.amounts.put(3, 4);
+        var one = new ItemRecord("screws", 1);
+        one.extraJson = "{\"future\":1}";
+        p.stash.add(one);
+        var quote = presets.preview(p, 0);
+        assertEquals(0, quote.cost());
+        assertEquals(1, quote.shortages().size());
+        assertTrue(quote.shortages().getFirst().contains("螺丝钉盒 1/4，还缺 3 份"));
+        assertTrue(quote.shortages().getFirst().contains("商人不出售"));
+        assertEquals(List.of(one), p.stash);
+        assertTrue(p.loadout.isEmpty());
+        var receipt = presets.apply(p, 0, quote);
+        assertTrue(receipt.changed());
+        assertTrue(receipt.message().contains("部分配装"));
+        assertFalse(receipt.message().contains("完成配装"));
+        assertTrue(receipt.message().contains(quote.shortages().getFirst()));
+        assertEquals(10000, p.money);
+        assertEquals(1, p.loadout.get(3).amount);
+        assertEquals(one.extraJson, p.loadout.get(3).extraJson);
+        assertTrue(p.stash.isEmpty());
+    }
+
+    @Test void partialRetailStackDoesNotTriggerAnotherPurchaseOrHideAnOversizedRequest() {
+        var plan = new Profile.Preset("补给");
+        p.presets.add(plan);
+        p.money = 10000;
+        plan.slots.put(3, "bandage");
+        plan.amounts.put(3, 4);
+        p.stash.add(new ItemRecord("bandage", 1));
+        var second = new ItemRecord("bandage", 3);
+        second.kit = true;
+        p.stash.add(second);
+        var quote = presets.preview(p, 0);
+        assertEquals(0, quote.cost());
+        var receipt = presets.apply(p, 0, quote);
+        assertTrue(receipt.message().contains("绷带 1/4，还缺 3 份"));
+        assertTrue(receipt.message().contains("首组库存不足"));
+        assertEquals(1, p.loadout.get(3).amount);
+        assertEquals(List.of(second), p.stash);
+        assertEquals(10000, p.money);
+    }
+
+    @Test void stalePreviewCannotChargeAndNoFitLeavesCurrentGearInPlace() {
+        var plan = new Profile.Preset("采购");
+        p.presets.add(plan);
+        var original = new ItemRecord("screws", 1);
+        p.loadout.put(5, original);
+        plan.slots.put(3, "bandage");
+        plan.slots.put(9, "bandage");
+        plan.slots.put(18, "bandage");
+        plan.slots.put(4, "future_item");
+        var quote = presets.preview(p, 0);
+        var failed = presets.apply(p, 0, quote);
+        assertFalse(failed.changed());
+        for (var reason : List.of("块币不足", "胸挂格未解锁", "背包格未解锁", "物品已不在物品表中")) {
+            assertTrue(failed.message().contains(reason), failed.message());
+        }
+        p.money = 10000;
+        assertFalse(presets.apply(p, 0, quote).changed());
+        assertEquals(10000, p.money);
+        assertSame(original, p.loadout.get(5));
+        assertTrue(p.stash.isEmpty());
+    }
+
     @Test void missingContainerCannotSpendMoneyOrUnpackStorage() {
         var packed = new ItemRecord("rig_1", 1);
         packed.contents = List.of(new ItemRecord("screws", 1));

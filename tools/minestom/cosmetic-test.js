@@ -133,6 +133,8 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(root, 'build/cosmetic-'))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
   seed('f', {})
+  seed('q', { stash: [{ id: 'screws', amount: 1, future: 'kept' }], presets: [{ name: '缺额测试',
+    slots: { 3: 'screws', 4: 'screws', 5: 'bandage' }, amounts: { 3: 4, 4: 1, 5: 2 } }] })
   seed('a', { loadout: { 3: { id: 'bandage', amount: 2, future: 'kept' } },
     presets: [{ name: '旧档', slots: { 2: 'knife_machete', 4: 'bandage' }, amounts: { 2: 1, 4: 2 }, extension: 7 }] })
   seed('b', { loadout: { 2: { id: 'knife_tactical' } }, stash: [{ id: 'rig_1', contents: [{ id: 'knife_tactical' }] }] })
@@ -181,6 +183,24 @@ async function run () {
   await twice(a, button(second, '删除方案'), '已删除配装方案')
   assert.equal(a.profile().presets.length, 1)
   console.log('PASS preset capture, real inventory transfer, overwrite, deletion and opaque fields')
+  const q = await login('q')
+  const order = await page(q, button(await page(q, '/cv presets', '配装方案'), '缺额测试'), '配装方案')
+  const preview = JSON.stringify(order.body)
+  for (const text of ['本次预计花费 ◈1,840', '螺丝钉盒 1/4，还缺 3 份', '螺丝钉盒 0/1，还缺 1 份', '商人不出售']) {
+    assert(preview.includes(text), preview)
+  }
+  const before = q.profile()
+  assert.equal(before.stash[0].amount, 1)
+  await twice(q, button(order, '一键配装'), '部分配装')
+  await q.expect('螺丝钉盒 1/4，还缺 3 份')
+  await q.expect('螺丝钉盒 0/1，还缺 1 份')
+  const after = q.profile()
+  assert.equal(after.money, before.money - 1840)
+  assert.deepEqual(after.loadout[3], before.stash[0])
+  assert(!after.loadout[4])
+  assert.equal(after.loadout[5].amount, 2)
+  assert.equal(after.stash.length, 0)
+  console.log('PASS shortage preview and receipt agree, only retail supplies charged once')
   const slots = await login('f')
   for (let i = 1; i <= 5; i++) {
     const menu = await page(slots, '/cv presets', '配装方案')

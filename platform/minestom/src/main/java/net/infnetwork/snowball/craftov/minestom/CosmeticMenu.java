@@ -111,7 +111,7 @@ final class CosmeticMenu {
         if (current.apply(player) != p) return;
         var page = new TerminalDialog(null, "配装方案");
         Runnable redraw = () -> presets(player, p);
-        page.rows("hint", List.of("先从仓库取，缺少的物资向商人购买。", "安全箱和第 3 格外观保持不变。"));
+        page.rows("hint", List.of("每格先取首组库存，整组缺货时才向商人购买。", "安全箱和第 3 格外观保持不变。"));
         for (int i = 0; i < Presets.MAX; i++) {
             int slot = i;
             // Paper profiles store a dense list. Only its next index can be appended.
@@ -128,8 +128,11 @@ final class CosmeticMenu {
                 });
                 if (saved.slots.size() > 12) lines.add("……");
                 lines.add("商人有售部分全部购买约 " + Trader.money(plans.estimate(saved)));
+                var quote = plans.preview(p, slot);
+                lines.add("本次预计花费 " + Trader.money(quote.cost()));
+                lines.addAll(quote.shortages());
                 details.rows("details", lines);
-                details.button("一键配装", "优先使用库存", () -> edit(player, p, draft -> plans.apply(draft, slot), redraw));
+                details.button("一键配装", "优先使用库存", () -> edit(player, p, draft -> plans.apply(draft, slot, quote), redraw));
                 details.button("覆盖保存", "以当前配装替换", () -> edit(player, p, draft -> plans.capture(draft, slot), redraw));
                 details.button("删除方案", "只删除方案记录", () -> edit(player, p, draft -> plans.delete(draft, slot), redraw));
                 show(player, p, details, redraw);

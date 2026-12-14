@@ -26,6 +26,7 @@ final class MarketJournal {
     private final Path pending;
     private final IntConsumer checkpoint;
     private boolean interrupted;
+    private boolean marketEstablished;
 
     private static final class Batch extends ProfileRecord {
         public boolean profilesOnly;
@@ -40,6 +41,9 @@ final class MarketJournal {
         this.checkpoint = checkpoint;
         market = files.data().resolve("market.json");
         pending = files.data().resolve("market.pending");
+        ProfileFiles.requireLocal(market);
+        marketEstablished = !Files.notExists(market);
+        if (!marketEstablished) ProfileBackups.checkMissingMarket(files.data());
         ProfileFiles.requireLocal(pending);
         if (!Files.notExists(pending)) {
             String record = Files.readString(pending);
@@ -57,7 +61,11 @@ final class MarketJournal {
     String current() throws IOException {
         ProfileFiles.requireLocal(files.data());
         ProfileFiles.requireLocal(market);
-        if (Files.notExists(market)) return "";
+        if (Files.notExists(market)) {
+            if (marketEstablished) throw new IOException("Missing market.json during operation. Restore before trading.");
+            return "";
+        }
+        marketEstablished = true;
         String data = Files.readString(market);
         if (data.isBlank()) throw new IOException("Empty market file");
         return data;
@@ -130,6 +138,7 @@ final class MarketJournal {
         sync(files.data().resolve("players"));
         if (!batch.profilesOnly) {
             ProfileFiles.replace(market, batch.book);
+            marketEstablished = true;
             sync(files.data());
             checkpoint.accept(++step);
         }

@@ -53,6 +53,7 @@ async function login (suffix, mode) {
       if (data[0] === 0) { bot.stops++; return }
       bot.offers++
       if (mode === 'current' || mode === 'silent') send('craftov:hud_ack', 1)
+      if (mode === 'current') send('craftov:hud_caps', 2)
     }
     if (channel === 'craftov:hud') {
       bot.samples.push(data)
@@ -93,13 +94,17 @@ async function run () {
   assert(!a.strip?.includes(b.username))
   assert(!c.strip.includes(a.username))
   const sample = a.samples.at(-1)
-  assert.equal(sample[0], 1)
+  assert.equal(sample[0], 2)
+  assert.equal(d.samples.at(-1)[0], 1)
+  assert(sample.includes('掠步') && sample.includes('掠影'))
+  assert.equal(sample.at(-1), 100)
   assert(sample.includes('锈港') && sample.includes(b.username))
   assert(!sample.includes(c.username) && !sample.includes(d.username))
   assert(!d.samples.at(-1).includes(a.username))
   console.log('PASS mixed clients in the same raid, no redundant native bars, squad-only data')
   b.quit()
   await wait(() => a.samples.at(-1).includes('断线'), 'offline teammate')
+  assert.equal(a.samples.at(-1).at(-1), 255)
   await sleep(350)
   const again = await login('B', 'vanilla')
   await wait(() => again.nativeBars.size === 1 && !a.samples.at(-1).includes('断线'), 'reconnected teammate')

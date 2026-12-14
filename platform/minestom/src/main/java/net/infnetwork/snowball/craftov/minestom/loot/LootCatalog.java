@@ -130,8 +130,12 @@ public final class LootCatalog {
     public long value(String id) { return known(id) ? items.get(id).value : 0; }
     /** Paper's deployment value counts worn condition and fitted parts, but no trial items or knives. */
     public long gearValue(ItemRecord record) {
+        return stackValue(record, true);
+    }
+
+    long stackValue(ItemRecord record, boolean deployment) {
         Item item = items.get(record.id);
-        if (item == null || record.isTest() || item.category == Category.MELEE) return 0;
+        if (item == null || record.isTest() || deployment && item.category == Category.MELEE) return 0;
         double price = item.value;
         if (item.durability > 0 && record.dura != null) {
             double fraction = Math.clamp(record.dura / item.durability, 0, 1);
@@ -144,7 +148,7 @@ public final class LootCatalog {
         }
         if (record.optic != null) total = Math.addExact(total, value(record.optic));
         if (record.attach != null) for (String id : record.attach.values()) total = Math.addExact(total, value(id));
-        if (record.contents != null) for (ItemRecord child : record.contents) total = Math.addExact(total, gearValue(child));
+        if (record.contents != null) for (ItemRecord child : record.contents) total = Math.addExact(total, stackValue(child, deployment));
         return total;
     }
 

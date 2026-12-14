@@ -245,8 +245,7 @@ async function interruptSearch (bot) {
     await wait(() => started, 'search clock before first display', 3000)
     const menu = await page(bot, '/cv', '行动终端') // Cancels the clock after rolling the shared list.
     for (const label of ['生命状态', '安全箱', '释放技能', '撤离点情报', '行动背包']) button(menu, label)
-    bot.chat(menu.exit_action.action.command)
-    const tasks = await page(bot, '/cv tasks', '每日任务')
+    const tasks = await page(bot, button(menu, '每日任务'), '每日任务')
     assert(!bot.currentWindow)
     assert(JSON.stringify(tasks.body).includes('1/2'))
     bot.chat(tasks.exit_action.action.command)
@@ -301,6 +300,42 @@ async function extraction () {
   assert.equal(bot.lines.filter(line => line.includes('新手指引完成')).length, 1)
   assert.equal(bot.lines.filter(line => line.includes('今日任务全部完成')).length, 1)
   console.log('PASS guide, first search, extraction, all-done bonus and collection milestone once across two raids')
+}
+
+async function surrender () {
+  const bot = await login('g')
+  await deploy(bot)
+  const raid = bot.profile().activeRaid
+  const tasks = await page(bot, button(await page(bot, '/cv', '行动终端'), '每日任务'), '每日任务')
+  const swap = button(tasks, '更换任务 1')
+  bot.chat(swap)
+  bot.chat(swap)
+  await bot.expect('已更换任务')
+  await wait(() => bot.dialogs.at(-1) !== tasks, 'refreshed tasks')
+  const menu = await page(bot, '/cv', '行动终端')
+  const warning = await page(bot, button(menu, '放弃行动'), '放弃行动？')
+  assert(JSON.stringify(warning.body).includes('安全箱'))
+  const stale = button(warning, '确认放弃')
+  const returned = await page(bot, warning.exit_action.action.command, '行动终端')
+  bot.chat(stale)
+  const second = await page(bot, button(returned, '放弃行动'), '放弃行动？')
+  assert.equal(bot.profile().activeRaid, raid)
+  const confirm = button(second, '确认放弃')
+  assert.notEqual(confirm, stale)
+  await twice(bot, confirm, '行动结算')
+  assert.equal(bot.profile().activeRaid ?? null, null)
+  assert.deepEqual(bot.profile().secure.map(i => [i.id, i.amount]), [['pocket_watch', 1]])
+  assert(!JSON.stringify(bot.profile().loadout).includes('gold_bar'))
+  assert.equal(bot.profile().money, 147000)
+  await deploy(bot)
+  bot.chat(swap)
+  bot.chat(confirm)
+  const next = await page(bot, '/cv', '行动终端')
+  button(next, '放弃行动')
+  await extract(bot)
+  assert.equal(bot.lines.filter(line => line.includes('已更换任务')).length, 1)
+  assert.equal(bot.lines.filter(line => line.includes('行动结算')).length, 2)
+  console.log('PASS surrender warning, return, stale and repeated confirmation, secure cargo and next raid')
 }
 
 async function interrupt (crash) {
@@ -359,6 +394,7 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-rewards-'))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
   seed('a'); seed('b'); seed('f')
+  seed('g', { briefed: true, secure: [{ id: 'pocket_watch', amount: 1 }] })
   seed('c', { tutorialMask: 39, briefed: true, tasks: [task('SEARCH', 2, 1800), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 1, 16000, { done: true, progress: 1 })],
     collected: ['gold_crown', 'star_crystal', 'gramophone'], secure: [{ id: 'pocket_watch', amount: 1 }] })
   seed('d', { level: 1, xp: 799, tasks: [task('SEARCH', 1, 900), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)] })
@@ -367,6 +403,7 @@ async function run () {
   await terminal()
   await failedClaim()
   await extraction()
+  await surrender()
   await interrupt(false)
   await start()
   await interrupt(true)

@@ -1,5 +1,5 @@
 {
- "assets/craftov/font/panel.json": "bee8482205d475fc12fe42e9c59d1b4cd935dc3b2682decc435173fe1888bbda",
+ "assets/craftov/font/panel.json": "a71431d3e526c2bbf1fb98fb5aea7a7260976be5aafd32451c1d5b879bc0da91",
  "assets/craftov/textures/font/panel/tasks_0.png": "de4a6c2e680f53f7f73f783cf9bb15c4ce5aafd0254cbb02fa9a7350278b3fd1",
  "assets/craftov/textures/font/panel/tasks_1.png": "0983ec6242bc5baabb40a42f8ddff574567e43da09ac9a0cd6ced2f8c57ede9e",
  "assets/craftov/textures/font/panel/tasks_task0_normal_0.png": "fb90fac78d7f2816450957251840cb89f9dce63fc7c2395bb6e40f3018d5976e",
@@ -82,5 +82,15 @@
  "assets/craftov/textures/font/panel/collection_goal2_normal.png": "980347f72e00dceeb99510fa3942ec0b5e43bc5da97863fab4a48b9f95deb717",
  "assets/craftov/textures/font/panel/collection_goal2_ok.png": "194fabb9f4b54667b1209a23a1a2ae2833291167b9284eed033f91effdb1b9f8",
  "assets/craftov/textures/font/panel/collection_goal3_normal.png": "e311fe10d68967b3189931d744a1e9430cb0c40d1944f164e863b1c5db6e02e7",
- "assets/craftov/textures/font/panel/collection_goal3_ok.png": "cf7af6608176a8289184aadd9af0ed5262aa15015e260663a1937ad9a08ee85a"
+ "assets/craftov/textures/font/panel/collection_goal3_ok.png": "cf7af6608176a8289184aadd9af0ed5262aa15015e260663a1937ad9a08ee85a",
+ "assets/craftov/textures/font/panel/compact_162_162.png": "9b1213e899f2e04516d4dd73318b5b9a2c96f0873ec27c92601a04cbcabdf91f",
+ "assets/craftov/textures/font/panel/compact_86_43.png": "2d3573358cd84527bfc2c51a1900e7adcccdf724becf1bce1f481b61e8eb1a7d",
+ "assets/craftov/textures/font/panel/compact_50_25.png": "b9fc6f4a9c9c32ed20659aca56795f55dc886ad80eaa979c36872f17af1ad19e",
+ "assets/craftov/textures/font/panel/compact_32_16.png": "980bd8a12b577ba7d5c96a65b68b28353a9d422a7768f3392bf368e3e5ef6f62",
+ "assets/craftov/textures/font/panel/compact_144_144.png": "206fcc21c633da7554b364971db2a808661d26f0860b17414f9e6b232272d26d",
+ "assets/craftov/textures/font/panel/compact_158_79.png": "3e6c149b0d09c485851f1bf2183c757b3cd1a7f17e004b18f9b21aea50aa98b8",
+ "assets/craftov/textures/font/panel/compact_153_153.png": "1fa200fb381484d0ceea87a2ec86cd5ec823dfe012dad5611776248c79e04f68",
+ "assets/craftov/textures/font/panel/compact_68_34.png": "db989b0cda0acf13174d2e6bbb5db9aa5ad3f95c987af3e504ea0086f8a5372b",
+ "assets/craftov/textures/font/panel/compact_180_180.png": "58f29ff228d2a11bc504e41ec5e4c26bf0b4e53c1370808291245574a099f1fc",
+ "assets/craftov/textures/font/panel/compact_122_61.png": "d6aa9472248f3ba5e2f8814f50a3f115e67d653d24d243eeca492ad5a963a3a9"
 }

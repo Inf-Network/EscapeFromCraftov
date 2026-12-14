@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.random.RandomGenerator;
@@ -49,6 +50,8 @@ public final class Crates {
 
     private record Search(String name, CratePoint point, Crate crate) {}
     private final Consumer<UUID> firstSearch;
+    private final LootPickups pickups = new LootPickups();
+    private final BiConsumer<Player, List<LootPickups.Find>> found;
     private final Map<Entity, Search> points = new HashMap<>();
     private final List<Drop> targets = new ArrayList<>();
     private final Instance instance;
@@ -81,7 +84,13 @@ public final class Crates {
 
     public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
                   Consumer<UUID> firstSearch) {
+        this(instance, locations, tier, catalog, menu, firstSearch, (player, items) -> {});
+    }
+
+    public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
+                  Consumer<UUID> firstSearch, BiConsumer<Player, List<LootPickups.Find>> found) {
         this.instance = instance;
+        this.found = found;
         this.tier = tier;
         this.firstSearch = firstSearch;
         this.catalog = catalog;
@@ -263,8 +272,9 @@ public final class Crates {
                     p.sendMessage("箱内物品已变化，请重新选择。");
                 } else {
                     boolean secure = mode == CrateMenu.Pickup.SECURE;
-                    int moved = view.collect(slot, mode == CrateMenu.Pickup.ALL,
-                            secure ? bag::protectFromCrate : item -> bag.pickUp(item, p.getHeldSlot()));
+                    int moved = pickups.collect(crate, view, slot, mode == CrateMenu.Pickup.ALL,
+                            secure ? bag::protectFromCrate : item -> bag.pickUp(item, p.getHeldSlot()),
+                            items -> found.accept(p, items));
                     if (moved > 0) {
                         refresh.run();
                         if (secure) p.sendMessage("已放入安全箱，已用 " + bag.secureUsed() + "/" + bag.secureLimit() + " 格。");

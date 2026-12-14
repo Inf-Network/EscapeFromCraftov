@@ -149,6 +149,11 @@ public final class Cargo {
     public int used() { return slots.headMap(PACK).size(); }
     public int capacity() { return 7 + capacity(RIG) + capacity(PACK); }
 
+    public boolean packed(int slot) {
+        if (slot != PACK && slot != RIG) return false;
+        return !slots.subMap(slot == RIG ? 9 : 18, slot == RIG ? 18 : PACK).isEmpty();
+    }
+
     public int capacity(int slot) {
         ItemRecord item = slots.get(slot);
         if (item == null || wear(item) != slot) return 0;
@@ -430,6 +435,10 @@ public final class Cargo {
         // A pack cannot be moved into a cell that disappears when it is removed.
         if ((from == PACK && to >= 18 && to < PACK) || (to == PACK && from >= 18 && from < PACK)
                 || (from == RIG && to >= 9 && to < 18) || (to == RIG && from >= 9 && from < 18)) return false;
+        if (!raid) {
+            if ((from == PACK || from == RIG) && !validCarriers(from, -1, to)) return false;
+            if ((to == PACK || to == RIG) && !validCarriers(to, -1, from)) return false;
+        }
         var before = new TreeMap<>(slots);
         ItemRecord a = remove(from);
         ItemRecord b = remove(to);
@@ -553,6 +562,7 @@ public final class Cargo {
     public boolean deposit(int slot) {
         if (slot < PACK) return depositCarry(slot, false).moved() > 0;
         if (raid || !slots.containsKey(slot)) return false;
+        if ((slot == PACK || slot == RIG) && !validCarriers(slot, -1, -1)) return false;
         var before = new TreeMap<>(slots);
         ItemRecord record = remove(slot);
         if (store(record, -1)) return true;
@@ -592,11 +602,53 @@ public final class Cargo {
         }
     }
 
+    // Check both trees before packing removes any cells. The incoming and outgoing IDs must
+    // be distinct from each other and from items which will stay in their existing stores.
+    private boolean validCarriers(int slot, int incoming, int otherSlot) {
+        var ids = new HashSet<String>();
+        int start = slot == RIG ? 9 : 18;
+        int end = slot == RIG ? 18 : PACK;
+        for (var entry : slots.entrySet()) {
+            int key = entry.getKey();
+            if (key != slot && key != otherSlot && (key < start || key >= end)) rememberIds(entry.getValue(), ids);
+        }
+        for (int i = 0; i < stash.size(); i++) if (i != incoming) rememberIds(stash.get(i), ids);
+        for (var item : secure) rememberIds(item, ids);
+        for (var item : mailbox) rememberIds(item, ids);
+        if (incoming >= 0 && !validTree(stash.get(incoming), ids)) return false;
+        if (otherSlot >= 0 && slots.containsKey(otherSlot) && !validTree(slots.get(otherSlot), ids)) return false;
+        var worn = slots.get(slot);
+        if (worn != null && (worn.hasContents() || !fits(slot, worn) || !validTree(worn, ids))) return false;
+        for (var entry : slots.subMap(start, end).entrySet()) {
+            if (!fits(entry.getKey(), entry.getValue()) || !validTree(entry.getValue(), ids)) return false;
+        }
+        return true;
+    }
+
+    private boolean validTree(ItemRecord item, Set<String> ids) {
+        if (item.id == null || !catalog.known(item.id) || item.isTest() || item.amount < 1 || item.amount > catalog.stack(item.id)
+                || item.uid != null && (item.uid.isBlank() || !ids.add(item.uid))) return false;
+        if (!item.hasContents()) return true;
+        int carrier = wear(item);
+        if (carrier != PACK && carrier != RIG || item.contents.size() > Math.min(catalog.slots(item.id), carrier == RIG ? 9 : 18)) {
+            return false;
+        }
+        // A stored inner container keeps its own capacity and zone rules, independent of
+        // the equipment currently worn by the player.
+        for (var child : item.contents) {
+            if (!validTree(child, ids) || carrier == RIG && (wear(child) >= 0 || catalog.category(child.id) == Category.WEAPON)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public boolean withdraw(int index, boolean equip) {
         if (raid || index < 0 || index >= stash.size()) return false;
         ItemRecord item = stash.get(index);
         if (quarantined(item)) return false;
         int slot = wear(item);
+        if ((slot == PACK || slot == RIG) && !validCarriers(slot, index, -1)) return false;
         if (slot >= 0 && (equip || item.hasContents() || !slots.containsKey(slot))) {
             var before = new TreeMap<>(slots);
             ItemRecord old = remove(slot);

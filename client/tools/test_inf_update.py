@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -94,7 +95,7 @@ class UpdateTest(unittest.TestCase):
         self.sums.write_text(self.sums.read_text() + f'{digest(data)}  {pack.name}\n')
         return pack
 
-    def call(self, action='install', *options, ok=True, instance=None):
+    def call(self, action='install', *options, ok=True, instance=None, expected_code=None):
         args = [action]
         if action != 'rollback':
             args += ['--release', str(self.release)]
@@ -103,7 +104,7 @@ class UpdateTest(unittest.TestCase):
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
             code = cli.main(args + list(options))
-        self.assertEqual(code, 0 if ok else 1, stream.getvalue())
+        self.assertEqual(code, (0 if ok else 1) if expected_code is None else expected_code, stream.getvalue())
         self.assertNotIn('fake-secret', stream.getvalue())
         return stream.getvalue()
 
@@ -284,17 +285,26 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(target.read_bytes(), self.old)
         self.assertEqual(self.snapshot(), self.original)
 
-    def test_failure_before_replace_preserves_active_and_allows_retry(self):
+    def test_failure_before_exchange_preserves_active_and_allows_retry(self):
         self.active.write_bytes(self.old)
-        with patch.object(cli.os, 'replace', side_effect=OSError('simulated storage error')):
+        rename = cli.atomic_rename
+
+        def fail_swap(fd, source, target, *, exchange):
+            if exchange:
+                raise OSError('simulated storage error')
+            rename(fd, source, target, exchange=False)
+
+        with patch.object(cli, 'atomic_rename', side_effect=fail_swap):
             self.call('install', '--apply', ok=False)
         self.assertEqual(self.active.read_bytes(), self.old)
+        self.assertFalse(list(self.mods.glob('*.swap')))
         backup, = self.mods.glob('*.bak')
         self.assertEqual(backup.read_bytes(), self.old)
         self.call('install', '--apply')
-        with patch.object(cli.os, 'replace', side_effect=OSError('simulated storage error')):
+        with patch.object(cli, 'atomic_rename', side_effect=fail_swap):
             self.call('rollback', '--apply', ok=False)
         self.assertEqual(self.active.read_bytes(), self.new)
+        self.assertFalse(list(self.mods.glob('*.swap')))
         self.call('rollback', '--apply')
         self.assertEqual(self.active.read_bytes(), self.old)
 
@@ -319,15 +329,238 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(next(self.mods.glob('*.bak')).read_bytes(), self.old)
 
     def test_no_clobber_if_another_file_arrives_during_first_install(self):
-        publish = cli.publish_new
+        rename = cli.atomic_rename
 
-        def occupied(fd, name, data):
+        def occupied(fd, source, name, *, exchange):
+            self.assertFalse(exchange)
             self.active.write_bytes(b'new occupant')
-            publish(fd, name, data)
+            rename(fd, source, name, exchange=exchange)
 
-        with patch.object(cli, 'publish_new', side_effect=occupied):
+        with patch.object(cli, 'atomic_rename', side_effect=occupied):
             self.call('install', '--apply', ok=False)
         self.assertEqual(self.active.read_bytes(), b'new occupant')
+
+    def test_backup_race_uses_no_replace_and_does_not_exchange(self):
+        self.active.write_bytes(self.old)
+        rename = cli.atomic_rename
+
+        def occupied(fd, source, name, *, exchange):
+            self.assertFalse(exchange)
+            self.assertTrue(name.endswith('.bak'))
+            (self.mods / name).write_bytes(b'not our backup')
+            rename(fd, source, name, exchange=exchange)
+
+        with patch.object(cli, 'atomic_rename', side_effect=occupied):
+            self.call('install', '--apply', ok=False)
+        self.assertEqual(self.active.read_bytes(), self.old)
+        self.assertEqual(next(self.mods.glob('*.bak')).read_bytes(), b'not our backup')
+
+    def test_last_instant_replacement_preserves_foreign_inode_and_content(self):
+        self.active.write_bytes(self.old)
+        incoming = self.base / 'foreign'
+        foreign = self.sentinels['mods/other.jar']
+        incoming.write_bytes(foreign)
+        identity = incoming.stat()
+        rename = cli.atomic_rename
+
+        def race(fd, source, name, *, exchange):
+            if exchange:
+                # A separate writer ignores the updater lock after all preflight checks.
+                subprocess.run([sys.executable, '-I', '-B', '-c', 'import os,sys;os.replace(*sys.argv[1:])',
+                                str(incoming), str(self.active)], check=True, cwd=self.base)
+            rename(fd, source, name, exchange=exchange)
+
+        with patch.object(cli, 'atomic_rename', side_effect=race):
+            report = self.call('install', '--apply', expected_code=3)
+        displaced, = self.mods.glob('*.swap')
+        self.assertIn('身份', report)
+        self.assertIn(displaced.name, report)
+        self.assertIn('移回原名', report)
+        self.assertTrue(os.path.samestat(identity, displaced.stat()))
+        self.assertEqual(displaced.read_bytes(), foreign)
+        self.assertEqual(next(self.mods.glob('*.bak')).read_bytes(), self.old)
+        self.assertEqual(self.active.read_bytes(), self.new)
+        self.assertIn('待确认', self.call('rollback', '--apply', ok=False))
+        self.assertEqual(displaced.read_bytes(), foreign)
+
+    def test_rollback_rejects_same_bytes_in_another_inode(self):
+        self.active.write_bytes(self.old)
+        self.call('install', '--apply')
+        replacement = self.base / 'same bytes'
+        replacement.write_bytes(self.new)
+        identity = replacement.stat()
+        rename = cli.atomic_rename
+
+        def race(fd, source, name, *, exchange):
+            replacement.replace(self.active)
+            rename(fd, source, name, exchange=exchange)
+
+        with patch.object(cli, 'atomic_rename', side_effect=race):
+            report = self.call('rollback', '--apply', expected_code=3)
+        displaced, = self.mods.glob('*.swap')
+        self.assertTrue(os.path.samestat(identity, displaced.stat()))
+        self.assertIn('文件身份', report)
+
+    def test_last_instant_in_place_edit_keeps_displaced_bytes(self):
+        self.active.write_bytes(self.old)
+        identity = self.active.stat()
+        rename = cli.atomic_rename
+
+        def race(fd, source, name, *, exchange):
+            if exchange:
+                self.active.write_bytes(b'changed in place')
+            rename(fd, source, name, exchange=exchange)
+
+        with patch.object(cli, 'atomic_rename', side_effect=race):
+            report = self.call('install', '--apply', expected_code=3)
+        self.assertIn('文件内容已变化', report)
+        displaced, = self.mods.glob('*.swap')
+        self.assertTrue(os.path.samestat(identity, displaced.stat()))
+        self.assertEqual(displaced.read_bytes(), b'changed in place')
+
+    def test_unsupported_platform_and_missing_symbol_do_not_stage_files(self):
+        self.active.write_bytes(self.old)
+        original = self.snapshot()
+        with patch.object(cli.sys, 'platform', 'unknown'):
+            self.call('install')
+            self.assertIn('拒绝写入', self.call('install', '--apply', ok=False))
+        with patch('ctypes.CDLL', return_value=object()):
+            self.assertIn('拒绝写入', self.call('install', '--apply', ok=False))
+        self.assertEqual(self.snapshot(), original)
+
+    def interrupt_after_rename(self, stage):
+        # Terminate this isolated child before any finally block or directory sync runs.
+        program = '''
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import inf_update as cli
+rename = cli.atomic_rename
+def interrupt(fd, source, name, *, exchange):
+    rename(fd, source, name, exchange=exchange)
+    phase = 'swap' if exchange else ('backup' if name.endswith('.bak') else 'install')
+    if phase == sys.argv[2]:
+        os._exit(73)
+cli.atomic_rename = interrupt
+sys.exit(cli.main(sys.argv[3:]))
+'''
+        args = [sys.executable, '-I', '-B', '-c', program, str(TOOLS), stage, 'install',
+                '--release', str(self.release), '--instance', str(self.game), '--apply']
+        result = subprocess.run(args, cwd=self.base, capture_output=True)
+        self.assertEqual(result.returncode, 73, result.stderr)
+
+    def test_interrupted_install_is_single_link_and_already_installed(self):
+        self.interrupt_after_rename('install')
+        self.assertEqual(self.active.stat().st_nlink, 1)
+        self.assertEqual(self.active.read_bytes(), self.new)
+        self.assertIn('相同', self.call('install', '--apply'))
+
+    def test_interrupted_backup_is_single_link_and_reusable(self):
+        self.active.write_bytes(self.old)
+        self.interrupt_after_rename('backup')
+        backup, = self.mods.glob('*.bak')
+        self.assertEqual(backup.stat().st_nlink, 1)
+        self.assertEqual(backup.read_bytes(), self.old)
+        self.assertEqual(self.active.read_bytes(), self.old)
+        self.call('install', '--apply')
+        self.assertEqual(self.active.read_bytes(), self.new)
+        self.call('rollback', '--apply')
+        self.assertEqual(self.active.read_bytes(), self.old)
+
+    def test_interrupted_exchange_blocks_apply_but_allows_preview(self):
+        self.active.write_bytes(self.old)
+        self.interrupt_after_rename('swap')
+        retained, = self.mods.glob('*.swap')
+        self.assertEqual(retained.read_bytes(), self.old)
+        self.assertEqual(self.active.read_bytes(), self.new)
+        state = self.snapshot()
+        self.assertIn(retained.name, self.call('rollback'))
+        self.assertIn(retained.name, self.call('rollback', '--apply', ok=False))
+        self.assertEqual(self.snapshot(), state)
+
+    def make_chain(self):
+        self.active.write_bytes(mod('1.1.0'))
+        self.jar.unlink()
+        self.jar = self.jar.with_name('inf-client-1.21.11-1.3.9.jar')
+        self.publish(self.old)
+        self.call('install', '--apply')
+        self.jar.unlink()
+        self.jar = self.jar.with_name('inf-client-1.21.11-1.4.1.jar')
+        self.publish(self.new)
+        self.call('install', '--apply')
+
+    def check_ambiguous_rollback(self, report):
+        self.assertIn('回滚已提交，状态待确认', report)
+        self.assertIn('不要重复执行', report)
+        self.assertNotIn('重试', report)
+        self.assertEqual(self.active.read_bytes(), self.old)
+        retained, = self.mods.glob('*.swap')
+        self.assertIn(retained.name, report)
+        self.assertEqual(retained.read_bytes(), self.new)
+        self.assertIn('待确认', self.call('rollback', '--apply', ok=False))
+        self.assertEqual(self.active.read_bytes(), self.old)
+
+    def test_directory_sync_failure_after_rollback_is_not_retryable(self):
+        self.make_chain()
+        sync = os.fsync
+
+        def fail_on_directory(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError('injected directory sync failure')
+            sync(fd)
+
+        with patch.object(cli.os, 'fsync', side_effect=fail_on_directory):
+            report = self.call('rollback', '--apply', expected_code=3)
+        self.check_ambiguous_rollback(report)
+
+    def test_read_failure_after_rollback_is_not_retryable(self):
+        self.make_chain()
+        read = cli.read
+
+        def fail_on_new_active(fd, name, *args):
+            if name == self.active.name and self.active.read_bytes() == self.old:
+                raise OSError('injected read failure')
+            return read(fd, name, *args)
+
+        with patch.object(cli, 'read', side_effect=fail_on_new_active):
+            report = self.call('rollback', '--apply', expected_code=3)
+        self.check_ambiguous_rollback(report)
+
+    def test_backup_change_during_exchange_keeps_original(self):
+        self.active.write_bytes(self.old)
+        original = self.active.stat()
+        rename = cli.atomic_rename
+
+        def race(fd, source, name, *, exchange):
+            rename(fd, source, name, exchange=exchange)
+            if exchange:
+                next(self.mods.glob('*.bak')).write_bytes(b'changed backup')
+
+        with patch.object(cli, 'atomic_rename', side_effect=race):
+            report = self.call('install', '--apply', expected_code=3)
+        self.assertIn('备份已变化', report)
+        retained, = self.mods.glob('*.swap')
+        self.assertTrue(os.path.samestat(original, retained.stat()))
+        self.assertEqual(retained.read_bytes(), self.old)
+
+    def test_displaced_file_replaced_after_read_is_not_deleted(self):
+        self.active.write_bytes(self.old)
+        read = cli.read
+        foreign = self.base / 'unexpected'
+        foreign.write_bytes(self.sentinels['mods/other.jar'])
+        identity = foreign.stat()
+
+        def race(fd, name, *args):
+            data = read(fd, name, *args)
+            if name.endswith('.swap') and data == self.old:
+                foreign.replace(self.mods / name)
+            return data
+
+        with patch.object(cli, 'read', side_effect=race):
+            report = self.call('install', '--apply', expected_code=3)
+        self.assertIn('文件身份', report)
+        retained, = self.mods.glob('*.swap')
+        self.assertTrue(os.path.samestat(identity, retained.stat()))
+        self.assertEqual(retained.read_bytes(), self.sentinels['mods/other.jar'])
 
     def test_linked_manifest_and_backup_are_rejected_without_touching_targets(self):
         manifest = self.base / 'manifest'

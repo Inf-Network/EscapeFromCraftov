@@ -38,7 +38,7 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
             String shortName = name.codePointCount(0, name.length()) <= 7 ? name : name.substring(0, name.offsetByCodePoints(0, 6)) + "…";
             page.button((i + 1) + ". " + shortName, "查看「" + name + "」详情", () -> inspect.accept(index));
         }
-        page.rows("points", lines);
+        page.rows("points", List.of(String.join("\n", lines)));
         if (first > 0) page.button("上一页", "", () -> turn.accept(first - PAGE));
         if (first + PAGE < count) page.button("下一页", "", () -> turn.accept(first + PAGE));
         page.button("刷新列表", "更新方向、时间与可用状态", () -> turn.accept(first));
@@ -74,7 +74,7 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
         }
         if (exit.type() == Type.SWITCH) lever(lines, option);
         else lines.add("需连续在圈内停留 " + exit.seconds() + " 秒，离圈后重新计时。");
-        page.rows("detail", lines);
+        page.rows("detail", List.of(String.join("\n", lines)));
         page.button("刷新详情", "重新查询本局状态", refresh);
         return page;
     }

@@ -7,6 +7,7 @@ import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.format.TextColor;
+import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Player;
@@ -44,7 +45,9 @@ final class RaidEvents {
     private boolean nightNotice;
     private @Nullable Pos drop;
     private long dropAt;
-    private boolean landed;
+    // A delivery can outlive its smoke and later deliveries in the same raid.
+    private final List<Crates.Drop> deliveries = new ArrayList<>();
+    private @Nullable Crates.Drop smoking;
     private @Nullable Pos zone;
     private long warningEnds;
     private long nextImpact;
@@ -60,6 +63,7 @@ final class RaidEvents {
         this.start = start;
         this.end = end;
         this.random = random;
+        if (access.blocks() != null) access.blocks().onSupportLost(this::supportLost);
         if (!((List<?>) RULES.get("day-only-maps")).contains(access.map())
                 && random.nextDouble() < ((Number) RULES.get("night-chance")).doubleValue()) {
             access.world().setTime(18000);
@@ -94,20 +98,23 @@ final class RaidEvents {
             var event = plan.removeFirst();
             if (!fire(event.kind, now)) fire(random.nextBoolean() ? Kind.SUPPLY_DROP : Kind.REINFORCEMENTS, now);
         }
-        if (drop != null && !landed && now >= dropAt) {
+        if (drop != null && smoking == null && now >= dropAt) {
             // A roof may have broken during the warning. Keep the announced column, and
             // skip the delivery if the chunk has since unloaded or no support remains.
             drop = surface(drop.blockX(), drop.blockZ());
-            if (drop != null) {
-                landed = true;
-                crates.drop(drop);
+            smoking = drop == null ? null : crates.drop(drop, random);
+            if (smoking == null) drop = null;
+            else {
+                deliveries.add(smoking);
                 guards.alert(drop);
                 announce("空投补给箱已落地", drop, "minecraft:block.anvil.land");
             }
         }
         if (drop != null) {
-            if (now >= dropAt + 1200) drop = null;
-            else {
+            if (now >= dropAt + 1200) {
+                drop = null;
+                smoking = null;
+            } else {
                 effect(Particle.CAMPFIRE_SIGNAL_SMOKE, drop.add(0, .5, 0), 3);
                 effect(RED, drop.add(0, 1, 0), 6);
             }
@@ -162,7 +169,6 @@ final class RaidEvents {
                 if (drop == null) drop = nearby(anchor, 10, 22);
                 if (drop == null) return false;
                 dropAt = now + 400;
-                landed = false;
                 announce("空投补给 · 红烟处 20 秒后落地", drop, "craftov:event.siren");
             }
             case BARRAGE -> {
@@ -214,12 +220,29 @@ final class RaidEvents {
     private @Nullable Pos surface(int bx, int bz) {
         var chunk = access.world().getChunk(bx >> 4, bz >> 4);
         if (chunk == null) return null;
+        return support(bx, chunk.worldSurfaceHeightmap().getHeight(bx & 15, bz & 15), bz, chunk.getMinSection() * 16);
+    }
+
+    private void supportLost(BlockVec cell) {
+        for (var it = deliveries.iterator(); it.hasNext();) {
+            var box = it.next();
+            if (!box.position().sub(0, 1, 0).sameBlock(cell)) continue;
+            var chunk = access.world().getChunkAt(cell);
+            // Start below the lost support, never at the shared template roof.
+            Pos next = chunk == null ? null : support(cell.blockX(), cell.blockY() - 1, cell.blockZ(), chunk.getMinSection() * 16);
+            box.relocate(next, access.players());
+            if (box == smoking) {
+                drop = next;
+                if (next == null) smoking = null;
+            }
+            if (next == null) it.remove();
+        }
+    }
+
+    private @Nullable Pos support(int bx, int y, int bz, int bottom) {
         var blocks = access.blocks();
         Block.Getter terrain = blocks == null ? access.world() : blocks;
-        // The shared heightmap still includes shattered glass. Only descend through air,
-        // never through fluid or a non-solid obstruction into a buried cell.
-        int y = chunk.worldSurfaceHeightmap().getHeight(bx & 15, bz & 15);
-        int bottom = chunk.getMinSection() * 16;
+        // Only descend through air, never through fluid or a non-solid obstruction.
         while (y >= bottom && terrain.getBlock(bx, y, bz).isAir()) y--;
         if (y < bottom || !terrain.getBlock(bx, y, bz).isSolid() || !terrain.getBlock(bx, y + 1, bz).isAir()) return null;
         return new Pos(bx + .5, y + 1, bz + .5);
@@ -250,5 +273,8 @@ final class RaidEvents {
         plan.clear();
         impacts.clear();
         zone = drop = null;
+        smoking = null;
+        deliveries.clear();
+        if (access.blocks() != null) access.blocks().onSupportLost(null);
     }
 }

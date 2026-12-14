@@ -22,3 +22,4 @@ include(":storage")
 include(":platform:minestom")
 
 include(":platform:velocity")
+include(":platform:paper-bridge")

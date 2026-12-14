@@ -12,11 +12,32 @@ final class RaidAlerts {
     private long lastSecond = Long.MAX_VALUE;
 
     record Cue(@Nullable Component message, Sound packed, Sound vanilla) {
-        void send(Audience player, boolean loaded, boolean extracting) {
-            // Chat leaves the HUD and action bar alone. Give the personal hold its whole sound channel.
+        void send(Audience player, boolean loaded, boolean personalSoundSent) {
+            // A personal beat wins only on the tick it actually played. Chat still gets through.
             if (message != null) player.sendMessage(message);
-            if (!extracting) player.playSound(loaded ? packed : vanilla);
+            if (!personalSoundSent) player.playSound(loaded ? packed : vanilla);
         }
+    }
+
+    /** One seat's sound history. A shared departure has a start cue but no personal beats. */
+    static final class Personal {
+        private long sentAt = Long.MIN_VALUE;
+
+        void play(Audience player, boolean loaded, RaidExits.Step step) {
+            if (step.blocked() != null || step.ready()) return;
+            if (step.started()) {
+                player.playSound(sound(loaded ? "craftov:extract.start" : "minecraft:block.note_block.xylophone", .9f, 1f));
+            } else {
+                if (step.gate().lever != null || step.ticksLeft() % 20 != 0) return;
+                boolean urgent = step.ticksLeft() <= 200;
+                String packed = urgent ? "craftov:extract.final" : "craftov:extract.beep";
+                String vanilla = urgent ? "minecraft:block.note_block.pling" : "minecraft:block.note_block.harp";
+                player.playSound(sound(loaded ? packed : vanilla, .8f, 1f));
+            }
+            sentAt = step.point().window().tick();
+        }
+
+        boolean playedAt(long now) { return sentAt == now; }
     }
 
     @Nullable Cue poll(long ticksLeft) {

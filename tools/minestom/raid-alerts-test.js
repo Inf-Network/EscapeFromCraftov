@@ -44,20 +44,24 @@ import sys, yaml
 base=Path(sys.argv[1]); maps=Path('content/maps'); maps.mkdir(parents=True)
 Path('content/templates').symlink_to(base/'templates', target_is_directory=True)
 data=yaml.safe_load((base/'maps/proving.yml').read_text())
-# One three-point group keeps only the third player inside the late opening exit.
+# Each team has an observer outside the exits. The short raid also has a real lever at spawn.
 spawns=[dict(group=1, x=x, y=65, z=95.5) for x in (13.5,43.5,73.5)]
 home=next(p for p in data['extracts'] if p['type']=='ALWAYS')
 late=dict(id='late',name='末班出口',type='TIMED',x=73.5,y=65,z=95.5,radius=2,opens=345,seconds=10)
+shared=dict(next(p for p in data['extracts'] if p['type']=='SWITCH'), x=99.5)
+short=[spawns[0],dict(group=1,x=shared['x'],y=shared['y'],z=shared['z']),spawns[2]]
+switches=data['switches']
 for key, minutes in [('long',6), ('short',2)]:
-    data.update(id=key,name=key,spawns=spawns,ai=[],bosses=[],containers=[],switches=[],
-                extracts=[home,late] if key=='long' else [home])
+    data.update(id=key,name=key,spawns=spawns if key=='long' else short,ai=[],bosses=[],containers=[],
+                switches=[] if key=='long' else switches,
+                extracts=[home,late] if key=='long' else [home,shared,dict(late,opens=102,seconds=13)])
     data['raid-minutes']=minutes
     (maps/(key+'.yml')).write_text(yaml.safe_dump(data,allow_unicode=True))
 `, path.join(root, 'build/world-content')], { cwd })
   child = spawn(path.join(root, 'platform/minestom/build/install/craftov/bin/craftov'), [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     JAVA_OPTS: `-Djava.awt.headless=true -Dminestom.tps=${tps}`, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
-    CRAFTOV_CONTENT: 'content', CRAFTOV_WAIT_SECONDS: '1', ...pack.env
+    CRAFTOV_CONTENT: 'content', CRAFTOV_WAIT_SECONDS: '1', CRAFTOV_SWITCH_SECONDS: '140', ...pack.env
   } })
   child.once('close', () => { closed = true })
   for (const stream of [child, child.stdin]) stream.on('error', e => { failure = e })
@@ -84,6 +88,7 @@ async function login (suffix) {
   bot.notices = []
   bot.warnings = []
   bot.beats = []
+  bot.personal = []
   bot.on('messagestr', (line, type) => {
     if (type === 'game_info') return
     bot.lines.push(line)
@@ -92,6 +97,8 @@ async function login (suffix) {
   bot._client.on('sound_effect', ({ sound, pitch }) => {
     const custom = sound.data?.soundName
     const vanilla = name => sound.soundId === bot.registry.soundsByName['block.note_block.' + name].id - 1
+    if (custom === 'craftov:extract.start' || vanilla('xylophone')) bot.personal.push(custom || 'xylophone')
+    if (custom === 'craftov:extract.beep' || vanilla('harp')) bot.personal.push(custom || 'harp')
     if (custom === 'craftov:raid.warning' || vanilla('bell')) bot.warnings.push(custom || 'bell')
     if (custom === 'craftov:extract.final' || vanilla('pling')) bot.beats.push({ name: custom || 'pling', pitch })
   })
@@ -109,21 +116,31 @@ function checkFinal (bot, name) {
   })
 }
 
-async function run () {
-  await start()
-  const [a, first, c, d] = await Promise.all(['a', 'b', 'c', 'd'].map(login))
-  for (const mate of [first, c]) {
-    a.chat('/party invite ' + mate.username)
+async function party (leader, ...members) {
+  for (const mate of members) {
+    leader.chat('/party invite ' + mate.username)
     await wait(() => mate.saw('邀请你加入小队'), 'invite')
     mate.chat('/party accept')
     await wait(() => mate.saw('已加入小队'), 'party')
   }
+}
+
+async function run () {
+  await start()
+  const [a, first, c, d, e, f] = await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map(login))
+  await party(a, first, c)
+  await party(d, e, f)
   a.chat('/cv queue long NORMAL')
   d.chat('/cv queue short NORMAL')
   await wait(() => [...clients].every(p => p.saw('行动 #')), 'both launches')
   const raid = a.profile().activeRaid
   assert(raid && first.profile().activeRaid === raid && c.profile().activeRaid === raid && d.profile().activeRaid !== raid)
-  console.log(`PASS two overlapping raids, four clients, test host ${tps} TPS`)
+  assert(e.profile().activeRaid === d.profile().activeRaid && f.profile().activeRaid === d.profile().activeRaid)
+  const position = e.entity.position.floored().offset(-2, 1, 0)
+  const lever = await wait(() => e.blockAt(position)?.name === 'lever' && e.blockAt(position), 'lever at spawn')
+  await e.activateBlock(lever)
+  await wait(() => e.saw('已拉下') && e.personal.length, 'switch departure countdown')
+  console.log(`PASS two overlapping raids, six clients, real lever pulled, test host ${tps} TPS`)
   const five = '行动剩余 5 分钟，请尽快撤离。'
   const one = '行动剩余 60 秒 · 超时未撤离将视为失踪。'
   await wait(() => [a, first, c, d].every(p => p.warnings.length), 'parallel minute warnings', 60)
@@ -138,24 +155,35 @@ async function run () {
   await wait(() => b.saw('· long · 小队'), 'original seat')
   assert.equal(b.profile().activeRaid, raid)
   console.log('PASS five-minute vs one-minute isolation, reconnect in the original raid')
-  await wait(() => d.saw('行动结算'), 'short timeout', 60)
+  await wait(() => [d, e, f].every(p => p.saw('行动结算')), 'short timeout', 60)
+  assert.deepEqual(e.personal, ['xylophone'])
+  assert.deepEqual(f.personal, ['xylophone', 'harp', 'harp'])
+  assert(f.profile().reports[0].outcome.includes('撤离成功'))
+  assert.equal(f.beats.length, 10)
+  assert(f.beats.every(beat => beat.name === 'pling' && beat.pitch === 1))
+  checkFinal(e, 'pling')
   checkFinal(d, 'pling')
   for (const p of [a, b, c]) assert.equal(p.beats.length, 0)
   await wait(() => log.includes('Closed raid '), 'short instance reclaimed')
   assert(!d.profile().activeRaid && a.profile().activeRaid === raid)
-  console.log('PASS vanilla final ten notes, no cross-raid audio, short raid closed')
+  console.log('PASS vanilla personal countdown, ten global beats during switch wait, no cross-raid audio, short raid closed')
   await wait(() => [a, b, c].every(p => p.notices.includes(one)), 'last minute', 180)
   const frames = a.frames
   console.log('PASS last minute reached by both continuing and returning players')
   await wait(() => [...clients].every(p => p.saw('行动结算')), 'long settlement', 60)
   assert(c.profile().reports[0].outcome.includes('撤离成功'))
+  assert.deepEqual(c.personal, ['craftov:extract.start'])
   assert.equal(c.beats.length, 9)
   assert(c.beats.every(beat => beat.name === 'craftov:extract.final' && beat.pitch === 1))
   checkFinal(a, 'craftov:extract.final')
   checkFinal(b, 'pling')
   checkFinal(d, 'pling')
-  assert.deepEqual(d.notices, [one])
-  assert.deepEqual(d.warnings, ['bell'])
+  checkFinal(e, 'pling')
+  assert.equal(f.beats.length, 10)
+  for (const p of [d, e, f]) {
+    assert.deepEqual(p.notices, [one])
+    assert.deepEqual(p.warnings, ['bell'])
+  }
   assert.deepEqual(b.notices, [one])
   assert.deepEqual(b.warnings, ['bell'])
   for (const p of [a, c]) {
@@ -176,7 +204,7 @@ async function run () {
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
 run().catch(error => {
   process.exitCode = 1
-  console.error(error, [...clients].map(p => [p.username, p.notices, p.warnings, p.beats, p.lines.slice(-3)]), log.slice(-1200))
+  console.error(error, [...clients].map(p => [p.username, p.notices, p.warnings, p.personal, p.beats.map(b => b.name), p.lines.slice(-3)]), log.slice(-1200))
 }).finally(async () => {
   for (const bot of clients) bot.quit()
   if (child && !closed) {

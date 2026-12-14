@@ -12,7 +12,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26188
+const port = Number(process.env.PORT || 26188)
+assert([26188, 26273].includes(port))
 const prefix = 'enc' + randomBytes(4).toString('hex')
 const clients = []
 const opened = new WeakSet()
@@ -50,7 +51,7 @@ async function start () {
     })
   }
   // A port collision must fail before any client connects.
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26188 maps=\[proving\]/m.test(stdout), 'own practice server', 45000)
+  await wait(() => stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=[proving]`)), 'own practice server', 45000)
 }
 
 function message (bot, pattern, from = 0) {
@@ -195,12 +196,15 @@ async function settled (bot, extracted) {
     assert.deepEqual(saved.secure, bot.start.secure)
   } else {
     assert.deepEqual(saved.loadout, {})
-    // RaidOwnership assigns an identity to unstackable items in the in-memory bag after
-    // the durable deployment snapshot. Preserve every original field and any prior UID.
-    const carried = bot.start.loadout[4]
-    const uid = carried.uid ?? saved.secure.at(-1)?.uid
-    assert.match(uid, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i)
-    assert.deepEqual(saved.secure, [...bot.start.secure, { ...carried, uid }])
+    // RaidOwnership stamps unstackable items on deployment after the recovery snapshot.
+    const protectedItem = { ...bot.start.loadout[4] }
+    if (protectedItem.uid == null) {
+      const uid = saved.secure.at(-1).uid
+      assert.match(uid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      assert(!Object.values(bot.start.loadout).some(item => item.uid === uid))
+      protectedItem.uid = uid
+    }
+    assert.deepEqual(saved.secure, [...bot.start.secure, protectedItem])
   }
   bot.result = saved
 }

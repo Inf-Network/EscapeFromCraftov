@@ -54,6 +54,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static net.infnetwork.snowball.craftov.core.replay.ReplayTiming.*;
+
 /**
  * Kill replay. Every raid keeps the last ten seconds of everyone's position, view, stance and held
  * weapon (10 samples a second) plus every shot fired. When a player is killed, they watch the last
@@ -65,15 +67,6 @@ import java.util.UUID;
  */
 public final class ReplayService implements Listener {
 
-    private static final int STEP = 2;
-    private static final int KEEP_TICKS = 20 * 10;
-    private static final int WINDOW_TICKS = 20 * 6;
-    private static final int SLOW_TICKS = 20;
-    /**
-     * Recorded ticks shown after the last frame, at half speed (1.5 s): the victim's death fall,
-     * which takes the client about 0.7 s, and a moment on the ground.
-     */
-    private static final int TAIL_TICKS = 15;
     private static final double SHOW_RADIUS = 48;
     private static final Color TRACER = Color.fromRGB(255, 206, 128);
 
@@ -305,7 +298,7 @@ public final class ReplayService implements Listener {
         }
         // The last death ends the raid; keep its world open until the replay is over.
         long length = clip.frames().get(clip.frames().size() - 1).tick() - clip.frames().get(0).tick() + SLOW_TICKS + 40;
-        raid.endTick = Math.max(raid.endTick, Bukkit.getCurrentTick() + 30 + length + 40);
+        raid.endTick = Math.max(raid.endTick, Bukkit.getCurrentTick() + DELAY_TICKS + length + 40);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Player viewer = Bukkit.getPlayer(id);
             if (viewer == null || viewer.getWorld() != raid.world
@@ -314,7 +307,7 @@ public final class ReplayService implements Listener {
                 return;
             }
             start(viewer, clip, after);
-        }, 30L);
+        }, DELAY_TICKS);
     }
 
     /**
@@ -540,7 +533,7 @@ public final class ReplayService implements Listener {
             unlockCamera(viewer.getUniqueId()); // the replay has the view now
         }
         // Real time until the last second, which plays at half speed (and so does the fall after it).
-        playback.recorded += playback.endTick - playback.recorded <= SLOW_TICKS ? 0.5 : 1.0;
+        playback.recorded = next(playback.recorded, playback.endTick);
         if (playback.recorded > playback.endTick + TAIL_TICKS) {
             finish(playback);
             return;

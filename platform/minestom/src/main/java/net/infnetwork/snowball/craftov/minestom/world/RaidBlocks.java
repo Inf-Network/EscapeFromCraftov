@@ -14,6 +14,7 @@ import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerChunkLoadEvent;
 import net.minestom.server.instance.Instance;
+import net.minestom.server.instance.SharedInstance;
 import net.minestom.server.instance.block.Block;
 import net.minestom.server.network.packet.server.play.BlockChangePacket;
 import net.minestom.server.network.packet.server.play.ParticlePacket;
@@ -56,9 +57,8 @@ public final class RaidBlocks implements Block.Getter {
         this.world = world;
         this.doors = Map.copyOf(doors);
         this.switches = Set.copyOf(switches);
-        world.eventNode().addListener(PlayerChunkLoadEvent.class, e -> {
-            if (e.getPlayer().getInstance() == world) replay(e.getPlayer(), e.getChunkX(), e.getChunkZ());
-        });
+        world.eventNode().addListener(PlayerChunkLoadEvent.class,
+                e -> replay(e.getPlayer(), e.getChunkX(), e.getChunkZ()));
     }
 
     /** The raid owns its support listener. Chunk replays only send packets and never invoke it. */
@@ -69,8 +69,18 @@ public final class RaidBlocks implements Block.Getter {
     // Chunk delivery can run outside the game tick. Serialize it with changes so that an old
     // refresh can never undo a new door state or restore an expired cover.
     private synchronized void replay(Player p, int x, int z) {
+        // Check under the same lock as restoreTemplate so a delayed chunk callback cannot
+        // re-apply an overlay after the viewer has moved to a linked replay instance.
+        if (p.getInstance() != world) return;
         var packets = chunks.get(chunk(x, z));
         if (packets != null) packets.values().forEach(p::sendPacket);
+    }
+
+    /** Undo only this viewer's virtual blocks, leaving the active raid and its listeners intact. */
+    public synchronized void restoreTemplate(Player viewer) {
+        Instance destination = viewer.getInstance();
+        if (destination == world || !SharedInstance.areLinked(world, destination)) return;
+        for (BlockVec pos : changes.keySet()) viewer.sendPacket(new BlockChangePacket(pos, world.getBlock(pos)));
     }
 
     private synchronized void show(BlockVec pos, Block value) {

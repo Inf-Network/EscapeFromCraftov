@@ -251,6 +251,7 @@ final class Game {
         final boolean ranked;
         final long started;
         long gear;
+        long initialSecure;
         boolean missing;
         final List<UUID> members;
         String name;
@@ -673,7 +674,7 @@ final class Game {
         transfers.cancel(p);
         session.close();
         if (success) progress(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT);
-        home(id, p, message + " · 试用物资已归还，原配装已恢复。", null);
+        home(id, p, message + " · 试用物资已归还，原配装已恢复。", null, null);
     }
 
     void command(Player player, String[] args) {
@@ -1238,6 +1239,7 @@ final class Game {
                     seats.put(id, seat);
                     var quote = accounts.quote(id, raid.pool().tier());
                     seat.gear = quote.gear();
+                    seat.initialSecure = seat.bag.secure().stream().mapToLong(catalog::gearValue).sum();
                     accounts.begin(id, key, raid.pool(), seat.bag, seat.squad).whenComplete((ignored, error) -> Server.next(() -> {
                         if (stopping || settling.contains(id) || seats.get(id) != seat) return;
                         if (error != null) {
@@ -1745,10 +1747,11 @@ final class Game {
                 seat.receipt.messages.forEach(current::sendMessage);
             }
             Component report = cancelled ? null : accounts.report(id, 1, true);
-            if (replay.saved(current, () -> home(id, current, "已返回大厅。", report))) {
+            var screen = cancelled || seat.missing ? null : resultScreen(id, seat, gate != null);
+            if (replay.saved(current, () -> home(id, current, "已返回大厅。", report, screen))) {
                 links.get(current).update(current, Phase.LOBBY);
                 current.sendMessage(message);
-            } else home(id, current, message, report);
+            } else home(id, current, message, report, screen);
             if (gate != null) current.playSound(Sound.sound(Key.key("craftov:extract.success"), Sound.Source.MASTER, 1f, 1f));
         }
         resumeLogin(id, error);
@@ -1764,7 +1767,20 @@ final class Game {
         if (error != null) LOG.error("Settlement failed for {}", id, error);
     }
 
-    private void home(UUID id, Player player, String message, @Nullable Component report) {
+    private @Nullable SettlementScreen resultScreen(UUID id, Seat seat, boolean extracted) {
+        Profile profile = accounts.lobbyProfile(id);
+        if (profile == null) return null;
+        try {
+            return SettlementScreen.capture(profile, extracted, Math.addExact(seat.gear, seat.initialSecure),
+                    seat.bag, seat.receipt, catalog, seat.award == null ? null : seat.award.seat().name);
+        } catch (RuntimeException error) {
+            LOG.warn("Could not prepare raid result for {}", id, error);
+            return null;
+        }
+    }
+
+    private void home(UUID id, Player player, String message, @Nullable Component report, @Nullable SettlementScreen screen) {
+        if (stopping || online.get(id) != player) return;
         transfers.cancel(player);
         refreshTab = true;
         if (player.isRemoved() || !player.isOnline()) return;
@@ -1777,6 +1793,14 @@ final class Game {
             idle(id, message);
             progress(player);
             if (report != null) player.sendMessage(report);
+            // Present on this arrival, never on a timer that could replace a newer dialog or login.
+            if (screen != null && !replay.watching(player)) {
+                try {
+                    screen.show(this, terminal, player);
+                } catch (RuntimeException error) {
+                    LOG.warn("Could not show raid result for {}", id, error);
+                }
+            }
         };
         if (player.getInstance() == worlds.lobby()) {
             arrived.run();

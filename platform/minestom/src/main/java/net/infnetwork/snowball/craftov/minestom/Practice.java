@@ -7,7 +7,7 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.world.PracticeWorld;
 import net.infnetwork.snowball.craftov.minestom.world.PracticeWorld.Course;
-import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.minestom.cosmetic.Looks;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.BlockVec;
@@ -38,6 +38,7 @@ final class Practice implements RaidAccess {
     final PracticeWorld world;
     private final @Nullable Course course;
     private final LootCatalog catalog;
+    private final Looks.Display look;
     private final CargoMenu equipment;
     private final ItemActions items = new ItemActions(this);
     private final Set<Target> targets = new HashSet<>();
@@ -48,7 +49,8 @@ final class Practice implements RaidAccess {
     private long now, departure;
     private @Nullable TerminalDialog visible;
 
-    Practice(Game game, Player player, @Nullable Course course, LootCatalog catalog, CargoMenu equipment, long now) {
+    Practice(Game game, Player player, @Nullable Course course, LootCatalog catalog, CargoMenu equipment, long now, Looks.Display look) {
+        this.look = look;
         this.game = game;
         owner = player;
         this.course = course;
@@ -61,7 +63,7 @@ final class Practice implements RaidAccess {
     }
 
     private void kit(boolean alternate) {
-        bag = new Cargo(catalog, new Profile(), true);
+        bag = Cargo.practice(catalog, look);
         var item = trial(alternate ? "m4c" : "k47", 1);
         item.ammoType = alternate ? "ammo_556_m855" : "ammo_762_ps";
         item.ammo = previous = course == null ? 30 : 8;

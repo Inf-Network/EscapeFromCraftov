@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.cosmetic.LegacyLooks;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
@@ -82,7 +83,7 @@ final class Accounts {
         return store.load(id, name, p -> {
             catalog.starter(p);
             new Cargo(catalog, p, false).saveLobby(p);
-        });
+        }).thenApply(LegacyLooks::migrate);
     }
 
     synchronized void attach(Profile profile) {

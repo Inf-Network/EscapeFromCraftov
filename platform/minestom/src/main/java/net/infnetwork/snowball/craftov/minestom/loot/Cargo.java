@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom.loot;
 
+import net.infnetwork.snowball.craftov.economy.Capacity;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.cosmetic.Looks;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Category;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import org.jspecify.annotations.Nullable;
@@ -24,17 +26,25 @@ public final class Cargo {
     private final List<ItemRecord> mailbox = new ArrayList<>();
     private final int stashLimit;
     private final int secureLimit;
-    private final String knife;
+    private final Looks.Display look;
     private final Set<String> unlocked = new HashSet<>();
     private final boolean raid;
     private final long initialGear;
     private final long initialSecure;
 
     public Cargo(LootCatalog catalog, Profile p, boolean raid) {
+        this(catalog, p, raid, Looks.STANDARD.display(p, catalog));
+    }
+
+    public static Cargo practice(LootCatalog catalog, Looks.Display look) {
+        return new Cargo(catalog, new Profile(), true, look);
+    }
+
+    private Cargo(LootCatalog catalog, Profile p, boolean raid, Looks.Display display) {
         this.catalog = catalog;
         this.raid = raid;
         stashLimit = p.stashCapacity;
-        secureLimit = 1 + 2 * Math.clamp(p.secureTier, 1, 4);
+        secureLimit = Capacity.secureSlots(p.secureTier);
         unlocked.addAll(p.knives);
         if (!raid) {
             copyHome(p.stash, stash);
@@ -45,15 +55,15 @@ public final class Cargo {
             ItemRecord kept = persistent(item);
             if (kept != null) slots.put(slot, kept);
         });
-        knife = p.knife != null && unlocked.contains(p.knife) && catalog.category(p.knife) == Category.MELEE
-                ? p.knife : "knife_starter";
+        look = display;
         normalize();
         initialGear = raid ? appraisal(slots.values()) : 0;
         initialSecure = raid ? appraisal(secure) : 0;
     }
 
     public boolean inRaid() { return raid; }
-    public String knife() { return knife; }
+    public String knife() { return look.form(); }
+    public Looks.Display look() { return look; }
     /** Apply the game wear to the raid copy only. A void raid restores the pre-deployment copy. */
     public void wearArmor(double points, double factor) {
         if (!raid || points <= 0 || !Double.isFinite(points) || factor <= 0 || !Double.isFinite(factor)) return;
@@ -163,6 +173,16 @@ public final class Cargo {
         }
         if (!slots.containsKey(held) && fits(held, item)) result.add(held);
         return result;
+    }
+
+    /** Respect the requested position first, then route old layouts through normal carry rules. */
+    public boolean placePreset(int slot, ItemRecord item) {
+        if (raid || item.isTest() || item.hasContents() || !unlocked(slot)) return false;
+        if (!slots.containsKey(slot) && fits(slot, item)) {
+            slots.put(slot, item.copy());
+            return true;
+        }
+        return accept(item, -1);
     }
 
     /** A failed pickup must not partially top up the player while leaving the whole stack in the crate. */

@@ -12,6 +12,12 @@ Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定
 
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手物资和基础掉落表。大厅右键快捷栏第 9 格或输入 `/cv` 打开[战术终端](docs/migration/terminal.md)。点击「开始行动」或输入 `/cv deploy` 查看地图、难度和出发报价。部署页默认三人自动补位，可切换单人或关闭补位。`/cv queue proving NORMAL trio ranked fill` 按排位报名并接受补位，简写命令仍按当前队伍出发。排位按各自报名结算。队伍发生变化后需重新确认。输入 `/cv stash` 可直达仓库，按 `E` 选择并移动物品。局内右键搜箱，使用 `/cv bag` 查看背包，`/cv secure` 存取安全箱。撤离保留配装和携带物资，试用物资不能带出。放弃或超时只保留安全箱。大厅用 `/cv mailbox` 领取暂存物品。详见[仓库、配装与行动背包](docs/migration/cargo.md)。
 
+用 `/cv presets` 保存最多五套[配装方案](docs/migration/cosmetic.md)。一键配装会先用仓库库存，再按商人价格补齐缺少的物品。用 `/cv skins` 切换档案外观。测试服默认开放四种形态和十二款配色，外观不占仓库和战备值，也不消耗块币。
+
+在[藏身处](docs/migration/hideout.md)升级发电机、工作台、医疗站和情报中心。`/cv hideout` 查看材料、制作进度和情报收益，离线也会继续生产，领取后在 `/cv mailbox` 取出。用 `/cv expand` 查看仓库和安全箱扩容价格，点击对应项目才会扣费。
+
+大厅输入 `/cv tasks`、`/cv season`、`/cv collection` 查看[每日任务、赛季通行证和收藏室](docs/migration/reward-ui.md)。兼容资源包会显示进度卡片，旧包和未加载资源包时仍可用原版按钮操作。
+
 大厅从终端「干员」或 `/cv operator` 选择角色。对局中可用潜行加 F、行动终端或 `/cv skill` 触发本局技能，换角和重连不会重置冷却。详见[干员与小队协作](docs/migration/operator.md)。
 
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。

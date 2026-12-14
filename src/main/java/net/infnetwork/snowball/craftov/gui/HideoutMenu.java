@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.gui;
 import net.infnetwork.snowball.craftov.CraftovPlugin;
 import net.infnetwork.snowball.craftov.util.Notify;
 import net.infnetwork.snowball.craftov.economy.HideoutService;
+import net.infnetwork.snowball.craftov.economy.HideoutTable;
 import net.infnetwork.snowball.craftov.item.ItemDef;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.util.Text;
@@ -20,7 +21,7 @@ final class HideoutMenu extends Menu {
     private static final int[] WORK_SLOTS = {28, 30, 32, 34};
 
     private final CraftovPlugin plugin;
-    private HideoutService.@Nullable Facility recipes;
+    private HideoutTable.@Nullable Facility recipes;
 
     HideoutMenu(CraftovPlugin plugin, Player viewer) {
         super(viewer, 6, Text.mm("<text>藏身处"));
@@ -35,8 +36,8 @@ final class HideoutMenu extends Menu {
         }
         HideoutService hideout = plugin.hideout();
         Profile profile = plugin.profiles().get(viewer);
-        for (int i = 0; i < HideoutService.FACILITIES.size(); i++) {
-            HideoutService.Facility f = HideoutService.FACILITIES.get(i);
+        for (int i = 0; i < HideoutTable.FACILITIES.size(); i++) {
+            HideoutTable.Facility f = HideoutTable.FACILITIES.get(i);
             int level = hideout.level(profile, f.id());
             List<String> lore = new ArrayList<>();
             lore.add("<muted>" + f.blurb());
@@ -69,7 +70,7 @@ final class HideoutMenu extends Menu {
         set(49, UiItems.button("craftov:ui/icon_mail", "<muted>产物送到仓库邮箱", List.of("<muted>在仓库界面领取")));
     }
 
-    private void drawWork(int i, HideoutService.Facility f, int level, Profile profile) {
+    private void drawWork(int i, HideoutTable.Facility f, int level, Profile profile) {
         HideoutService hideout = plugin.hideout();
         int slot = WORK_SLOTS[i];
         if (f.id().equals("intel")) {
@@ -99,7 +100,7 @@ final class HideoutMenu extends Menu {
             });
             return;
         }
-        HideoutService.Recipe recipe = HideoutService.recipe(f, craft.recipe);
+        HideoutTable.Recipe recipe = HideoutTable.recipe(f, craft.recipe);
         ItemDef out = recipe == null ? null : plugin.registry().get(recipe.output());
         long left = craft.endsAt - System.currentTimeMillis();
         String what = out == null ? craft.recipe : out.name() + " ×" + recipe.amount();
@@ -116,11 +117,11 @@ final class HideoutMenu extends Menu {
         }
     }
 
-    private void drawRecipes(HideoutService.Facility f) {
+    private void drawRecipes(HideoutTable.Facility f) {
         HideoutService hideout = plugin.hideout();
         int level = hideout.level(plugin.profiles().get(viewer), f.id());
         int slot = 0;
-        for (HideoutService.Recipe r : f.recipes()) {
+        for (HideoutTable.Recipe r : f.recipes()) {
             ItemDef out = plugin.registry().get(r.output());
             if (out == null) {
                 continue;

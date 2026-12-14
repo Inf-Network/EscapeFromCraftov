@@ -1,0 +1,413 @@
+{
+ "backdrop": "",
+ "spaces": {
+  "1": "",
+  "2": "",
+  "4": "",
+  "8": "",
+  "16": "",
+  "32": "",
+  "64": "",
+  "128": "",
+  "256": "",
+  "512": ""
+ },
+ "tiles": {
+  "info": {
+   "normal": ""
+  },
+  "tier0": {
+   "normal": "",
+   "next": "",
+   "ok": ""
+  },
+  "tier1": {
+   "normal": "",
+   "next": "",
+   "ok": ""
+  },
+  "tier2": {
+   "normal": "",
+   "next": "",
+   "ok": ""
+  },
+  "tier3": {
+   "normal": "",
+   "next": "",
+   "ok": ""
+  },
+  "tier4": {
+   "normal": "",
+   "next": "",
+   "ok": ""
+  },
+  "tier5": {
+   "normal": "",
+   "next": "",
+   "ok": ""
+  },
+  "tier6": {
+   "normal": "",
+   "next": "",
+   "ok": ""
+  },
+  "tier7": {
+   "normal": "",
+   "next": "",
+   "ok": ""
+  }
+ },
+ "lines": [
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 30
+   },
+   {
+    "tile": "info",
+    "slot": 0,
+    "w": 346
+   },
+   {
+    "tile": "info",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "info",
+    "w": 382
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier0",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier1",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier0",
+    "w": 30
+   },
+   {
+    "tile": "tier0",
+    "slot": 0,
+    "w": 153
+   },
+   {
+    "tile": "tier0",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier1",
+    "w": 30
+   },
+   {
+    "tile": "tier1",
+    "slot": 0,
+    "w": 153
+   },
+   {
+    "tile": "tier1",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier0",
+    "w": 189
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier1",
+    "w": 189
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier2",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier3",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier2",
+    "w": 30
+   },
+   {
+    "tile": "tier2",
+    "slot": 0,
+    "w": 153
+   },
+   {
+    "tile": "tier2",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier3",
+    "w": 30
+   },
+   {
+    "tile": "tier3",
+    "slot": 0,
+    "w": 153
+   },
+   {
+    "tile": "tier3",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier2",
+    "w": 189
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier3",
+    "w": 189
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier4",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier5",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier4",
+    "w": 30
+   },
+   {
+    "tile": "tier4",
+    "slot": 0,
+    "w": 153
+   },
+   {
+    "tile": "tier4",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier5",
+    "w": 30
+   },
+   {
+    "tile": "tier5",
+    "slot": 0,
+    "w": 153
+   },
+   {
+    "tile": "tier5",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier4",
+    "w": 189
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier5",
+    "w": 189
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier6",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier7",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier6",
+    "w": 30
+   },
+   {
+    "tile": "tier6",
+    "slot": 0,
+    "w": 153
+   },
+   {
+    "tile": "tier6",
+    "w": 6
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier7",
+    "w": 30
+   },
+   {
+    "tile": "tier7",
+    "slot": 0,
+    "w": 153
+   },
+   {
+    "tile": "tier7",
+    "w": 6
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tier6",
+    "w": 189
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "tier7",
+    "w": 189
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 395
+   }
+  ]
+ ],
+ "width": 395
+}

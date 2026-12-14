@@ -70,6 +70,26 @@ def validate(pack):
     return counts
 
 
+def has_reward_panels(pack):
+    """Only declare an external export compatible with the matching server build."""
+    manifest = ROOT / 'src/main/resources/ui/reward-panels.json'
+    if not manifest.is_file():
+        return False
+    expected = json.loads(manifest.read_bytes())
+    if 'assets/craftov/font/panel.json' not in expected or len(expected) < 2:
+        return False
+    # Match PackOrigin: even a loaded pack may have shadowed, missing or stale glyphs.
+    seen = set()
+    for name in pack.namelist():
+        start = name.rfind('assets/craftov/')
+        if start < 0 or name[start:] not in expected:
+            continue
+        if start != 0 or name in seen or hashlib.sha256(pack.read(name)).hexdigest() != expected[name]:
+            return False
+        seen.add(name)
+    return seen == expected.keys()
+
+
 def export(source, output):
     if source.resolve() == output.resolve():
         raise ValueError('请将资源包导出到独立位置')
@@ -77,6 +97,7 @@ def export(source, output):
     data = source.read_bytes()
     with zipfile.ZipFile(io.BytesIO(data)) as pack:
         counts = validate(pack)
+        rewards = has_reward_panels(pack)
     digest = hashlib.sha1(data).hexdigest()
     output.parent.mkdir(parents=True, exist_ok=True)
     # A static host should never serve a partially written ZIP.
@@ -89,6 +110,7 @@ def export(source, output):
         checksum.replace(output.with_name(checksum.name))
     print(output, len(data), 'bytes', *(f'{key}={value}' for key, value in counts.items()))
     print('CRAFTOV_PACK_SHA1=' + digest)
+    print('CRAFTOV_PACK_REWARD_SHA1=' + (digest if rewards else ''))
 
 
 def main():

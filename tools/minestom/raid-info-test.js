@@ -37,12 +37,12 @@ function listener () {
   return result.stdout.split('\n').filter(line => /^[pn]/.test(line))
 }
 
-async function start () {
+async function start (switchSeconds = 8) {
   assert.deepEqual(listener(), [])
   assert(!server || server.closed)
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
-    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '1', CRAFTOV_SWITCH_SECONDS: '8', CRAFTOV_RECONNECT_SECONDS: '5',
+    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '1', CRAFTOV_SWITCH_SECONDS: String(switchSeconds), CRAFTOV_RECONNECT_SECONDS: '5',
     TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: path.join(cwd, 'content')
   } })
   const run = { child, log: '', stdout: '' }
@@ -227,6 +227,24 @@ async function run () {
   await b.ask('leave', '已放弃本次行动')
   console.log('PASS read-only real switch detail, decreasing shared clock, isolated instances, expiry and stale lobby action')
   await stop()
+
+  // The proving map lasts 30 minutes. Keep the actual departure active beyond its deadline.
+  await start(1900)
+  const late = await login('C')
+  await late.ask('queue info NORMAL', '· info · 小队')
+  const switchBlock = await wait(() => late.blockAt(position)?.name === 'lever' && late.blockAt(position), 'late switch')
+  await late.activateBlock(switchBlock)
+  await late.expect('已拉下')
+  const overview = await list(late)
+  assert(body(overview).includes('发车前行动将结束'))
+  const detail = body(await page(late, button(overview, '4. 电闸撤离点'), '撤离点详情'))
+  assert(detail.includes('当前状态 · 发车前行动将结束'))
+  assert(!detail.includes('当前状态 · 可用') && !detail.includes('秒后统一发车'))
+  await late.ask('exits', '秒后出发')
+  assert(late.blockAt(position).getProperties().powered)
+  await late.ask('leave', '已放弃本次行动')
+  await stop()
+  console.log('PASS late departure warning on both pages with shared clock and exits chat intact')
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })
 run().catch(error => {

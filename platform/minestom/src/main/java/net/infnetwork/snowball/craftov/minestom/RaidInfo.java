@@ -32,7 +32,8 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
             if (exit.fee() > 0) hints.add("费用 ◈" + exit.fee());
             if (exit.capacity() > 0) hints.add(places(gate));
             if (gate.available && option.window().closesIn() > 0) hints.add(option.window().closesIn() + " 秒后关闭");
-            if (gate.available && option.window().departure() != null) hints.add(departure(option.window().departure()));
+            Long until = option.window().departure();
+            if (gate.available && until != null && until < end) hints.add(departure(until));
             if (!hints.isEmpty()) lines.add(String.join(" · ", hints));
             String shortName = name.codePointCount(0, name.length()) <= 7 ? name : name.substring(0, name.offsetByCodePoints(0, 6)) + "…";
             page.button((i + 1) + ". " + shortName, "查看「" + name + "」详情", () -> inspect.accept(index));
@@ -80,6 +81,9 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
 
     private String status(RaidExits.Option option) {
         if (option.blocked() != null) return option.blocked();
+        // Game checks raid expiry first, including on the departure tick. Compare unrounded deadlines.
+        Long until = option.window().departure();
+        if (until != null && until >= end) return "发车前行动将结束";
         return downed ? "倒地中，暂不能撤离" : "可用";
     }
 
@@ -105,6 +109,10 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
         lines.add("电闸方向 · " + ExitView.guidance(feet, new Pos(lever.block()).add(.5, .5, .5)));
         Long until = option.window().departure();
         if (until != null) {
+            if (until >= end) {
+                lines.add("电闸已开启，请改选其他撤离点。");
+                return;
+            }
             lines.add("电闸已开启 · " + departure(until));
             if (exits.outage(now) > 0) lines.add("电网故障不影响已启动的发车。");
         } else {

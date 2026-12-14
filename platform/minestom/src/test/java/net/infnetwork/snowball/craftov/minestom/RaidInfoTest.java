@@ -122,6 +122,24 @@ final class RaidInfoTest {
         assertFalse(text.contains("当前状态 · 可用"));
     }
 
+    @Test void switchMustDepartStrictlyBeforeRaidEndEvenWhenBothClocksShowOneSecond() {
+        assertTrue(exits.pull(LEVER, 200, 37)); // Departure tick 940.
+        for (long end : new long[]{941, 940, 939}) {
+            var info = new RaidInfo(exits, FEET, FREE, 921, end, 37, false);
+            var list = body(info.list(0, n -> fail(), n -> fail()));
+            String bus = list.substring(list.indexOf("4. 巴士"), list.indexOf("5. 小路"));
+            String detail = body(info.detail(3, () -> {}));
+            String status = end > 940 ? "可用" : "发车前行动将结束";
+            assertTrue(bus.contains("↗ 5 米 · 东北 · " + status), bus);
+            assertTrue(detail.contains("当前状态 · " + status), detail);
+            assertEquals(end > 940, bus.contains("1 秒后统一发车"));
+            assertEquals(end > 940, detail.contains("1 秒后统一发车"));
+            assertTrue(list.contains("当前位置 · 0 米 · 可用"));
+            assertNull(exits.option(exits.gates.get(3), 921, FREE).blocked());
+            assertEquals(940L, exits.departure(LEVER));
+        }
+    }
+
     @Test void switchDetailsFollowSharedClockEvenAcrossAnOutageWithoutPullingTheLever() {
         String waiting = detail(3, 100);
         assertTrue(waiting.contains("北门电闸 (2 65 3)"));

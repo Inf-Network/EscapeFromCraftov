@@ -22,7 +22,9 @@ Images are drawn at 2x and the glyph height set in GUI px, so they stay sharp at
 up; images wider than 256 px (the font atlas's limit) are split into strips. A bitmap glyph's
 advance is its width in GUI px + 1, so the art always reaches its right edge.
 """
+import hashlib
 import os
+from pathlib import Path
 
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -367,16 +369,22 @@ def build(cv, resources, save, write_json, first=0xE300):
     width = PAD + CONTENT + PAD + 1
     # Append only: old panels must keep their original code points.
     panels = {**PANELS, 'season': (SEASON, 17), 'collection': (collection_cards(resources), 20)}
+    reward_files = ['font/panel.json']
     for pid, (tiles, lines) in panels.items():
+        start = len(glyphs.providers)
+        reward = pid in ('tasks', 'season', 'collection')
         bg = glyphs.add(pid, backdrop(lines), lines * LINE, 1)
         tile_chars, artwork = {}, {}
         for spec in tiles:
             art = spec.get('art', spec['id'])
             if art not in artwork:
-                inset = pid in ('tasks', 'season', 'collection') and spec.get('kind') == 'card'
+                inset = reward and spec.get('kind') == 'card'
                 artwork[art] = {v: glyphs.add(('%s_%s_%s' % (pid, art, v)).lower(), tile(spec, v, inset),
                                               spec['lines'] * LINE - 2, S) for v in spec.get('variants', VARIANTS)}
             tile_chars[spec['id']] = artwork[art]
+        if reward:
+            reward_files.extend('textures/' + provider['file'].removeprefix('craftov:')
+                                for provider in glyphs.providers[start:])
         layout_lines = []
         for k in range(1, lines):
             segs, x = [], 0
@@ -395,3 +403,7 @@ def build(cv, resources, save, write_json, first=0xE300):
                    {'backdrop': bg, 'spaces': spaces, 'tiles': tile_chars, 'lines': layout_lines, 'width': width})
     write_json(os.path.join(resources, 'ui', 'fontwidth.json'), font_widths())
     write_json(os.path.join(cv, 'font', 'panel.json'), {'providers': [{'type': 'space', 'advances': advances}] + glyphs.providers})
+    # The server carries the expected hashes independently of any client ZIP it is asked to host.
+    write_json(os.path.join(resources, 'ui', 'reward-panels.json'),
+               {'assets/craftov/' + name: hashlib.sha256((Path(cv) / name).read_bytes()).hexdigest()
+                for name in reward_files})

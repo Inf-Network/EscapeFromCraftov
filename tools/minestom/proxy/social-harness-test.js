@@ -285,3 +285,33 @@ print(' '.join(VERSIONS))`], { cwd: __dirname, encoding: 'utf8', timeout: 5000 }
     assert.deepEqual(fs.readdirSync(run), ['shots'])
   } finally { fs.rmSync(run, { recursive: true, force: true }) }
 })
+
+test('ordinary INF play cannot be combined with probe flags or a second client selection', () => {
+  for (const arg of ['--limbo', '--limbo-778', '--auth-play', '--inf-play', '--auth-solo=26.4', '--mixed', '--no-fixture']) {
+    const result = spawnSync(process.execPath, ['social.js', '--inf-play', arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Use --(?:auth-solo=VERSION|inf-play) alone/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('INF needs one HUD handshake and the latest phase, with no ordinary-server device proof', () => {
+  const code = String.raw`from inf_fixture import verify_trace
+prefix = '12:01:30.020 [Render thread/DEBUG] '
+hello = prefix + 'Replied to craftov:hello 1\n'
+hud = prefix + 'Enabled INF HUD v1\n'
+raid = prefix + 'Received craftov:state 2 -> RAID\n'
+lobby = prefix + 'Received craftov:state 0 -> LOBBY\n'
+verify_trace(hello + lobby + hud + raid, 'RAID')
+verify_trace(hello + raid + hud + lobby, 'LOBBY')
+for invalid in [raid + hello + hud, hello + lobby + hud, hello + raid, hello + hello + raid + hud,
+                hello + raid + hud + hud, hello + raid + hud + lobby, hello + raid + hud + 'Sent craftov:proof',
+                hello + hud + '[CHAT] ' + raid, hello + hud + raid.replace('DEBUG', 'INFO')]:
+    try:
+        verify_trace(invalid, 'RAID')
+    except RuntimeError:
+        continue
+    raise AssertionError(invalid)`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})

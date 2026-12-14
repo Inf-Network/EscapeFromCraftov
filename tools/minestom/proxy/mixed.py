@@ -66,7 +66,7 @@ def disconnect_client(session, name, proxy_log):
     session.wait_until(disconnected, 8, 'clean disconnect')
 
 
-def launch_glfw(shots, cfg, state):
+def launch_glfw(shots, cfg, state, *, fabric=False):
     # Use the local manifest directly. Never install assets, sign in or consult a launcher profile.
     cp, index = sdl._classpath(GAME, shots.VERSION)
     width, height = cfg.size.split('x')
@@ -82,6 +82,9 @@ def launch_glfw(shots, cfg, state):
                '--gameDir', game, '--assetsDir', GAME / 'assets', '--assetIndex', index,
                '--uuid', shots.offline_uuid(cfg.name), '--accessToken', '0', '--versionType', 'release',
                '--width', width, '--height', height, '--quickPlayMultiplayer', address]
+    if fabric:
+        from inf_fixture import prepare
+        command = prepare(shots, command)
     command, token, port_file = shots.start_agent_client(cfg, command)
     settings = shots.AGENT_DIR / 'agent.properties'
     with settings.open('a') as out:
@@ -109,6 +112,7 @@ class Client:
         self.label = ('Nick' if nick else '') + name
         self.proxy, self.game = proxy, game
         self.pid = None
+        self.fabric = False
         self.state = {}
         shots = self.shots = load_shots()
         shots.VERSION, shots.MC_DIR = version, GAME
@@ -132,7 +136,7 @@ class Client:
                               gui_scale=3, lang='zh_cn', port=PROXY, managed_group=True)
         state = self.state
         self.pid = (shots.start_client(cfg, None, state) if self.version in sdl.VERSIONS
-                    else launch_glfw(shots, cfg, state))
+                    else launch_glfw(shots, cfg, state, fabric=self.fabric))
         self.session = shots.Session(cfg, None, state['agent'])
 
     def start(self):

@@ -1,0 +1,424 @@
+{
+  "base": "83ac7e534",
+  "optimized": "1c69f7994",
+  "measurement": "336a5ba93",
+  "terrainCheck": "ce840ee51",
+  "input": {
+    "files": 24,
+    "sha256": "5ea6c885d0cc46f7f565ef728025e2c1dda1f7121f1d54b9fcb89d03e4a6db01"
+  },
+  "attempts": [
+    {
+      "attempt": "before-1-1",
+      "id": "raid-before-yR1jXw",
+      "included": false,
+      "failedWindow": {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.05,
+        "allocatedKiBPerTick": 71.94,
+        "nights": 1,
+        "rssMiB": 402.65,
+        "cpuPct": 13.29,
+        "p95": 1.29,
+        "max": 3.13,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 234,
+        "chunks": 1168
+      },
+      "reason": "no visible guards"
+    },
+    {
+      "attempt": "before-1-2",
+      "id": "raid-before-VqJQ2X",
+      "included": false,
+      "failedWindow": {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 13.63,
+        "allocatedKiBPerTick": 69.78,
+        "nights": 2,
+        "rssMiB": 406.61,
+        "cpuPct": 10.89,
+        "p95": 2.38,
+        "max": 5.13,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 750,
+        "chunks": 1814
+      },
+      "reason": "no visible guards"
+    },
+    {
+      "attempt": "before-1-3",
+      "id": "raid-before-6psg7X",
+      "included": true,
+      "serverLogSha256": "378878c01ac1f7c9ad25d11f534f19fbd648f3cc33e115cfbd624d9289e692ed",
+      "reportSha256": "dd3d58496502028e80e63e6fe856d92eb0a6f5ad3755c4c14cb9f8af60f08785",
+      "totalAllocatedMiB": 301.59,
+      "processCpuSec": 8.95
+    },
+    {
+      "attempt": "before-2-1",
+      "id": "raid-before-5099KQ",
+      "included": true,
+      "serverLogSha256": "0c5b64f7a7e269efe88cc710a75857f4a836ec28c508980bfd44ba4088e733f8",
+      "reportSha256": "0bbc952b37dd92990dcf5faac9d0cd7cf3cc1cb34dac8d7ccfe2e518c0ae32c1",
+      "totalAllocatedMiB": 297.62,
+      "processCpuSec": 9.61
+    },
+    {
+      "attempt": "after-1-1",
+      "id": "raid-after-VI2570",
+      "included": false,
+      "failedWindow": {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 13.8,
+        "allocatedKiBPerTick": 70.65,
+        "nights": 1,
+        "rssMiB": 401.32,
+        "cpuPct": 15.69,
+        "p95": 1.87,
+        "max": 3.96,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 234,
+        "chunks": 1168
+      },
+      "reason": "no visible guards"
+    },
+    {
+      "attempt": "after-1-2",
+      "id": "raid-after-x8Cg1C",
+      "included": false,
+      "failedWindow": {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 13.91,
+        "allocatedKiBPerTick": 71.22,
+        "nights": 1,
+        "rssMiB": 408.26,
+        "cpuPct": 17.19,
+        "p95": 2.32,
+        "max": 5.53,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 234,
+        "chunks": 1168
+      },
+      "reason": "no visible guards"
+    },
+    {
+      "attempt": "after-1-3",
+      "id": "raid-after-JQK1GQ",
+      "included": true,
+      "serverLogSha256": "ca5c8016ad0f5a291ff5887bf8e4ccb5c0340001271ea774d66c22fefdaaf569",
+      "reportSha256": "56baf37bec25b0f400c8481906412b171fc777995de3b68123153289a8645351",
+      "totalAllocatedMiB": 251.29,
+      "processCpuSec": 9.6
+    },
+    {
+      "attempt": "before-3-1",
+      "id": "raid-before-RpXWeC",
+      "included": true,
+      "serverLogSha256": "12ad07a53928b6f764797b72a1f90e8d73e01b8df03a7b7d7da58e7113e030c1",
+      "reportSha256": "34236f476b334e38d0a7e9fd481f1dc308b524cee2514bed54f16d7b7f885951",
+      "totalAllocatedMiB": 298.57,
+      "processCpuSec": 8.78
+    },
+    {
+      "attempt": "after-2-1",
+      "id": "raid-after-bAb9wQ",
+      "included": true,
+      "serverLogSha256": "32037a4c5c1294711544370638ed148bde2938e4aec30be11aab1203478476a8",
+      "reportSha256": "ecac6363cf30dbd6ff0dedc815b5411f0d12761498836a62ee5c24eb5d16dbd9",
+      "totalAllocatedMiB": 254.13,
+      "processCpuSec": 9.84
+    },
+    {
+      "attempt": "after-3-1",
+      "id": "raid-after-IvfPDr",
+      "included": false,
+      "failedWindow": {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 13.91,
+        "allocatedKiBPerTick": 71.23,
+        "nights": 1,
+        "rssMiB": 399.62,
+        "cpuPct": 13.49,
+        "p95": 1.86,
+        "max": 4.49,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 234,
+        "chunks": 1168
+      },
+      "reason": "no visible guards"
+    },
+    {
+      "attempt": "after-3-2",
+      "id": "raid-after-Z50MIj",
+      "included": true,
+      "serverLogSha256": "5937fcaf07435bf0e30b60ef1d0b63f77fef37219858ff5ec31ff8a38c311068",
+      "reportSha256": "9410b4f93d052755d2d614b50400a0f095abafca64d144935da6d17ecd507c42",
+      "totalAllocatedMiB": 250.73,
+      "processCpuSec": 8.58
+    },
+    {
+      "attempt": "after-4-1",
+      "id": "raid-after-faOUrX",
+      "included": true,
+      "serverLogSha256": "a1fee66bf3d78d40c51c1b9a75ecdd29cd6f3fe95380757c7420dc04d7a16123",
+      "reportSha256": "0e8db120aa746451e62b5621636696227b6797eff7a23fc3776808ab2af1892d",
+      "totalAllocatedMiB": 250,
+      "processCpuSec": 9.21
+    },
+    {
+      "attempt": "before-4-1",
+      "id": "raid-before-zHtXDN",
+      "included": true,
+      "serverLogSha256": "2b64c4329429d1d08f5d12fedabb4054a7b46603d5ce4e1fe807ed4d62051d76",
+      "reportSha256": "c468fab17703625f94bfb8f8677afb62b1f514c39f0be9521a6794483788f6dc",
+      "totalAllocatedMiB": 298.35,
+      "processCpuSec": 10.29
+    },
+    {
+      "attempt": "before-5-1",
+      "id": "raid-before-3HxE0k",
+      "included": false,
+      "failedWindow": {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 13.7,
+        "allocatedKiBPerTick": 70.16,
+        "nights": 1,
+        "rssMiB": 400.25,
+        "cpuPct": 15.59,
+        "p95": 2.03,
+        "max": 4.53,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 234,
+        "chunks": 1168
+      },
+      "reason": "no visible guards"
+    },
+    {
+      "attempt": "before-5-2",
+      "id": "raid-before-F6ZtN7",
+      "included": true,
+      "serverLogSha256": "82d4a1a5c20269a26633d9bf1e0c9b3000f3c1bf5e4e2e95dc1d9c36b9843eb5",
+      "reportSha256": "2932e4ffa50e66bf2854cb7a2bf16243dd132e5309087110792391f22f605772",
+      "totalAllocatedMiB": 298.5,
+      "processCpuSec": 10.9
+    },
+    {
+      "attempt": "after-5-1",
+      "id": "raid-after-ZinjBK",
+      "included": true,
+      "serverLogSha256": "eef3d42c9e71d7c89313d1ce78748ff10c3d2d70f5d6231787597df76db643f7",
+      "reportSha256": "06cf834b9b68cb0be1a23e50f480966392b8b58a6bae0f06269f9471c83c666f",
+      "totalAllocatedMiB": 251.42,
+      "processCpuSec": 9.56
+    }
+  ],
+  "profiles": {
+    "before": {
+      "id": "raid-before-Z5XWcz",
+      "jar": "01fccc7facc50ca629470886ba1b0481c9afb8c7147c106ed62daa4cd26e6281",
+      "jfrSha256": "be457dea04a7f0b4b0e4b2ffe4dc97f0267df7ddacef41fcefe8c2dc72f50cd4",
+      "settingsSha256": "5069e10a3588288014342a1097b0ccc5d15511ce5666538dcae81e24cfebdfa4",
+      "totalAllocatedMiB": 306.66,
+      "guards": [
+        8,
+        7,
+        8
+      ],
+      "nights": [
+        0,
+        0,
+        0
+      ],
+      "methods": {
+        "entity/Entity.tick": {
+          "allocatedSampleMiB": 32.45,
+          "executionSamples": 92
+        },
+        "entity/Entity.movementTick": {
+          "allocatedSampleMiB": 12.56,
+          "executionSamples": 8
+        },
+        "entity/Entity.touchTick": {
+          "allocatedSampleMiB": 0.52,
+          "executionSamples": 0
+        },
+        "entity/Entity.synchronizePosition": {
+          "allocatedSampleMiB": 1.75,
+          "executionSamples": 2
+        },
+        "instance/InstanceContainer.retrieveChunk": {
+          "allocatedSampleMiB": 1.14,
+          "executionSamples": 0
+        },
+        "thread/TickSchedulerThread.waitUntilNextTick": {
+          "allocatedSampleMiB": 0.0,
+          "executionSamples": 706
+        },
+        "org/yaml/snakeyaml/Yaml.load": {
+          "allocatedSampleMiB": 1.47,
+          "executionSamples": 2
+        },
+        "Game.launch": {
+          "allocatedSampleMiB": 14.09,
+          "executionSamples": 8
+        },
+        "encounter/Actions.<init>": {
+          "allocatedSampleMiB": 0.27,
+          "executionSamples": 1
+        },
+        "loot/Crates.<init>": {
+          "allocatedSampleMiB": 11.83,
+          "executionSamples": 5
+        },
+        "world/Terrain.loadChunk": {
+          "allocatedSampleMiB": 128.9,
+          "executionSamples": 30
+        },
+        "world/Terrain.decode": {
+          "allocatedSampleMiB": 20.73,
+          "executionSamples": 4
+        },
+        "world/RegionTags.read": {
+          "allocatedSampleMiB": 0.0,
+          "executionSamples": 0
+        },
+        "network/player/PlayerSocketConnection.flushSync": {
+          "allocatedSampleMiB": 43.77,
+          "executionSamples": 71
+        },
+        "net/kyori/adventure/nbt/BinaryTagReaderImpl.read": {
+          "allocatedSampleMiB": 96.28,
+          "executionSamples": 23
+        }
+      }
+    },
+    "after": {
+      "id": "raid-after-QARmhs",
+      "jar": "56714d50c0bf457a1dd4e9172645daf85b3ca1beffc91f7d8ae3b6d30758a801",
+      "jfrSha256": "c6d96b32768ad357ad444d4123a45e0a34aeb71c27746d257e3d2f6d99d3c4f5",
+      "settingsSha256": "5069e10a3588288014342a1097b0ccc5d15511ce5666538dcae81e24cfebdfa4",
+      "totalAllocatedMiB": 264.8,
+      "guards": [
+        7,
+        7,
+        4
+      ],
+      "nights": [
+        0,
+        0,
+        1
+      ],
+      "methods": {
+        "entity/Entity.tick": {
+          "allocatedSampleMiB": 29.99,
+          "executionSamples": 50
+        },
+        "entity/Entity.movementTick": {
+          "allocatedSampleMiB": 7.73,
+          "executionSamples": 8
+        },
+        "entity/Entity.touchTick": {
+          "allocatedSampleMiB": 0.0,
+          "executionSamples": 8
+        },
+        "entity/Entity.synchronizePosition": {
+          "allocatedSampleMiB": 1.29,
+          "executionSamples": 0
+        },
+        "instance/InstanceContainer.retrieveChunk": {
+          "allocatedSampleMiB": 1.9,
+          "executionSamples": 0
+        },
+        "thread/TickSchedulerThread.waitUntilNextTick": {
+          "allocatedSampleMiB": 0.0,
+          "executionSamples": 706
+        },
+        "org/yaml/snakeyaml/Yaml.load": {
+          "allocatedSampleMiB": 1.47,
+          "executionSamples": 1
+        },
+        "Game.launch": {
+          "allocatedSampleMiB": 13.63,
+          "executionSamples": 8
+        },
+        "encounter/Actions.<init>": {
+          "allocatedSampleMiB": 0.54,
+          "executionSamples": 0
+        },
+        "loot/Crates.<init>": {
+          "allocatedSampleMiB": 10.69,
+          "executionSamples": 5
+        },
+        "world/Terrain.loadChunk": {
+          "allocatedSampleMiB": 100.1,
+          "executionSamples": 23
+        },
+        "world/Terrain.decode": {
+          "allocatedSampleMiB": 19.68,
+          "executionSamples": 7
+        },
+        "world/RegionTags.read": {
+          "allocatedSampleMiB": 59.94,
+          "executionSamples": 10
+        },
+        "network/player/PlayerSocketConnection.flushSync": {
+          "allocatedSampleMiB": 43.84,
+          "executionSamples": 71
+        },
+        "net/kyori/adventure/nbt/BinaryTagReaderImpl.read": {
+          "allocatedSampleMiB": 52.98,
+          "executionSamples": 8
+        }
+      }
+    }
+  },
+  "tests": {
+    "core": {
+      "tests": 30,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "storage": {
+      "tests": 32,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "platform/minestom": {
+      "tests": 316,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    }
+  },
+  "terrain": "Identical chunk packets: 6739 (14688194 bytes)",
+  "admission": {
+    "id": "raid-after-RmKm9Y",
+    "jar": "56714d50c0bf457a1dd4e9172645daf85b3ca1beffc91f7d8ae3b6d30758a801",
+    "checks": [
+      "PASS same: eight quotes, deployment fees and settled balances",
+      "PASS parallel: eight quotes, deployment fees and settled balances",
+      "PASS repeat: eight quotes, deployment fees and settled balances"
+    ]
+  }
+}

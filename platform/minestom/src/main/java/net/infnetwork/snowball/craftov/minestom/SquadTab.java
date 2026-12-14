@@ -29,7 +29,9 @@ final class SquadTab {
     private static final boolean GLOW = !Boolean.FALSE.equals(RAID.get("squad-glow"));
     private static final boolean TAGS = !Boolean.FALSE.equals(RAID.get("squad-name-tags"));
 
-    void install() { MinecraftServer.getConnectionManager().setPlayerProvider(SquadPlayer::new); }
+    void install(InventoryIcons icons) {
+        MinecraftServer.getConnectionManager().setPlayerProvider((connection, profile) -> new SquadPlayer(connection, profile, icons));
+    }
 
     void deploy(Player player, Instance world, int squad, List<UUID> members) {
         if (player instanceof SquadPlayer p) p.view(new SquadView(p, world, squad, members, GLOW, TAGS));

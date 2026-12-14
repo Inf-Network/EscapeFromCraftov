@@ -14,7 +14,6 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
-import net.minestom.server.inventory.Inventory;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
@@ -310,7 +309,7 @@ final class MarketMenu {
                 .customName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false)).lore(lore).build();
     }
 
-    private final class Page extends Inventory {
+    private final class Page extends PersonalMenu {
         private final MarketMenu owner = MarketMenu.this;
         private final Profile actor;
         private final List<ItemRecord> stash;

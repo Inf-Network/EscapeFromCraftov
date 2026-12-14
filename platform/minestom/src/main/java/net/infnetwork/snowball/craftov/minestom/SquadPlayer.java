@@ -5,6 +5,7 @@ import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.MetadataDef;
 import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
+import net.minestom.server.inventory.PlayerInventory;
 import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.packet.server.play.EntityMetaDataPacket;
 import net.minestom.server.network.packet.server.play.SpawnEntityPacket;
@@ -18,7 +19,30 @@ import java.util.concurrent.CompletableFuture;
 final class SquadPlayer extends Player {
     private volatile @Nullable SquadView view;
 
-    SquadPlayer(PlayerConnection connection, GameProfile profile) { super(connection, profile); }
+    private final InventoryIcons icons;
+    private volatile boolean packed;
+
+    SquadPlayer(PlayerConnection connection, GameProfile profile, InventoryIcons icons) {
+        super(connection, profile);
+        this.icons = icons;
+        // Minestom attaches the first inventory viewer later, during play initialization.
+        inventory = new PersonalInventory();
+    }
+
+    private static final class PersonalInventory extends PlayerInventory {
+        @Override public void sendPacketToViewers(SendablePacket packet) {
+            for (var viewer : getViewers()) viewer.sendPacket(packet);
+        }
+    }
+
+    void packLoaded(boolean loaded) {
+        if (packed == loaded || !isOnline() || isRemoved()) return;
+        packed = loaded;
+        // Resend the existing views, preserving any active selection, search or confirmation.
+        getInventory().update(this);
+        var window = getOpenInventory();
+        if (window != null) window.update(this);
+    }
 
     void view(@Nullable SquadView next) {
         var previous = view;
@@ -70,6 +94,9 @@ final class SquadPlayer extends Player {
             if (packet instanceof SpawnEntityPacket spawn && spawn.type() == EntityType.MANNEQUIN) {
                 projection.mannequin(spawn.entityId());
             } else if (packet instanceof EntityMetaDataPacket data) packet = projection.project(data);
+        }
+        if (!packed && icons != null) {
+            packet = icons.project(packet);
         }
         super.sendPacket(packet);
     }

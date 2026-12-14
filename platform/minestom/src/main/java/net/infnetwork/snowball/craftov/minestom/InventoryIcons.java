@@ -1,0 +1,94 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.SetCursorItemPacket;
+import net.minestom.server.network.packet.server.play.SetPlayerInventorySlotPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
+import net.minestom.server.network.packet.server.play.WindowItemsPacket;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Project a vanilla item model for each inventory slot until this connection has loaded the pack. */
+final class InventoryIcons {
+    private final Map<String, String> icons;
+
+    InventoryIcons(LootCatalog catalog) {
+        var models = new HashMap<String, String>();
+        catalog.forEachModel((model, category) -> models.put(model, switch (category) {
+            case HELMET -> "iron_helmet";
+            case ARMOR -> "iron_chestplate";
+            case RIG -> "leather_chestplate";
+            case BACKPACK -> "bundle";
+            case MEDICAL -> "red_dye";
+            case KEY -> "tripwire_hook";
+            case VALUABLE -> "gold_ingot";
+            case COLLECTIBLE -> "amethyst_shard";
+            case SPECIAL -> "nether_star";
+            default -> "paper";
+        }));
+        icons = Map.copyOf(models);
+    }
+
+    private String fallback(String model) {
+        return switch (model) {
+            case "craftov:ui/locked_rig" -> "gray_stained_glass_pane";
+            case "craftov:ui/locked_pack" -> "black_stained_glass_pane";
+            case "craftov:ui/terminal" -> "compass";
+            case "craftov:ui/icon_stash", "craftov:ui/tab_all" -> "chest";
+            case "craftov:ui/icon_mail" -> "book";
+            case "craftov:ui/icon_upgrade" -> "emerald";
+            case "craftov:ui/icon_secure" -> "ender_chest";
+            case "craftov:ui/tab_carry" -> "bundle";
+            case "craftov:ui/tab_medical" -> "red_dye";
+            case "craftov:ui/tab_armor" -> "iron_chestplate";
+            case "craftov:ui/tab_loot", "craftov:ui/icon_value" -> "gold_ingot";
+            case "craftov:ui/tab_key" -> "tripwire_hook";
+            case "craftov:ui/arrow_left", "craftov:ui/arrow_right" -> "arrow";
+            case "craftov:ui/info_take_all" -> "hopper";
+            case "craftov:ui/search_active" -> "clock";
+            case "craftov:ui/search_hidden" -> "gray_stained_glass_pane";
+            default -> icons.getOrDefault(model, "paper");
+        };
+    }
+
+    ItemStack project(ItemStack item) {
+        if (item.isAir()) return item;
+        var model = item.get(DataComponents.ITEM_MODEL);
+        if (model == null || !model.startsWith("craftov:")) return item;
+        // Keep the real material, count, lore and components so client-side click prediction stays valid.
+        return item.with(DataComponents.ITEM_MODEL, "minecraft:" + fallback(model));
+    }
+
+    SendablePacket project(SendablePacket packet) {
+        if (packet instanceof WindowItemsPacket window) {
+            var source = window.items();
+            ArrayList<ItemStack> items = null;
+            for (int i = 0; i < source.size(); i++) {
+                var before = source.get(i);
+                var icon = project(before);
+                if (icon == before) continue;
+                if (items == null) items = new ArrayList<>(source);
+                items.set(i, icon);
+            }
+            var cursor = project(window.carriedItem());
+            if (items != null || cursor != window.carriedItem()) {
+                return new WindowItemsPacket(window.windowId(), window.stateId(), items == null ? source : items, cursor);
+            }
+        } else if (packet instanceof SetSlotPacket slot) {
+            var icon = project(slot.itemStack());
+            if (icon != slot.itemStack()) return new SetSlotPacket(slot.windowId(), slot.stateId(), slot.slot(), icon);
+        } else if (packet instanceof SetPlayerInventorySlotPacket slot) {
+            var icon = project(slot.itemStack());
+            if (icon != slot.itemStack()) return new SetPlayerInventorySlotPacket(slot.slot(), icon);
+        } else if (packet instanceof SetCursorItemPacket cursor) {
+            var icon = project(cursor.itemStack());
+            if (icon != cursor.itemStack()) return new SetCursorItemPacket(icon);
+        }
+        return packet;
+    }
+}

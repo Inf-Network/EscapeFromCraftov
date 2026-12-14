@@ -12,7 +12,6 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.instance.Instance;
-import net.minestom.server.inventory.Inventory;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
@@ -139,7 +138,7 @@ final class ChestTerminal {
         player.openInventory(window);
     }
 
-    private final class Window extends Inventory {
+    private final class Window extends PersonalMenu {
         // A menu only changes by opening a new Window. All resyncs of this one use the same revision.
         private final int revision = GENERATIONS.updateAndGet(getWindowId(), old -> old == 32767 ? 1 : old + 1);
         private final Player owner;

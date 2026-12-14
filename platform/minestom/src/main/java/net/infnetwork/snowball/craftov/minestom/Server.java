@@ -182,7 +182,7 @@ public final class Server {
             next(() -> game.pull(event.getPlayer(), source, block));
         });
         events.addListener(PlayerResourcePackStatusEvent.class, event -> {
-            if (!event.getStatus().intermediate()) next(game::lobbyPackChanged);
+            if (!event.getStatus().intermediate()) next(() -> game.packChanged(event.getPlayer()));
         });
         events.addListener(PlayerEntityInteractEvent.class, event -> {
             if (event.getHand() != PlayerHand.MAIN) return;

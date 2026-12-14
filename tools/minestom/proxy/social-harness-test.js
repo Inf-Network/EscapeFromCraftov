@@ -1,0 +1,65 @@
+// No proxy, game, network or existing processes required.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { spawnSync } = require('node:child_process')
+const { setTimeout: sleep } = require('node:timers/promises')
+const os = require('node:os')
+const path = require('node:path')
+const fs = require('node:fs')
+const mixedProcess = require('./mixed-process')
+const python = process.env.SHOTS_PYTHON || 'python3'
+
+test('reject a mistyped combination before creating a fixture', () => {
+  const result = spawnSync(process.execPath, ['social.js', '--mix'], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /Unknown argument --mix/)
+  assert.equal(result.stdout, '')
+})
+
+test('probe combinations cannot silently skip requested clients or modes', () => {
+  for (const args of [['--probe', '--no-fixture'], ['--mixed', '--meta-probe'], ['--probe', '--meta-probe']]) {
+    const result = spawnSync(process.execPath, ['social.js', ...args], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Choose one/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('only the exact expected identity is accepted', () => {
+  const code = `from mixed import verify_identity
+verify_identity('群组身份 · default · 普通玩家')
+for text in ['尚未收到群组身份，使用普通玩家权限。', '群组身份 · default · 管理员', '群组身份 · staff · 普通玩家']:
+    try:
+        verify_identity(text)
+    except RuntimeError:
+        continue
+    raise AssertionError(text)`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('a timed-out Python runner and its TERM-resistant worker exit within the deadline', { timeout: 10000 }, async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-runner-'))
+  try {
+    const code = `import os, signal, subprocess, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(12)'])
+with open('pids', 'w') as out: print(os.getpid(), child.pid, file=out)
+time.sleep(12)`
+    async function wait (check, what, timeout) {
+      const deadline = Date.now() + timeout
+      while (Date.now() < deadline) {
+        if (check()) throw Error('unexpected exit')
+        await sleep(20)
+      }
+      throw Error('Timeout: ' + what)
+    }
+    const start = Date.now()
+    await assert.rejects(mixedProcess(python, ['-c', code], { cwd, stdio: 'ignore' }, wait,
+      { timeout: 1000, grace: 300, reap: 3000 }), /Timeout: mixed vanilla clients/)
+    assert(Date.now() - start < 5500, 'cleanup was not bounded')
+    for (const pid of fs.readFileSync(path.join(cwd, 'pids'), 'utf8').trim().split(' ').map(Number)) {
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+    }
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }) }
+})

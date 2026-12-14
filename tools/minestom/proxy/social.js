@@ -11,6 +11,13 @@ const input = path.join(build, 'input')
 const common = path.join(root, 'build/proxy/input')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const adapter = path.join(root, 'platform/velocity/build/libs/craftov-velocity.jar')
+const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--no-fixture']
+for (const arg of process.argv.slice(2)) {
+  if (!supported.includes(arg)) {
+    console.error(`Unknown argument ${arg}. Supported: ${supported.join(' ')}`)
+    process.exit(2)
+  }
+}
 const mixed = process.argv.includes('--mixed')
 const metaProbe = process.argv.includes('--meta-probe')
 const combined = mixed || metaProbe || process.argv.includes('--proxy44')
@@ -23,7 +30,16 @@ const host = '127.0.0.1'
 const port = { proxy: 26230, game: 26231, peer: 26232, ...(combined ? { origin: 26175, bridge: 26176 } : {}) }
 const withMeta = !process.argv.includes('--no-fixture')
 const probe = metaProbe || process.argv.includes('--probe')
-assert(!mixed || !probe, 'Use --mixed separately from a probe')
+if (probe && (mixed || !withMeta || (metaProbe && process.argv.includes('--probe')))) {
+  console.error('Choose one of --probe or --meta-probe, without --mixed or --no-fixture')
+  process.exit(2)
+}
+console.log(`Velocity ${combined ? '4.4.0-1 + ViaVersion 5.13.0 + PackBridge' : '4.2.1-SNAPSHOT-36'} | ` +
+  `LuckPerms + TAB + TrChat${!probe || combined ? ' + Craftov Bridge' : ''}` +
+  ' | ' +
+  (metaProbe ? 'Meta | startup only, no logins' : probe ? 'startup only' :
+    `${withMeta ? 'nickname fixture' : 'no Meta responder'} | six bots${mixed ? ' + vanilla 1.21.11 & 26.4' : ''}`) +
+  ' | TAB default')
 const services = []
 let failure
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { failure ??= Error(sig) })
@@ -172,9 +188,9 @@ async function stop ({ name, child }) {
     await sleep(100)
   }
   if (child.exitCode === null && !child.signalCode) {
-    const done = new Promise(resolve => child.once('close', resolve))
     child.kill('SIGKILL')
-    await done
+    for (let n = 0; n < 30 && child.exitCode === null && !child.signalCode; n++) await sleep(100)
+    if (child.exitCode === null && !child.signalCode) child.unref()
   }
   if (child.exitCode !== 0) { process.exitCode = 1; console.error(`${name} did not stop cleanly`) }
 }
@@ -232,18 +248,9 @@ async function main () {
       if (mixed) {
         const python = process.env.SHOTS_PYTHON || 'python3'
         const args = ['-B', path.join(__dirname, 'mixed.py'), run, String(gateway.child.pid), String(game.child.pid), withMeta ? 'nickname' : 'fallback']
-        const child = spawn(python, args, { cwd: root, stdio: 'inherit', env: {
+        await require('./mixed-process')(python, args, { cwd: root, stdio: 'inherit', env: {
           PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
-        } })
-        let closed = false
-        const done = new Promise(resolve => child.once('close', () => { closed = true; resolve() }))
-        child.once('error', error => { failure ??= error })
-        try {
-          await wait(() => closed, 'mixed vanilla clients', 300000)
-          assert.equal(child.exitCode, 0, `See ${run}/client-*/client-console.log`)
-        } finally {
-          if (!closed) { child.kill('SIGTERM'); await done }
-        }
+        } }, wait)
       }
       for (const service of services) assert(!/ ERROR(?: |\])/.test(service.read()), `See ${service.log}`)
     }

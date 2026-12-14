@@ -28,6 +28,17 @@ def load_shots():
     return module
 
 
+def stop_child(child):
+    if child is None or child.poll() is not None:
+        return
+    child.terminate()
+    try:
+        child.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait(timeout=2)
+
+
 def launch_glfw(shots, cfg, state):
     # Use the local manifest directly. Never install assets, sign in or consult a launcher profile.
     cp, index = sdl._classpath(GAME, shots.VERSION)
@@ -49,15 +60,16 @@ def launch_glfw(shots, cfg, state):
         out.write(f'listenPort={CONTROL}\n')
     with (game / 'client-console.log').open('wb') as log:
         child = subprocess.Popen(command, cwd=game, stdin=subprocess.DEVNULL, stdout=log,
-                                 stderr=subprocess.STDOUT, start_new_session=True,
+                                 stderr=subprocess.STDOUT, start_new_session=False,
                                  env=dict(os.environ, ALSOFT_DRIVERS='null', HOME=str(game), TMPDIR=str(game)))
+    state['child'] = child
     try:
         port = shots.wait_agent_port(port_file, child.pid)
         assert port == CONTROL and shots.listener_pid(port) == child.pid
         state['agent'] = {'port': port, 'token': token}
         return child.pid
     except BaseException:
-        shots.stop_pid(child.pid, 'net.minecraft.client')
+        stop_child(child)
         raise
     finally:
         settings.unlink(missing_ok=True)
@@ -69,6 +81,7 @@ class Client:
         self.label = ('Nick' if nick else '') + name
         self.proxy, self.game = proxy, game
         self.pid = None
+        self.state = {}
         shots = self.shots = load_shots()
         shots.VERSION, shots.MC_DIR = version, GAME
         shots.AGENT_DIR = run / 'glfw'
@@ -87,12 +100,20 @@ class Client:
             raise RuntimeError('GLFW control port busy')
         self.check_owner()
         cfg = SimpleNamespace(java=str(self.run / 'local-java'), name=self.name, size='1600x900',
-                              gui_scale=3, lang='zh_cn', port=PROXY)
-        state = {}
+                              gui_scale=3, lang='zh_cn', port=PROXY, managed_group=True)
+        state = self.state
         self.pid = (shots.start_client(cfg, None, state) if self.version in sdl.VERSIONS
                     else launch_glfw(shots, cfg, state))
         self.session = shots.Session(cfg, None, state['agent'])
-        self.until(lambda: self.loaded() and any("[+]" in line and self.label in line for line in self.messages()), 'pack and lobby presence', 65)
+
+        def ready():
+            if self.version in sdl.VERSIONS and 'DisconnectedScreen' in self.session.screen():
+                # The initial splash overlay can still cover an early disconnect.
+                time.sleep(3)
+                self.session.shot('disconnect-' + self.version)
+                raise RuntimeError(f'{self.version} disconnected before lobby, see {shots.OUT}')
+            return self.loaded() and any('[+]' in line and self.label in line for line in self.messages())
+        self.until(ready, 'pack and lobby presence', 65)
         time.sleep(3)
         downloads = shots.GAME_DIR / 'downloads'
         record = json.loads((downloads / 'log.json').read_text().splitlines()[-1])
@@ -102,7 +123,8 @@ class Client:
         print('PASS', self.version, 'PackBridge', record['file']['size'], checksum, flush=True)
         self.session.key('Escape')
         self.session.clear_chat()
-        self.cmd('cv identity', '群组身份')
+        verify_identity(self.cmd('cv identity', '群组身份'))
+        print(f'PASS {self.version} identity default, ordinary player', flush=True)
         self.cmd('cv status', '大厅')
         print(f'PASS {self.version} {self.name} loaded {VERSIONS[self.version]}', flush=True)
 
@@ -159,9 +181,13 @@ class Client:
         self.stop()
 
     def stop(self):
-        if self.pid:
-            self.shots.stop_pid(self.pid, 'net.minecraft.client', 6)
-            self.pid = None
+        stop_child(self.state.get('child'))
+        self.pid = None
+
+
+def verify_identity(line):
+    if line.strip() != '群组身份 · default · 普通玩家':
+        raise RuntimeError(f'Expected default group and ordinary player, got {line!r}')
 
 
 def chat(sender, recipient, label, *, command=None, private=False):

@@ -26,7 +26,7 @@ final class InventoryIcons {
             case BACKPACK -> "bundle";
             case MEDICAL -> "red_dye";
             case KEY -> "tripwire_hook";
-            case VALUABLE -> "gold_ingot";
+            case VALUABLE -> "copper_ingot";
             case COLLECTIBLE -> "amethyst_shard";
             case SPECIAL -> "nether_star";
             default -> "paper";
@@ -38,6 +38,9 @@ final class InventoryIcons {
         return switch (model) {
             case "craftov:ui/locked_rig" -> "gray_stained_glass_pane";
             case "craftov:ui/locked_pack" -> "black_stained_glass_pane";
+            case "craftov:gold_bar" -> "gold_ingot";
+            case "craftov:screws" -> "iron_nugget";
+            case "craftov:tape" -> "string";
             case "craftov:ui/terminal" -> "compass";
             case "craftov:ui/icon_stash", "craftov:ui/tab_all" -> "chest";
             case "craftov:ui/icon_mail" -> "book";

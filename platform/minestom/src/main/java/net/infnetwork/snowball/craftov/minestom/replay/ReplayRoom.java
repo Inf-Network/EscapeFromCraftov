@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
@@ -29,7 +30,7 @@ final class ReplayRoom {
     private final Map<UUID, Entity> copies = new HashMap<>();
     private final boolean invisible, floating;
     private @Nullable Entity victim;
-    private boolean attached;
+    private boolean attached, following;
     private final BossBar bar = BossBar.bossBar(Component.text("阵亡"), 0, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
 
     ReplayRoom(Worlds worlds, String map, Player viewer) {
@@ -70,6 +71,13 @@ final class ReplayRoom {
 
     void caption(String hint, BossBar.Color color, float progress) {
         bar.name(Component.text(hint)).color(color).progress(progress);
+    }
+
+    /** Mirror the original switch cue without tagging any of the nearby mannequins. */
+    void following(SpectatorLabels.Target target) {
+        following = true;
+        caption(target.hint(), BossBar.Color.BLUE, 1);
+        viewer.sendActionBar(Component.text(target.label(), NamedTextColor.AQUA));
     }
 
     private void view(Pos position) {
@@ -131,6 +139,7 @@ final class ReplayRoom {
     void close(Worlds worlds) {
         try {
             if (viewer.isOnline() && !viewer.isRemoved()) {
+                if (following && present()) viewer.sendActionBar(Component.empty());
                 viewer.stopSpectating();
                 viewer.setNoGravity(floating);
                 viewer.setInvisible(invisible);

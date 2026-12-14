@@ -15,6 +15,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 /** The game owns settlement. This tick-thread service only holds a camera and the eventual trip home. */
 public final class ReplayService {
@@ -59,13 +60,15 @@ public final class ReplayService {
     public void forget(Instance world) { recordings.remove(world); }
     public boolean watching(@Nullable Player viewer) { return sessions.containsKey(viewer); }
 
-    public void begin(Player viewer, RaidAccess access, List<UUID> squad, @Nullable UUID source, String cause, long tick) {
+    public void begin(Player viewer, RaidAccess access, List<UUID> squad, @Nullable UUID source, String cause, long tick,
+                      Function<Player, @Nullable String> seatName) {
         if (watching(viewer) || sessions.size() >= MAX_ROOMS || viewer.getInstance() != access.world()
                 || viewer.isRemoved() || !viewer.isOnline()) return;
         try {
             var track = recordings.get(access.world());
             var clip = track == null ? null : track.cut(tick, source, viewer.getUuid(), snapshot(viewer), cause);
-            var session = new Session(viewer, access, List.copyOf(squad), clip, tick);
+            var labels = new SpectatorLabels(viewer.getUuid(), squad, seatName);
+            var session = new Session(viewer, access, labels, clip, tick);
             sessions.put(viewer, session);
             session.room.enter(access.blocks());
         } catch (RuntimeException error) {
@@ -128,20 +131,20 @@ public final class ReplayService {
     private final class Session {
         final Player viewer;
         final RaidAccess access;
-        final List<UUID> squad;
+        final SpectatorLabels labels;
         final ReplayRoom room;
         final long created;
         ReplayTrack.@Nullable Clip clip;
         @Nullable Runnable home;
-        @Nullable Player target;
+        SpectatorLabels.@Nullable Target target;
         int index;
         double time;
         boolean skip, leaving, announced;
 
-        Session(Player viewer, RaidAccess access, List<UUID> squad, ReplayTrack.@Nullable Clip clip, long tick) {
+        Session(Player viewer, RaidAccess access, SpectatorLabels labels, ReplayTrack.@Nullable Clip clip, long tick) {
             this.viewer = viewer;
             this.access = access;
-            this.squad = squad;
+            this.labels = labels;
             this.clip = clip;
             this.created = tick;
             this.room = new ReplayRoom(worlds, access.map(), viewer);
@@ -150,7 +153,10 @@ public final class ReplayService {
 
         String hint() {
             if (clip != null) return "击杀回放 · 按 Shift 跳过";
-            if (target != null) return "正在观战队友 " + access.name(target) + " · 按 Shift 返回大厅";
+            if (target != null) {
+                var current = room.present() ? labels.current(access, target.player()) : null;
+                return current == null ? "正在切换队友视角" : current.hint();
+            }
             return "阵亡 · 等待结算";
         }
 
@@ -176,15 +182,17 @@ public final class ReplayService {
                 room.clearActors();
             }
             if (!access.world().isRegistered()) return false;
-            if (target == null || !access.active(target)) {
-                target = access.players().stream().filter(p -> !p.getUuid().equals(viewer.getUuid())
-                        && squad.contains(p.getUuid()) && access.active(p)).findFirst().orElse(null);
-                if (target == null) return false;
-                room.clearActors();
-                viewer.sendMessage(hint());
-                room.caption(hint(), BossBar.Color.BLUE, 1);
+            var current = target == null ? null : labels.current(access, target.player());
+            if (current == null) current = labels.next(access);
+            if (current == null) return false;
+            boolean switched = target == null || current.player() != target.player();
+            if (switched) room.clearActors();
+            room.follow(access, current.player());
+            if (switched || !current.name().equals(target.name())) {
+                target = current;
+                room.following(current);
+                if (switched) viewer.sendMessage(current.hint());
             }
-            room.follow(access, target);
             return true;
         }
 

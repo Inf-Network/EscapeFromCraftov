@@ -103,6 +103,30 @@ final class PackServiceTest {
     }
 
     @Test
+    void oldRewardDeclarationCannotSelectCompactGlyphs() {
+        var properties = java.util.List.of("url", "sha1", "reward_sha1", "compact_v1_sha1");
+        var saved = new java.util.Properties();
+        for (String name : properties) {
+            String key = "craftov.pack." + name;
+            if (System.getProperty(key) != null) saved.setProperty(key, System.getProperty(key));
+        }
+        try {
+            System.setProperty("craftov.pack.url", URL);
+            System.setProperty("craftov.pack.sha1", HASH);
+            System.setProperty("craftov.pack.reward_sha1", HASH);
+            System.setProperty("craftov.pack.compact_v1_sha1", "");
+            var legacy = new PackService();
+            legacy.join(player);
+            connection.reply(connection.push().id(), SUCCESSFULLY_LOADED);
+            assertTrue(legacy.loaded(player));
+            assertFalse(legacy.rewardPanels(player));
+        } finally {
+            for (String name : properties) System.clearProperty("craftov.pack." + name);
+            saved.forEach((key, value) -> System.setProperty((String) key, (String) value));
+        }
+    }
+
+    @Test
     void aLegacyExportKeepsTheHudButUsesPlainRewardPages() {
         PackService old = new PackService(URL, HASH, "false");
         old.join(player);

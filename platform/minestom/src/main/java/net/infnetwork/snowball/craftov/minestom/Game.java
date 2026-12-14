@@ -133,7 +133,8 @@ final class Game {
     private int sequence;
     private long now;
 
-    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, RaidBlocks blocks, Set<UUID> extracted) {}
+    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, RaidBlocks blocks,
+                        Set<UUID> extracted, RaidAlerts alerts) {}
 
     private final class Access implements RaidAccess {
         private final Raid raid;
@@ -1365,6 +1366,8 @@ final class Game {
                     }
                 }
                 for (Raid raid : raids.values()) {
+                    // Use this tick's updated holds. Active-seat checks exclude players already settling.
+                    alert(raid);
                     try {
                         ExitView.tick(raid.world(), raid.exits(), raid.blocks(), now, settings.ringRange());
                     } catch (RuntimeException error) {
@@ -1423,6 +1426,22 @@ final class Game {
         }
     }
 
+    private void alert(Raid raid) {
+        var players = raid.world().getPlayers();
+        if (players.isEmpty()) return;
+        var cue = raid.alerts().poll(raid.end() - now);
+        if (cue == null) return;
+        var access = new Access(raid);
+        for (Player player : players) {
+            if (!access.active(player)) continue;
+            try {
+                cue.send(player, packs.loaded(player), seats.get(player.getUuid()).hold.active());
+            } catch (RuntimeException error) {
+                LOG.warn("Sending raid alert for {} to {}", raid.number(), player.getUuid(), error);
+            }
+        }
+    }
+
     private boolean closeIfIdle(Raid raid) {
         if (raid.world().getPlayers().stream().anyMatch(Player::isOnline)
                 || seats.values().stream().anyMatch(s -> s.raid == raid)) return false;
@@ -1471,7 +1490,7 @@ final class Game {
             var instance = worlds.open(map);
             launching = instance.getUuid().toString();
             var raid = new Raid(++sequence, instance, launch.pool(), now + 20L * worlds.duration(map), exits,
-                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>());
+                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>(), new RaidAlerts());
             raids.put(raid.world(), raid);
             var access = new Access(raid);
             var match = new Actions(access, worlds.guards(map), cooldowns);

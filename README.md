@@ -18,6 +18,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅从终端「干员」或 `/cv operator` 选择角色。对局中可用潜行加 F、行动终端或 `/cv skill` 触发本局技能，换角和重连不会重置冷却。详见[干员与小队协作](docs/migration/operator.md)。
 
+[地图门禁与局内事件](docs/migration/mapplay.md)沿用原地图。用对应钥匙右键开门，第一次解锁消耗一次使用次数，优先用试用品。同一张地图的不同对局独立记录门、玻璃和电闸，重连会恢复本局状态。夜间、断电、增援和空投等事件仅影响所在对局。
+
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。
 
 可选的 [Velocity 权限适配器](docs/migration/proxy.md) 读取 LuckPerms 群组和聊天前缀。`/cv identity` 显示群组身份，有 `craftov.admin` 权限时可用 `/cv instances` 查询测试服对局数量。

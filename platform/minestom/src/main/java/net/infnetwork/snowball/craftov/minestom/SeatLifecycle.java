@@ -9,6 +9,14 @@ final class SeatLifecycle {
     private int pending;
     private @Nullable Runnable terminal;
 
+    // A successful transfer to the private scene ends a pre-landing absence. It is
+    // still the first deployment, with the original common clock and no rejoin grace.
+    boolean enteredView(long tick) {
+        if (arrived || expired(tick) || waiting()) return false;
+        expires = Long.MAX_VALUE;
+        return true;
+    }
+
     void arrived() {
         arrived = true;
         expires = Long.MAX_VALUE;

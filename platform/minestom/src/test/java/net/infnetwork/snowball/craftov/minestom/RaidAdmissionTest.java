@@ -81,4 +81,10 @@ final class RaidAdmissionTest {
         admission.clear(player, 70);
         assertEquals(0, player.clears);
     }
+
+    @Test void aShortSubtitleKeepsTheDetailedHudClearWithoutLosingMapOrDifficulty() {
+        admission.landed(player, true, "赤渊地热站", "SECRET", 3, 3, 40, 1241, exits, true);
+        assertEquals("小队 3", PlainTextComponentSerializer.plainText().serialize(player.titles.getFirst().subtitle()));
+        assertTrue(player.lines.getFirst().contains("赤渊地热站 · 绝密"));
+    }
 }

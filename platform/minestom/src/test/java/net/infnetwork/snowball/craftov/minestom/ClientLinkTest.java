@@ -79,4 +79,19 @@ final class ClientLinkTest {
         assertTrue(link.drawsHud(player, 9000));
         assertFalse(new ClientLink().drawsHud(player, 9000));
     }
+
+    @Test void aConnectionNegotiatingDuringOrAfterEntryCanStartTheHudAtLanding() {
+        for (boolean helloDuringEntry : new boolean[]{true, false}) {
+            var link = new ClientLink();
+            link.update(player, ENTRY);
+            if (helloDuringEntry) link.accept(player);
+            assertFalse(link.drawsHud(player, 150));
+            link.update(player, RAID);
+            if (!helloDuringEntry) link.accept(player);
+            link.acknowledge(1, 160);
+            link.capabilities(2);
+            assertTrue(link.drawsHud(player, 180));
+            assertTrue(link.detailed());
+        }
+    }
 }

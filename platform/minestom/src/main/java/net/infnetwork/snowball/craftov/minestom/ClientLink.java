@@ -6,7 +6,8 @@ import net.minestom.server.entity.Player;
 /** Presentation capability for one connection. It never grants competition or account privileges. */
 final class ClientLink {
     enum Phase {
-        LOBBY(0), QUEUED(1), RAID(2), EXTRACTING(3);
+        // INF 1.x clears the previous HUD for a non-interactive phase and resumes on RAID.
+        LOBBY(0), QUEUED(1), RAID(2), EXTRACTING(3), ENTRY(4);
         final byte code;
         Phase(int code) { this.code = (byte) code; }
     }
@@ -30,6 +31,11 @@ final class ClientLink {
         if (enhanced) return;
         enhanced = true;
         send(player);
+        if (phase == Phase.ENTRY) {
+            // A client without a recognized phase cannot yet acknowledge HUD frames.
+            retryOnDeploy = true;
+            return;
+        }
         // Keep hello/state v1 intact. Older clients simply ignore this optional offer.
         player.sendPluginMessage("craftov:hud_offer", new byte[]{HudFrame.VERSION});
     }
@@ -72,14 +78,15 @@ final class ClientLink {
     void update(Player player, Phase next) {
         if (phase == next) return;
         boolean entering = !inRaid() && next == Phase.RAID;
+        if (enhanced && next == Phase.ENTRY && !hudEnabled) retryOnDeploy = true;
         phase = next;
+        if (!inRaid()) deadline = 0;
+        if (enhanced) send(player);
         if (entering && retryOnDeploy && enhanced) {
             retryOnDeploy = false;
             // Do not leave an entire session in fallback after a single missed renewal.
             player.sendPluginMessage("craftov:hud_offer", new byte[]{HudFrame.VERSION});
         }
-        if (!inRaid()) deadline = 0;
-        if (enhanced) send(player);
     }
 
     private void send(Player player) {

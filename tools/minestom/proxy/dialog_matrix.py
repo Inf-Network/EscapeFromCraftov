@@ -60,7 +60,7 @@ def verify_server(shots, process, folder, packed):
             raise RuntimeError(f'Unexpected listener at {port}')
 
 
-def exercise(shots, run, case, state):
+def exercise(shots, run, case, state, *, arrival=False, fabric=False):
     width, height, scale = CASES[case]
     packed = case != 'plain'
     name = 'Gui' + secrets.token_hex(5)
@@ -68,7 +68,7 @@ def exercise(shots, run, case, state):
                           lang='zh_cn', gui_scale=scale, name=name, managed_group=True)
     shots.GAME_DIR, shots.AGENT_DIR, shots.OUT = run / 'client', run / 'agent', run / 'shots'
     client_wrapper(run, allow_pack=packed, proxy_port=PORT, pack_port=ORIGIN)
-    launch_glfw(shots, cfg, state)
+    launch_glfw(shots, cfg, state, fabric=fabric)
     session = shots.Session(cfg, None, state['agent'])
     log = shots.GAME_DIR / 'client-console.log'
     if session.link.call('ping').split()[1] != cfg.size:
@@ -136,6 +136,16 @@ def exercise(shots, run, case, state):
     offset = len(connected())
     tap(*start)
     session.wait_until(lambda: '已加入匹配 proving' in connected()[offset:], 8, 'clicked Proving Ground')
+    if arrival:
+        profile = run / 'server/minestom-data/players' / f'{shots.offline_uuid(name)}.json'
+        session.wait_until(lambda: profile.exists() and json.loads(profile.read_text()).get('activeRaid'),
+                           10, 'saved deployment')
+        epoch = time.monotonic()
+        for delay, tag in [(1.25, 'flyover'), (3.25, 'descent'), (5.8, 'approach')]:
+            time.sleep(max(0, epoch + delay - time.monotonic()))
+            session.shot(tag)
+        if '行动 #' in connected()[offset:]:
+            raise RuntimeError('Unexpected early arrival')
     session.wait_until(lambda: re.search(r'行动 #\d+ · proving · 小队 \d+', connected()[offset:]), 25, 'correct raid')
     time.sleep(.7)
     session.shot('landing')
@@ -152,7 +162,7 @@ def exercise(shots, run, case, state):
         raise RuntimeError('Expected exactly one settled raid')
 
 
-def run_case(shots, directory, case):
+def run_case(shots, directory, case, *, arrival=False, fabric=False):
     packed = case != 'plain'
     for port in (PORT, ORIGIN, CONTROL):
         if shots.listener_pid(port) is not None:
@@ -163,6 +173,8 @@ def run_case(shots, directory, case):
     env = dict(PATH=os.environ['PATH'], HOME=str(folder), LANG='en_US.UTF-8', TMPDIR=str(folder),
                JAVA_OPTS='-Djava.awt.headless=true', CRAFTOV_AUTH='local', CRAFTOV_PORT=str(PORT),
                CRAFTOV_CONTENT=str(BUILD / 'world-content'), CRAFTOV_WAIT_SECONDS='2')
+    if arrival:
+        env['CRAFTOV_ENTRY_CAMERA'] = 'true'
     if packed:
         env.update(CRAFTOV_PACK_FILE=str(PACK), CRAFTOV_PACK_PORT=str(ORIGIN))
     log = run / 'server.log'
@@ -178,7 +190,7 @@ def run_case(shots, directory, case):
             time.sleep(.2)
         verify_maps(log.read_text(errors='replace'))
         verify_server(shots, server, folder, packed)
-        exercise(shots, run, case, state)
+        exercise(shots, run, case, state, arrival=arrival, fabric=fabric)
         verify_server(shots, server, folder, packed)
     finally:
         blocked = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
@@ -204,7 +216,10 @@ def run_case(shots, directory, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cases', nargs='*', help='Default all. Available ' + ', '.join(CASES))
-    cases = parser.parse_args().cases or list(CASES)
+    parser.add_argument('--arrival', action='store_true', help='Capture the optional terrain-only entry flight')
+    parser.add_argument('--inf', action='store_true', help='Use the local INF Fabric build and the cached API')
+    args = parser.parse_args()
+    cases = args.cases or list(CASES)
     if set(cases) - set(CASES) or len(set(cases)) != len(cases):
         parser.error('Invalid or repeated case')
     shots = load_shots()
@@ -221,7 +236,10 @@ def main():
     directory = Path(tempfile.mkdtemp(dir=BUILD, prefix='dialog-matrix-'))
     print('Run directory', directory, flush=True)
     for case in cases:
-        run_case(shots, directory, case)
+        if args.inf:
+            shots = load_shots()
+            shots.VERSION, shots.MC_DIR = VERSION, GAME
+        run_case(shots, directory, case, arrival=args.arrival, fabric=args.inf)
 
 
 if __name__ == '__main__':

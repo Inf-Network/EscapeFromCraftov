@@ -28,6 +28,8 @@ Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定
 
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手物资和基础掉落表。大厅右键快捷栏第 9 格或输入 `/cv` 打开[战术终端](docs/migration/terminal.md)。点击「开始行动」或输入 `/cv deploy` 查看地图、难度和出发报价。部署页默认三人自动补位，可切换单人或关闭补位。`/cv queue proving NORMAL trio ranked fill` 按排位报名并接受补位，简写命令仍按当前队伍出发。排位按各自报名结算。队伍发生变化后需重新确认。输入 `/cv stash` 可直达仓库，按 `E` 选择并移动物品。局内右键搜箱，使用 `/cv bag` 查看背包，`/cv secure` 存取安全箱。撤离保留配装和携带物资，试用物资不能带出。放弃或超时只保留安全箱。大厅用 `/cv mailbox` 领取暂存物品。详见[仓库、配装与行动背包](docs/migration/cargo.md)。
 
+服务器可用 `CRAFTOV_ENTRY_CAMERA=true` 开启[首次出发的空中镜头](docs/migration/raid-admission.md)。默认直接转场。启用后按 Shift 或输入 `/cv skip` 可跳过个人镜头，仍等各队的共同落地时刻。已落地后断线重连不会重播镜头。
+
 对局中用 `/cv` 打开行动终端，可以查看每日任务和更换任务。「放弃行动」会先说明结算后果，按 Esc 或「返回终端」继续游戏，只有点「确认放弃」才会退出。正式行动中输入 `/cv leave` 也会先打开确认页。明确要立即放弃时可以输入 `/cv leave confirm`，未保护的物资会丢失。匹配中输入 `/cv leave` 仍只取消报名。
 
 行动终端点击「撤离点情报」，可查看方向、距离、开放时段、费用、剩余名额和电闸发车时间。列表每页三个点，点击名称查看详情。时间、方位和个人条件自动更新，查看本身不扣费或占用名额。进入撤离圈后，即使开着详情页，撤离计时也会继续。详见[撤离点情报](docs/migration/raid-info.md)。
@@ -169,7 +171,7 @@ INF 1.5.1 在局内按服务器确认的数据绘制[撤离导航、队伍、生
 
 比赛服独立部署并使用 `competition/minestom-data` 保存档案。使用认证代理时，请安装 INF 1.5.1 并等待进入报名服务器的 Craftov 大厅。玩家使用 `/inf register` 主动登记，用 `/inf key` 查看报名行。管理员把报名账号和公钥写入 `CRAFTOV_TOURNAMENT_ROSTER` 指定的名单。比赛连接需要证明持有登记密钥，验证通过后才能读档和进入游戏。此验证无法证明客户端程序未被修改。详见[比赛设备登记](docs/migration/client-event.md)。
 
-在 PLAY 阶段，客户端收到 `craftov:hello` 单字节 `01` 才在同一通道回送 `01`，随后只按服务端 `craftov:state` 的单字节值显示阶段（`0` 大厅、`1` 排队、`2` 局内、`3` 撤离中）。握手仅用于协商显示功能，比赛资格由服务端独立判定。
+在 PLAY 阶段，客户端收到 `craftov:hello` 单字节 `01` 才在同一通道回送 `01`，随后只按服务端 `craftov:state` 的单字节值显示阶段（`0` 大厅、`1` 排队、`2` 局内、`3` 撤离中，`4` 可选入场镜头期间暂停显示）。握手仅用于协商显示功能，比赛资格由服务端独立判定。
 
 开发时在仓库根目录用 JDK 25 执行 `./gradlew -p client build`，独立构建会运行测试，并将可安装的模组放到 `client/build/libs/`，导入包放到 `client/build/distributions/`。
 

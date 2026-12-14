@@ -102,6 +102,7 @@ public final class Worlds {
     public Instance lobby() { return lobby; }
     public Pos home() { return HOME; }
     public Set<String> maps() { return maps.keySet(); }
+    public @Nullable Pos camera(String map) { return require(map).camera(); }
     public int groups(String map) { return spawns(map).size(); }
     public List<Pos> spawns(String map) { return require(map).spawns(); }
     public boolean test(String map) { return require(map).test(); }

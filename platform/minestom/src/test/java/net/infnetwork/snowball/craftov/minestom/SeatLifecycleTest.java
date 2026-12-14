@@ -42,4 +42,26 @@ final class SeatLifecycleTest {
         assertEquals(List.of("credit", "settle"), log);
         assertThrows(IllegalStateException.class, () -> seat.confirm(true, () -> fail("duplicate")));
     }
+
+    @Test void anArrivedViewClearsOnlyThePreLandingAbsence() {
+        var seat = new SeatLifecycle();
+        seat.disconnect(12, 3);
+        assertTrue(seat.enteredView(71));
+        assertFalse(seat.expired(134));
+        assertFalse(seat.reconnecting());
+        seat.disconnect(90, 3);
+        seat.disconnect(140, 3);
+        assertFalse(seat.expired(149));
+        assertFalse(seat.enteredView(150));
+        assertTrue(seat.expired(151));
+    }
+
+    @Test void anEntryCallbackCannotTakeOverAnActualRejoin() {
+        var seat = new SeatLifecycle();
+        seat.arrived();
+        seat.disconnect(80, 3);
+        assertFalse(seat.enteredView(90));
+        assertTrue(seat.reconnecting());
+        assertTrue(seat.expired(140));
+    }
 }

@@ -25,7 +25,7 @@ import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
 record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
-               ExitLayout exits, Map<BlockVec, String> doors, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds, GuardLayout guards) {
+               ExitLayout exits, Map<BlockVec, String> doors, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds, GuardLayout guards, @Nullable Pos camera) {
     Pos exit() { return exits.primary().center(); }
     double radius() { return exits.primary().radius(); }
     int holdSeconds() { return exits.primary().seconds(); }
@@ -104,7 +104,17 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
                 integer(row, "capacity", 0), number(row.getOrDefault("chance", 1)))).toList();
         return new RaidMap(label(data, id), (boolean) data.getOrDefault("test", id.equals("proving")),
                 template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
-                new ExitLayout(points, levers), Map.copyOf(doors), crates, bounds, GuardLayout.parse(data));
+                new ExitLayout(points, levers), Map.copyOf(doors), crates, bounds, GuardLayout.parse(data), camera(data.get("camera"), bounds));
+    }
+
+    private static @Nullable Pos camera(@Nullable Object data, @Nullable MapBounds bounds) {
+        if (!(data instanceof Map<?, ?> position)) return null;
+        try {
+            var at = new Pos(number(position.get("x")), number(position.get("y")), number(position.get("z")));
+            return (bounds == null || bounds.contains(at)) && at.y() >= -64 && at.y() < 320 ? at : null;
+        } catch (IllegalArgumentException invalid) {
+            return null; // A missing optional viewpoint must not take a playable map offline.
+        }
     }
 
     private static String text(Map<String, Object> row, String key, String fallback) {
@@ -141,6 +151,6 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
                 Set.of(), 1800, 3000, new ExitLayout(List.of(new Exit("home", "常驻撤离点", center, 2, Type.ALWAYS,
                         3, 0, 0, 0, "", 0, 1)), Map.of()), Map.of(), List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
-                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)), null, GuardLayout.EMPTY);
+                        new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)), null, GuardLayout.EMPTY, null);
     }
 }

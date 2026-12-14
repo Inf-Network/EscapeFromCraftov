@@ -21,7 +21,8 @@ import static net.infnetwork.snowball.craftov.minestom.trader.Trader.money;
 
 /** Read-only vanilla lobby pages. Only the owner can navigate their private raid history. */
 final class RankPanel {
-    private static final int PAGE = 5;
+    // Three records and up to six actions fit together at 320 x 240.
+    private static final int PAGE = 3;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
             .withZone(ZoneId.systemDefault());
     private final Game game;
@@ -84,7 +85,7 @@ final class RankPanel {
         else if (board.incomplete()) section(page, "status", List.of("部分档案无法读取，榜单仅含有效战绩。"));
         section(page, "rank", leaders(board.points(), true));
         section(page, "value", leaders(board.extracted(), false));
-        section(page, "recent", recent(p, 0));
+        section(page, "recent", recent(p, 0, 5));
         page.button("个人战报", "查看行动详情", history);
         page.button("刷新榜单", "更新排位分与累计带出榜", refresh);
         return page;
@@ -107,7 +108,7 @@ final class RankPanel {
         int pages = Math.max(1, Math.ceilDiv(size, PAGE));
         int first = Math.clamp(offset / PAGE, 0, pages - 1) * PAGE;
         var page = new TerminalDialog(null, "个人战报 · " + (first / PAGE + 1) + "/" + pages);
-        section(page, "reports", recent(p, first));
+        section(page, "reports", recent(p, first, PAGE));
         for (int i = first; i < Math.min(first + PAGE, size); i++) {
             int index = i;
             if (p.reports.get(i) != null) page.button("战报 #" + (i + 1), "查看本场详情", () -> select.accept(index));
@@ -120,14 +121,15 @@ final class RankPanel {
 
     private static int size(Profile p) { return Math.min(RaidProgress.HISTORY, p.reports.size()); }
 
-    private static List<String> recent(Profile p, int first) {
+    private static List<String> recent(Profile p, int first, int count) {
         var lines = new ArrayList<String>();
-        int end = Math.min(first + PAGE, size(p));
+        int end = Math.min(first + count, size(p));
         for (int i = first; i < end; i++) {
             var r = p.reports.get(i);
             if (r == null) continue;
+            if (!lines.isEmpty() && count == PAGE) lines.add("");
             lines.add("#" + (i + 1) + " · " + date(r) + " · " + plain(r.outcome, 12));
-            lines.add(plain(r.map, 12) + " · " + plain(r.tier, 12) + " · " + duration(r));
+            lines.add(plain(r.map, 12) + " · " + plain(r.tier, 8) + " · " + duration(r));
             lines.add("干员 " + r.kills + " / 守卫 " + r.aiKills + " · " + result(r) + " · 排位 " + signed(r.rankDelta));
         }
         if (lines.isEmpty()) lines.add("还没有行动记录");
@@ -163,9 +165,9 @@ final class RankPanel {
                 .stripTrailingZeros().toPlainString() + (large ? "亿" : "万");
     }
 
-    private static String plain(@Nullable String text, int limit) {
+    static String plain(@Nullable String text, int limit) {
         if (text == null || text.isBlank()) return "未知";
-        String clean = text.replaceAll("[\\p{Cc}\\p{Cf}§]", " ").strip();
+        String clean = text.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}§]", " ").strip();
         return clean.codePointCount(0, clean.length()) <= limit ? clean : clean.substring(0, clean.offsetByCodePoints(0, limit - 1)) + "…";
     }
 }

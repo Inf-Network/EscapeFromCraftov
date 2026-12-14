@@ -5,9 +5,11 @@ import net.infnetwork.snowball.craftov.minestom.encounter.vitals.InjuryRecap.Ent
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minestom.server.dialog.Dialog;
 import net.minestom.server.dialog.DialogBody;
+import net.minestom.server.dialog.DialogAction;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -39,11 +41,17 @@ final class RaidRecapScreenTest {
         assertNotNull(screen);
         assertTrue(screen.matches(p));
         assertFalse(screen.matches(new Profile(UUID.randomUUID(), "Other")));
-        var dialog = assertInstanceOf(Dialog.MultiAction.class,
-                screen.page(() -> fail(), () -> fail(), () -> fail()).build("返回大厅", () -> fail()));
-        assertEquals(3, dialog.metadata().body().size());
-        assertEquals(3, dialog.actions().size());
-        var block = assertInstanceOf(DialogBody.PlainMessage.class, dialog.metadata().body().getLast());
+        var sections = new ArrayList<SettlementScreen.Section>();
+        var summary = screen.page(() -> fail(), () -> fail(), () -> fail(), sections::add);
+        var dialog = assertInstanceOf(Dialog.MultiAction.class, summary.build("返回大厅", () -> fail()));
+        assertEquals(1, dialog.metadata().body().size());
+        assertEquals(4, dialog.actions().size());
+        var button = dialog.actions().getLast();
+        assertEquals("受伤记录", ((TextComponent) button.label()).content());
+        var command = assertInstanceOf(DialogAction.RunCommand.class, button.action()).command();
+        summary.action(command.substring(7)).run();
+        var recapPage = sections.getFirst().page(0, i -> fail()).build("返回结算", () -> fail());
+        var block = assertInstanceOf(DialogBody.PlainMessage.class, recapPage.metadata().body().getFirst());
         assertEquals(288, block.width());
         assertNull(block.contents().clickEvent());
         var text = PlainTextComponentSerializer.plainText().serialize(block.contents());

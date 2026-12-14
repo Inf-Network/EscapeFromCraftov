@@ -79,6 +79,11 @@ final class GuardsTest {
         private final Avatar player;
         private String tier = "CONFIDENTIAL";
         private boolean downed;
+        private int contacts;
+        @Override public void guardContact(Player source) {
+            assertSame(player, source);
+            contacts++;
+        }
         private RaidBlocks blocks;
         @Override public RaidBlocks blocks() { return blocks; }
         private Operator operator;
@@ -342,6 +347,7 @@ final class GuardsTest {
         for (int now = 0; now <= 76; now++) guards.tick(now);
         var leader = operators().getFirst();
         assertTrue(guards.hit(raid.player, leader, 1));
+        assertEquals(1, raid.contacts);
         for (int now = 77; now < 76 + 120 + 80; now++) guards.tick(now);
         assertEquals(0, rolls.get());
         guards.tick(276);

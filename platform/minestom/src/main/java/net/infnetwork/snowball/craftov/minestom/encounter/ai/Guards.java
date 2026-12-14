@@ -677,6 +677,7 @@ public final class Guards {
                 target.remove();
             }
         } else if (npc.rival != null) npc.rival.reset(last + rules.chase());
+        access.guardContact(source);
         return true;
     }
 

@@ -147,9 +147,10 @@ final class Game {
                     && !seat.life.expired(now) && raid.end() > now && p.getInstance() == world() && !p.isRemoved()
                     && p.isOnline() && online.get(p.getUuid()) == p && !transfers.busy(p);
         }
-        @Override public boolean rejoinProtected(UUID id) {
+        @Override public boolean rejoinProtected(UUID id) { return rejoinProtectedAt(id, now); }
+        @Override public boolean rejoinProtectedAt(UUID id, long tick) {
             Seat seat = seats.get(id);
-            return seat != null && seat.raid == raid && seat.grace.active(now);
+            return seat != null && seat.raid == raid && seat.grace.active(tick);
         }
         @Override public boolean allies(UUID a, UUID b) {
             Seat first = seats.get(a), second = seats.get(b);

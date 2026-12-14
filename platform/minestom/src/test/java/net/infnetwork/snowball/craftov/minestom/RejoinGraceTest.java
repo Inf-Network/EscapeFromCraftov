@@ -72,6 +72,20 @@ final class RejoinGraceTest {
         assertTrue(player.attempted, game.summary());
     }
 
+    @Test void scheduledEventsUseOnlyTheCurrentReturnWindow() {
+        var grace = new RejoinGrace();
+        grace.start(120);
+        assertFalse(grace.active(119));
+        assertTrue(grace.active(120));
+        assertTrue(grace.active(159));
+        assertFalse(grace.active(160));
+        grace.clear();
+        assertFalse(grace.active(130));
+        grace.start(145);
+        assertFalse(grace.active(130));
+        assertTrue(grace.active(160));
+    }
+
     @Test @Timeout(20) void onlySuccessfulReturnsProtectAnActiveSeatForExactlyFortyTicks(@TempDir Path root) throws Exception {
         if (MinecraftServer.process() == null) MinecraftServer.init();
         var worlds = new Worlds(root);

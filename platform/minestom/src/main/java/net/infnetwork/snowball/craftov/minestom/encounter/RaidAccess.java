@@ -33,6 +33,8 @@ public interface RaidAccess {
     boolean active(Player player);
     /** Returning players remain active for AI, movement, timers and interactions. */
     default boolean rejoinProtected(UUID id) { return false; }
+    /** A delayed periodic update can span the end of the current connection's grace period. */
+    default boolean rejoinProtectedAt(UUID id, long tick) { return rejoinProtected(id); }
     default boolean rejoinBlocksHit(UUID victim, @Nullable UUID source) {
         return rejoinProtected(victim) || source != null && rejoinProtected(source);
     }

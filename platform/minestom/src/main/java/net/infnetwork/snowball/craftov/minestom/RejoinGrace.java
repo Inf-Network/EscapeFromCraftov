@@ -6,6 +6,6 @@ final class RejoinGrace {
     private long until;
 
     void start(long now) { until = now + TICKS; }
-    boolean active(long now) { return now < until; }
+    boolean active(long tick) { return until != 0 && tick >= until - TICKS && tick < until; }
     void clear() { until = 0; }
 }

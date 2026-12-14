@@ -63,8 +63,13 @@ final class PanelLayout {
      * rows leave the rest empty; a row too wide for the card is cut with an ellipsis).
      */
     Component render(Map<String, Tile> tiles, Map<String, List<Component>> slots) {
+        return render(tiles, slots, null);
+    }
+
+    /** A shortcut strip can occupy the backdrop line without moving any tile or hit row. */
+    Component render(Map<String, Tile> tiles, Map<String, List<Component>> slots, @Nullable Component header) {
         TextComponent.Builder out = Component.text();
-        out.append(glyph(layout.get("backdrop").getAsString()));
+        out.append(header != null ? header : glyph(layout.get("backdrop").getAsString()));
         JsonObject chars = layout.getAsJsonObject("tiles");
         for (JsonElement lineEl : layout.getAsJsonArray("lines")) {
             out.append(Component.newline());

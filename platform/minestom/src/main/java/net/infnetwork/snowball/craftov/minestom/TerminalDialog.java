@@ -128,12 +128,9 @@ final class TerminalDialog {
         if (panel != null) {
             // The vanilla widget consumes 4 px on each side. Reserve another 4 for fractional
             // advances but keep the whole body inside 320 px, even with a scrollbar.
-            Component art = panel.render(tiles, rows);
-            if (!shortcuts.isEmpty()) {
-                // In the same widget the extra line costs nine pixels, with no extra body padding.
-                var strip = Component.join(JoinConfiguration.separator(Component.text("     ")), shortcuts);
-                art = Component.text().append(strip).appendNewline().append(art).build();
-            }
+            // A separate nine-pixel header clips the task row on a 320x180 Unicode screen.
+            var strip = shortcuts.isEmpty() ? null : Component.join(JoinConfiguration.separator(Component.text("     ")), shortcuts);
+            Component art = panel.render(tiles, rows, strip);
             body.add(new DialogBody.PlainMessage(art, panel.width() + 12));
         } else {
             for (var lines : rows.values()) {

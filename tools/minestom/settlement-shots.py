@@ -1,4 +1,4 @@
-"""Drive a local, packed vanilla result and report history on macOS. Exercise the lobby shortcuts without scrolling."""
+"""Drive local vanilla settlement, report history and lobby controls on macOS."""
 import argparse
 import hashlib
 import json
@@ -139,6 +139,24 @@ def measured_scale(frame, plain=False):
     raise RuntimeError('No full-width footer border')
 
 
+def terminal_tiles(frame, unit):
+    # Locate the 43 px deployment tile by its amber frame. Centering varies with the guide.
+    # The task tiles begin eight text lines below it and are three lines minus a 2 px gap.
+    def amber(dx, y):
+        return frame.getpixel((frame.width // 2 + dx * unit, y)) == (242, 181, 68)
+
+    deploy = next((y for y in range(33 * unit, 100 * unit)
+                   if all(amber(x, y) and amber(x, y + 43 * unit - 1) for x in (-110, -65))), None)
+    if deploy is None:
+        raise RuntimeError('Missing deployment tile')
+    top = deploy + 8 * 9 * unit
+    bottom = top + 25 * unit - 1
+    for x in (-134, -66, 3, 71):
+        if not amber(x, top) or not amber(x, bottom):
+            raise RuntimeError(f'Clipped task tile at offset {x}, expected edges {top}..{bottom}')
+    return deploy, top
+
+
 def verify_actions(frame, unit, full):
     rows = [button_tops(frame, dx, unit) for dx in (-94, 0, 94)]
     if any(not row for row in rows) or len({row[0] for row in rows}) != 1:
@@ -173,6 +191,9 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         return text
 
     def capture(tag, title):
+        # A newly opened dialog can recenter the pointer and cover a corner with its tooltip.
+        if cfg.terminal:
+            time.sleep(.35)
         session.park_mouse()
         time.sleep(.7)
         if not loaded():
@@ -238,6 +259,35 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
                 raise RuntimeError(f'Missing top shortcut {index}')
             click(x, ys[0] + 4 * unit)
 
+    def check_task_row(home):
+        _, top = terminal_tiles(home, unit)
+        print('Task row pixels', top, top + 25 * unit - 1, flush=True)
+        visited = [heading(home)]
+        for dx, tag, title in [(-105, 'tasks', '每日任务'), (-36, 'pass', '赛季通行证'),
+                               (33, 'rank', '排位战绩'), (102, 'collection', '收藏室')]:
+            # Exercise the lower hit row that used to be partly outside the viewport.
+            click(width // 2 + dx * unit, top + 23 * unit)
+            target = heading(capture(tag, title))
+            if not target or target in visited:
+                raise RuntimeError(f'Expected a distinct {title} page')
+            visited.append(target)
+            click(width // 2, height - 16 * unit)
+            home = capture('return-' + tag, '战术终端')
+            if heading(home) != visited[0] or terminal_tiles(home, unit)[1] != top:
+                raise RuntimeError(f'{title} footer did not restore the terminal')
+        return home
+
+    def bottom_shortcut(home, index, tag):
+        # Only the right sample lies outside the permanently visible 150 px footer.
+        if not button_tops(home, 94, unit):
+            session.mouse_to(width // 2, height // 2)
+            session.xdo('click', '--repeat', '10', '5')
+            home = capture('terminal-bottom-' + tag, '战术终端')
+        rows = [button_tops(home, dx, unit) for dx in (-94, 0, 94)]
+        if not all(rows) or len({row[0] for row in rows}) != 1:
+            raise RuntimeError(f'Missing terminal buttons {rows}')
+        tap(home, (index - 1) * 94, 0)
+
     session.wait_until(loaded, 65, 'pack')
     time.sleep(4)
     session.clear_chat()
@@ -253,6 +303,17 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         returned = capture('report-return', '战术终端')
         if heading(returned) != heading(home):
             raise RuntimeError('Report footer did not restore the terminal')
+        if cfg.terminal == 'packed':
+            if terminal_tiles(home, unit) != terminal_tiles(returned, unit):
+                raise RuntimeError('Report return moved the task row')
+            returned = check_task_row(returned)
+            bottom_shortcut(returned, 1, 'reports')
+            if heading(capture('bottom-reports', '个人战报 · 1/7')) != heading(reports):
+                raise RuntimeError('Bottom and top report shortcuts opened different pages')
+            click(width // 2, height - 16 * unit)
+            returned = capture('bottom-return', '战术终端')
+            if heading(returned) != heading(home):
+                raise RuntimeError('Bottom report shortcut did not return to the terminal')
         for index, tag, title in [(0, 'mail', '系统邮件'), (2, 'mailbox', '暂存箱')]:
             shortcut(returned, index)
             inventory = capture(tag, title)
@@ -262,12 +323,25 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
             time.sleep(.5)
             session.cmd('cv')
             returned = capture('after-' + tag, '战术终端')
+            if cfg.terminal == 'packed':
+                bottom_shortcut(returned, index, tag)
+                lower = capture('bottom-' + tag, title)
+                # Compare visible slots even when the chest title is outside the viewport.
+                box = (width // 2 - 86 * unit, height // 2 - 60 * unit,
+                       width // 2 + 86 * unit, height // 2)
+                if inventory.crop(box).tobytes() != lower.crop(box).tobytes():
+                    raise RuntimeError(f'Bottom and top shortcuts disagree for {tag}')
+                session.key('Escape')
+                time.sleep(.5)
+                session.cmd('cv')
+                returned = capture('after-bottom-' + tag, '战术终端')
         if cfg.plain:
             tap(returned, -102, 0, plain=True)
         elif cfg.guide and case == 'normal':
             click(500, 220)  # The existing two-version deployment regression.
         else:
-            click(width // 2 - 84 * unit, 92 * unit)
+            deploy_top, _ = terminal_tiles(returned, unit)
+            click(width // 2 - 84 * unit, deploy_top + 21 * unit)
         deploy = capture('deploy', '部署行动')
         if not heading(deploy) or heading(deploy) == heading(home):
             raise RuntimeError('Deployment tile did not open')

@@ -40,7 +40,7 @@ final class DialogViewportTest {
         assertSame(choose, page.action(command.substring("/cv ui ".length())));
     }
 
-    @Test void terminalHeaderAndKeyboardButtonsShareTokensAndLeaveTheArtIntact() {
+    @Test void shortcutsReplaceOnlyTheBackdropLineAndShareTheBottomButtonTokens() {
         var panel = new PanelLayout("terminal");
         var page = new TerminalDialog(panel, "战术终端");
         var controls = List.of("邮件", "个人战报", "暂存箱");
@@ -52,7 +52,9 @@ final class DialogViewportTest {
         var widget = assertInstanceOf(DialogBody.PlainMessage.class, menu.metadata().body().getFirst());
         assertTrue(widget.width() <= AVAILABLE);
         var parts = widget.contents().children();
-        assertEquals(panel.render(java.util.Map.of(), java.util.Map.of()), parts.getLast());
+        var original = panel.render(java.util.Map.of(), java.util.Map.of()).children();
+        assertNotEquals(original.getFirst(), parts.getFirst());
+        assertEquals(original.subList(1, original.size()), parts.subList(1, parts.size()));
         var links = parts.getFirst().children().stream().filter(c -> c.clickEvent() != null).toList();
         assertEquals(3, links.size());
         for (int i = 0; i < controls.size(); i++) {
@@ -63,6 +65,33 @@ final class DialogViewportTest {
             page.action(command.substring("/cv ui ".length())).run();
         }
         assertEquals(controls, hits);
+    }
+
+    @Test void allFourTaskTilesFitTheFirstUnicodeViewportIncludingTheirBottomHitRows() {
+        var page = new TerminalDialog(new PanelLayout("terminal"), "战术终端");
+        for (String label : List.of("邮件", "个人战报", "暂存箱")) page.shortcut(label, label, "", () -> {});
+        var ids = List.of("tasks", "season", "rank", "collection");
+        var clicks = new java.util.ArrayList<String>();
+        for (String id : ids) page.tile(id, id, "normal", id, () -> clicks.add(id));
+        var body = page.build("关闭", () -> {}).metadata().body();
+        var parts = assertInstanceOf(DialogBody.PlainMessage.class, body.getFirst()).contents().children();
+        // Vanilla starts the message at y=37 and clips at y=147 on a 320x180 screen.
+        int y = 37;
+        var targets = new java.util.ArrayList<ClickEvent>();
+        for (var part : parts) {
+            if (part.equals(Component.newline())) y += 9;
+            if (part.clickEvent() == null) continue;
+            int row = targets.size() / ids.size();
+            assertEquals(118 + 9 * row, y);
+            assertTrue(y + 9 <= 147);
+            if (row > 0) assertEquals(targets.get(targets.size() % ids.size()), part.clickEvent());
+            targets.add(part.clickEvent());
+            var command = assertInstanceOf(ClickEvent.Payload.Text.class, part.clickEvent().payload()).value();
+            page.action(command.substring("/cv ui ".length())).run();
+        }
+        assertEquals(12, targets.size());
+        assertEquals(4, targets.stream().distinct().count());
+        for (int i = 0; i < 3; i++) assertEquals(ids, clicks.subList(i * 4, i * 4 + 4));
     }
 
     @Test void plainButtonsAndBodyStillFitAtMaximumScale() {

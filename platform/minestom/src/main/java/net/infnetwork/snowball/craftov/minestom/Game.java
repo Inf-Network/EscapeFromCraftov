@@ -507,6 +507,11 @@ final class Game {
         else network.select(p, channel, args);
     }
 
+    void hudCapabilities(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null) link.capabilities(version);
+    }
+
     void hudAck(Player player, int version) {
         ClientLink link = links.get(player);
         if (link != null) link.acknowledge(version, now);
@@ -554,10 +559,17 @@ final class Game {
     }
 
     void party(Player player, String[] args) {
-        if (!links.containsKey(player)) return;
-        if (replay.watching(player)) return;
-        if (practicing(player)) player.sendMessage("练习期间无法操作小队。");
-        else player.sendMessage(parties.command(player, args, now));
+        if (stopping || online.get(player.getUuid()) != player || !links.containsKey(player) || replay.watching(player)) return;
+        if (practicing(player)) {
+            player.sendMessage("练习期间无法操作小队。");
+            return;
+        }
+        // Direct /party invocations can change the roster under an open deployment preview.
+        // Its existing submit button must still revalidate and redraw the changed squad.
+        if (args.length != 0) player.sendMessage(parties.command(player, args, now));
+        else if (!canUseTerminal(player)) player.sendMessage("请先回到大厅，再查看小队。");
+        else new PartyMenu(player, parties, () -> now, page -> terminal.show(player, page, "返回终端",
+                () -> terminal.main(player), () -> canUseTerminal(player) && !replay.watching(player))).open(0);
     }
 
     boolean canUseTerminal(Player player) {
@@ -1520,6 +1532,14 @@ final class Game {
             return;
         }
         var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
+        if (links.get(player).detailed()) {
+            Operator operator = seat.operator;
+            var states = view.mates().stream().limit(2).map(mate -> mate.position() == null ? HudFrame.DISCONNECTED
+                    : mate.down() ? HudFrame.DOWNED : mate.health()).toList();
+            var cooldown = cooldowns.progress(id, now, operator);
+            frame = frame.withDetail(new HudFrame.Detail(operator == null ? "" : operator.label,
+                    operator == null ? "" : operator.skill, cooldown.remaining(), cooldown.duration(), states));
+        }
         player.sendPluginMessage("craftov:hud", frame.encode());
         hud.clear(player);
     }

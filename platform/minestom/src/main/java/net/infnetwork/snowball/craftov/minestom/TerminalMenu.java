@@ -128,7 +128,7 @@ final class TerminalMenu {
         page.tile("briefing", "新手指引", "normal", "简报与进度", () -> game.command(p, new String[]{"guide"}));
         page.tile("stash", "仓库", "normal", "整理配装", () -> game.command(p, new String[]{"stash"}));
         page.tile("secure", "安全箱", "normal", "", () -> game.command(p, new String[]{"secure"}));
-        page.tile("party", "小队", "normal", "组队指令", () -> game.party(p, new String[0]));
+        page.tile("party", "小队", "normal", "查看队员、邀请玩家与接受邀请", () -> game.party(p, new String[0]));
         trades.repairTile(p, page, () -> main(p));
         page.tile("help", "操作说明", "normal", "查看指令", () -> game.command(p, new String[]{"help"}));
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));

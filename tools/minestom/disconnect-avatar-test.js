@@ -1,4 +1,4 @@
-// Run after :platform:minestom:installDist. Only the private child on 26303 is used.
+// Only the private fixture on 26303 or the separate detached-seat scenario on 26424 is used.
 const assert = require('node:assert/strict')
 const lootWindow = require('./loot-window')
 const { spawn, spawnSync } = require('node:child_process')
@@ -13,7 +13,8 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26303
+const offlineOnly = process.argv.includes('--offline-seat')
+const port = offlineOnly ? 26424 : 26303
 const modelPack = require('./model-pack')(port)
 const prefix = 'da' + randomBytes(4).toString('hex')
 const clients = new Set()
@@ -127,9 +128,9 @@ data['extracts'][0].update(x=8.5,z=95.5,radius=2.0,seconds=2)
 (out/'maps/proving.yml').write_text(yaml.safe_dump(data,allow_unicode=True))
 `, path.join(root, 'build/world-content')], { cwd, encoding: 'utf8' })
   assert.equal(fixture.status, 0, fixture.stderr)
-  for (const suffix of ['a', 'b', 'other', 'stop', 'crash', 'guest', 'view', 'bad', 'near']) {
+  for (const suffix of ['a', 'b', 'other', 'stop', 'crash', 'guest', 'view', 'bad', 'near', 'live', 'dead']) {
     const name = prefix + suffix
-    const owner = ['a', 'stop', 'crash', 'bad'].includes(suffix)
+    const owner = ['a', 'stop', 'crash', 'bad', 'live', 'dead'].includes(suffix)
     const record = { name, uuid: nameToMcOfflineUUID(name), money: 75000, level: 6, rankPoints: 1000,
       receivedStarter: true, briefed: true, tutorialDone: true, autoInsure: owner,
       taskDay: Math.floor((Date.now() - 14400000) / 86400000),
@@ -323,17 +324,36 @@ async function interruption (crash) {
   console.log('PASS detached seat void, one letter and no claim after', crash ? 'crash' : 'stop')
 }
 
-async function failedTimeout () {
-  const [offline, nearby] = await Promise.all([login('bad'), login('near')])
+async function failedSettlement (duringContact = false) {
+  // Keep the timeout observer's empty profile. The active fixture needs the ordinary starter loadout.
+  const [offline, nearby] = await Promise.all([login('bad'), login(duringContact ? 'actor' : 'near')])
   await deploy(offline, nearby)
   await disconnect(offline)
   await wait(() => models(nearby).length === 1, 'avatar before failed write')
   const bytes = fs.readFileSync(file('bad'))
   const journal = file('bad') + '.unsaved'
   fs.writeFileSync(journal, 'fixture', { flag: 'wx' })
+  const startedAt = Date.now()
+  if (duringContact) {
+    const current = models(nearby)[0]
+    await nearby.lookAt(current.position.offset(0, 1.25, 0), true)
+    await sleep(110)
+    for (let i = 0; i < 18 && nearby.entities[current.id]; i++) {
+      nearby.attack(current)
+      await sleep(235)
+    }
+  }
   await wait(() => server.log.includes('Settlement failed for ' + offline._client.uuid), 'offline write failure')
   await wait(() => models(nearby).length === 0, 'failed seat cleanup')
+  // The lobby also contains interaction entities. Inspect the raid before the observer leaves.
+  assert(nearby.profile().activeRaid)
   assert.equal(remains(nearby).length, 0)
+  if (duringContact) {
+    assert(Date.now() - startedAt < 5200, 'the six-second timeout must not be the failure trigger')
+    assert(!nearby.lines.some(line => line.includes('已击败 ' + offline.username)))
+    await nearby.ask('leave confirm', '行动结算')
+    assert.equal(nearby.profile().stats.kills ?? 0, 0)
+  }
   assert.deepEqual(fs.readFileSync(file('bad')), bytes)
   await stop(offline._client.uuid)
   fs.unlinkSync(journal)
@@ -349,9 +369,91 @@ async function failedTimeout () {
   console.log('PASS failed offline write publishes no body, original recovers once after restart')
 }
 
+async function seatContinuity (final) {
+  const key = final ? 'dead' : 'live'
+  let owner = await login(key)
+  const mate = await login(key + 'm')
+  const opponent = await login(key + 'o')
+  await owner.ask(`party invite ${mate.username}`, '已发出邀请')
+  await mate.ask('party accept', '已加入小队')
+  await owner.ask('queue proving NORMAL', '已加入匹配')
+  await opponent.ask('queue proving NORMAL', '已加入匹配')
+  for (const bot of [owner, mate, opponent]) await bot.expect('行动 #')
+  await sleep(550)
+  await mate.look(-Math.PI / 2, 0, true)
+  mate.setControlState('forward', true)
+  try { await wait(() => mate.entity.position.x > 15.4, 'separate the two teammates') } finally { mate.clearControlStates() }
+  const before = owner.profile()
+  await disconnect(owner)
+  const otherView = await wait(() => models(opponent)[0], 'opposing avatar')
+  const friendlyView = await wait(() => models(mate)[0], 'allied avatar')
+  assert.equal(otherView.id, friendlyView.id)
+  await mate.lookAt(friendlyView.position.offset(0, 1, 0), true)
+  await sleep(100)
+  mate.attack(friendlyView)
+  await sleep(400)
+  assert.deepEqual(owner.profile(), before)
+  if (!final) {
+    owner = await login(key)
+    await owner.expect('行动 #')
+    await wait(() => !opponent.entities[otherView.id], 'first model retired')
+    await owner.ask('vitals', '生命 100/100')
+    assert.deepEqual(owner.profile(), before)
+    await disconnect(owner)
+    await wait(() => models(opponent).some(model => model.id !== otherView.id), 'new disconnect generation')
+  }
+  const current = models(opponent)[0]
+  await opponent.lookAt(current.position.offset(0, 1.25, 0), true)
+  await sleep(110)
+  if (!final) {
+    opponent.attack(current)
+    await sleep(380)
+    owner = await login(key)
+    await owner.expect('行动 #')
+    const status = await owner.ask('vitals', '生命 ')
+    assert(!status.includes('生命 100/100'), status)
+    assert.equal(owner.profile().activeRaid, before.activeRaid)
+    assert.equal(owner.profile().money, before.money)
+    assert.equal(owned(owner.profile(), key), 1)
+    assert.equal(remains(opponent).length, 0)
+    await owner.ask('leave confirm', '行动结算')
+    console.log('PASS allied contact ignored, next avatar uses the original health, money and inventory')
+  } else {
+    for (let i = 0; i < 18 && opponent.entities[current.id]; i++) {
+      opponent.attack(current)
+      await sleep(235)
+    }
+    await opponent.expect('已击败 ' + owner.username)
+    await wait(() => !models(mate).length && remains(mate).length === 1, 'one committed body')
+    assert.equal(opponent.lines.filter(line => line.includes('已击败 ' + owner.username)).length, 1)
+    const saved = owner.profile()
+    assert(!saved.activeRaid && !saved.deployment)
+    assert.equal(saved.stats.deaths, 1)
+    assert.equal(saved.reports.length, 1)
+    assert.match(saved.reports[0].outcome, /断线后阵亡/)
+    assert.equal(saved.secure[0].id, 'pocket_watch')
+    owner = await login(key)
+    await owner.ask('status', '大厅')
+    assert.deepEqual(owner.profile().reports, saved.reports)
+    assert.equal(remains(mate).length, 1)
+    console.log('PASS offline loss before timeout commits once, preserves secure storage and cannot rejoin')
+  }
+  await mate.ask('leave confirm', '行动结算')
+  await opponent.ask('leave confirm', '行动结算')
+  assert.equal(opponent.profile().stats.kills ?? 0, final ? 1 : 0)
+  for (const bot of [owner, mate, opponent]) await disconnect(bot)
+}
+
 async function run () {
   prepare()
   await start()
+  if (offlineOnly) {
+    await seatContinuity(false)
+    await seatContinuity(true)
+    await failedSettlement(true)
+    await stop()
+    return
+  }
   await presence()
   for (const key of ['hot', 'down', 'watch']) await terminalDisconnect(key)
   await interruption(false)
@@ -360,7 +462,7 @@ async function run () {
   assert.equal(owned(a.profile(), 'a'), 0)
   assert.equal(owned(b.profile(), 'a'), 1)
   assert.equal(a.profile().reports.length, 1)
-  await failedTimeout()
+  await failedSettlement()
   await stop()
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })

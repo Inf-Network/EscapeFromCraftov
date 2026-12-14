@@ -38,6 +38,7 @@ final class GuideWaypointsTest {
 
     private final class Visitor extends Player {
         boolean loaded;
+        Pos position = new Pos(.5, 65, 18.5, 180, 0);
         Instance world = lobby;
         Visitor(UUID id) {
             super(new PlayerConnection() {
@@ -45,6 +46,7 @@ final class GuideWaypointsTest {
                 @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
             }, new GameProfile(id, "Visitor"));
         }
+        @Override public Pos getPosition() { return position; }
         @Override public Instance getInstance() { return world; }
         @Override public void sendActionBar(Component line) { fail("Guide overwrote the action bar"); }
     }
@@ -122,10 +124,10 @@ final class GuideWaypointsTest {
             assertEquals("craftov:ui/waypoint", item.getItemStack().get(DataComponents.ITEM_MODEL));
             assertEquals(0xf2b544, item.getGlowColorOverride());
             assertEquals(10, item.getTransformationInterpolationDuration());
-            assertTrue(arrow.getPosition().samePoint(RANGE.station().base.add(0, 3.5, 0)));
+            assertTrue(arrow.getPosition().samePoint(RANGE.station().labelPosition().add(0, 1, 0)));
             assertEquals(List.of(plain), seen(b));
             guide.update(a, DEPLOY);
-            assertTrue(seen(a).getFirst().getPosition().samePoint(DEPLOY.station().base.add(0, 3.5, 0)));
+            assertTrue(seen(a).getFirst().getPosition().samePoint(DEPLOY.station().labelPosition().add(0, 1, 0)));
             assertEquals(2, manager.getPlayerBossBars(a).size());
             var profile = new Profile();
             Guide.RULES.advance(profile, Guide.Step.values());
@@ -139,6 +141,59 @@ final class GuideWaypointsTest {
         } finally {
             manager.destroyBossBar(other);
         }
+    }
+
+    @Test void bothArrowTypesClearTheNameAtTheBottomOfTheirTravel() {
+        var player = new Visitor(UUID.randomUUID());
+        for (Guide.Step step : List.of(RANGE, DEPLOY)) {
+            var label = step.station().labelPosition();
+            player.loaded = false;
+            guide.update(player, step);
+            var text = seen(player).getFirst();
+            assertEquals(EntityType.TEXT_DISPLAY, text.getEntityType());
+            assertTrue(text.getPosition().y() - label.y() >= .5);
+            player.loaded = true;
+            guide.update(player, step);
+            var item = seen(player).getFirst();
+            var meta = (ItemDisplayMeta) item.getEntityMeta();
+            assertTrue(item.getPosition().y() - meta.getScale().y() / 2 - label.y() >= .45);
+        }
+    }
+
+    @Test void onlyTheApproachingViewerLosesTheArrowAndKeepsTheBearing() {
+        var visitor = new Visitor(UUID.randomUUID());
+        var distant = new Visitor(UUID.randomUUID());
+        var manager = MinecraftServer.getBossBarManager();
+        guide.update(visitor, EXTRACT);
+        guide.update(distant, DEPLOY);
+        var shared = seen(visitor).getFirst();
+        var bar = manager.getPlayerBossBars(visitor).iterator().next();
+        var base = DEPLOY.station().base;
+        visitor.position = base.add(0, 0, 4.5);
+        guide.update(visitor, EXTRACT);
+        assertTrue(seen(visitor).isEmpty());
+        assertEquals(List.of(shared), seen(distant));
+        visitor.loaded = true;
+        visitor.position = base.add(0, 0, 2.5);
+        guide.update(visitor, EXTRACT);
+        assertTrue(guide.guiding(visitor));
+        assertTrue(seen(visitor).isEmpty());
+        assertTrue(bar.name().toString().contains("附近 · 右键站点"));
+        visitor.position = base.add(0, 0, 4.9);
+        guide.update(visitor, EXTRACT);
+        assertTrue(seen(visitor).isEmpty());
+        visitor.position = base.add(0, 0, 5);
+        guide.update(visitor, EXTRACT);
+        assertEquals(EntityType.ITEM_DISPLAY, seen(visitor).getFirst().getEntityType());
+        assertSame(bar, manager.getPlayerBossBars(visitor).iterator().next());
+        visitor.position = base.add(0, 0, 4.6);
+        guide.update(visitor, EXTRACT);
+        assertEquals(1, seen(visitor).size());
+        visitor.position = base;
+        guide.update(visitor, EXTRACT);
+        guide.update(visitor, null);
+        assertTrue(manager.getPlayerBossBars(visitor).isEmpty());
+        assertEquals(List.of(shared), seen(distant));
     }
 
     @Test void aMissingVisitorAndAWorldChangeReleaseTheirOwnViews() {

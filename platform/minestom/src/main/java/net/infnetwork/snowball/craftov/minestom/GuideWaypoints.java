@@ -25,14 +25,16 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/** The next hangar stop has a private bearing and one visible arrow per guided connection. */
+/** The next hangar stop has a private bearing and a distant arrow for each guided connection. */
 final class GuideWaypoints implements AutoCloseable {
     private static final String[] DIRECTIONS = {"前方", "右前", "右侧", "右后", "后方", "左后", "左侧", "左前"};
     private static final int BOB = 10;
+    // A close-up billboard clips the top HUD. Leave a half-block margin before showing it again.
+    private static final double HIDE_AT = 4.5, RESTORE_AT = 5.0;
     private record Arrow(Station station, boolean packed) {}
-    private record View(Entity marker, BossBar bar) {
+    private record View(@Nullable Entity marker, BossBar bar) {
         void clear(Player player) {
-            marker.removeViewer(player);
+            if (marker != null) marker.removeViewer(player);
             // Hiding a bar alone leaves it registered. Other HUDs own their own bars and action text.
             MinecraftServer.getBossBarManager().destroyBossBar(bar);
         }
@@ -60,7 +62,7 @@ final class GuideWaypoints implements AutoCloseable {
             if (player.isOnline() && player.getInstance() == lobby) update(player, next.apply(player));
         }
         if (now % BOB == 0) {
-            var offset = new Vec(0, now % (BOB * 2) == 0 ? 0 : .3, 0);
+            var offset = new Vec(0, now % (BOB * 2) == 0 ? 0 : .18, 0);
             for (Entity marker : arrows.values()) {
                 if (marker.getViewers().isEmpty()) continue;
                 var meta = (AbstractDisplayMeta) marker.getEntityMeta();
@@ -81,23 +83,26 @@ final class GuideWaypoints implements AutoCloseable {
             if (old != null) views.remove(player).clear(player);
             return;
         }
-        var marker = arrows.computeIfAbsent(new Arrow(station, loaded.test(player)), this::spawn);
+        Pos from = player.getPosition();
+        double distance = Math.hypot(station.base.x() - from.x(), station.base.z() - from.z());
+        boolean show = old != null && old.marker == null ? distance >= RESTORE_AT : distance > HIDE_AT;
+        var marker = show ? arrows.computeIfAbsent(new Arrow(station, loaded.test(player)), this::spawn) : null;
         String objective = switch (step) {
             case MODULE -> "靶场 · 菜单试装";
             case EXTRACT -> "开始行动 · 成功撤离";
             default -> station.title;
         };
         var title = Component.text("下一站 · " + objective, NamedTextColor.GOLD)
-                .append(Component.text("   " + bearing(player.getPosition(), station.base), NamedTextColor.WHITE));
+                .append(Component.text("   " + bearing(from, station.base), NamedTextColor.WHITE));
         if (old == null) {
-            marker.addViewer(player);
+            if (marker != null) marker.addViewer(player);
             var bar = BossBar.bossBar(title, 1, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
             views.put(player, new View(marker, bar));
             player.showBossBar(bar);
         } else {
             if (old.marker != marker) {
-                old.marker.removeViewer(player);
-                marker.addViewer(player);
+                if (old.marker != null) old.marker.removeViewer(player);
+                if (marker != null) marker.addViewer(player);
                 views.put(player, new View(marker, old.bar));
             }
             if (!old.bar.name().equals(title)) old.bar.name(title);
@@ -126,18 +131,20 @@ final class GuideWaypoints implements AutoCloseable {
         if (meta instanceof ItemDisplayMeta item) {
             item.setItemStack(ItemStack.of(Material.PAPER).with(DataComponents.ITEM_MODEL, "craftov:ui/waypoint"));
             item.setDisplayContext(ItemDisplayMeta.DisplayContext.FIXED);
-            item.setScale(new Vec(2.2));
+            item.setScale(new Vec(1.05));
             item.setGlowColorOverride(0xf2b544);
             marker.setGlowing(true);
         } else {
             var text = (TextDisplayMeta) meta;
             text.setText(Component.text("↓", NamedTextColor.GOLD));
-            text.setScale(new Vec(4));
+            text.setScale(new Vec(4.5));
             text.setBackgroundColor(0);
             text.setSeeThrough(true);
             text.setShadow(true);
         }
-        marker.setInstance(lobby, arrow.station.base.add(0, 3.5, 0)).join();
+        // Fixed item displays are centred, while the text arrow is anchored at the bottom.
+        // Leave the station label clear even at the lowest point of the bob.
+        marker.setInstance(lobby, arrow.station.labelPosition().add(0, arrow.packed ? 1.0 : .55, 0)).join();
         return marker;
     }
 

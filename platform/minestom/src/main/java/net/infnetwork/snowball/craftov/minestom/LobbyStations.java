@@ -51,6 +51,8 @@ final class LobbyStations implements AutoCloseable {
         final Material fallback;
         final Pos base;
 
+        Pos labelPosition() { return base.add(0, this == RANGE ? 2.1 : 2.55, 0); }
+
         Station(String command, String title, Material fallback, int x, int z) {
             this(command, title, fallback, new Pos(x + .5, 65, z + .5));
         }
@@ -108,7 +110,7 @@ final class LobbyStations implements AutoCloseable {
             model(at, ItemStack.of(station.fallback), 1.1f, true, loaded.negate());
             model(at, ItemStack.of(Material.PAPER).with(DataComponents.ITEM_MODEL, "craftov:station/" + station.command),
                     1.1f, true, loaded);
-            label(base.add(0, range ? 2.1 : 2.55, 0), Component.text(station.title, NamedTextColor.WHITE), 110);
+            label(station.labelPosition(), Component.text(station.title, NamedTextColor.WHITE), 110);
             target(station, base, range ? 1.2f : 1.6f, range ? 2.2f : 3.2f);
         }
         board = label(BOARD, leaders(standings.get()), 140);

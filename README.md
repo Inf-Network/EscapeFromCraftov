@@ -34,6 +34,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅点击「小队」或输入 `/party` 可查看成员、邀请队友、接受邀请和离队。邀请在 60 秒内有效，聊天中也可直接点击接受。匹配开始后名单固定。详见[小队菜单](docs/migration/party-menu.md)。
 
+行动结算写入成功后，返回机库会显示本次结果、净收益或损失、经验、排位变化及高价值物资。可打开仓库、查看个人战报或重新部署。观战时会等到返回大厅再显示。详见[行动结算页](docs/migration/settlement-screen.md)。
+
 在 `/cv secure` 中取回物品时，随身空间不足会只取能放下的数量。旧档中的未知或异常物品可以整件移到暂存箱，原有编号和附加数据保留。详见[安全箱取回与暂存](docs/migration/secure-overflow.md)。
 
 大厅 `/cv stash` 支持按价值、品质、类别和最新入库排序。Shift 点击可跨页选中物品，再点击出售查看总报价，默认 5 秒内再次点击才会成交。右键穿戴保留。详见[仓库整理与批量出售](docs/migration/stash-actions.md)。

@@ -20,7 +20,7 @@ final class InfSession {
     private boolean negotiated;
     private @Nullable Phase phase;
     private long lastFrame;
-    private float modifier;
+    private double modifier, velocity;
 
     void reset() {
         negotiated = false;
@@ -55,14 +55,29 @@ final class InfSession {
             lastFrame = 0;
             return target;
         }
-        // Time-based easing is independent of frame rate. Never pull a new view towards a stale frame.
+        // Exact critically damped step. Preserve the speed through intermediate render samples,
+        // but discard momentum that would widen the view immediately after reversing direction.
         long elapsed = now - lastFrame;
-        if (lastFrame == 0 || elapsed > 250_000_000L) {
+        if (lastFrame == 0 || elapsed < 0 || elapsed > 250_000_000L || !Float.isFinite(target)) {
             modifier = target;
-        } else {
-            modifier += (target - modifier) * (1 - Math.exp(-elapsed / 32_000_000.0));
+            velocity = 0;
+        } else if (elapsed > 0) {
+            double dt = elapsed * 1e-9;
+            double frequency = 66.0;
+            double offset = modifier - target;
+            if (velocity * offset >= 0) velocity = 0;
+            double slope = velocity + frequency * offset;
+            double decay = Math.exp(-frequency * dt);
+            double next = (offset + slope * dt) * decay;
+            if (next * offset <= 0) {
+                modifier = target;
+                velocity = 0;
+            } else {
+                modifier = target + next;
+                velocity = (velocity - frequency * slope * dt) * decay;
+            }
         }
-        lastFrame = now;
-        return modifier;
+        lastFrame = Float.isFinite(target) ? now : 0;
+        return (float) modifier;
     }
 }

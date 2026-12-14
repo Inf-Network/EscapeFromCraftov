@@ -8,6 +8,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 独立服使用 1.21.11 协议。隔离的 Velocity 4.4.0 与 ViaVersion 5.13.0 已验证原版 1.21.11、26.1、26.1.1、26.1.2、26.2、26.3、26.4 的部署与结算。详见[跨版本配置与实机回归](docs/migration/versions.md)。共享代理仍保持原配置。INF 增强客户端当前对应 1.21.11。
 
+需要迁移旧服档案时，使用[Paper 离线导入工具](docs/migration/offline-import.md)预检同一时点的玩家副本和交易行，再发布到新目录。工具会检查档案、物品和交易记录，拒绝覆盖现有目录。独立测试服不会自动读取正式服存档。
+
 按[本地发行说明](tools/minestom/release.md)生成带地图与资源包的服务端 ZIP、INF 整合包、Fabric 模组、两个可选的群组插件和 SHA-256 校验清单。解压服务端后进入 `craftov` 目录，在 macOS 和 Linux 运行 `sh local.sh`，Windows 运行 `local.bat`。本地试运行仅监听 `127.0.0.1:26142`，需要 JDK 25。
 
 [混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。真实 Meta 与 UniversalAuth 已通过空库启动检查，实际账户登录和 Limbo 尚待验证。
@@ -93,9 +95,9 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 ## INF 客户端（可选，Minecraft Java 1.21.11）
 
-原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.2.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.2.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
+原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.3.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.3.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
 
-INF 1.2.0 在局内按服务器确认的数据绘制[撤离导航、队伍、生命和体力](docs/migration/inf-ui.md)，进度条会平滑过渡。大厅和排队时右上角显示当前阶段。按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
+INF 1.3.0 在局内按服务器确认的数据绘制[撤离导航、队伍、生命和体力](docs/migration/inf-ui.md)，进度条会平滑过渡。新版本还显示队友生命、倒地和断线状态以及干员技能冷却。大厅和排队时右上角显示当前阶段。按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
 
 比赛服独立部署并使用 `competition/minestom-data` 保存档案。玩家在报名地址使用 `/inf register` 主动登记，用 `/inf key` 查看报名行。管理员把报名账号和公钥写入 `CRAFTOV_TOURNAMENT_ROSTER` 指定的名单。比赛连接需要证明持有登记密钥，验证通过后才能读档和进入游戏。此验证无法证明客户端程序未被修改。详见[比赛设备登记](docs/migration/client-event.md)。
 

@@ -595,6 +595,11 @@ def build_agent(cfg):
     # including the unsafe classifier in 26.2, rather than every jar present on disk.
     manifest = MC_DIR / 'versions' / VERSION / f'{VERSION}.json'
     metadata = json.loads(manifest.read_text(encoding='utf-8'))
+    # Fabric's launcher profile inherits the entire graphics stack from vanilla.
+    parent = metadata.get('inheritsFrom')
+    if parent and re.fullmatch(r'[0-9]+(?:\.[0-9]+)+', parent):
+        manifest = MC_DIR / 'versions' / parent / f'{parent}.json'
+        metadata = json.loads(manifest.read_text(encoding='utf-8'))
     lwjgl = []
     for library in metadata['libraries']:
         group, name, _, *classifier = library['name'].split(':')

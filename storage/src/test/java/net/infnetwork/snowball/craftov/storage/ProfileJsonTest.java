@@ -44,6 +44,50 @@ final class ProfileJsonTest {
     }
 
     @Test
+    void oneTreeKeepsSiblingExtensionsAndKnownNullInitializersSeparate() throws IOException {
+        var p = ProfileJson.read(uuid, """
+                {"uuid":"%s","level":null,"future":null,"stash":[
+                  {"extraJson":{"x":null},"contents":[null,{"future":[null,18446744073709551619],
+                  "id":"inside","amount":null}],"id":"a","future":1.2300e+41},
+                  {"id":"b","future":false,"amount":3}],
+                  "mail":[{"title":null,"items":null,"opaque":null}],
+                  "loadout":{"08":{"id":"bag","insuredAs":{"id":"old","future":"x"}}},
+                  "deployment":{"raid":"r","loadout":null,"entryFee":9,"future":{"keep":true}}}
+                """.formatted(uuid));
+        assertEquals(1, p.level);
+        assertEquals("{\"future\":null}", p.extraJson);
+        assertEquals("{\"extraJson\":{\"x\":null},\"future\":1.2300e+41}", p.stash.get(0).extraJson);
+        assertNull(p.stash.get(0).contents.get(0));
+        var inner = p.stash.get(0).contents.get(1);
+        assertEquals("inside", inner.id);
+        assertEquals(1, inner.amount);
+        assertEquals("{\"future\":[null,18446744073709551619]}", inner.extraJson);
+        assertEquals("{\"future\":false}", p.stash.get(1).extraJson);
+        assertEquals(3, p.stash.get(1).amount);
+        assertEquals("", p.mail.getFirst().title);
+        assertTrue(p.mail.getFirst().items.isEmpty());
+        assertEquals("{\"opaque\":null}", p.mail.getFirst().extraJson);
+        assertEquals("{\"future\":\"x\"}", p.loadout.get(8).insuredAs.extraJson);
+        assertTrue(p.deployment.loadout.isEmpty());
+        assertEquals(9, p.deployment.entryFee);
+        assertEquals("{\"future\":{\"keep\":true}}", p.deployment.extraJson);
+        var json = ProfileJson.write(p);
+        assertEquals(json, ProfileJson.write(ProfileJson.read(uuid, json)));
+    }
+
+    @Test
+    void nestedBadShapesAndDecodedDuplicatesStillFailTheWholeDocument() {
+        for (String invalid : new String[]{"\"mail\":[1]", "\"stash\":[{\"contents\":[[]]}]",
+                "\"deployment\":false", "\"mail\":[{\"items\":[{\"amount\":1e2}]}]",
+                "\"stash\":[{\"contents\":[{\"opaque\":{\"k\":null,\"\\u006b\":2}}]}]",
+                "\"deployment\":{\"loadout\":{\"1\":{},\"01\":null}}",
+                "\"luck\":{\"raids\":[{\"pending\":{\"returns\":{\"k\":9223372036854775808}}}]}"}) {
+            assertThrows(IOException.class,
+                    () -> ProfileJson.read(uuid, "{\"uuid\":\"" + uuid + "\"," + invalid + "}"), invalid);
+        }
+    }
+
+    @Test
     void oldPaperDefaultsAndPlainGsonStillWork() throws Exception {
         Profile p = ProfileJson.read(uuid, "{\"uuid\":\"" + uuid + "\",\"loadout\":null,\"luck\":null}");
         assertNotNull(p.luck.pity);

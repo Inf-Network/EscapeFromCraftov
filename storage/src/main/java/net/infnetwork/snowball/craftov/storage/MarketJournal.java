@@ -50,7 +50,9 @@ final class MarketJournal {
             if (record.length() <= 65 || record.charAt(64) != '\n' || !hash(record.substring(65)).equals(record.substring(0, 64))) {
                 throw new IOException("Invalid pending market checksum");
             }
-            install(ProfileJson.document(record.substring(65), Batch.class));
+            Batch batch = ProfileJson.document(record.substring(65), Batch.class);
+            validateImages(batch);
+            installValidated(batch);
         }
     }
 
@@ -93,7 +95,8 @@ final class MarketJournal {
     private void publish(Batch batch, Map<UUID, String> before, Map<UUID, Profile> parties) throws IOException {
         before.forEach((id, json) -> batch.before.put(id, hash(json)));
         parties.forEach((id, profile) -> batch.after.put(id, ProfileJson.write(profile)));
-        validate(batch);
+        validateImages(batch);
+        checkDisk(batch);
         String body = ProfileJson.write(batch);
         ProfileFiles.requireLocal(pending);
         if (!Files.notExists(pending)) throw new IOException("Pending market journal already exists");
@@ -102,11 +105,13 @@ final class MarketJournal {
         interrupted = true;
         sync(files.data());
         checkpoint.accept(0);
-        install(batch);
+        installValidated(batch);
         interrupted = false;
     }
 
-    private void validate(Batch batch) throws IOException {
+    // The batch is private and holds detached strings. Publication never changes the images,
+    // but a batch read from a journal must earn the same validation again on recovery.
+    private static void validateImages(Batch batch) throws IOException {
         if (batch.after.isEmpty() || !batch.before.keySet().equals(batch.after.keySet())) {
             throw new IOException("Invalid profile batch");
         }
@@ -115,12 +120,18 @@ final class MarketJournal {
         } else {
             if (batch.book == null || batch.after.size() > 2) throw new IOException("Invalid market batch");
             MarketBook.decode(batch.book);
+        }
+        for (var entry : batch.after.entrySet()) ProfileJson.read(entry.getKey(), entry.getValue());
+    }
+
+    // The files can change during publication. Recheck every owner before the first replacement.
+    private void checkDisk(Batch batch) throws IOException {
+        if (!batch.profilesOnly) {
             String existing = current();
             if (!existing.equals(batch.book) && !hash(existing).equals(batch.previous)) throw new IOException("Market conflict");
         }
         for (var entry : batch.after.entrySet()) {
             UUID id = entry.getKey();
-            ProfileJson.read(id, entry.getValue());
             String actual = Files.readString(files.file(id));
             if (!actual.equals(entry.getValue()) && !hash(actual).equals(batch.before.get(id))) {
                 throw new IOException("Market profile conflict: " + id);
@@ -128,8 +139,8 @@ final class MarketJournal {
         }
     }
 
-    private void install(Batch batch) throws IOException {
-        validate(batch);
+    private void installValidated(Batch batch) throws IOException {
+        checkDisk(batch);
         int step = 0;
         for (var entry : batch.after.entrySet()) {
             files.write(entry.getKey(), entry.getValue());

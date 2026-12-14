@@ -13,7 +13,9 @@ export CRAFTOV_PACK_URL='https://example.org/craftov.zip'
 export CRAFTOV_PACK_SHA1="$(cat build/minestom/pack/craftov.zip.sha1)"
 ```
 
-`craftov.pack.url`、`craftov.pack.sha1` 和 `craftov.pack.required` 这三个 JVM 系统属性优先于相应的环境变量。URL 和 SHA-1 都不填时不发包。填了其中一项就要提供完整有效的配置，否则初始化时报错。默认允许拒绝，显式设置 `CRAFTOV_PACK_REQUIRED=true` 时 Minestom 会断开未能加载的客户端。
+外部 URL 默认使用原版奖励按钮。用与服务端同版本的导出器校验 ZIP，核对输出中的 `CRAFTOV_PACK_REWARD_SHA1`。仅在这行非空时，把它的值作为独立的环境变量一并配置。缺少声明或与当前 `CRAFTOV_PACK_SHA1` 不一致时，奖励页保持文字和按钮。更换资源包或服务端面板后重新校验，清除过期声明。详见[奖励页兼容说明](../../docs/migration/reward-ui.md#如何确认兼容)。
+
+`craftov.pack.url`、`craftov.pack.sha1`、`craftov.pack.reward_sha1` 和 `craftov.pack.required` 这四个 JVM 系统属性优先于相应的环境变量。URL 和 SHA-1 都不填时不发包。填了其中一项就要提供完整有效的配置，否则初始化时报错。默认允许拒绝，显式设置 `CRAFTOV_PACK_REQUIRED=true` 时 Minestom 会断开未能加载的客户端。
 
 全服共用一个 `new PackService()`。首次出生调用 `packs.join(player)`，断开连接调用 `packs.quit(player)`。`packs.enabled()` 表示已配置，`packs.status(player)` 返回 `Optional<ResourcePackStatus>`，首个回执之前和离线后为空。控制台记录每次请求的终态。
 

@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.minestom.world.Worlds.CratePoint;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
+import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.coordinate.Pos;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
@@ -48,6 +49,7 @@ public final class Crates {
     private final Map<Entity, Search> points = new HashMap<>();
     private final Instance instance;
     private final Map<Entity, Entity> salvage = new HashMap<>();
+    private final String tier;
     private final CrateMenu menu;
     private final LootCatalog catalog;
     private record Pending(Entity hit, SearchClock clock, @Nullable Operator operator, BooleanSupplier active, Runnable open) {}
@@ -56,15 +58,23 @@ public final class Crates {
     public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
                   Consumer<UUID> firstSearch) {
         this.instance = instance;
+        this.tier = tier;
         this.firstSearch = firstSearch;
         this.catalog = catalog;
         this.menu = menu;
-        for (CratePoint point : locations) {
-            var def = catalog.container(point.type());
-            if (def == null) continue;
-            add(point, def, def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
-                    ThreadLocalRandom.current())), false);
-        }
+        for (CratePoint point : locations) add(point);
+    }
+
+    /** Event crates enter the same first-display, luck and transfer paths as map crates. */
+    public void drop(Pos pos) {
+        if (instance.isRegistered() && instance.isChunkLoaded(pos)) add(new CratePoint("airdrop", pos, 1));
+    }
+
+    private void add(CratePoint point) {
+        var def = catalog.container(point.type());
+        if (def == null) return;
+        add(point, def, def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
+                ThreadLocalRandom.current())), false);
     }
 
     /** A prefilled body is shared and never rolls a second reward or a search objective. */

@@ -36,6 +36,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -52,9 +53,13 @@ final class CargoMenu {
     private final Function<Player, @Nullable Cargo> current;
     private final BiConsumer<Player, Cargo> save;
     private final Predicate<Player> hasPack;
+    private Consumer<Player> appearance = ignored -> {};
+
+    void appearance(Consumer<Player> open) { appearance = open; }
     private final Map<Player, Integer> selected = new HashMap<>();
     private final Map<String, String> backgrounds = new HashMap<>();
     private @Nullable TradeMenu trades;
+    private @Nullable HideoutMenu hideout;
 
     CargoMenu(LootCatalog catalog, Function<Player, @Nullable Cargo> current, BiConsumer<Player, Cargo> save,
               Predicate<Player> hasPack) {
@@ -83,7 +88,14 @@ final class CargoMenu {
         return result.toString();
     }
 
-    void connect(TradeMenu trades) { this.trades = trades; }
+    void connect(TradeMenu trades, HideoutMenu hideout) {
+        this.trades = trades;
+        this.hideout = hideout;
+    }
+
+    void capacity(Player p) {
+        if (hideout != null) hideout.capacity(p);
+    }
 
     Component background(Player p, String name, Component title) {
         if (!hasPack.test(p) || !backgrounds.containsKey(name)) return title;
@@ -145,6 +157,11 @@ final class CargoMenu {
 
     private void inventory(Player p, Cargo cargo, Click click) {
         int slot = paper(click.slot());
+        if (slot == Cargo.KNIFE && !cargo.inRaid() && (click instanceof Click.Left || click instanceof Click.Right)) {
+            selected.remove(p);
+            appearance.accept(p);
+            return;
+        }
         if (slot == Cargo.TERMINAL) {
             open(p, View.STASH);
             return;
@@ -186,7 +203,9 @@ final class CargoMenu {
     }
 
     private ItemStack cell(Cargo c, int slot) {
-        if (slot == Cargo.KNIFE) return icon(new ItemRecord(c.knife(), 1), "档案外观 · 固定格位");
+        if (slot == Cargo.KNIFE) return ItemStack.of(Material.PAPER)
+                .with(DataComponents.ITEM_MODEL, c.look().model()).withCustomName(text(c.look().title()))
+                .withLore(List.of(text("档案外观 · 固定格位")));
         if (slot == Cargo.TERMINAL) return button("terminal", "战术终端 · 右键打开");
         if (!c.unlocked(slot)) return slot < 18 ? button("locked_rig", "胸挂未解锁") : button("locked_pack", "背包未解锁");
         ItemRecord item = c.at(slot);
@@ -312,6 +331,7 @@ final class CargoMenu {
             }
             setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
             if (!cargo.inRaid()) setItemStack(50, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
+            if (!cargo.inRaid()) setItemStack(52, button("icon_upgrade", "仓库与安全箱扩容 · 查看价格"));
             setItemStack(51, button("icon_secure", "安全箱 · 点击下方物资存入"));
         }
 
@@ -336,6 +356,7 @@ final class CargoMenu {
                 }
                 if (slot == 49) { open(p, View.STASH); return; }
                 if (slot == 50 && !cargo.inRaid()) { open(p, View.MAIL); return; }
+                if (slot == 52 && !cargo.inRaid()) { capacity(p); return; }
                 if (slot == 51) { open(p, View.SECURE); return; }
                 if (view == View.STASH && slot >= 0 && slot < 9) {
                     p.openInventory(new Panel(p, cargo, view, slot, 0));

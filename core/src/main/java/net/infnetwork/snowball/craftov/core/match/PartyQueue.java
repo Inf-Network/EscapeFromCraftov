@@ -23,7 +23,9 @@ import java.util.function.Predicate;
  * or serialize access as {@link MatchQueue} does. Times and durations must use the same unit.
  */
 public final class PartyQueue<T> {
-    private record Entry<T>(Pool pool, T party, long since) {}
+    private record Entry<T>(Pool pool, T party, long since, long sequence) {}
+    private long sequence;
+    private final Comparator<Entry<T>> order = Comparator.comparingLong(Entry<T>::since).thenComparingLong(Entry::sequence);
 
     /** Teams are provisional while waiting. A ready round has already left the queue. */
     public record Round<T>(List<List<T>> squads, long remaining) {
@@ -54,7 +56,7 @@ public final class PartyQueue<T> {
                 || ids.stream().anyMatch(id -> id == null || byMember.containsKey(id))) {
             return false;
         }
-        Entry<T> entry = new Entry<>(pool, party, now);
+        Entry<T> entry = new Entry<>(pool, party, now, sequence++);
         pools.computeIfAbsent(pool, key -> new LinkedHashSet<>()).add(entry);
         ids.forEach(id -> byMember.put(id, entry));
         return true;
@@ -102,7 +104,7 @@ public final class PartyQueue<T> {
         if (entries == null) {
             return new Round<>(List.of(), 0);
         }
-        List<Entry<T>> ordered = entries.stream().sorted(Comparator.comparingLong(Entry::since)).toList();
+        List<Entry<T>> ordered = entries.stream().sorted(order).toList();
         List<List<Entry<T>>> squads = formSquads(ordered);
         long elapsed = Math.max(0, now - ordered.getFirst().since());
         long remaining = squads.size() >= capacity ? 0 : Math.max(0, wait - elapsed);
@@ -142,7 +144,7 @@ public final class PartyQueue<T> {
             squads.add(team);
         }
         // A solo may have been waiting longer than the duo they just joined.
-        squads.sort(Comparator.comparingLong(team -> team.stream().mapToLong(Entry::since).min().orElseThrow()));
+        squads.sort(Comparator.comparing(team -> java.util.Collections.min(team, order), order));
         return squads;
     }
 }

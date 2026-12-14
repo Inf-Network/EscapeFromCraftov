@@ -59,6 +59,15 @@ final class PartyQueueTest {
     }
 
     @Test
+    void sameTickTiesUseTheFirstSignupsArrivalEvenWhenAPrivateTeamFormsFirst() {
+        Party solo = join(5, true, false, 1);
+        Party fixed = join(5, false, true, 2);
+        Party duo = join(5, true, true, 3, 4);
+        assertEquals(List.of(List.of(duo, solo)), queue.poll(POOL, 5, 1, 30).squads());
+        assertEquals(List.of(fixed), queue.entries(POOL));
+    }
+
+    @Test
     void earliestWillingSoloCanTakeTheirDuoIntoTheFirstRaid() {
         Party first = join(0, true, false, 1);
         Party privateTrio = join(1, false, true, 2, 3, 4);

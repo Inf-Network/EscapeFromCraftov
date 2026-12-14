@@ -22,10 +22,13 @@ Images are drawn at 2x and the glyph height set in GUI px, so they stay sharp at
 up; images wider than 256 px (the font atlas's limit) are split into strips. A bitmap glyph's
 advance is its width in GUI px + 1, so the art always reaches its right edge.
 """
+import hashlib
 import os
+from pathlib import Path
 
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+import yaml
 
 from px import rgb
 
@@ -122,6 +125,36 @@ RAID = [
                  ('surrender', '放弃行动', None, 52)])
 RAID[-1]['danger'] = True
 
+# Reuse a single set of status glyphs for every cell. Names, amounts and click actions stay live.
+SEASON = [_card('info', PAD, CONTENT, 1, 3, '赛季进度', 'icon_season', rows=(1,), text_x=30)] + [
+    dict(_card('tier%d' % i, PAD + (i % 2) * 193, 189, 4 + (i // 2) * 3, 3,
+               '未解锁', 'icon_secure', rows=(1,), text_x=30),
+         art='tier', variants=('normal', 'next', 'ok'),
+         alt={'next': {'label': '点击领取', 'icon': 'icon_season'},
+              'ok': {'label': '已领取', 'icon': 'icon_mail'}})
+    for i in range(8)]
+
+
+def collection_cards(resources):
+    with open(os.path.join(resources, 'items.yml'), encoding='utf-8') as source:
+        items = yaml.safe_load(source)['items']
+    # Index the art by item id, not YAML order. Custom catalogues can fall back to the generic badge.
+    icons = {}
+    for key, item in items.items():
+        if item['category'] == 'COLLECTIBLE' and os.path.isfile(os.path.join(UI, '..', 'gui', key + '.png')):
+            icons[key] = {'icon': '../gui/' + key, 'muted_icon': True}
+            icons['found_' + key] = {'icon': '../gui/' + key, 'label': '已收录', 'found': True}
+    icons['ok'] = {'label': '已收录'}
+    entries = [dict(_card('item%d' % i, PAD + (i % 3) * 129, 124, 1 + (i // 3) * 3, 3,
+                          '未收录', 'icon_collection', rows=(1,), text_x=30),
+                    art='item', variants=('normal', *icons), alt=icons) for i in range(13)]
+    entries.append(_card('info', PAD + 129, 253, 13, 3, '收藏进度', rows=(1,)))
+    for i, threshold in enumerate((25, 50, 75, 100)):
+        entries.append(dict(_card('goal%d' % i, PAD + i * 96, 94, 16, 3, '%d%%' % threshold, rows=(1,)),
+                            variants=('normal', 'ok'), alt={'ok': {'label': '%d%%   已领取' % threshold}}))
+    return entries
+
+
 PANELS = {'terminal': (TERMINAL, 20), 'operator': (OPERATOR, 15), 'deploy': (DEPLOY, 19), 'tasks': (TASKS, 17),
           'rank': (RANK, 23), 'raid': (RAID, 17)}
 
@@ -167,8 +200,10 @@ def _centered(d, w, y, text, font, fill):
     d.text(((w - d.textlength(text, font=font)) / 2, y), text, font=font, fill=fill)
 
 
-def tile(spec, variant):
+def tile(spec, variant, inset=False):
     spec = dict(spec, **spec.get('alt', {}).get(variant, {}))
+    if spec.get('found'):
+        variant = 'ok'
     kind = spec.get('kind', 'tile')
     w = (spec['adv'] - 1) * S
     h = (spec['lines'] * LINE - 2) * S
@@ -187,7 +222,10 @@ def tile(spec, variant):
         for x in range(-h, w, 14):
             d.polygon([(x, h - 10), (x + 7, h - 10), (x + 17, h), (x + 10, h)], fill=tone[:3] + (60,))
     edge = {'next': ACCENT, 'ok': OK, 'cancel': DANGER}.get(variant, tone if hero else EDGE)
-    _frame(d, w, h, edge, S * (2 if variant in ('next', 'ok') else 1))
+    highlight = variant in ('next', 'ok')
+    _frame(d, w, h, edge, S * (2 if highlight and not inset else 1))
+    if inset and highlight:
+        d.rectangle((0, 0, 2 * S, h - 1), fill=edge)
     if kind != 'card':
         _brackets(d, w, h, DIM if variant == 'dim' else (OK if variant == 'ok' else tone), 14 if hero else 8)
     label = spec['label']
@@ -212,14 +250,21 @@ def tile(spec, variant):
     elif kind == 'card':
         x = 10
         if spec.get('icon') and spec['slot']['dx'] >= 30:  # the icon only where the text starts right of it
-            img.alpha_composite(_icon(spec['icon'], 32), (10, 8))
+            icon = _icon(spec['icon'], 32)
+            if spec.get('muted_icon'):
+                toned = ImageOps.colorize(ImageOps.grayscale(icon), '#344351', '#CAD5DE')
+                toned.putalpha(icon.getchannel('A'))
+                icon = toned
+            img.alpha_composite(icon, (10, 8))
             x = 50
-        # The title stays inside the card's first 8 GUI px: its text rows start one line down.
-        if spec['slot']['dx'] >= 30:
-            d.text((x, 0), label, font=_bold(label, 13), fill=OK if variant == 'ok' else ACCENT)
-        else:
-            d.text((x, 0), label, font=_bold(label, 13), fill=ACCENT)
-            d.line([(x + d.textlength(label, font=_bold(label, 13)) + 6, 8), (w - 10, 8)], fill=EDGE, width=1)
+        # In compact reward cards leave space above the status for the highlighted frame.
+        y = 4 if inset else 0
+        if inset:
+            x = spec['slot']['dx'] * S
+        font = _bold(label, 12 if inset else 13)
+        d.text((x, y), label, font=font, fill=OK if variant == 'ok' else ACCENT)
+        if spec['slot']['dx'] < 30:
+            d.line([(x + d.textlength(label, font=font) + 6, y + 8), (w - 10, y + 8)], fill=EDGE, width=1)
     elif spec['icon']:
         isz = 32
         img.alpha_composite(_icon(spec['icon'], isz), (8, (h - isz) // 2))
@@ -296,6 +341,8 @@ def font_widths():
     import json
     with open(os.path.join(HERE, 'vanilla_widths.json'), encoding='utf-8') as f:
         table = json.load(f)['widths']
+    # The currency symbol is a narrow Unifont glyph, not a full-width hanzi.
+    table['◈'] = 4
     return {'default': 9.0, 'widths': {c: float(w) for c, w in table.items() if w != 9}}
 
 
@@ -320,12 +367,24 @@ def build(cv, resources, save, write_json, first=0xE300):
     advances = {c: int(n) for n, c in spaces.items()}
     advances[glyphs.back] = -1
     width = PAD + CONTENT + PAD + 1
-    for pid, (tiles, lines) in PANELS.items():
+    # Append only: old panels must keep their original code points.
+    panels = {**PANELS, 'season': (SEASON, 17), 'collection': (collection_cards(resources), 20)}
+    reward_files = ['font/panel.json']
+    for pid, (tiles, lines) in panels.items():
+        start = len(glyphs.providers)
+        reward = pid in ('tasks', 'season', 'collection')
         bg = glyphs.add(pid, backdrop(lines), lines * LINE, 1)
-        tile_chars = {}
+        tile_chars, artwork = {}, {}
         for spec in tiles:
-            tile_chars[spec['id']] = {v: glyphs.add(('%s_%s_%s' % (pid, spec['id'], v)).lower(), tile(spec, v), spec['lines'] * LINE - 2, S)
-                                      for v in spec.get('variants', VARIANTS)}
+            art = spec.get('art', spec['id'])
+            if art not in artwork:
+                inset = reward and spec.get('kind') == 'card'
+                artwork[art] = {v: glyphs.add(('%s_%s_%s' % (pid, art, v)).lower(), tile(spec, v, inset),
+                                              spec['lines'] * LINE - 2, S) for v in spec.get('variants', VARIANTS)}
+            tile_chars[spec['id']] = artwork[art]
+        if reward:
+            reward_files.extend('textures/' + provider['file'].removeprefix('craftov:')
+                                for provider in glyphs.providers[start:])
         layout_lines = []
         for k in range(1, lines):
             segs, x = [], 0
@@ -344,3 +403,7 @@ def build(cv, resources, save, write_json, first=0xE300):
                    {'backdrop': bg, 'spaces': spaces, 'tiles': tile_chars, 'lines': layout_lines, 'width': width})
     write_json(os.path.join(resources, 'ui', 'fontwidth.json'), font_widths())
     write_json(os.path.join(cv, 'font', 'panel.json'), {'providers': [{'type': 'space', 'advances': advances}] + glyphs.providers})
+    # The server carries the expected hashes independently of any client ZIP it is asked to host.
+    write_json(os.path.join(resources, 'ui', 'reward-panels.json'),
+               {'assets/craftov/' + name: hashlib.sha256((Path(cv) / name).read_bytes()).hexdigest()
+                for name in reward_files})

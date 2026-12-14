@@ -8,7 +8,11 @@ import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
+import net.minestom.server.entity.metadata.display.ItemDisplayMeta;
 import net.minestom.server.instance.Instance;
+import net.minestom.server.instance.block.Block;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
@@ -26,6 +30,7 @@ public final class Guards {
     static final int MAX_ACTIVE = 24;
     static final int SPAWNS_PER_TICK = 2;
     private static final int CHECKS_PER_TICK = 12;
+    private static final int DETOUR_STEPS = 6;
     private final RaidAccess access;
     private final Instance world;
     private final GuardLayout layout;
@@ -42,6 +47,8 @@ public final class Guards {
     private int attempts;
     private int cursor;
     private boolean closed;
+    private boolean night;
+    private @Nullable Scout scout;
 
     // Minestom still simulates velocity when gravity is off. Only the raid tick moves a resident.
     private static final class Body extends Entity {
@@ -82,7 +89,8 @@ public final class Guards {
     }
 
     private static final class Resident {
-        private final Pos home;
+        private Pos home;
+        private @Nullable Pos destination;
         private final double radius;
         private final String name;
         private final String kind;
@@ -97,6 +105,7 @@ public final class Guards {
         private long nextHit;
         private long nextThink;
         private double heading;
+        private int detourSteps;
 
         Resident(Pos home, double radius, String kind, String name, int grade, Group group) {
             this.home = home;
@@ -168,7 +177,7 @@ public final class Guards {
 
     /** Driven only by the raid's tick thread. No independent tasks survive the match. */
     public void tick(long now) {
-        if (closed || now <= last || (roster.isEmpty() && attempts == 0)) return;
+        if (closed || now <= last || (roster.isEmpty() && attempts == 0 && scout == null)) return;
         if (!world.isRegistered()) {
             close();
             return;
@@ -189,6 +198,7 @@ public final class Guards {
                 eligible.add(player);
             }
         }
+        if (scout != null && now % 4 == 0) scout.advance(now);
         if (nearby.isEmpty() && living.isEmpty()) return;
         if (attempts > 0 && now - start >= operatorAt && !nearby.isEmpty()) addVisitors(now - start);
         int budget = SPAWNS_PER_TICK;
@@ -199,7 +209,14 @@ public final class Guards {
             if (npc.health <= 0 || now < npc.nextThink) continue;
             npc.nextThink = now + 4;
             if (npc.body != null && !owns(npc.body)) detach(npc);
-            double range = npc.lookout ? rules.lookoutSight() : rules.sight();
+            double range = (npc.lookout ? rules.lookoutSight() : rules.sight()) * (night ? .5 : 1);
+            // Distant reinforcements advance as markers. Materialize them only inside the
+            // ordinary activation budget, with no chunk requests along the way.
+            if (npc.destination != null && npc.body == null && !within(npc.home, range)) {
+                var delta = npc.destination.sub(npc.home).asVec();
+                if (delta.length() <= 2) npc.destination = null;
+                else npc.home = npc.home.add(delta.normalize().mul(1.2));
+            }
             if (!within(npc.home, range + (npc.body == null ? 0 : 10))) {
                 detach(npc);
                 continue;
@@ -258,6 +275,7 @@ public final class Guards {
             if (entity.isRemoved() || entity.getInstance() != world) return false;
             npc.body = entity;
             npc.heading = random.nextDouble(2 * Math.PI);
+            npc.detourSteps = 0;
             living.put(entity, npc);
             return true;
         }
@@ -274,8 +292,10 @@ public final class Guards {
         if (p.x() < layout.minX() || p.z() < layout.minZ() || p.x() > layout.maxX() || p.z() > layout.maxZ()
                 || !world.isChunkLoaded(p)) return false;
         int x = p.blockX(), y = p.blockY(), z = p.blockZ();
-        return world.getBlock(x, y - 1, z).isSolid() && world.getBlock(x, y, z).isAir()
-                && world.getBlock(x, y + 1, z).isAir();
+        var blocks = access.blocks();
+        Block.Getter terrain = blocks == null ? world : blocks;
+        return terrain.getBlock(x, y - 1, z).isSolid() && terrain.getBlock(x, y, z).isAir()
+                && terrain.getBlock(x, y + 1, z).isAir();
     }
 
     private void think(Resident npc, Entity body, long now, double range) {
@@ -286,22 +306,35 @@ public final class Guards {
         Player target = null;
         for (Player player : eligible) {
             double distance = pos.distanceSquared(player.getPosition());
-            if (distance > best || !body.hasLineOfSight(player) || access.blocked(body, player)) continue;
+            if (distance > best || !access.clear(body, player)) continue;
             target = player;
             best = distance;
         }
         if (target == null) {
             npc.focus = null;
             if (!asleep && !npc.lookout && !eligible.isEmpty()) {
+                if (npc.destination != null) {
+                    if (pos.distanceSquared(npc.destination) < 4) npc.destination = null;
+                    else if (npc.detourSteps == 0) {
+                        npc.heading = Math.atan2(npc.destination.z() - pos.z(), npc.destination.x() - pos.x());
+                    }
+                }
                 double dx = Math.cos(npc.heading) * .4, dz = Math.sin(npc.heading) * .4;
                 Pos step = pos.add(dx, 0, dz);
-                if (step.distanceSquared(npc.home) > npc.radius * npc.radius || !walkable(step) || occupiedByOther(step, body)) {
+                if ((npc.destination == null && step.distanceSquared(npc.home) > npc.radius * npc.radius) || !walkable(step) || occupiedByOther(step, body)) {
                     npc.heading = random.nextDouble(2 * Math.PI);
-                } else body.refreshPosition(step.withLookAt(step.add(dx, 0, dz)));
+                    // Keep a new direction long enough to clear a block before steering back.
+                    if (npc.destination != null) npc.detourSteps = DETOUR_STEPS;
+                } else {
+                    if (npc.detourSteps > 0) npc.detourSteps--;
+                    if (npc.destination != null) npc.home = step;
+                    body.refreshPosition(step.withLookAt(step.add(dx, 0, dz)));
+                }
             }
             return;
         }
         npc.group.wake = 0;
+        npc.detourSteps = 0;
         body.refreshPosition(pos.withLookAt(target.getPosition()));
         if (!target.getUuid().equals(npc.focus)) {
             npc.focus = target.getUuid();
@@ -318,13 +351,109 @@ public final class Guards {
         }
     }
 
+    public void night() { night = true; }
+
+    public void reinforce(Pos from, Pos destination, int count, String kind) {
+        int grade = Math.clamp(rules.tierGear() + layout.gear(), 0, 3);
+        for (int i = 0; i < count; i++) {
+            String name = switch (kind) {
+                case "shield" -> "重装守卫";
+                case "operator" -> "敌对干员";
+                default -> "增援守卫";
+            };
+            var npc = new Resident(from, 8, kind, name, grade, new Group(0));
+            npc.destination = destination;
+            roster.add(npc);
+        }
+    }
+
+    public @Nullable String relocate(Pos destination) {
+        for (var boss : roster) {
+            if (!boss.boss || boss.health <= 0) continue;
+            for (var member : roster) {
+                if (member.group != boss.group || member.health <= 0) continue;
+                detach(member);
+                member.home = destination;
+                member.group.wake = 0;
+            }
+            return boss.name;
+        }
+        return null;
+    }
+
+    public void alert(Pos point) {
+        for (var npc : roster) {
+            if (npc.health > 0 && npc.home.distanceSquared(point) <= 40 * 40) npc.group.wake = 0;
+        }
+    }
+
+    public boolean launch(Pos pos) {
+        if (closed || scout != null || !world.isChunkLoaded(pos)) return false;
+        scout = new Scout(pos);
+        return true;
+    }
+
+    private final class Scout {
+        private final Body body = new Body(EntityType.BEE);
+        private final Body model = new Body(EntityType.ITEM_DISPLAY);
+        private long next;
+        private double health = 24;
+
+        Scout(Pos origin) {
+            body.setInvisible(true);
+            body.setSilent(true);
+            var meta = (ItemDisplayMeta) model.getEntityMeta();
+            meta.setItemStack(ItemStack.of(Material.PAPER)
+                    .with(DataComponents.ITEM_MODEL, "craftov:fx/drone"));
+            meta.setPosRotInterpolationDuration(4);
+            body.setInstance(world, origin);
+            model.setInstance(world, origin);
+        }
+
+        void advance(long now) {
+            if (eligible.isEmpty()) return;
+            var current = body.getPosition();
+            Player closest = null;
+            for (var p : eligible) {
+                if (closest == null || current.distanceSquared(p.getPosition()) < current.distanceSquared(closest.getPosition())) closest = p;
+            }
+            var end = closest.getPosition().add(0, 8, 0);
+            var delta = end.sub(current).asVec();
+            if (delta.length() > 1) {
+                var step = current.add(delta.normalize().mul(.9));
+                if (world.isChunkLoaded(step) && world.getBlock(step).isAir()) {
+                    body.refreshPosition(step);
+                    model.refreshPosition(step);
+                }
+            }
+            if (now >= next && current.distanceSquared(end) <= 12 * 12 && access.clear(body, closest)) {
+                next = now + 120;
+                alert(closest.getPosition());
+                closest.sendMessage("侦察无人机发现了你，附近的守卫已警觉。");
+            }
+        }
+
+        void close() {
+            if (!body.isRemoved()) body.remove();
+            if (!model.isRemoved()) model.remove();
+        }
+    }
+
     public boolean owns(Entity target) {
-        return !closed && living.containsKey(target) && target.getInstance() == world && !target.isRemoved();
+        return !closed && (living.containsKey(target) || scout != null && scout.body == target) && target.getInstance() == world && !target.isRemoved();
     }
 
     public boolean hit(Player source, Entity target, double points) {
         if (!owns(target) || !Double.isFinite(points) || points <= 0 || !present(source) || access.downed(source.getUuid())) {
             return false;
+        }
+        if (scout != null && scout.body == target) {
+            if ((scout.health -= points) <= 0) {
+                scout.close();
+                scout = null;
+                source.sendMessage("侦察无人机已停机。");
+            }
+            return true;
         }
         Resident npc = living.get(target);
         npc.group.wake = 0;
@@ -356,6 +485,8 @@ public final class Guards {
     public void close() {
         if (closed) return;
         closed = true;
+        if (scout != null) scout.close();
+        scout = null;
         for (Resident npc : roster) detach(npc);
         roster.clear();
         nearby.clear();

@@ -75,7 +75,7 @@ final class MarketMenu {
             if (event.getInventory() != page || !(click instanceof Click.Left || click instanceof Click.Right)) return;
             Server.next(() -> {
                 if (player.getOpenInventory() != page || page.used || !player.getInventory().getCursorItem().isAir()) return;
-                if (game.marketProfile(player) != page.actor || page.actor.stash != page.stash) {
+                if (game.lobbyEditor(player) != page.actor || page.actor.stash != page.stash) {
                     close(player);
                     return;
                 }
@@ -96,7 +96,7 @@ final class MarketMenu {
             player.sendMessage("交易行暂停开放，数据读取失败。");
             return;
         }
-        Profile actor = game.marketProfile(player);
+        Profile actor = game.lobbyEditor(player);
         if (actor == null) {
             player.sendMessage("交易行只在大厅未排队时开放，请等待当前操作完成。");
             return;
@@ -169,7 +169,7 @@ final class MarketMenu {
             publish(result);
             if (result.refusal() == null) success.accept(result);
             else p.sendMessage(result.refusal());
-            Profile current = game.marketProfile(p);
+            Profile current = game.lobbyEditor(p);
             if (page != null && current != null && p.getOpenInventory() == page) {
                 if (ids.size() == 1) offers(p, current, null, 0);
                 else browse(p, current, 0, "", 0);

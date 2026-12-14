@@ -61,6 +61,8 @@ public final class Profile extends ProfileRecord {
     public Map<String, Integer> hideout = new HashMap<>();
     public Map<String, Craft> crafts = new HashMap<>();
     public long intelSince;
+    /** Exact earnings minus rounded payouts in 1/3,600,000 coin units, in [-1,800,000, 1,800,000). */
+    public long intelRemainder;
     /** Season pass progress (SeasonService): the season it belongs to, experience, claimed tiers. */
     public String seasonId = "";
     public long seasonXp;

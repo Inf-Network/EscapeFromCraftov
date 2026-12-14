@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -39,7 +40,7 @@ final class PackServiceTest {
 
     private final Connection connection = new Connection();
     private final Player player = new Player(connection, new GameProfile(UUID.randomUUID(), "PackTest"));
-    private final PackService packs = new PackService(URL, HASH.toUpperCase(), "");
+    private final PackService packs = new PackService(URL, HASH.toUpperCase(), "", HASH);
 
     @Test
     void noConfigurationSendsNothing() {
@@ -77,14 +78,38 @@ final class PackServiceTest {
             connection.reply(push.id(), status);
             assertEquals(status, packs.status(player).orElseThrow());
             assertFalse(packs.loaded(player));
+            assertFalse(packs.rewardPanels(player));
             assertSame(LINE, packs.hud(player, LINE));
         }
         connection.reply(push.id(), SUCCESSFULLY_LOADED);
         assertTrue(packs.loaded(player));
+        assertTrue(packs.rewardPanels(player));
         assertEquals(LINE.font(Key.key("craftov:text")), packs.hud(player, LINE));
         packs.quit(player);
         assertTrue(packs.status(player).isEmpty());
+        assertFalse(packs.rewardPanels(player));
         assertSame(LINE, packs.hud(player, LINE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "true", "0000000000000000000000000000000000000000"})
+    void externalPackNeedsAnExplicitMatchingRewardHash(String declaration) {
+        PackService external = new PackService(URL, HASH, "true", declaration);
+        external.join(player);
+        connection.reply(connection.push().id(), SUCCESSFULLY_LOADED);
+        assertTrue(external.loaded(player));
+        assertFalse(external.rewardPanels(player));
+        assertEquals(LINE.font(Key.key("craftov:text")), external.hud(player, LINE));
+    }
+
+    @Test
+    void aLegacyExportKeepsTheHudButUsesPlainRewardPages() {
+        PackService old = new PackService(URL, HASH, "false");
+        old.join(player);
+        connection.reply(connection.push().id(), SUCCESSFULLY_LOADED);
+        assertTrue(old.loaded(player));
+        assertFalse(old.rewardPanels(player));
+        assertEquals(LINE.font(Key.key("craftov:text")), old.hud(player, LINE));
     }
 
     @ParameterizedTest
@@ -94,6 +119,7 @@ final class PackServiceTest {
         packs.join(player);
         connection.reply(connection.push().id(), failure);
         assertEquals(failure, packs.status(player).orElseThrow());
+        assertFalse(packs.rewardPanels(player));
         assertSame(LINE, packs.hud(player, LINE));
         assertTrue(player.isOnline());
     }

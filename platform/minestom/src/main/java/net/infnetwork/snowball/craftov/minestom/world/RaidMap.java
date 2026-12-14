@@ -25,7 +25,7 @@ import java.util.Set;
 
 /** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
 record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
-               ExitLayout exits, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds, GuardLayout guards) {
+               ExitLayout exits, Map<BlockVec, String> doors, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds, GuardLayout guards) {
     Pos exit() { return exits.primary().center(); }
     double radius() { return exits.primary().radius(); }
     int holdSeconds() { return exits.primary().seconds(); }
@@ -89,6 +89,13 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
             // Paper keys interactions by the block, with the last marker on that block winning.
             levers.put(block, new Lever(text(row, "id", "switch"), text(row, "name", "电闸"), block));
         }
+        var doors = new LinkedHashMap<BlockVec, String>();
+        for (var row : entries(data, "doors")) {
+            var pos = position(row).asBlockVec();
+            var lock = text(row, "lock", "");
+            if (lock.isBlank() || doors.putIfAbsent(pos, lock) != null || levers.containsKey(pos)
+                    || levers.containsKey(pos.add(0, 1, 0))) throw new IllegalArgumentException("Invalid door at " + pos);
+        }
         var points = entries(data, "extracts").stream().map(row -> new Exit(
                 text(row, "id", "extract"), label(row, "撤离点"), position(row),
                 number(row.getOrDefault("radius", 3)), Type.valueOf(text(row, "type", "ALWAYS").toUpperCase(Locale.ROOT)),
@@ -97,7 +104,7 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
                 integer(row, "capacity", 0), number(row.getOrDefault("chance", 1)))).toList();
         return new RaidMap(label(data, id), (boolean) data.getOrDefault("test", id.equals("proving")),
                 template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
-                new ExitLayout(points, levers), crates, bounds, GuardLayout.parse(data));
+                new ExitLayout(points, levers), Map.copyOf(doors), crates, bounds, GuardLayout.parse(data));
     }
 
     private static String text(Map<String, Object> row, String key, String fallback) {
@@ -133,7 +140,7 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
         return new RaidMap("试验场", true, "", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
                 center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
                 Set.of(), 1800, 3000, new ExitLayout(List.of(new Exit("home", "常驻撤离点", center, 2, Type.ALWAYS,
-                        3, 0, 0, 0, "", 0, 1)), Map.of()), List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
+                        3, 0, 0, 0, "", 0, 1)), Map.of()), Map.of(), List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
                         new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)), null, GuardLayout.EMPTY);
     }
 }

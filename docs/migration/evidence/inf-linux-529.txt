@@ -1,0 +1,20 @@
+Linux x86_64 3.14.4
+f1ec86659dc261e45b2e19357ad69568b8df02fce88b298961986cf0f1df0d73  client/build/distributions/inf-client-1.21.11-1.5.1.mrpack
+f6a51734d3483282f3a40f8ede63469954870f58e76fdf5ec7ebdde94bb5c0a8  client/build/libs/inf-client-1.21.11-1.5.1.jar
+63bcf20cf433fd6eade427be0303827b0b84c2bc48669a40037276c5e339c6be  cache/modules-2/files-2.1/net.fabricmc.fabric-api/fabric-api/0.141.7+1.21.11/local/fabric-api-0.141.7+1.21.11.jar
+................................................................................
+----------------------------------------------------------------------
+Ran 80 tests in 3.988s
+
+OK
+PASS 仅预览 · exit 0
+PASS 预览码 · exit 1
+PASS SHA-512 · exit 1
+PASS 新实例已创建 · exit 0
+PASS 拒绝覆盖 · exit 1
+PASS [实例描述] Fabric Loader 0.20.1 · exit 0 · fixture unchanged
+PASS Java 版本过低 · exit 1 · fixture unchanged
+PASS INF 1.5.1 Minecraft 1.21.11 Fabric Loader 0.20.1 Fabric API 0.141.7+1.21.11
+PASS sources unchanged · temporary fixtures removed
+Input digests match after testing.
+Temporary directory removed

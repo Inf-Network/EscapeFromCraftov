@@ -11,7 +11,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26291
+const carriers = process.argv.includes('--carrier')
+const port = carriers ? 26861 : 26291
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
 const username = 'Stash' + randomBytes(4).toString('hex')
@@ -68,6 +69,10 @@ async function start () {
   session.lines = []
   session.on('messagestr', (line, type) => { if (type !== 'game_info') session.lines.push(line) })
   session.on('windowOpen', window => opened.add(window))
+  for (const event of ['window_items', 'set_slot']) session._client.on(event, packet => {
+    if (session.currentWindow?.id === packet.windowId) session.currentWindow.revision = packet.stateId
+    if (packet.carriedItem?.itemCount) current.error = Error('Unexpected cursor item')
+  })
   session.on('error', error => { session.failure = error })
   session.on('kicked', reason => { session.failure = Error(`Kicked: ${JSON.stringify(reason)}`) })
   session.once('end', () => {
@@ -128,7 +133,7 @@ async function pageAfter (previous, title) {
 // A second click on exactly the same page must not act on its replacement.
 function tap (page, slot, mode = 0, mouseButton = 0) {
   bot._client.write('window_click', {
-    windowId: page.id, stateId: 0, slot, mouseButton, mode, changedSlots: [], cursorItem: null
+    windowId: page.id, stateId: page.revision ?? 0, slot, mouseButton, mode, changedSlots: [], cursorItem: null
   })
 }
 
@@ -211,20 +216,26 @@ async function exercise () {
   console.log('PASS one sale, exact selected IDs, balance and sold_value after restart')
 }
 
-async function failedSave () {
-  await open('stash', '仓库')
-  await click(9, 1)
-  const page = await click(48)
+async function failedSave (carrier = false) {
+  let page = await open('stash', '仓库')
+  if (!carrier) {
+    await click(9, 1)
+    page = await click(48)
+  }
   const saved = profile()
   const file = path.join(cwd, 'minestom-data', 'players', uuid + '.json')
   const before = fs.readFileSync(file)
   // A local pending journal makes the next replacement fail without changing the profile.
   fs.writeFileSync(file + '.unsaved', 'private test only', { flag: 'wx' })
   server.stopping = true
-  tap(page, 48)
+  const mark = bot.lines.length
+  const openedAfterFailure = []
+  bot.on('windowOpen', window => openedAfterFailure.push(window.id))
+  tap(page, carrier ? 9 : 48)
   await wait(() => bot.ended, 'failed save disconnect')
   assert(bot.failure?.message.includes('档案读写失败'), bot.failure?.message)
-  assert(!bot.lines.some(line => line.includes('已出售')))
+  assert(!bot.lines.slice(mark).some(line => line.includes(carrier ? '已取出容器' : '已出售')))
+  if (carrier) assert(!openedAfterFailure.length, 'uncommitted wardrobe redraw')
   server.child.stdin.write('stop\n')
   await wait(() => server.closed, 'writer shutdown', 30000)
   assert.equal(server.child.exitCode, 0)
@@ -236,13 +247,125 @@ async function failedSave () {
   console.log('PASS write failure disconnect, no acknowledgement, original save and clean restart')
 }
 
+async function carrierSwaps () {
+  await stop()
+  const item = (id, uid, contents) => ({ id, uid, amount: 1, future: { tag: uid }, ...(contents ? { contents } : {}) })
+  const inside = [item('rig_1', 'nested', [item('tape', 'inner')]), item('battery', 'last')]
+  const incoming = [item('rig_2', 'spare', [item('screws', 'bolt')]), item('copper_coil', 'coil')]
+  const first = item('pack_2', 'old')
+  const second = item('pack_1', 'new')
+  const keep = item('tape', 'keep')
+  const oldRig = item('rig_2', 'old-rig')
+  const newRig = item('rig_1', 'new-rig')
+  const pocket = item('battery', 'rig-cell')
+  const supply = item('tape', 'rig-supply')
+  const stored = [{ ...second, contents: incoming }, { ...newRig, contents: [supply] }, keep]
+  const original = { 36: first, 18: inside[0], 29: inside[1], 37: oldRig, 14: pocket }
+  const fixed = { money: 73000, secure: [item('screws', 'safe')], mailbox: [item('tape', 'mail')] }
+  const setup = { ...fixed, stashCapacity: 7, loadout: original, stash: stored }
+  seed(setup)
+  await start()
+  let page = await open('stash', '仓库')
+  const initial = profile()
+  for (const [field, value] of Object.entries(setup)) assert.deepEqual(initial[field], value)
+  await click(11, 1)
+  page = await click(48)
+  tap({ id: page.id, revision: (page.revision ?? 0) + 1 }, 9)
+  await sleep(180)
+  assert.equal(bot.currentWindow, page)
+  assert.deepEqual(profile(), initial)
+  const next = await twice(9, '已取出容器', '仓库')
+  const after = { 36: second, 18: incoming[0], 19: incoming[1], 37: oldRig, 14: pocket }
+  const repacked = { ...first, contents: inside }
+  assert.deepEqual(profile().loadout, after)
+  assert.deepEqual(profile().stash, [stored[1], keep, repacked])
+  assert.equal(model(next.slots[42]), 'craftov:pack_1')
+  assert.equal(model(next.slots[48]), 'craftov:ui/icon_sell')
+  assert.equal(next.slots[10].componentMap.get('enchantment_glint_override')?.data, true)
+  tap(page, 9, 0, 1)
+  await sleep(180)
+  assert.equal(bot.currentWindow, next)
+  assert.deepEqual(profile().loadout, after)
+  await twice(9, '已取出容器', '仓库', 0, 1)
+  const saved = profile()
+  assert.deepEqual(saved.loadout, { 36: second, 18: incoming[0], 19: incoming[1], 37: newRig, 9: supply })
+  assert.deepEqual(saved.stash, [keep, repacked, { ...oldRig, contents: [pocket] }])
+  for (const [field, value] of Object.entries(fixed)) assert.deepEqual(saved[field], value)
+  await stop()
+  await start()
+  assert.deepEqual(profile(), saved)
+  console.log('PASS full stash, nested swap, sparse cells, stale revision, duplicate clicks, retained selection and restart')
+
+  await stop()
+  const conflict = item('pack_1', 'same', [item('rig_2', 'inner-rig', [item('tape', 'safe')])])
+  seed({ ...setup, stash: [conflict, item('pack_1', 'small')], stashCapacity: 4 })
+  await start()
+  page = await open('stash', '仓库')
+  const blocked = profile()
+  for (const slot of [9, 10]) {
+    const mark = bot.lines.length
+    tap(page, slot, 0, 1)
+    await message('无法移动', mark)
+    assert.equal(bot.currentWindow, page)
+    assert.deepEqual(profile(), blocked)
+  }
+  await stop()
+  assert.deepEqual(profile(), blocked)
+  console.log('PASS nested UID collision and insufficient displaced space preserve every item')
+  seed({ ...setup, stashCapacity: 13 })
+  await start()
+  await open('stash', '仓库')
+  await twice(42, '容器和内容已入库', '仓库')
+  assert.deepEqual(profile().stash, [...stored, repacked])
+  assert.deepEqual(profile().loadout, { 37: oldRig, 14: pocket })
+  bot.closeWindow(bot.currentWindow)
+  await sleep(180)
+  const mark = bot.lines.length
+  tap({ id: 0 }, 7, 1)
+  await message('容器和内容已入库', mark)
+  assert.deepEqual(profile().loadout, {})
+  assert.deepEqual(profile().stash, [...stored, repacked, { ...oldRig, contents: [pocket] }])
+  await stop()
+  console.log('PASS packed removal through the stash and window zero uses the same durable save')
+  // A packed rig cannot be swapped into an ordinary cell. Once the old rig has been
+  // packed into storage, the same incoming rig can be worn and its contents unpacked.
+  seed({ ...setup, stashCapacity: 13 })
+  await start()
+  const window0 = { id: 0 }
+  const before = profile()
+  async function swapRig (expected) {
+    const mark = bot.lines.length
+    tap(window0, 18)
+    await message('已选中', mark)
+    tap(window0, 7)
+    await message(expected, mark)
+  }
+  await swapRig('无法移动')
+  assert.deepEqual(profile(), before)
+  tap(window0, 7, 1)
+  await message('容器和内容已入库', 0)
+  await swapRig('已更换容器')
+  const equipped = profile()
+  assert.deepEqual(equipped.loadout, { 36: first, 29: inside[1], 37: item('rig_1', 'nested'), 9: inside[0].contents[0] })
+  assert.deepEqual(equipped.stash, [...stored, { ...oldRig, contents: [pocket] }])
+  await stop()
+  await start()
+  assert.deepEqual(profile(), equipped)
+  await stop()
+  console.log('PASS rejected packed return to a carry cell, legal equip after deposit and restart')
+  seed(setup)
+  await start()
+  await failedSave(true)
+}
+
 async function run () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use an independent worktree')
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/stash-actions-'))
   await start()
   await exercise()
-  await failedSave()
+  if (carriers) await carrierSwaps()
+  else await failedSave()
   assert.deepEqual(listener(), [])
   console.log('PASS clean shutdown on loopback', port)
 }

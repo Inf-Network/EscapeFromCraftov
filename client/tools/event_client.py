@@ -68,7 +68,12 @@ def install(mode):
     keys = shots.GAME_DIR / 'inf-event'
     if mode == 'guest' and keys.exists():
         raise RuntimeError('Expected a fresh guest instance')
-    pack, = (CLIENT / 'build/distributions').glob('*.mrpack')
+    # Previous builds may share the output directory. Never silently test an older release.
+    version = re.search(r"^version = '([^']+)'$", (CLIENT / 'build.gradle').read_text(), re.M)[1]
+    minecraft = re.search(r'^minecraft_version=(\S+)$', (CLIENT / 'gradle.properties').read_text(), re.M)[1]
+    pack = CLIENT / 'build/distributions' / f'inf-client-{minecraft}-{version}.mrpack'
+    if not pack.is_file():
+        raise RuntimeError(f'先执行 ./gradlew -p client build 生成 {pack.name}')
     with zipfile.ZipFile(pack) as archive:
         deps = json.loads(archive.read('modrinth.index.json'))['dependencies']
     version = launcher.mod_loader.get_mod_loader('fabric').get_installed_version(
@@ -123,6 +128,9 @@ def check(session, mode):
         'Reloading ResourceManager:', 1)[-1], 60, 'server resource pack')
     # Atlas uploads precede the end of the loading overlay. Do not send gameplay input during its fade.
     time.sleep(5)
+    # A fresh copy opens the new player guide after its first pack load.
+    session.key('Escape')
+    time.sleep(.5)
     if mode == 'register':
         session.clear_chat()
         session.cmd('inf register')

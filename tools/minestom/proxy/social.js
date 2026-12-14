@@ -345,6 +345,7 @@ async function main () {
         ...(combined ? { CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin) } : {}),
         // Opt into the private sidebar only on this backend, where the proxy has no scoreboard layout.
         ...(process.env.CRAFTOV_STATUS_PANEL === 'true' ? { CRAFTOV_STATUS_PANEL: 'true' } : {}),
+        CRAFTOV_TEST_MAPS: 'true',
         ...forward, ...channel, ...extra, CRAFTOV_PORT: String(port.game), CRAFTOV_WAIT_SECONDS: '3', CRAFTOV_MAX_SQUADS: '2'
       }, port.game, /Done .*Craftov 1.21.11/)
       game = await startGame()

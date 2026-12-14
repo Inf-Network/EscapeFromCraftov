@@ -224,7 +224,7 @@ async function main () {
     const backend = await start(game, 'minestom', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
       ...(vanillaOnly ? { CRAFTOV_CONTENT: content } : {}),
       ...(event ? { CRAFTOV_TOURNAMENT_ROSTER: event.roster } : {}),
-      ...channel, CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret, CRAFTOV_PORT: String(port.game),
+      ...channel, CRAFTOV_AUTH: 'velocity', CRAFTOV_TEST_MAPS: 'true', CRAFTOV_FORWARDING_FILE: secret, CRAFTOV_PORT: String(port.game),
       CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin), CRAFTOV_WAIT_SECONDS: '3'
     }, [port.game, port.origin], /Done \(.*Craftov 1.21.11/)
     const gateway = await start(proxy, 'velocity', ['-jar', velocity], channel, [port.proxy, port.bridge], /Done \(/)

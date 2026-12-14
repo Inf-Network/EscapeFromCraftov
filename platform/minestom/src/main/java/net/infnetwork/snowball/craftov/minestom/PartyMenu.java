@@ -47,8 +47,13 @@ final class PartyMenu {
                         () -> parties.manage(viewer, mate, "kick", clock.getAsLong())));
             }
         }
+        boolean canLeave = roster.size() > 1 && parties.canLeave(viewer);
+        if (canLeave) {
+            page.button("离开小队", leader ? "离开后由下一位队员接任队长" : "返回单人状态",
+                    () -> edit(snapshot, 0, () -> parties.command(viewer, new String[]{"leave"}, clock.getAsLong())));
+        }
         if (locked) {
-            lines.add("有队员忙碌中，暂时不能改动小队。");
+            lines.add(canLeave ? "队友忙碌中，可自行离队。已开始的行动名单不变。" : "有队员忙碌中，暂时不能改动小队。");
         } else {
             long now = clock.getAsLong();
             var invite = parties.pending(self, now);
@@ -57,10 +62,6 @@ final class PartyMenu {
                 lines.add(name + " 邀请你加入小队 · 剩余 " + Math.ceilDiv(invite.expiry() - now, 20) + " 秒");
                 page.button("接受邀请", "加入 " + name + " 的小队", () -> edit(snapshot, 0,
                         () -> parties.command(viewer, new String[]{"accept", invite.token().toString()}, clock.getAsLong())));
-            }
-            if (roster.size() > 1) {
-                page.button("离开小队", leader ? "离开后由下一位队员接任队长" : "返回单人状态",
-                        () -> edit(snapshot, 0, () -> parties.command(viewer, new String[]{"leave"}, clock.getAsLong())));
             }
             if (!leader) lines.add("由队长邀请队员和发起匹配。");
             else if (roster.size() >= Parties.LIMIT) lines.add("小队已满。");

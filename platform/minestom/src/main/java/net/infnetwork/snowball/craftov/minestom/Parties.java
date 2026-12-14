@@ -77,6 +77,13 @@ final class Parties {
         return roster.stream().anyMatch(id -> member(id) == null || busy.test(id));
     }
 
+    // The lobby party can outlive a member's raid. The raid and any locked escort
+    // have their own rosters, so only the departing player's state can block a voluntary exit.
+    boolean canLeave(Player player) {
+        UUID id = player.getUuid();
+        return member(id) == player && !busy.test(id);
+    }
+
     List<Player> candidates(Player viewer) {
         return online.values().stream().filter(other -> other != viewer && member(other.getUuid()) == other)
                 .filter(other -> !busy.test(other.getUuid()) && group(other.getUuid()).size() == 1)
@@ -112,7 +119,7 @@ final class Parties {
         if (member(self) != player) return "当前无法操作小队。";
         List<UUID> group = group(self);
         if (args.length == 1 && args[0].equalsIgnoreCase("leave")) {
-            if (locked(group)) return "请先离开匹配或行动。";
+            if (!canLeave(player)) return "请先离开匹配或行动。";
             leave(self);
             return "你已离开小队。";
         }

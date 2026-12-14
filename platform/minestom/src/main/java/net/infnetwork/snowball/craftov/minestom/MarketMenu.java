@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Category;
+import net.infnetwork.snowball.craftov.minestom.market.MarketPreview;
 import net.infnetwork.snowball.craftov.minestom.market.MarketRules;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.MarketBook;
@@ -14,10 +15,13 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
+import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -68,6 +72,18 @@ final class MarketMenu {
 
     void install() {
         searchInput.install();
+        // A recycled container ID can put a different listing under an old click. Check
+        // the version before Minestom converts the packet to a slot-only click event.
+        MinecraftServer.getGlobalEventHandler().addListener(PlayerPacketEvent.class, event -> {
+            if (!(event.getPacket() instanceof ClientClickWindowPacket packet)) return;
+            Player player = event.getPlayer();
+            if (!(player.getOpenInventory() instanceof Page page) || page.owner != this
+                    || packet.windowId() != page.getWindowId() || packet.stateId() == page.revision) return;
+            event.setCancelled(true);
+            Server.next(() -> {
+                if (player.isOnline() && player.getOpenInventory() == page) page.update(player);
+            });
+        });
         MinecraftServer.getGlobalEventHandler().addListener(InventoryPreClickEvent.class, event -> {
             Player player = event.getPlayer();
             if (!(player.getOpenInventory() instanceof Page page) || page.owner != this) return;
@@ -236,7 +252,8 @@ final class MarketMenu {
             String id = ids.get(index);
             var listings = groups.get(id);
             long lowest = listings.stream().mapToLong(MarketMenu::unit).min().orElseThrow();
-            window.button(slot, icon(catalog.model(id), catalog.name(id), "最低单价 " + money(lowest) + " · 在售 " + listings.size() + " 组",
+            window.button(slot, icon(catalog.model(id), "在售商品", List.of(catalog.name(id)),
+                    "最低单价 " + money(lowest), "在售 " + listings.size() + " 组",
                     "参考单价 " + money(rules.unitAnchor(id)),
                     book.reference.containsKey(id) ? "玩家成交均价 " + money(Math.round(rules.reference(book, id))) : "暂无玩家成交均价",
                     "点击查看挂单"), () -> offers(player, actor, id, 0, redraw));
@@ -256,10 +273,17 @@ final class MarketMenu {
         window.rows(listings.size(), page, next -> offers(p, actor, itemId, next, back), (slot, index) -> {
             var l = listings.get(index);
             String hint = itemId == null ? "点击撤单 · 手续费不退" : "点击购买 · 双方等级需达到 " + rules.minimumLevel();
-            window.button(slot, icon(catalog.model(l.item.id), catalog.name(l.item.id) + " ×" + l.item.amount,
-                    "卖家 " + l.sellerName, "整组 " + money(l.price) + " · 单价 " + money(unit(l)),
-                    "剩余 " + Math.max(0, Math.ceilDiv(l.expires - System.currentTimeMillis(), 60_000L)) + " 分钟",
-                    "挂单 " + l.id, hint), () -> select(p, actor, l, itemId == null, window));
+            // A full listing ID on one line clips the tooltip near the middle of a 320 px screen.
+            var details = new ArrayList<String>();
+            details.add("卖家 " + l.sellerName);
+            details.add("整组 " + money(l.price));
+            details.add("单价 " + money(unit(l)));
+            details.add("剩余 " + Math.max(0, Math.ceilDiv(l.expires - System.currentTimeMillis(), 60_000L)) + " 分钟");
+            details.add(hint);
+            details.add("挂单 " + l.id.substring(0, Math.min(16, l.id.length())));
+            if (l.id.length() > 16) details.add("     " + l.id.substring(16));
+            window.button(slot, icon(catalog.model(l.item.id), itemId == null ? "我的上架" : "在售挂单",
+                    stackInfo(l.item, ""), details.toArray(String[]::new)), () -> select(p, actor, l, itemId == null, window));
         });
         p.openInventory(window);
     }
@@ -269,8 +293,9 @@ final class MarketMenu {
         window.rows(actor.stash.size(), page, next -> stash(p, actor, next), (slot, index) -> {
             var item = actor.stash.get(index);
             var price = actor.level < rules.minimumLevel() ? rules.virtualPrice(item) : rules.anchor(item);
-            window.button(slot, icon(catalog.model(item.id), (index + 1) + " · " + catalog.name(item.id) + " ×" + item.amount,
-                    rules.allowed(item) ? "点击设置整组售价" : "该物品无法上架"), () -> price(p, actor, index, price));
+            window.button(slot, icon(catalog.model(item.id), "从仓库上架", stackInfo(item, (index + 1) + " · "),
+                    rules.allowed(item) ? "点击设置整组售价" : "该物品无法上架"),
+                    () -> price(p, actor, index, price));
         });
         p.openInventory(window);
     }
@@ -281,29 +306,52 @@ final class MarketMenu {
         long price = Math.clamp(requested, 1, rules.ceiling(item));
         var window = new Page(p, actor, "整组定价 · " + catalog.name(item.id), "", () -> price(p, actor, index, price));
         var history = book.history.getOrDefault(item.id, List.of());
-        window.setItemStack(4, icon(catalog.model(item.id), catalog.name(item.id) + " ×" + item.amount));
-        window.setItemStack(13, icon("craftov:ui/icon_value", "售价 " + money(price),
-                "手续费 " + money(rules.fee(price)), "税后入账 " + money(rules.payout(price)),
-                "最高售价 " + money(rules.ceiling(item)), "近期成交 " + history.subList(Math.max(0, history.size() - 3), history.size())));
+        var stack = stackInfo(item, "");
+        var buyers = MarketPreview.buyers(rules, book, actor, item, price, System.currentTimeMillis());
+        window.setItemStack(4, icon(catalog.model(item.id), "整组定价", stack));
+        var amounts = new ArrayList<>(List.of("手续费 " + money(rules.fee(price)), "税后入账 " + money(rules.payout(price)),
+                "最高售价 " + money(rules.ceiling(item)), history.isEmpty() ? "暂无近期成交" : "近期成交单价"));
+        for (long value : history.subList(Math.max(0, history.size() - 3), history.size())) amounts.add(money(value));
+        window.setItemStack(13, icon("craftov:ui/icon_value", "售价 " + money(price), buyers, amounts.toArray(String[]::new)));
         for (int delta : new int[]{-10, -1, 1, 10}) {
             long step = Math.max(1, Math.round(price * Math.abs(delta) / 100.0));
             int slot = switch (delta) { case -10 -> 10; case -1 -> 11; case 1 -> 15; default -> 16; };
             window.button(slot, icon("craftov:ui/arrow_" + (delta > 0 ? "right" : "left"), (delta > 0 ? "+" : "") + delta + "%"),
                     () -> price(p, actor, index, price + Long.signum(delta) * step));
         }
-        if (rules.virtualPrice(item) > 0) window.button(20, icon("craftov:ui/icon_value", "系统收购价 " + money(rules.virtualPrice(item))),
-                () -> price(p, actor, index, rules.virtualPrice(item)));
+        long limit = rules.virtualPrice(item);
+        if (limit > 0) window.button(20, icon("craftov:ui/icon_value", "系统收购价 " + money(limit), "点击按此定价"),
+                () -> price(p, actor, index, limit));
+        else window.setItemStack(20, icon("craftov:ui/icon_value", "系统不收此物品"));
         for (int i = 0; i < 3; i++) {
             long value = Math.round(anchor * new double[]{0.9, 1, 1.2}[i]);
             window.button(21 + i, icon("craftov:ui/icon_value", "参考价 ×" + new String[]{"0.9", "1", "1.2"}[i] + " · " + money(value)),
                     () -> price(p, actor, index, value));
         }
-        window.button(26, icon("craftov:ui/icon_start", "确认上架", "整组 " + money(price)), () -> list(p, actor, index, item, price, window));
+        var summary = new ArrayList<>(stack);
+        summary.addAll(buyers);
+        window.button(26, icon("craftov:ui/icon_start", "确认上架", summary, "整组 " + money(price),
+                "上架手续费 " + money(rules.fee(price)), "税后入账 " + money(rules.payout(price))),
+                () -> list(p, actor, index, item, price, window));
         p.openInventory(window);
     }
 
+    // In a six-row chest at 320x180 the first row's tooltip title can be above the screen.
+    // Keep the identity and wear together in the body, including the final confirmation.
+    private List<String> stackInfo(ItemRecord item, String prefix) {
+        var lines = new ArrayList<String>();
+        lines.add(prefix + catalog.name(item.id) + " ×" + item.amount);
+        lines.addAll(MarketPreview.condition(catalog, item));
+        return lines;
+    }
+
     private static ItemStack icon(String model, String name, String... lines) {
+        return icon(model, name, List.of(), lines);
+    }
+
+    private static ItemStack icon(String model, String name, List<String> highlights, String... lines) {
         var lore = new ArrayList<Component>();
+        for (String line : highlights) lore.add(Component.text(line, NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
         for (String line : lines) lore.add(Component.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
         return ItemStack.builder(Material.PAPER).set(DataComponents.ITEM_MODEL, model)
                 .customName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false)).lore(lore).build();
@@ -311,6 +359,7 @@ final class MarketMenu {
 
     private final class Page extends PersonalMenu {
         private final MarketMenu owner = MarketMenu.this;
+        private final int revision;
         private final Profile actor;
         private final List<ItemRecord> stash;
         private final Map<Integer, Runnable> buttons = new HashMap<>();
@@ -318,6 +367,7 @@ final class MarketMenu {
 
         Page(Player p, Profile actor, String title, String query, Runnable redraw) {
             super(InventoryType.CHEST_6_ROW, Component.text(title, NamedTextColor.GOLD));
+            revision = WindowRevisions.issue(p, getWindowId(), false);
             this.actor = actor;
             stash = actor.stash;
             for (int tab = 0; tab < TABS.length; tab++) {
@@ -344,6 +394,10 @@ final class MarketMenu {
             if ((current + 1) * PAGE < size) button(44, icon("craftov:ui/arrow_right", "下一页"), () -> change.accept(current + 1));
         }
 
-        @Override public void update(Player p) { CargoMenu.syncWindow(this, p); }
+        @Override public void update(Player p) { CargoMenu.syncWindow(this, p, revision); }
+
+        @Override public void sendSlotRefresh(int slot, ItemStack item) {
+            sendPacketToViewers(new SetSlotPacket(getWindowId(), revision, (short) slot, item));
+        }
     }
 }

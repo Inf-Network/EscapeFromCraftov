@@ -26,6 +26,7 @@ import net.infnetwork.snowball.craftov.storage.RankIndex;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.loot.LootPickups;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
 import net.infnetwork.snowball.craftov.minestom.pack.PackService;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
@@ -270,6 +271,7 @@ final class Game {
         Pos resume;
         final SeatLifecycle life = new SeatLifecycle();
         final DisconnectAvatar avatar = new DisconnectAvatar();
+        final SquadFeed.Link contact = new SquadFeed.Link();
         final Accounts.Receipt receipt = new Accounts.Receipt();
         final RaidExits.Hold hold = new RaidExits.Hold();
         boolean durable;
@@ -604,6 +606,9 @@ final class Game {
             }
         }
         seat.avatar.detach(player, seat.name);
+        if (seat.life.reconnecting() && !seat.life.expired(now) && now < seat.raid.end()) {
+            squadNotice(id, seat, seat.contact.disconnected(seat.name));
+        }
         if (seat.durable && !seat.life.expired(now) && now < seat.raid.end()) seat.avatar.show(seat.raid.world(), seat.resume);
     }
 
@@ -1325,7 +1330,7 @@ final class Game {
             var match = new Actions(access, worlds.guards(map), cooldowns);
             actions.put(raid.world(), match);
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
-                    id -> credit(id, DailyTasks.Kind.SEARCH)));
+                    id -> credit(id, DailyTasks.Kind.SEARCH), squadFinds(access)));
             if (!worlds.guards(map).spawns().isEmpty()) {
                 events.put(instance, new RaidEvents(access, worlds.guards(map), match.guards(), exits,
                         crates.get(instance), now, raid.end(), ThreadLocalRandom.current()));
@@ -1494,6 +1499,34 @@ final class Game {
         if (player != null) messages.forEach(player::sendMessage);
     }
 
+    private BiConsumer<Player, List<LootPickups.Find>> squadFinds(Access access) {
+        var feed = new SquadFeed(catalog);
+        return (player, items) -> {
+            Seat source = seats.get(player.getUuid());
+            if (source != null && source.members.size() > 1 && access.active(player)) {
+                squadNotice(player.getUuid(), source, feed.found(source.squad, source.name, items));
+            }
+        };
+    }
+
+    private void squadNotice(UUID sender, Seat source, @Nullable Component line) {
+        if (line == null || stopping) return;
+        var access = new Access(source.raid);
+        for (UUID id : source.members) {
+            if (id.equals(sender)) continue;
+            Player viewer = online.get(id);
+            Seat mate = seats.get(id);
+            if (viewer == null || mate == null || mate.raid != source.raid || mate.squad != source.squad
+                    || !access.active(viewer)) continue;
+            try {
+                viewer.sendMessage(line);
+            } catch (RuntimeException error) {
+                // A closing connection must not interrupt another seat's transfer or settlement.
+                LOG.warn("Sending squad notice to {}", id, error);
+            }
+        }
+    }
+
     void search(Player player, Entity target) {
         UUID id = player.getUuid();
         Seat seat = seats.get(id);
@@ -1569,6 +1602,7 @@ final class Game {
             }
             seat.avatar.clear();
             seat.life.arrived();
+            squadNotice(id, seat, seat.contact.returned(seat.name));
             equipment.render(player, seat.bag);
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
             player.sendMessage("撤离保留配装，放弃或超时仅保留安全箱。试用物资无法带出。");
@@ -1812,10 +1846,14 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat)) return;
+        boolean offlineLoss = seat.avatar.detached() || seat.life.reconnecting();
         seat.avatar.clear();
         if (stopping) return;
         // Include offline settlements before release. Never publish a provisional score.
         if (error == null && !cancelled) {
+            if (gate == null && (seat.missing || offlineLoss)) {
+                squadNotice(id, seat, seat.contact.lost(seat.name, seat.missing));
+            }
             Profile settled = accounts.lobbyProfile(id);
             if (settled != null) standings.update(settled);
         }

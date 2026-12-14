@@ -12,6 +12,22 @@
 
 原版 1.21.11 实机覆盖 1280×960（4）、1600×900（2、3）、1920×1080（3、4）和 3456×1956（6、7、8）。在每档打开终端和部署页，点击最右侧试验场，核对标题和选中框。在最窄一档另检查干员、收藏室、通行证、任务和切换保险后的报价。`DialogViewportTest` 校验页面宽度和最右列的逐行点击绑定。
 
+### 多尺寸实机复测（#435）
+
+在 macOS 独立工作树准备 JDK 25、Python 3 和 Pillow，按[原版客户端测试](versions.md)准备 `build/clients/mc` 下的 1.21.11 原版缓存、当前导出的机库和三张正式地图、`build/minestom/pack/craftov.zip`。该测试直连本地临时服，无需启动代理。端口为回环的 26436、26437 和客户端控制端口 26179。
+
+```sh
+./gradlew --offline -Djava.awt.headless=true :platform:minestom:installDist
+python3 -B tools/minestom/proxy/dialog_matrix.py narrow hd3 plain
+python3 -B tools/minestom/proxy/dialog_matrix.py
+```
+
+省略参数时顺序跑十组。`narrow` 和 `auto` 使用 1280×960 的 4 倍与自动缩放，`scale2` 和 `fractional` 使用 1600×900 的 2、3 倍，`hd3` 和 `hd4` 使用 1920×1080 的 3、4 倍，`scale6`、`scale7` 和 `large` 使用 3456×1956 的 6、7、8 倍。`plain` 关闭资源包，检查 1600×900 的 3 倍文字按钮。显示器容纳不了要求的实际帧尺寸时会报错，可以单独指定能显示的组。
+
+每组使用新的本地账号和游戏目录。脚本先拍下终端，再用 `/cv deploy` 打开部署页。原版客户端会限制高窗口的顶部留白，图形模式按截图中的锈港选中框定位地图行，点击最右侧试验场并确认选中框确实移动到同一行的目标卡片。无包模式直接点击原版文字按钮。两种模式都会实际点击开始匹配，核对报名及落地地图 ID 为 `proving`，放弃后仅有一份试验场战报，无残留部署。
+
+每组保留 `build/dialog-matrix-*/<组名>/shots/` 下的 `terminal`、`before`、`selected`、`raid` 四张 PNG。对照检查终端是否裁切，切图前后的标题、选中框和地图地形是否一致。测试只自动识别图形模式的选中框，不覆盖所有文字和美术内容。
+
 ## 选择并确认部署
 
 1. 点击「开始行动」或输入 `/cv deploy`。选择地图、难度，按需切换排位或保险。只有点击「开始匹配」才会提交。

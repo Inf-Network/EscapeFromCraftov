@@ -61,6 +61,7 @@ def disconnect_client(session, name, proxy_log):
 def launch_glfw(shots, cfg, state):
     # Use the local manifest directly. Never install assets, sign in or consult a launcher profile.
     cp, index = sdl._classpath(GAME, shots.VERSION)
+    width, height = cfg.size.split('x')
     game = shots.GAME_DIR
     game.mkdir()
     address = f'127.0.0.1:{cfg.port}'
@@ -72,7 +73,7 @@ def launch_glfw(shots, cfg, state):
                'net.minecraft.client.main.Main', '--username', cfg.name, '--version', shots.VERSION,
                '--gameDir', game, '--assetsDir', GAME / 'assets', '--assetIndex', index,
                '--uuid', shots.offline_uuid(cfg.name), '--accessToken', '0', '--versionType', 'release',
-               '--width', '1600', '--height', '900', '--quickPlayMultiplayer', address]
+               '--width', width, '--height', height, '--quickPlayMultiplayer', address]
     command, token, port_file = shots.start_agent_client(cfg, command)
     settings = shots.AGENT_DIR / 'agent.properties'
     with settings.open('a') as out:

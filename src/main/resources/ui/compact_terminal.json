@@ -1,0 +1,661 @@
+{
+ "backdrop": "",
+ "spaces": {
+  "1": "",
+  "2": "",
+  "4": "",
+  "8": "",
+  "16": "",
+  "32": "",
+  "64": "",
+  "128": "",
+  "256": "",
+  "512": ""
+ },
+ "tiles": {
+  "deploy": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "stash": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "trader": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "market": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "secure": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "range": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "gunsmith": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "preset": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "operator": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "tasks": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "season": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "rank": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "collection": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "hideout": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "escort": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "bounty": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "skins": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "party": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "repair": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "freekit": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "help": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "briefing": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  },
+  "catalog": {
+   "normal": "",
+   "next": "",
+   "dim": ""
+  }
+ },
+ "lines": [
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "deploy",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "stash",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "trader",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "deploy",
+    "w": 107
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "stash",
+    "w": 79
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "trader",
+    "w": 80
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "deploy",
+    "w": 107
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "stash",
+    "w": 79
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "trader",
+    "w": 80
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "deploy",
+    "w": 107
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "market",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "secure",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "deploy",
+    "w": 107
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "market",
+    "w": 79
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "secure",
+    "w": 80
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "range",
+    "glyph": true
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "gunsmith",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "preset",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "operator",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "range",
+    "w": 66
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "gunsmith",
+    "w": 66
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "preset",
+    "w": 65
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "operator",
+    "w": 67
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "range",
+    "w": 66
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "gunsmith",
+    "w": 66
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "preset",
+    "w": 65
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "operator",
+    "w": 67
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tasks",
+    "glyph": true
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "season",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "rank",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "collection",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tasks",
+    "w": 66
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "season",
+    "w": 66
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "rank",
+    "w": 65
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "collection",
+    "w": 67
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "tasks",
+    "w": 66
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "season",
+    "w": 66
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "rank",
+    "w": 65
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "collection",
+    "w": 67
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "hideout",
+    "glyph": true
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "escort",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "bounty",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "skins",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "hideout",
+    "w": 66
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "escort",
+    "w": 66
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "bounty",
+    "w": 65
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "skins",
+    "w": 67
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "hideout",
+    "w": 66
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "escort",
+    "w": 66
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "bounty",
+    "w": 65
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "skins",
+    "w": 67
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "party",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "repair",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "freekit",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "help",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "briefing",
+    "glyph": true
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "catalog",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "party",
+    "w": 43
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "repair",
+    "w": 42
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "freekit",
+    "w": 43
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "help",
+    "w": 42
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "briefing",
+    "w": 43
+   },
+   {
+    "pad": 3
+   },
+   {
+    "tile": "catalog",
+    "w": 44
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 285
+   }
+  ]
+ ],
+ "width": 285
+}

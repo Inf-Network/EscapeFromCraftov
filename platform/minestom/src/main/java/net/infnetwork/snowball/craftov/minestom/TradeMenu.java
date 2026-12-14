@@ -101,7 +101,39 @@ final class TradeMenu {
         }
     }
 
+    private record RepairOffer(String hint, Runnable click) {}
+
+    void repairTile(Player player, TerminalDialog page, Runnable back) {
+        Profile p = current.apply(player);
+        if (p == null) return;
+        var offer = repairOffer(player, p, null, back);
+        page.tile("repair", "一键维修", "normal", offer.hint(), offer.click());
+    }
+
+    private RepairOffer repairOffer(Player player, Profile owner, @Nullable Panel panel, Runnable back) {
+        var loadout = owner.loadout;
+        Trader.RepairQuote quote;
+        try {
+            quote = trader.repairQuote(owner);
+        } catch (ArithmeticException invalid) {
+            String error = "护甲耐久或费用异常，无法维修。";
+            return new RepairOffer(error, () -> player.sendMessage(error));
+        }
+        return new RepairOffer(quote.description(), () -> {
+            if (current.apply(player) != owner || owner.loadout != loadout) {
+                player.sendMessage("配装已变化，请重新查看维修报价。");
+                return;
+            }
+            order(player, owner, draft -> trader.repair(draft, quote), panel, back);
+        });
+    }
+
     private void order(Player user, Profile p, Function<Profile, Trader.Result> action, @Nullable Panel page) {
+        order(user, p, action, page, () -> {});
+    }
+
+    private void order(Player user, Profile p, Function<Profile, Trader.Result> action, @Nullable Panel page,
+                       Runnable back) {
         Trade trade;
         try {
             trade = new Trade(p, action);
@@ -111,6 +143,7 @@ final class TradeMenu {
         }
         if (!trade.result().changed()) {
             user.sendMessage(trade.result().message());
+            back.run();
             return;
         }
         if (page != null) page.retired = true;
@@ -118,6 +151,7 @@ final class TradeMenu {
             if (page != null && user.getOpenInventory() == page && current.apply(user) == p) {
                 user.openInventory(new Panel(user, p, page.tab, page.page));
             }
+            back.run();
         });
     }
 
@@ -152,6 +186,7 @@ final class TradeMenu {
         private final @Nullable Tab tab;
         private final int page;
         private final List<String> stock;
+        private final @Nullable RepairOffer repair;
         private boolean retired;
 
         Panel(Player player, Profile p, @Nullable Tab tab, int requested) {
@@ -163,6 +198,7 @@ final class TradeMenu {
             this.tab = tab;
             this.page = Math.clamp(requested, 0, Math.max(0, Math.ceilDiv(mail.size(), PAGE) - 1));
             this.stock = tab == null ? List.of() : trader.stock(tab);
+            this.repair = tab == Tab.SERVICE ? repairOffer(player, p, this, () -> {}) : null;
             if (tab == null) drawMail();
             else drawShop();
         }
@@ -184,6 +220,7 @@ final class TradeMenu {
                 setItemStack(14, icon("craftov:ui/icon_stash", "仓库与配装"));
                 setItemStack(16, icon("craftov:ui/icon_upgrade", "仓库与安全箱扩容", "查看价格"));
                 setItemStack(22, icon("craftov:ui/icon_sell", "一键出售物资", "仅出售随身物资，不含收藏品"));
+                setItemStack(24, icon("craftov:ui/icon_repair", "维修全部护甲", "已穿戴和随身携带的护甲、头盔", repair.hint()));
                 return;
             }
             for (int i = 0; i < Math.min(PAGE, stock.size()); i++) {
@@ -239,6 +276,7 @@ final class TradeMenu {
                     case 14 -> equipment.open(player, CargoMenu.View.STASH);
                     case 16 -> equipment.capacity(player);
                     case 22 -> order(player, profile, trader::sellValuables, this);
+                    case 24 -> repair.click().run();
                 } else if (slot < stock.size()) order(player, profile, p -> trader.buy(p, stock.get(slot), right), this);
             }
         }

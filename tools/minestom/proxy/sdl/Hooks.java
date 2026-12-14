@@ -80,6 +80,20 @@ public final class Hooks {
             String[] args = line.split(" ", 2);
             switch (args[0]) {
                 case "ping" -> { answer("ok ready " + target.width + "x" + target.height); return; }
+                case "terrain" -> {
+                    if (mc.player == null || mc.level == null) {
+                        answer("ok no-world");
+                        return;
+                    }
+                    // The isolated default Limbo fixture is one stone platform at y=63.
+                    var feet = mc.player.blockPosition();
+                    var floor = new net.minecraft.core.BlockPos(0, 63, 0);
+                    boolean loaded = mc.level.hasChunkAt(floor);
+                    boolean stone = loaded && mc.level.getBlockState(floor).is(net.minecraft.world.level.block.Blocks.STONE);
+                    answer("ok " + feet.getX() + " " + feet.getY() + " " + feet.getZ()
+                            + " " + loaded + " " + stone + " " + mc.player.onGround() + " " + mc.level.getGameTime());
+                    return;
+                }
                 case "screen" -> {
                     var screen = mc.gui.screen();
                     answer("ok " + (screen == null ? "none" : screen.getClass().getName() + " " + screen.getTitle().getString()));

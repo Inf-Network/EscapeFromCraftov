@@ -40,12 +40,23 @@ def outcome(proxy, console, name, screen):
     return 'REGISTRATION_PROMPT'
 
 
+def platform_tick(sample, previous=None):
+    """A visible prompt alone does not detect an empty column or a player falling through it."""
+    match = re.fullmatch(r'0 64 0 true true true ([0-9]+)', sample)
+    if not match:
+        raise RuntimeError(f'Expected loaded stone and grounded feet at (0, 64, 0), observed {sample!r}')
+    tick = int(match[1])
+    if previous is not None and tick <= previous:
+        raise RuntimeError('Client world did not advance between platform checks')
+    return tick
+
+
 def main():
-    directory, pid, version = sys.argv[1:]
+    directory, pid, version, *flags = sys.argv[1:]
     run = Path(directory).resolve()
     if (sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file()
             or run.parent != ROOT / 'build/social' or not run.name.startswith('run-')
-            or version not in PROTOCOLS):
+            or version not in PROTOCOLS or flags not in ([], ['--candidate-778'])):
         raise SystemExit('Expected an isolated macOS Limbo run')
     shots = load_shots()
 
@@ -106,8 +117,16 @@ def main():
         time.sleep(3)
         check_owner()
         session.shot('limbo-' + version)
+        if flags and version in sdl.VERSIONS:
+            first = platform_tick(session.link.call('terrain'))
+            # A valid chunk must keep the player grounded beyond the initial spawn frame.
+            time.sleep(8)
+            check_owner()
+            session.shot('limbo-later-' + version)
+            last = platform_tick(session.link.call('terrain'), first)
+            print(f'PLATFORM {version} stone at y=63, standing at y=64, ticks {first} to {last}', flush=True)
         result = observe()
-        expected = 'UNSUPPORTED' if version == '26.4' else 'REGISTRATION_PROMPT'
+        expected = 'UNSUPPORTED' if version == '26.4' and not flags else 'REGISTRATION_PROMPT'
         if result != expected:
             raise RuntimeError(f'{version}: expected {expected}, observed {result or "INCONCLUSIVE"}, see {shots.OUT}')
         print(f'OBSERVED {version} ({protocol}) {result}', flush=True)

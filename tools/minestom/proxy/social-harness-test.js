@@ -39,12 +39,34 @@ test('unverified and conflicting plugin versions never start a run', () => {
 })
 
 test('limbo accepts only a standalone probe with a known client', () => {
-  for (const args of [['--limbo', '--mixed'], ['--limbo=26.4', '--no-fixture'], ['--limbo=latest']]) {
+  for (const args of [
+    ['--limbo', '--mixed'], ['--limbo=26.4', '--no-fixture'], ['--limbo=latest'],
+    ['--limbo-778', '--limbo'], ['--limbo-778=26.4', '--mixed'], ['--limbo-778=latest'],
+    ['--limbo-778='], ['--limbo-778=26.4=26.3']
+  ]) {
     const result = spawnSync(process.execPath, ['social.js', ...args], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
     assert.equal(result.status, 2)
     assert.match(result.stderr, /Use --limbo alone/)
     assert.equal(result.stdout, '')
   }
+})
+
+test('the registration platform must be loaded, solid and stable in a running world', () => {
+  const code = `from limbo import platform_tick
+first = platform_tick('0 64 0 true true true 75')
+assert platform_tick('0 64 0 true true true 241', first) == 241
+for sample in ('no-world', '0 -59 0 true false false 76', '0 64 0 false true true 76',
+               '0 64 0 true false true 76', '0 64 0 true true false 76',
+               '0 63 0 true true true 76', '1 64 0 true true true 76',
+               '0 64 0 true true true 75', '0 64 0 true true true 74',
+               '0 64 0 true true true 76 extra'):
+    try:
+        platform_tick(sample, first)
+    except RuntimeError:
+        continue
+    raise AssertionError(sample)`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
 })
 
 test('limbo requires matching proxy and client evidence for both outcomes', () => {

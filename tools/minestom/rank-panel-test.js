@@ -68,7 +68,7 @@ async function stop (failedId) {
   assert.equal(server.child.exitCode, 0)
   const errors = server.log.split('\n').filter(line => line.includes(' ERROR ')).map(line => line.split(' - ').at(-1))
   assert.deepEqual(errors, failedId ? [`Profile failed for ${failedId}`, `Settlement failed for ${failedId}`,
-    'Could not flush all profiles'] : [])
+    'Could not complete profile flush or shutdown backup'] : [])
   assert.deepEqual(listener(), [])
 }
 

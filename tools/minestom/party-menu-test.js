@@ -359,6 +359,69 @@ async function recheck (a, b, c, d) {
   await c.ask('/cv cancel', '已取消匹配')
   await b.ask('/cv status', '大厅')
   console.log('PASS chest same-size substitution and identical rejoin both require a fresh confirmation')
+  await c.ask('/party leave', '已离开小队')
+  await escortChecks(a, b, c, d, send)
+  await parallelInvites(a, b, c, d, send)
+}
+
+async function escortChecks (a, b, c, d, send) {
+  const hall = bot => page(bot, '/cv escort', '护航大厅')
+  const before = a.profile().money
+  const posted = await page(a, '/cv escort create 20000', '护航大厅')
+  const id = posted.actions.find(x => x.label.startsWith('取消 #')).label.split('#')[1]
+  const accept = async bot => button(await hall(bot), '接取 #' + id)
+  const old = await accept(c)
+  await a.ask(await send(b, a), '已加入小队')
+  const mark = c.lines.length
+  c.chat(old)
+  await wait(() => c.lines.slice(mark).some(line => /已接取|小队已变化/.test(line)), 'stale escort result')
+  assert(!c.lines.slice(mark).some(line => line.includes('已接取')), 'old escort button added C to B/A')
+  await roster(c, c)
+  await roster(b, b, a)
+  await c.ask('/cv escort accept ' + id, '委托人不是队长')
+  assert(!(await hall(c)).actions.some(x => x.label === '接取 #' + id))
+  assert.equal(a.profile().escortEscrow, 20000)
+  await a.ask('/party leave', '已离开小队')
+
+  const clientRestored = await accept(c)
+  await b.ask(await send(a, b), '已加入小队')
+  await b.ask('/party leave', '已离开小队')
+  await c.ask(clientRestored, '小队已变化')
+  await roster(c, c)
+  const guardChanged = await accept(c)
+  await d.ask(await send(c, d), '已加入小队')
+  await c.ask(guardChanged, '小队已变化')
+  await roster(c, c, d)
+  await d.ask('/party leave', '已离开小队')
+  const second = await accept(d)
+  await c.ask(await accept(c), '已接取')
+  await d.ask(second, '小队已变化')
+  await d.ask(await accept(d), '已接取')
+  await roster(a, a, c, d)
+  await a.ask('/cv escort cancel', '委托已取消')
+  assert.equal(a.profile().money, before)
+  assert.equal(a.profile().escortEscrow, 0)
+  await c.ask('/party leave', '已离开小队')
+  await d.ask('/party leave', '已离开小队')
+  console.log('PASS stale client and guard rosters, non-leader command refused, fresh two-guard acceptance and refund')
+}
+
+async function parallelInvites (a, b, c, d, send) {
+  const first = await send(a, b)
+  await send(a, c)
+  const remaining = button(await page(c, '/party'), '接受邀请')
+  const spare = await send(a, d)
+  await b.ask(first, '已加入小队')
+  await page(c, remaining, '3/3')
+  await roster(a, a, b, c)
+  await b.ask('/party leave', '已离开小队')
+  await d.ask(spare, '小队已变化')
+  await c.ask('/party leave', '已离开小队')
+  const early = await send(a, b)
+  await c.ask(await send(a, c), '已加入小队')
+  await b.ask(early, '已加入小队')
+  await roster(a, a, c, b)
+  console.log('PASS parallel invites in both acceptance orders, original menu and chat links, no revival after full')
 }
 
 async function run () {

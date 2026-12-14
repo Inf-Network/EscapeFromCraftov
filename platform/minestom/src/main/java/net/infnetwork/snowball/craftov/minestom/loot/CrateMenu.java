@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom.loot;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.PersonalMenu;
+import net.infnetwork.snowball.craftov.minestom.WindowRevisions;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -18,7 +19,6 @@ import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import net.minestom.server.network.packet.server.play.WindowItemsPacket;
-import net.minestom.server.tag.Tag;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -33,9 +33,6 @@ public final class CrateMenu {
     enum Pickup { CARRY, SECURE, ALL }
     @FunctionalInterface interface Transfer { void select(int index, Pickup mode); }
     @FunctionalInterface interface NumberKey { void select(int slot, int key, boolean bottom); }
-    // Same per-connection counter as WindowRevisions. This package also advances it on
-    // in-place reveals: a key pressed on a hidden cell must never select its later contents.
-    private static final Tag<int[]> NEXT_REVISION = Tag.Transient("craftov:window_revisions");
     private static final int PAGE_SIZE = 45;
     private static final int PREVIOUS = 45, NEXT = 53;
     private static final InventoryType[] CHESTS = {
@@ -225,20 +222,8 @@ public final class CrateMenu {
             super(CHESTS[Math.clamp((snapshot.cells() - 1) / 9, 0, 5)], label(snapshot.title, NamedTextColor.GOLD));
             this.offset = offset;
             // Reserve the first version for the completed page, including zero on first use.
-            readyRevision = issue(player);
+            readyRevision = WindowRevisions.issue(player, getWindowId(), true);
             draw(player, snapshot);
-        }
-
-        private int issue(Player player) {
-            var next = player.getTag(NEXT_REVISION);
-            if (next == null) {
-                next = new int[128];
-                player.setTag(NEXT_REVISION, next);
-            }
-            int id = getWindowId();
-            int state = next[id];
-            next[id] = state == 32767 ? 1 : state + 1;
-            return state;
         }
 
         @Override public void update(Player player) {
@@ -255,7 +240,9 @@ public final class CrateMenu {
         private int allSlot() { return snapshot.paged() ? 49 : getSize() - 1; }
 
         private void draw(Player player, Snapshot snapshot) {
-            revision = snapshot.view != null && snapshot.view.hidden() > 0 ? issue(player) : readyRevision;
+            // A key pressed over a hidden cell must never select its later contents.
+            revision = snapshot.view != null && snapshot.view.hidden() > 0
+                    ? WindowRevisions.issue(player, getWindowId(), false) : readyRevision;
             this.snapshot = snapshot;
             int count = snapshot.paged() ? PAGE_SIZE : getSize();
             for (int slot = 0; slot < count && offset + slot < snapshot.items.length; slot++) {

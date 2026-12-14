@@ -146,7 +146,12 @@ final class PaperImport {
             check(entry.getKey() >= 0 && entry.getKey() <= Cargo.HEAD, "配装槽位越界");
             item(entry.getValue(), true);
         }
-        for (var list : List.of(p.stash, p.secure, p.mailbox)) for (var entry : list) item(entry, true);
+        for (var list : List.of(p.stash, p.mailbox)) for (var entry : list) item(entry, true);
+        for (var entry : p.secure) {
+            item(entry, true);
+            // Cargo.unprotect uses accept, which cannot unpack a filled container.
+            check(!entry.hasContents(), "安全箱内有无法取出的带物资容器");
+        }
         Set<String> letters = new HashSet<>();
         for (var letter : p.mail) {
             check(!letter.id.isBlank() && letters.add(letter.id) && letter.money >= 0, "邮件编号或金额无效");

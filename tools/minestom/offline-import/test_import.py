@@ -133,6 +133,15 @@ class OfflineImportTest(unittest.TestCase):
                 write(self.buyer, dict(self.other, **change))
                 self.rejected()
 
+    def test_packed_container_cannot_be_withdrawn_from_secure_storage(self):
+        # No shared UID or invalid item should mask the withdrawal failure.
+        packed = dict(id='pack_1', amount=1, contents=[dict(id='gold_bar', amount=1)])
+        write(self.buyer, dict(self.other, secure=[packed]))
+        self.rejected(reason='安全箱')
+        write(self.buyer, dict(self.other, stash=[packed]))
+        self.migrate('--publish')
+        self.assertEqual(contents(self.players), contents(self.target / 'minestom-data/players'))
+
     def test_market_header_and_prices(self):
         for change in [dict(version=0), dict(version=2), dict(version='1'), dict(revision=1), dict(listings={}),
                        dict(listings=[self.row, self.row]), dict(history={'gold_bar': [-1]}),

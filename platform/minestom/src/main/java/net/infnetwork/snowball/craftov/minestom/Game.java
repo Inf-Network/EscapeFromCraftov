@@ -114,6 +114,7 @@ final class Game {
     private final Settings settings;
     private final Worlds worlds;
     private final ReplayService replay;
+    private final ArrivalScene arrivals;
     private final boolean spectatorAliases;
     private final PackService packs;
     private final RaidHud hud;
@@ -354,6 +355,7 @@ final class Game {
         course = Guide.RULES.training ? Course.load(settings.content()) : null;
         this.settings = settings;
         this.worlds = worlds;
+        arrivals = new ArrivalScene(worlds, transfers, () -> now, Boolean.parseBoolean(environment.get("CRAFTOV_ENTRY_CAMERA")));
         spectatorAliases = Boolean.parseBoolean(environment.get("CRAFTOV_META"));
         replay = new ReplayService(worlds, !(ContentTables.CONFIG.get("replay") instanceof Map<?, ?> cfg)
                 || !Boolean.FALSE.equals(cfg.get("enabled")));
@@ -584,7 +586,8 @@ final class Game {
     }
 
     void sneak(Player player, Instance source) {
-        replay.sneak(player, source);
+        if (arrivals.watching(player)) arrivals.skip(player, source);
+        else replay.sneak(player, source);
     }
 
     void channel(Player p, net.infnetwork.snowball.craftov.core.network.IdentityWire.@Nullable Channel channel, String[] args) {
@@ -610,6 +613,7 @@ final class Game {
     }
 
     void quit(Player player) {
+        arrivals.cancel(player);
         stations.clearGuide(player);
         replay.quit(player);
         network.quit(player, online.get(player.getUuid()) == player && lobby.containsKey(player.getUuid())
@@ -860,6 +864,11 @@ final class Game {
         if (stopping || !links.containsKey(player)) return;
         UUID id = player.getUuid();
         String sub = args.length == 0 ? "menu" : args[0].toLowerCase(Locale.ROOT);
+        if (arrivals.watching(player)) {
+            if (sub.equals("skip")) arrivals.skip(player, player.getInstance());
+            else player.sendMessage("正在部署，按 Shift 跳过镜头。全员同时落地。");
+            return;
+        }
         if (replay.command(player, sub)) return;
         var session = practice.get(id);
         if (session != null) {
@@ -1254,7 +1263,7 @@ final class Game {
 
     private boolean privateTab(Player player) {
         // A replay can release its session before the return transfer has reached the lobby.
-        return replay.watching(player) || practicing(player)
+        return arrivals.watching(player) || replay.watching(player) || practicing(player)
                 || (transfers.busy(player) && !seats.containsKey(player.getUuid()));
     }
 
@@ -1298,6 +1307,7 @@ final class Game {
             for (Seat seat : List.copyOf(seats.values())) seat.avatar.clear();
             ground.values().forEach(GroundHandoff::close);
             ground.clear();
+            arrivals.shutdown();
             replay.shutdown();
         } finally {
             accounts.shutdown();
@@ -1309,6 +1319,7 @@ final class Game {
         // Minestom unschedules a repeating task if an exception escapes the callback.
         try {
             now++;
+            arrivals.tick(now);
             stations.tick(now);
             if (now % 200 == 0) market.tick();
             // Drain the previous input phase before the clock advances any exit. A valid down
@@ -1714,6 +1725,18 @@ final class Game {
         equipment.close(player);
         refreshTab = true;
         stations.clearGuide(player);
+        if (!seat.life.reconnecting() && arrivals.begin(player, seat.life, seat.started, seat.raid.pool().map(), seat.resume,
+                () -> land(player, seat))) {
+            links.get(player).update(player, Phase.ENTRY);
+            return;
+        }
+        land(player, seat);
+    }
+
+    private void land(Player player, Seat seat) {
+        if (stopping || online.get(player.getUuid()) != player || seats.get(player.getUuid()) != seat
+                || seat.life.waiting() || settling.contains(player.getUuid()) || !player.isOnline() || player.isRemoved()) return;
+        refreshTab = true;
         tab.deploy(player, seat.raid.world(), seat.squad, seat.members);
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
             UUID id = player.getUuid();
@@ -1743,7 +1766,7 @@ final class Game {
             if (!returning) {
                 var pool = seat.raid.pool();
                 seat.admission.landed(player, packs.loaded(player), worlds.name(pool.map()), pool.tier(),
-                        seat.squad, seat.members.size(), now, seat.raid.end(), seat.raid.exits());
+                        seat.squad, seat.members.size(), now, seat.raid.end(), seat.raid.exits(), links.get(player).detailed());
             }
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
             player.sendMessage("撤离保留配装，放弃或超时仅保留安全箱。试用物资无法带出。");
@@ -1973,6 +1996,7 @@ final class Game {
     }
 
     private void detach(Player player, Seat seat) {
+        arrivals.cancel(player);
         seat.admission.clear(player, now);
         if (player.getInstance() == seat.raid.world() && player.getPosition().y() >= -32) {
             seat.resume = player.getPosition();

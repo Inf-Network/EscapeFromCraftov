@@ -23,26 +23,32 @@ final class RaidAdmission {
 
     void landed(Audience player, boolean packed, String map, String tier, int squad, int members,
                 long tick, long end, RaidExits exits) {
+        landed(player, packed, map, tier, squad, members, tick, end, exits, false);
+    }
+
+    void landed(Audience player, boolean packed, String map, String tier, int squad, int members,
+                long tick, long end, RaidExits exits, boolean compact) {
         if (announced || tick >= end) return;
         announced = true;
         clearBefore = tick + DISPLAY_TICKS;
         // A lost client connection must not abort the seat lifecycle or leave a second ticket.
         try {
-            announce(player, packed, map, tier, squad, members, tick, end, exits);
+            announce(player, packed, map, tier, squad, members, tick, end, exits, compact);
         } catch (RuntimeException error) {
             LOG.log(System.Logger.Level.WARNING, "Could not show the raid briefing", error);
         }
     }
 
     private static void announce(Audience player, boolean packed, String map, String tier, int squad,
-                                 int members, long tick, long end, RaidExits exits) {
+                                 int members, long tick, long end, RaidExits exits, boolean compact) {
         String difficulty = TerminalMenu.Tier.valueOf(tier).label;
         String location = map + " · " + difficulty;
         // Vanilla scales subtitles by two. Preserve the squad even on a 320-wide display.
         String shortMap = map.codePointCount(0, map.length()) > 5
                 ? map.substring(0, map.offsetByCodePoints(0, 4)) + "…" : map;
-        player.showTitle(Title.title(Component.text("行动开始", GOLD),
-                Component.text(shortMap + " · " + difficulty + " · 小队 " + squad, GREY), LANDING));
+        // The enhanced left-hand vitals panel reaches the subtitle on short screens.
+        String subtitle = compact ? "小队 " + squad : shortMap + " · " + difficulty + " · 小队 " + squad;
+        player.showTitle(Title.title(Component.text("行动开始", GOLD), Component.text(subtitle, GREY), LANDING));
         player.playSound(Sound.sound(Key.key(packed ? "craftov:ui.deploy" : "minecraft:block.note_block.chime"),
                 Sound.Source.MASTER, packed ? 1f : .6f, 1f));
         long selected = exits.gates.stream().filter(gate -> gate.available).count();

@@ -24,7 +24,7 @@ function publish (peer, who, permission, text) {
   peer.child.stdin.write(Buffer.from(frame).toString('base64') + '\n')
 }
 
-module.exports = async ({ gateway, game, peer, withMeta, host, port, wait }) => {
+module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabProfile }) => {
   const prefix = 'so' + randomBytes(3).toString('hex')
   const clients = new Set()
   let failure
@@ -54,7 +54,8 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait }) => 
       return check(() => bot.lines.slice(from).find(s => s.includes(part)), `${username} ${cmd} -> ${part}`)
     }
     await check(() => bot.lines.some(s => s.includes(remote ? 'SOCIAL-PEER' : '独立测试档案')), 'login ' + username)
-    await check(() => bot.tablist.header?.toString().includes('SOCIAL-TAB'), `real TAB header for ${username}`)
+    const expectedHeader = tabProfile && !remote ? 'SOCIAL-TAB Craftov' : 'SOCIAL-TAB'
+    await check(() => bot.tablist.header?.toString().trim() === expectedHeader, `real TAB header for ${username}`)
     assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
     return bot
   }

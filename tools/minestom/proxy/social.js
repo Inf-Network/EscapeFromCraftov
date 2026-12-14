@@ -11,7 +11,7 @@ const input = path.join(build, 'input')
 const common = path.join(root, 'build/proxy/input')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const adapter = path.join(root, 'platform/velocity/build/libs/craftov-velocity.jar')
-const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--no-fixture']
+const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture', '--packetevents', '--scoreboard']
 for (const arg of process.argv.slice(2)) {
   if (!supported.includes(arg)) {
     console.error(`Unknown argument ${arg}. Supported: ${supported.join(' ')}`)
@@ -20,14 +20,17 @@ for (const arg of process.argv.slice(2)) {
 }
 const mixed = process.argv.includes('--mixed')
 const metaProbe = process.argv.includes('--meta-probe')
-const combined = mixed || metaProbe || process.argv.includes('--proxy44')
+const tabProfile = process.argv.includes('--craftov-tab')
+const packets = metaProbe || process.argv.includes('--packetevents')
+const scoreboard = metaProbe || process.argv.includes('--scoreboard')
+const combined = mixed || packets || scoreboard || tabProfile || process.argv.includes('--proxy44')
 const velocity = path.join(common, combined ? 'velocity-4.4.0-1.jar' : 'velocity-4.2.1-SNAPSHOT-36.jar')
 const via = path.join(common, 'ViaVersion-5.13.0.jar')
 const packBridge = path.join(common, 'PackBridge-0.1.0.jar')
 const pack = path.join(common, 'craftov.zip')
 const digest = (file, hash = 'sha256') => createHash(hash).update(fs.readFileSync(local(file))).digest('hex')
 const host = '127.0.0.1'
-const port = { proxy: 26230, game: 26231, peer: 26232, ...(combined ? { origin: 26175, bridge: 26176 } : {}) }
+const port = { proxy: 26230, game: 26231, peer: 26232, ...(combined ? { origin: 26175, bridge: 26176 } : {}), ...(metaProbe ? { pg: 26177 } : {}) }
 const withMeta = !process.argv.includes('--no-fixture')
 const probe = metaProbe || process.argv.includes('--probe')
 if (probe && (mixed || !withMeta || (metaProbe && process.argv.includes('--probe')))) {
@@ -36,10 +39,10 @@ if (probe && (mixed || !withMeta || (metaProbe && process.argv.includes('--probe
 }
 console.log(`Velocity ${combined ? '4.4.0-1 + ViaVersion 5.13.0 + PackBridge' : '4.2.1-SNAPSHOT-36'} | ` +
   `LuckPerms + TAB + TrChat${!probe || combined ? ' + Craftov Bridge' : ''}` +
-  ' | ' +
-  (metaProbe ? 'Meta | startup only, no logins' : probe ? 'startup only' :
+  `${packets ? ' + PacketEvents' : ''}${scoreboard ? ' + VelocityScoreboardAPI' : ''} | ` +
+  (metaProbe ? 'Meta + UniversalAuth + temporary PostgreSQL | startup only, no logins' : probe ? 'startup only' :
     `${withMeta ? 'nickname fixture' : 'no Meta responder'} | six bots${mixed ? ' + vanilla 1.21.11 & 26.4' : ''}`) +
-  ' | TAB default')
+  ` | TAB ${tabProfile ? 'per-server' : 'default'}`)
 const services = []
 let failure
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { failure ??= Error(sig) })
@@ -80,7 +83,31 @@ function configure (proxy) {
   const trchat = path.join(input, 'TrChat-2.5.4.jar')
   const jars = [tab, trchat, path.join(common, 'LuckPerms-Velocity-5.5.71.jar')]
   if (!probe || combined) jars.push(adapter)
-  if (metaProbe) jars.push(path.join(input, 'Meta-5.0.0-SNAPSHOT-all.jar'))
+  if (packets) jars.push(path.join(input, 'packetevents-velocity-2.14.0.jar'))
+  if (scoreboard) jars.push(path.join(input, 'VelocityScoreboardAPIv.2.1.1.jar'))
+  if (metaProbe) {
+    jars.push(path.join(input, 'UniversalAuth-1.0-SNAPSHOT-all.jar'), path.join(input, 'Meta-5.0.0-SNAPSHOT-all.jar'))
+    write(plugins, 'universalauth/config.yml', `config-version: 1
+lobbies: [craftov-test]
+database:
+  jdbc-url: "jdbc:postgresql://127.0.0.1:${port.pg}/craftov_probe"
+  username: probe_owner
+  password-env: CRAFTOV_PROBE_DB_PASSWORD
+  pool-size: 2
+  connection-timeout-ms: 3000
+  statement-timeout-ms: 5000
+  migrate-on-startup: true
+skin:
+  defaults: []
+`)
+    write(plugins, 'meta/config.yml', `config-version: 1
+lobby:
+  servers: [craftov-test]
+skins:
+  pool: []
+  random-on-nick: false
+`)
+  }
   if (combined) {
     assert.equal(digest(velocity), '4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea')
     assert.equal(digest(via), 'ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f')
@@ -109,11 +136,16 @@ servers:
   }
   const defaults = (jar, entry) => execFileSync('unzip', ['-p', jar, entry], { encoding: 'utf8' }).replaceAll('\r', '')
   // Keep TAB's real header as a positive check and give Craftov sole ownership of listed flags.
+  const craftovDesign = tabProfile ? `    craftov:
+      display-condition: "%server%=craftov-test"
+      header: [' ', ' ', 'SOCIAL-TAB Craftov']
+      footer: ['Local fixture']
+` : ''
   const config = defaults(tab, 'config/config.yml').replace(/^  enabled: true$/gm, '  enabled: false')
     .replace(/header-footer:[\s\S]*?\n(?=\S)/, `header-footer:
   enabled: true
   designs:
-    default:
+${craftovDesign}    default:
       header: ['SOCIAL-TAB']
       footer: ['Local fixture']
 `)
@@ -194,6 +226,18 @@ async function stop ({ name, child }) {
   }
   if (child.exitCode !== 0) { process.exitCode = 1; console.error(`${name} did not stop cleanly`) }
 }
+function checkErrors (service) {
+  const errors = service.read().split('\n').filter(line => / ERROR(?: |\])/.test(line))
+  // Match only the known five-line banner. Any other plugin error still fails the run.
+  if (service.name === 'proxy' && scoreboard && errors.length === 5) {
+    const banner = errors.map(line => line.split(' ERROR] [VelocityScoreboardAPI]: ')[1])
+    if (/^-+$/.test(banner[0]) && banner[4] === banner[0] &&
+        banner[1] === 'Your Velocity build supports MC version 26.4, but this plugin version only supports up to 26.3.' &&
+        banner[2] === 'Plugin will be disabled for players with unsupported versions to avoid risk.' &&
+        banner[3] === 'Check for updates at https://github.com/NEZNAMY/VelocityScoreboardAPI/releases') return
+  }
+  assert.deepEqual(errors, [], `Unexpected errors in ${service.log}: ${errors.join(' | ')}`)
+}
 async function main () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
   assert.deepEqual(listeners(), [], 'A social test port is already in use')
@@ -203,10 +247,15 @@ async function main () {
   const key = path.join(run, 'bridge-key')
   const secret = path.join(proxy, 'forwarding.secret')
   const channel = { CRAFTOV_BRIDGE_FILE: key, CRAFTOV_BRIDGE_BACKEND: 'craftov-test', CRAFTOV_META: 'true', CRAFTOV_NETWORK_CHAT: 'true' }
+  let pg
   try {
     write(run, 'bridge-key', randomBytes(32))
     write(proxy, 'forwarding.secret', randomBytes(32).toString('hex'))
     configure(proxy)
+    if (metaProbe) {
+      pg = require('./temporary-pg')(run, port.pg)
+      channel.CRAFTOV_PROBE_DB_PASSWORD = pg.password
+    }
     let game, peer
     if (!probe) {
       console.log(withMeta ? 'Meta protocol fixture' : 'No Meta responder')
@@ -234,17 +283,35 @@ async function main () {
       assert.match(gateway.read(), /PackBridge active/)
       console.log('PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge')
     }
+    if (packets) assert.match(gateway.read(), /Loaded packetevents v2\.14\.0/i)
+    if (scoreboard) {
+      assert.match(gateway.read(), /Loaded plugin velocity-scoreboard-api 2\.1\.1/i)
+      assert.match(gateway.read(), /Successfully injected Scoreboard API/)
+      if (gateway.read().includes('only supports up to 26.3')) {
+        console.warn('LIMIT VelocityScoreboardAPI 2.1.1 only supports up to 26.3. Expect no scoreboard API for 26.4.')
+      }
+    }
     if (metaProbe) {
       const missing = gateway.read().match(/Can't load plugin meta due to missing dependency [\w-]+/i)
       if (missing) throw Error(`META BLOCKED: ${missing[0]}`)
       assert.match(gateway.read(), /Loaded plugin meta 5\.0\.0/i)
+      assert.match(gateway.read(), /Loaded plugin universalauth 1\.0/i)
+      await wait(() => gateway.read().includes('UniversalAuth enabled. state=READY') &&
+        gateway.read().includes('Meta is managing nicknames through UniversalAuth'), 'Meta and UniversalAuth ready', 12000)
+      const tables = pg.tables()
+      console.log('Temporary tables', tables.join(', '))
+      assert(tables.includes('ua_accounts') && tables.includes('flyway_schema_history'))
+      assert.equal(pg.accounts(), '0')
+      assert.match(gateway.read(), /Successfully applied 4 migrations/)
+      console.log('PASS UniversalAuth READY, four migrations, empty accounts, no player login')
+      console.log(gateway.read().match(/UniversalAuth enabled\. state=READY, Limbo protocols=[^,]+/)[0])
       console.log('PASS Meta loaded (no real accounts)')
     }
-    assert.doesNotMatch(gateway.read(), / ERROR\]/)
+    checkErrors(gateway)
     console.log('PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded')
     if (!probe) {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)
-      await require('./social-clients')({ gateway, game, peer, withMeta, host, port, wait })
+      await require('./social-clients')({ gateway, game, peer, withMeta, host, port, wait, tabProfile })
       if (mixed) {
         const python = process.env.SHOTS_PYTHON || 'python3'
         const args = ['-B', path.join(__dirname, 'mixed.py'), run, String(gateway.child.pid), String(game.child.pid), withMeta ? 'nickname' : 'fallback']
@@ -252,13 +319,14 @@ async function main () {
           PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
         } }, wait)
       }
-      for (const service of services) assert(!/ ERROR(?: |\])/.test(service.read()), `See ${service.log}`)
+      for (const service of services) checkErrors(service)
     }
   } finally {
     try {
       for (const service of services.reverse()) await stop(service)
     } finally {
       for (const file of [key, secret]) fs.rmSync(file, { force: true })
+      if (pg) pg.stop()
     }
     assert.deepEqual(listeners(), [], 'Listener left after shutdown')
     console.log('Stopped test services and released listeners')

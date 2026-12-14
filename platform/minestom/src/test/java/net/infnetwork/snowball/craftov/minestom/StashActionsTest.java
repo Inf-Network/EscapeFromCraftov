@@ -59,6 +59,24 @@ final class StashActionsTest {
         assertEquals(1, p.stash.size());
     }
 
+    @Test void toppingUpAStackDisarmsTheSaleWithoutSelectingItsReplacement() {
+        p.stash.add(new ItemRecord("tape", 1));
+        p.stash.add(new ItemRecord("screws", 1));
+        p.loadout.put(3, new ItemRecord("tape", 2));
+        var cargo = new Cargo(CATALOG, p, false);
+        cargo.stash().forEach(actions::toggle);
+        assertEquals(413, actions.arm(p, cargo.stash()).total());
+        assertTrue(cargo.deposit(3));
+        cargo.saveLobby(p);
+        actions.changed(cargo.stash());
+        assertEquals(3, p.stash.getFirst().amount);
+        assertNull(actions.armed());
+        assertNull(actions.confirm(p, cargo.stash()));
+        assertEquals(1, actions.count());
+        assertTrue(actions.picked(cargo.stash().getLast()));
+        assertEquals(165, actions.total());
+    }
+
     @Test void rejectedLinesDoNotSellOrRemoveTheRestAndOverflowNeverCredits() {
         var ok = new ItemRecord("tape", 1);
         var pack = new ItemRecord("pack_1", 1);

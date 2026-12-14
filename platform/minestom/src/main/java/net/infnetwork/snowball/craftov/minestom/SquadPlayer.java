@@ -35,13 +35,14 @@ final class SquadPlayer extends Player {
         }
     }
 
-    void packLoaded(boolean loaded) {
-        if (packed == loaded || !isOnline() || isRemoved()) return;
+    boolean packLoaded(boolean loaded) {
+        if (packed == loaded || !isOnline() || isRemoved()) return false;
         packed = loaded;
         // Resend the existing views, preserving any active selection, search or confirmation.
         getInventory().update(this);
         var window = getOpenInventory();
         if (window != null) window.update(this);
+        return true;
     }
 
     void view(@Nullable SquadView next) {

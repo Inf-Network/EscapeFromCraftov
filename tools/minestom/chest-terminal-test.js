@@ -235,7 +235,39 @@ async function lowerInventory (bot) {
   return before
 }
 
+async function shortcuts (a, b) {
+  const labels = ['邮件', '个人战报', '暂存箱']
+  const plain = await dialog(b, '/cv', '战术终端')
+  assert.equal(plain.columns, 4)
+  assert(plain.actions.every(button => button.width === 66))
+  assert.deepEqual(plain.actions.slice(8, 11).map(button => button.label), labels)
+  const art = await dialog(a, '/cv', '战术终端')
+  assert.deepEqual(art.actions.map(button => button.label), labels)
+  const tokens = art.actions.map(button => button.action.command)
+  for (const token of tokens) assert(JSON.stringify(art.body).includes(token))
+  b.chat(tokens[1])
+  await complete(b, '/cv menu ')
+  assert.equal(b.dialogs.at(-1), plain)
+  const reports = await dialog(a, tokens[1], '个人战报')
+  a.chat(tokens[1])
+  a.chat(tokens[0])
+  await complete(a, '/cv menu ')
+  assert.equal(a.dialogs.at(-1), reports)
+  assert(!a.currentWindow)
+  const returned = await dialog(a, reports.exit_action.action.command, '战术终端')
+  assert(returned.actions.every(button => !tokens.includes(button.action.command)))
+  a.chat(tokens[2])
+  await complete(a, '/cv menu ')
+  assert(!a.currentWindow)
+  const mail = await chest(a, returned.actions[0].action.command, '系统邮件')
+  a.closeWindow(mail)
+  const box = await chest(b, plain.actions[10].action.command, '暂存箱')
+  b.closeWindow(box)
+  console.log('PASS shared shortcut tokens, cross-player and stale clicks, report return, mail and overflow')
+}
+
 async function exercise (a, b, c) {
+  await shortcuts(a, b)
   const old = await dialog(a, '/cv', '战术终端')
   assert(JSON.stringify(old).includes('craftov:panel'))
   const plain = await dialog(b, '/cv deploy', '部署行动')
@@ -256,6 +288,7 @@ async function exercise (a, b, c) {
   assert.equal(model(main, 9), 'craftov:ui/blank')
   assert.equal(model(main, 11), 'craftov:ui/icon_stash')
   assert.equal(model(main, 17), 'craftov:ui/icon_party')
+  for (const [slot, text] of [[22, '邮件'], [31, '个人战报'], [36, '暂存箱']]) assert(label(main, slot).includes(text))
   for (const slot of [9, 10, 18, 19, 27, 28]) assert(label(main, slot).includes('开始行动'))
   await unchanged(a, main, () => {
     click(a, main, 11, 1)

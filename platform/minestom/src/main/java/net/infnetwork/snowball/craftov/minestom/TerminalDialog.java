@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.component.DataComponents;
@@ -28,6 +29,7 @@ final class TerminalDialog {
     private final Map<String, PanelLayout.Tile> tiles = new HashMap<>();
     private final List<DialogBody> previews = new ArrayList<>();
     private final List<DialogActionButton> buttons = new ArrayList<>();
+    private final List<Component> shortcuts = new ArrayList<>();
     private final Map<String, Runnable> actions = new HashMap<>();
     private final Map<String, List<Component>> rows = new java.util.LinkedHashMap<>();
     private @Nullable Component roster;
@@ -86,8 +88,17 @@ final class TerminalDialog {
     }
 
     void shortcut(String id, String label, String hint, Runnable action) {
-        if (chest != null) chest.tile(id, label, "normal", hint, action);
-        else button(label, hint, action);
+        if (chest != null) {
+            chest.tile(id, label, "normal", hint, action);
+            return;
+        }
+        // Bind both entry points to the same single-use page token.
+        String command = bind(action);
+        addButton(label, hint, command);
+        Component shortcut = Component.text("【  " + label + "  】", NamedTextColor.GOLD)
+                .clickEvent(ClickEvent.runCommand(command));
+        if (!hint.isEmpty()) shortcut = shortcut.hoverEvent(Component.text(hint));
+        shortcuts.add(shortcut);
     }
 
     @Nullable ChestTerminal chest() { return chest; }
@@ -96,8 +107,12 @@ final class TerminalDialog {
     List<Component> quote() { return rows.getOrDefault("info", List.of()); }
 
     void button(String label, String hint, Runnable action) {
+        addButton(label, hint, bind(action));
+    }
+
+    private void addButton(String label, String hint, String command) {
         buttons.add(new DialogActionButton(Component.text(label), hint.isEmpty() ? null : Component.text(hint),
-                92, new DialogAction.RunCommand(bind(action))));
+                92, new DialogAction.RunCommand(command)));
     }
 
     private String bind(Runnable action) {
@@ -113,7 +128,13 @@ final class TerminalDialog {
         if (panel != null) {
             // The vanilla widget consumes 4 px on each side. Reserve another 4 for fractional
             // advances but keep the whole body inside 320 px, even with a scrollbar.
-            body.add(new DialogBody.PlainMessage(panel.render(tiles, rows), panel.width() + 12));
+            Component art = panel.render(tiles, rows);
+            if (!shortcuts.isEmpty()) {
+                // In the same widget the extra line costs nine pixels, with no extra body padding.
+                var strip = Component.join(JoinConfiguration.separator(Component.text("     ")), shortcuts);
+                art = Component.text().append(strip).appendNewline().append(art).build();
+            }
+            body.add(new DialogBody.PlainMessage(art, panel.width() + 12));
         } else {
             for (var lines : rows.values()) {
                 for (Component line : lines) body.add(new DialogBody.PlainMessage(line, 288));
@@ -123,6 +144,11 @@ final class TerminalDialog {
         if (roster != null) body.add(new DialogBody.PlainMessage(roster, 288));
         var metadata = new DialogMetadata(title, null, true, false, DialogAfterAction.NONE, body, List.of());
         var back = new DialogActionButton(Component.text(exitLabel), null, 150, new DialogAction.RunCommand(bind(exit)));
+        if (panel == null && !shortcuts.isEmpty()) {
+            // A fourth column accommodates the shortcuts without losing a row of regular actions.
+            var grid = buttons.stream().map(b -> new DialogActionButton(b.label(), b.tooltip(), 66, b.action())).toList();
+            return new Dialog.MultiAction(metadata, grid, back, 4);
+        }
         return buttons.isEmpty() ? new Dialog.Notice(metadata, back)
                 : new Dialog.MultiAction(metadata, List.copyOf(buttons), back, Math.min(3, buttons.size()));
     }

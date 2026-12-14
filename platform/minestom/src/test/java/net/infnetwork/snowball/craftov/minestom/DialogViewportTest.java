@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.minestom.server.dialog.Dialog;
 import net.minestom.server.dialog.DialogBody;
+import net.minestom.server.dialog.DialogAction;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -37,6 +38,31 @@ final class DialogViewportTest {
         assertEquals(1, clicks.stream().distinct().count());
         var command = assertInstanceOf(ClickEvent.Payload.Text.class, clicks.getFirst().payload()).value();
         assertSame(choose, page.action(command.substring("/cv ui ".length())));
+    }
+
+    @Test void terminalHeaderAndKeyboardButtonsShareTokensAndLeaveTheArtIntact() {
+        var panel = new PanelLayout("terminal");
+        var page = new TerminalDialog(panel, "战术终端");
+        var controls = List.of("邮件", "个人战报", "暂存箱");
+        var hits = new java.util.ArrayList<String>();
+        for (var label : controls) page.shortcut(label, label, "查看" + label, () -> hits.add(label));
+        var menu = assertInstanceOf(Dialog.MultiAction.class, page.build("关闭", () -> {}));
+        assertEquals(3, menu.columns());
+        assertEquals(1, menu.metadata().body().size());
+        var widget = assertInstanceOf(DialogBody.PlainMessage.class, menu.metadata().body().getFirst());
+        assertTrue(widget.width() <= AVAILABLE);
+        var parts = widget.contents().children();
+        assertEquals(panel.render(java.util.Map.of(), java.util.Map.of()), parts.getLast());
+        var links = parts.getFirst().children().stream().filter(c -> c.clickEvent() != null).toList();
+        assertEquals(3, links.size());
+        for (int i = 0; i < controls.size(); i++) {
+            var link = links.get(i);
+            assertNotNull(link.hoverEvent());
+            var command = assertInstanceOf(ClickEvent.Payload.Text.class, link.clickEvent().payload()).value();
+            assertEquals(command, assertInstanceOf(DialogAction.RunCommand.class, menu.actions().get(i).action()).command());
+            page.action(command.substring("/cv ui ".length())).run();
+        }
+        assertEquals(controls, hits);
     }
 
     @Test void plainButtonsAndBodyStillFitAtMaximumScale() {

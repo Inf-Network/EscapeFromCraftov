@@ -1,5 +1,6 @@
 // Run after :platform:minestom:installDist. Only the private child on 26303 is used.
 const assert = require('node:assert/strict')
+const lootWindow = require('./loot-window')
 const { spawn, spawnSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
@@ -208,8 +209,9 @@ async function presence () {
   assert.equal(lost.secure[0].id, 'pocket_watch')
   assert.equal(lost.stats.deaths, 1)
   await b.activateEntityAt(body, body.position.offset(0, 0.25, 0))
-  const window = await wait(() => b.currentWindow?.slots[0] && b.currentWindow, 'body window')
-  assert.equal(window.slots.slice(0, window.inventoryStart).filter(Boolean).length, 1)
+  const window = await wait(() => lootWindow.revealed(b.currentWindow), 'body window')
+  assert.equal(lootWindow.stacks(window).length, 1)
+  assert.equal(window.slots[window.inventoryStart - 1]?.componentMap.get('item_model')?.data, 'craftov:ui/info_take_all')
   assert.equal(window.slots[0].componentMap.get('item_model').data, 'craftov:pack_1')
   await b.clickWindow(0, 0, 0)
   await b.expect('已放入行动背包')

@@ -15,11 +15,22 @@ public final class Crate {
     private @Nullable List<ItemRecord> contents;
     private int revision;
     private @Nullable SearchClock clock;
+    private SharedDeposit.@Nullable Origins origins;
     private boolean presented;
 
     public Crate(Supplier<List<ItemRecord>> roll) { this.roll = roll; }
 
     public int revision() { return revision; }
+
+    // Every menu for this crate must see the same origins, even after a redraw or reconnect.
+    SharedDeposit.Origins depositOrigins() {
+        if (origins == null) origins = new SharedDeposit.Origins();
+        return origins;
+    }
+
+    List<ItemRecord> natural(List<ItemRecord> shared) {
+        return origins == null ? shared : origins.natural(shared);
+    }
 
     boolean depleted() { return contents != null && contents.isEmpty(); }
 
@@ -100,10 +111,12 @@ public final class Crate {
                         Predicate<View> display) {
         if (clock != null && !clock.ready()) return null;
         List<ItemRecord> base = search();
-        // A partially looted crate still has a first human viewer. A stripped crate
-        // differs from a naturally empty roll, which counts once as before.
-        boolean first = !presented && (revision == 0 || !base.isEmpty());
-        var offer = owner == null ? null : owner.prepare(this, type, zone, base, first, random, now);
+        // Keep the displayed indices intact. Only rolled items can count as discoveries.
+        List<ItemRecord> rolled = natural(base);
+        // Only a genuinely empty roll counts once. Filtering out a handoff can also leave zero finds.
+        boolean naturalEmpty = revision == 0 && base.isEmpty();
+        boolean first = !presented && (naturalEmpty || !rolled.isEmpty());
+        var offer = owner == null ? null : owner.prepare(this, type, zone, rolled, first, random, now);
         var view = new View(first, base, owner, offer == null ? null : offer.item());
         if (!display.test(view)) return null;
         if (offer != null) offer.commit().run();

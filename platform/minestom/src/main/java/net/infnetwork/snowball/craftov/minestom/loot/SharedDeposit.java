@@ -13,23 +13,38 @@ import java.util.Set;
 public final class SharedDeposit {
     private final Crate crate;
     private final int capacity;
-    private final Set<ItemRecord> deposited = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Origins origins;
+
+    static final class Origins {
+        private final Set<ItemRecord> deposited = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        List<ItemRecord> natural(List<ItemRecord> shared) {
+            if (deposited.isEmpty()) return shared;
+            return shared.stream().filter(item -> !deposited.contains(item)).toList();
+        }
+
+        void replace(ItemRecord previous, @Nullable ItemRecord remainder) {
+            if (previous == remainder || !deposited.remove(previous)) return;
+            if (remainder != null) deposited.add(remainder);
+        }
+    }
 
     /** Use the authored number of shared cells, excluding UI controls and personal offers. */
     public SharedDeposit(Crate crate, int capacity) {
         this.crate = Objects.requireNonNull(crate);
         if (capacity <= 0) throw new IllegalArgumentException("Empty container layout");
         this.capacity = capacity;
+        this.origins = crate.depositOrigins();
     }
 
     /** New deposits are already visible. Their item identity follows index shifts within the crate. */
-    public boolean deposited(ItemRecord item) { return deposited.contains(item); }
+    public boolean deposited(ItemRecord item) { return origins.deposited.contains(item); }
 
     /** Use only for luck eligibility and discoveries. The shared display still shows all stacks. */
-    public List<ItemRecord> natural(List<ItemRecord> shared) {
-        if (deposited.isEmpty()) return shared;
-        return shared.stream().filter(item -> !deposited.contains(item)).toList();
-    }
+    public List<ItemRecord> natural(List<ItemRecord> shared) { return origins.natural(shared); }
+
+    /** After a successful collection, move the origin to the actual remaining stack, or null if empty. */
+    public void replace(ItemRecord previous, @Nullable ItemRecord remainder) { origins.replace(previous, remainder); }
 
     /** Capture at render time, never after a queued click arrives. Slots are authoritative Cargo indices. */
     public Snapshot snapshot(Cargo bag) { return new Snapshot(bag); }
@@ -71,7 +86,7 @@ public final class SharedDeposit {
             if (!stack.unchanged() || !bag.shareable(slot, stack.item)) return false;
             // No callback or yield between publishing the copy and removing the original.
             var moved = stack.item.copy();
-            deposited.retainAll(contents);
+            origins.deposited.retainAll(contents);
             boolean append = free == contents.size();
             if (append) contents.add(moved);
             else contents.set(free, moved);
@@ -80,7 +95,7 @@ public final class SharedDeposit {
                 else contents.set(free, null);
                 return false;
             }
-            deposited.add(moved);
+            origins.deposited.add(moved);
             placed = free;
             return true;
         }

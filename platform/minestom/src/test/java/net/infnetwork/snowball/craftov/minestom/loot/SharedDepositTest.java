@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -211,11 +212,111 @@ final class SharedDepositTest {
         var third = new Profile(UUID.randomUUID(), "Third");
         third.luck.jackpots.put("master_chip", 1000);
         var session = new PersonalLuck(ITEMS, third.uuid, "r", "NORMAL", 0, third.luck);
-        assertNull(session.prepare(crate, "crate", 0, box.natural(crate.search()), false, random, 2));
+        var shared = crate.view(session, "crate", 0, random, 2);
+        assertFalse(shared.firstDisplay());
+        assertEquals(1, shared.items().size());
+        assertSame(crate.search().getFirst(), shared.items().getFirst());
+        assertNull(shared.items().getFirst().uid);
         assertEquals(0, session.searches());
-        assertEquals(1, open(crate).items().size());
+        assertTrue(shared.transfer(0, item -> true));
+        assertTrue(crate.search().isEmpty());
         var next = new Crate(List::of).view(session, "crate", 0, random, 3);
         assertEquals("master_chip", next.items().getFirst().id);
         assertNotNull(next.items().getFirst().uid);
+    }
+
+    @Test void depositedGoldCannotSuppressPityOrShiftTheDisplayedTransferIndices() {
+        var natural = ITEMS.create("screws", 1);
+        var mixed = new Crate(() -> List.of(natural));
+        var deposits = new SharedDeposit(mixed, 2);
+        open(mixed);
+        assertTrue(bag.accept(ITEMS.create("pocket_watch", 1), -1));
+        assertTrue(mixed.deposit(deposits.snapshot(bag), bag, 3));
+        var gifted = mixed.search().getLast();
+        var viewer = new Profile(UUID.randomUUID(), "Viewer");
+        viewer.luck.pity.put("GOLD", 29);
+        var luck = new PersonalLuck(ITEMS, viewer.uuid, "r", "NORMAL", 0, viewer.luck);
+        var view = mixed.view(luck, "crate", 0, random, 1);
+        assertEquals(3, view.items().size());
+        assertSame(natural, view.items().get(0));
+        assertSame(gifted, view.items().get(1));
+        var award = view.items().get(2);
+        assertNotNull(award.uid);
+        assertEquals("GOLD", ITEMS.quality(award.id));
+        assertTrue(view.transfer(0, item -> item == natural));
+        var refreshed = mixed.view(luck, "crate", 0, random, 2);
+        assertEquals(List.of(gifted, award), refreshed.items());
+        assertEquals(1, luck.searches());
+        assertTrue(refreshed.transfer(1, item -> item == award));
+        assertTrue(refreshed.transfer(0, item -> item == gifted));
+        assertTrue(mixed.search().isEmpty());
+    }
+
+    @Test void copiedRemaindersRetainOnlyTheirOwnOriginAcrossWrappersAndMultipleSplits() {
+        open(crate);
+        assertTrue(bag.accept(ITEMS.create("screws", 5), -1));
+        assertTrue(crate.deposit(box.snapshot(bag), bag, 3));
+        var stack = open(crate).items().getFirst();
+        var reopened = new SharedDeposit(crate, 2);
+        assertTrue(reopened.deposited(stack));
+        var ordinary = stack.copy();
+        var partial = stack.copy();
+        partial.amount = 3;
+        reopened.replace(stack, partial);
+        assertFalse(box.deposited(stack));
+        assertTrue(box.deposited(partial));
+        assertEquals(List.of(ordinary), crate.natural(List.of(partial, ordinary)));
+        var last = partial.copy();
+        last.amount = 1;
+        box.replace(partial, last);
+        assertFalse(reopened.deposited(partial));
+        assertTrue(reopened.natural(List.of(last)).isEmpty());
+        var naturalRemainder = ordinary.copy();
+        naturalRemainder.amount = 1;
+        reopened.replace(ordinary, naturalRemainder);
+        assertEquals(List.of(naturalRemainder), crate.natural(List.of(naturalRemainder, last)));
+        assertFalse(new SharedDeposit(new Crate(List::of), 2).deposited(last));
+        box.replace(last, null);
+        assertFalse(reopened.deposited(last));
+    }
+
+    @Test void aRemainingPublicStackIsVisibleButNotALuckSearchForTheNextPlayer() {
+        open(crate);
+        assertTrue(bag.accept(ITEMS.create("screws", 5), -1));
+        assertTrue(crate.deposit(box.snapshot(bag), bag, 3));
+        var stack = open(crate).items().getFirst();
+        stack.amount = 2;
+        box.replace(stack, stack);
+        assertPublicRemainder(crate, stack);
+    }
+
+    @Test void aCopiedRemainderCannotTurnIntoAnEmptyFirstRollForTheNextPlayer() {
+        // Stage the shared cells after a partial pickup. The per-cell collector lives on #379.
+        var cells = new ArrayList<ItemRecord>();
+        var target = new Crate(() -> cells);
+        var deposits = new SharedDeposit(target, 2);
+        assertTrue(bag.accept(ITEMS.create("screws", 5), -1));
+        assertTrue(deposits.snapshot(bag).insert(target, bag, 3, cells));
+        var previous = cells.getFirst();
+        var remainder = previous.copy();
+        remainder.amount = 2;
+        cells.set(0, remainder);
+        deposits.replace(previous, remainder);
+        assertPublicRemainder(target, remainder);
+    }
+
+    private void assertPublicRemainder(Crate target, ItemRecord stack) {
+        var next = new Profile(UUID.randomUUID(), "Next");
+        next.luck.jackpots.put("master_chip", 1000);
+        var session = new PersonalLuck(ITEMS, next.uuid, "r", "NORMAL", 0, next.luck);
+        var view = target.view(session, "crate", 0, random, 2);
+        assertFalse(view.firstDisplay());
+        assertEquals(List.of(stack), view.items());
+        assertEquals(0, session.searches());
+        assertTrue(view.transfer(0, item -> item.amount == 2));
+        assertTrue(target.search().isEmpty());
+        var award = new Crate(List::of).view(session, "crate", 0, random, 3).items().getFirst();
+        assertEquals("master_chip", award.id);
+        assertNotNull(award.uid);
     }
 }

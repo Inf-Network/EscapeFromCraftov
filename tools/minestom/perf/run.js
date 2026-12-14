@@ -53,13 +53,17 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure =
 child.on('error', error => { failure = error })
 child.stdin.on('error', error => { failure = error })
 createInterface({ input: child.stdout }).on('line', line => {
-  const [kind, id, time] = line.split(' ')
+  const [kind, id, time, clock] = line.split(' ')
   if (line.includes('在线 8 · 活动对局 0 · 保留席位 0')) emptyConfirmations++
   if (kind === 'probe') ready = true
   if (kind === 'Done') report.startupMs = Math.round(Number(line.match(/\(([\d.]+)s\)/)[1]) * 1000)
   if (kind === 'tick') ticks.push(line.split(' ').slice(1).map(Number))
   if (kind === 'open') raids.set(id, { start: Number(time), arrivals: [] })
-  if (kind === 'spawn') raids.get(id).arrivals.push(Number(time) - raids.get(id).start)
+  if (kind === 'spawn') {
+    const raid = raids.get(id)
+    raid.arrivals.push(Number(time) - raid.start)
+    raid.night = Number(clock) === 18000
+  }
   if (kind === 'close') raids.delete(id)
 })
 function live () {
@@ -102,7 +106,11 @@ async function phase (name, seconds, count, moving = false) {
   const window = ticks.slice(start)
   const times = window.map(row => row[1]).sort((a, b) => a - b)
   assert(window.length && window.every(([, , online, active, playing, , , refs]) => online === 8 && active === count && refs === count && playing === (count ? 8 : 0)), name)
-  const summary = { name, ticks: times.length, rssMiB: round(average(rows.map(s => s.rss))),
+  const allocated = window.at(-1)[8] - ticks[start - 1][8]
+  assert(allocated > 0, 'Missing JVM allocation counters')
+  const summary = { name, ticks: times.length, allocatedMiB: round(allocated / 2 ** 20),
+    allocatedKiBPerTick: round(allocated / 1024 / window.length),
+    nights: Array.from(raids.values()).filter(r => r.night).length, rssMiB: round(average(rows.map(s => s.rss))),
     cpuPct: round(100000 * (last.cpu - rows[0].cpu) / (last.t - rows[0].t)),
     p95: round(times[Math.ceil(0.95 * times.length) - 1]), max: round(times.at(-1)),
     online: 8, raids: count, markerUpdates, entities: window.at(-1)[5], chunks: window.at(-1)[6] }
@@ -178,6 +186,7 @@ async function roundTrip (name, concurrent) {
     assert.equal(r.arrivals.length, 8 / n)
     return round(Math.max(...r.arrivals))
   })
+  const launchAllocatedMiB = round((ticks.at(-1)[8] - ticks[first - 1][8]) / 2 ** 20)
   const launchMaxTick = round(Math.max(...ticks.slice(first).map(r => r[1])))
   await sleep(1500)
   await phase(name, 10, n, true)
@@ -206,7 +215,7 @@ async function roundTrip (name, concurrent) {
     }
     console.log(`PASS ${name}: eight quotes, deployment fees and settled balances`)
   }
-  const launch = { clientMs, launches, launchMaxTick, closeMs, visibleGuards: visibleGuards.size }
+  const launch = { clientMs, launches, launchMaxTick, launchAllocatedMiB, closeMs, visibleGuards: visibleGuards.size }
   Object.assign(report.phases.at(-1), launch)
   console.log(JSON.stringify(launch))
 }
@@ -224,6 +233,10 @@ async function run () {
   await roundTrip('parallel', true)
   await roundTrip('repeat', true)
   await phase('released', 15, 0)
+  // Include login, chunk streaming, lobby transitions and retirement. Stop before forced GC.
+  report.totalAllocatedMiB = round((ticks.at(-1)[8] - ticks[0][8]) / 2 ** 20)
+  report.processCpuSec = round((ticks.at(-1)[9] - ticks[0][9]) / 1e9)
+  report.elapsedSec = round((ticks.at(-1)[0] - ticks[0][0]) / 1000)
   const warm = report.phases[0].chunks
   assert(ticks.slice(-100).every(tick => tick[6] === warm), 'last 100 ticks must hold only the warm map set')
   child.stdin.write('list\n')

@@ -1,3 +1,6 @@
+import java.lang.management.ManagementFactory;
+import com.sun.management.ThreadMXBean;
+import com.sun.management.OperatingSystemMXBean;
 import net.infnetwork.snowball.craftov.minestom.Server;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.event.instance.InstanceRegisterEvent;
@@ -11,6 +14,9 @@ import net.minestom.server.instance.SharedInstance;
 public final class RaidProbe {
     public static void main(String[] args) throws Exception {
         Server.main(args);
+        var memory = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
+        if (!memory.isThreadAllocatedMemoryEnabled()) throw new IllegalStateException("Allocation tracking is disabled");
+        var os = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
         var events = MinecraftServer.getGlobalEventHandler();
         events.addListener(InstanceRegisterEvent.class, e -> {
             if (e.getInstance() instanceof SharedInstance raid) mark("open", raid);
@@ -35,12 +41,13 @@ public final class RaidProbe {
             }
             System.out.println("tick " + System.currentTimeMillis() + " " + e.getTickMonitor().getTickTime()
                     + " " + MinecraftServer.getConnectionManager().getOnlinePlayerCount() + " " + raids
-                    + " " + players + " " + entities + " " + chunks + " " + attached);
+                    + " " + players + " " + entities + " " + chunks + " " + attached
+                    + " " + memory.getTotalThreadAllocatedBytes() + " " + os.getProcessCpuTime());
         });
         System.out.println("probe ready");
     }
 
     private static void mark(String event, SharedInstance raid) {
-        System.out.println(event + " " + raid.getUuid() + " " + System.nanoTime() / 1_000_000.0);
+        System.out.println(event + " " + raid.getUuid() + " " + System.nanoTime() / 1_000_000.0 + " " + raid.getTime());
     }
 }

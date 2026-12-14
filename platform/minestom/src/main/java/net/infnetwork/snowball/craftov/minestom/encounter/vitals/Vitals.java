@@ -16,6 +16,7 @@ import net.minestom.server.entity.attribute.AttributeModifier;
 import net.minestom.server.entity.attribute.AttributeOperation;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -84,6 +85,43 @@ public final class Vitals {
         State s = states.get(player.getUuid());
         int hp = health(player.getUuid());
         return "生命 " + hp + "/100 · " + (s != null && s.downTicks > 0 ? "倒地" : "正常");
+    }
+
+    /** A read-only snapshot taken on demand, without binding a player or advancing any timers. */
+    public record Condition(int health, int downs, int downSeconds, int rescueSeconds, int painkillerSeconds,
+                            int adrenalineSeconds, List<Injury> injuries) {
+        public Condition { injuries = List.copyOf(injuries); }
+    }
+
+    public record Injury(String part, boolean lightBleed, boolean heavyBleed, boolean fracture) {}
+
+    public Condition condition(UUID id) {
+        State s = states.get(id);
+        if (s == null) return new Condition(health(id), 0, 0, 0, 0, 0, List.of());
+        var injuries = new ArrayList<Injury>();
+        for (var part : Wounds.Part.values()) {
+            boolean light = s.wounds.has(part, VitalRules.Wound.LIGHT_BLEED);
+            boolean heavy = s.wounds.has(part, VitalRules.Wound.HEAVY_BLEED);
+            boolean fracture = s.wounds.has(part, VitalRules.Wound.FRACTURE);
+            if (!light && !heavy && !fracture) continue;
+            String label = switch (part) {
+                case HEAD -> "头部";
+                case CHEST -> "胸部";
+                case STOMACH -> "腹部";
+                case LEFT_ARM -> "左臂";
+                case RIGHT_ARM -> "右臂";
+                case LEFT_LEG -> "左腿";
+                case RIGHT_LEG -> "右腿";
+            };
+            injuries.add(new Injury(label, light, heavy, fracture));
+        }
+        return new Condition(health(id), s.downs, (int) Math.ceil(s.downTicks / 20),
+                s.rescue == null ? 0 : secondsLeft(s.rescue.end()), secondsLeft(s.painkillerUntil),
+                secondsLeft(s.adrenalineUntil), injuries);
+    }
+
+    private int secondsLeft(long until) {
+        return (int) Math.ceilDiv(Math.max(0L, until - now), 20);
     }
 
     public boolean boosted(UUID id) {

@@ -16,6 +16,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 [混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。隔离测试还检查了 [UniversalAuth 入口兼容性](docs/migration/limbo.md)。当前测试插件允许 1.21.11 至 26.3 的六个实测版本进入注册提示，26.4 在该插件处被拒绝。未验证真实账户登录。
 
+机库里可右键展台打开部署、仓库、商人、交易行、干员、护航大厅、收藏室和战绩，也可以直接走到个人靶场入口或赛季榜台。未加载资源包时使用原版图标。详见[大厅站点位置和用法](docs/migration/lobby-stations.md)。
+
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)，从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 
 Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和六种撤离条件。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。使用 `/cv profile` 查看测试行动次数、撤离记录和邮件数量。测试档案单独保存，关服或中断的对局恢复出发前记录并发一封补偿邮件。默认补偿 5,000 块币，环境变量 `CRAFTOV_VOID_MONEY` 可调整。[存档与回归测试](docs/migration/storage.md)。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
@@ -23,6 +25,10 @@ Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手物资和基础掉落表。大厅右键快捷栏第 9 格或输入 `/cv` 打开[战术终端](docs/migration/terminal.md)。点击「开始行动」或输入 `/cv deploy` 查看地图、难度和出发报价。部署页默认三人自动补位，可切换单人或关闭补位。`/cv queue proving NORMAL trio ranked fill` 按排位报名并接受补位，简写命令仍按当前队伍出发。排位按各自报名结算。队伍发生变化后需重新确认。输入 `/cv stash` 可直达仓库，按 `E` 选择并移动物品。局内右键搜箱，使用 `/cv bag` 查看背包，`/cv secure` 存取安全箱。撤离保留配装和携带物资，试用物资不能带出。放弃或超时只保留安全箱。大厅用 `/cv mailbox` 领取暂存物品。详见[仓库、配装与行动背包](docs/migration/cargo.md)。
 
 对局中用 `/cv` 打开行动终端，可以查看每日任务和更换任务。「放弃行动」会先说明结算后果，按 Esc 或「返回终端」继续游戏，只有点「确认放弃」才会退出。直接输入 `/cv leave` 仍会立即放弃。
+
+行动终端点击「撤离点情报」，可查看方向、距离、开放时段、费用、剩余名额和电闸发车时间。点击名称查看详情，手动刷新可更新状态，查看时不扣费、不占用名额。详见[撤离点情报](docs/migration/raid-info.md)。
+
+行动终端点击「伤势详情」可查看生命、体力、倒地与救援倒计时、部位伤势和当前效果。点击「刷新状态」更新，按 Esc 返回。详见[角色状态](docs/migration/condition-menu.md)。
 
 战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局，原版客户端无需更改 GUI 缩放。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
 

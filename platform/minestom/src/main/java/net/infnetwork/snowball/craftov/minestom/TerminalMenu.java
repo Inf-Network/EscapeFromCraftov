@@ -91,11 +91,11 @@ final class TerminalMenu {
         page.rows("wounds", List.of(health, skill, op == null ? "" : state));
         page.rows("squad", squad);
         page.rows("extracts", List.of(location, "查看撤离点情报"));
-        page.tile("health", "生命状态", "normal", health, () -> game.command(p, new String[]{"vitals"}));
+        page.tile("health", "生命状态", "normal", health, () -> game.condition(p));
         page.tile("secure", "安全箱", down ? "dim" : "normal", "", () -> game.command(p, new String[]{"secure"}));
         page.tile("skill", "释放技能", down || left > 0 || op == null ? "dim" : "normal", skill + " · " + state,
                 () -> game.command(p, new String[]{"skill"}));
-        page.tile("extracts", "撤离点情报", "normal", "", () -> game.command(p, new String[]{"exits"}));
+        page.tile("extracts", "撤离点情报", "normal", "查看本局状态、方位与撤离条件", () -> game.raidInfo(p));
         page.tile("tasks", "每日任务", down ? "dim" : "normal", down ? "倒地时无法更换任务" : "查看进度和更换任务",
                 down ? null : () -> game.command(p, new String[]{"tasks"}));
         page.tile("surrender", "放弃行动", down ? "dim" : "normal", down ? "倒地时请等待救援" : "查看放弃后果，不会立即退出",

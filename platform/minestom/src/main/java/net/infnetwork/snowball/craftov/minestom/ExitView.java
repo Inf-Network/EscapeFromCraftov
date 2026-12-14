@@ -34,6 +34,7 @@ final class ExitView {
     }
 
     private static final String ARROWS = "↑↗→↘↓↙←↖";
+    private static final String[] CARDINAL = {"北", "东北", "东", "东南", "南", "西南", "西", "西北"};
 
     private static int bearing(Pos pos, Point target) {
         double yaw = Math.toDegrees(Math.atan2(pos.x() - target.x(), target.z() - pos.z()));
@@ -63,6 +64,16 @@ final class ExitView {
 
     private static String direction(Pos pos, Point target) {
         return ARROWS.charAt(bearing(pos, target)) + " " + (int) Math.ceil(pos.distance(target)) + " 米";
+    }
+
+    /** The arrow turns with the player. The cardinal label is fixed to the map. */
+    static String guidance(Pos pos, Point target) {
+        if (pos.x() == target.x() && pos.z() == target.z()) {
+            double dy = target.y() - pos.y();
+            if (dy == 0) return "当前位置 · 0 米";
+            return (dy > 0 ? "正上方" : "正下方") + " · " + (int) Math.ceil(Math.abs(dy)) + " 米";
+        }
+        return direction(pos, target) + " · " + CARDINAL[bearing(pos.withYaw(180), target)];
     }
 
     static RaidHud.@Nullable Target target(RaidExits.Update update, int switchSeconds) {
@@ -112,7 +123,7 @@ final class ExitView {
         }
     }
 
-    private static String coords(Point p) {
+    static String coords(Point p) {
         return " (" + p.blockX() + " " + p.blockY() + " " + p.blockZ() + ")";
     }
 

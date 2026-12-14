@@ -53,6 +53,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -86,6 +87,7 @@ final class Game {
     private final TerminalMenu terminal;
     private final RankIndex standings;
     private final RankPanel rankPanel;
+    private final LobbyStations stations;
     private final TradeMenu trades;
     private final @Nullable Course course;
     private final Map<UUID, Practice> practice = new HashMap<>();
@@ -309,6 +311,7 @@ final class Game {
         // Match Server.launch's separate tournament profile root. Simulations never start the reader.
         standings = new RankIndex(Path.of(environment.containsKey("CRAFTOV_TOURNAMENT_ROSTER") ? "competition" : "."));
         rankPanel = new RankPanel(this, terminal, standings);
+        stations = new LobbyStations(worlds.lobby(), packs::loaded, standings::board);
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
@@ -330,6 +333,21 @@ final class Game {
         trades.install();
         market.install();
         standings.start();
+        if (Files.isDirectory(settings.content().resolve("templates/craftov_lobby/region"))) stations.install(catalog);
+    }
+
+    void lobbyPackChanged() { stations.packChanged(); }
+
+    void lobbyStation(Player player, Entity target) {
+        if (!canUseTerminal(player) || replay.watching(player)) return;
+        var station = stations.interact(player, target, now);
+        if (station == null) return;
+        if (queued(player) && station != LobbyStations.Station.DEPLOY) {
+            player.sendMessage("请先取消匹配再使用此站点。");
+        } else if (station == LobbyStations.Station.RANK) {
+            terminal.close(player);
+            rankPanel.open(player);
+        } else command(player, new String[]{station.command});
     }
 
     RankPanel rankPanel() { return rankPanel; }
@@ -597,6 +615,37 @@ final class Game {
     boolean canUseRaidTerminal(Player player) {
         Seat seat = seats.get(player.getUuid());
         return seat != null && new Access(seat.raid).active(player);
+    }
+
+    void raidInfo(Player player) { raidInfo(player, 0, -1); }
+
+    private void raidInfo(Player player, int first, int detail) {
+        if (!canUseRaidTerminal(player)) return;
+        UUID id = player.getUuid();
+        Seat seat = seats.get(id);
+        var raid = seat.raid;
+        var match = actions.get(raid.world());
+        if (match == null) return;
+        var info = new RaidInfo(raid.exits(), player.getPosition(), accounts.access(id, seat.bag, packedCursor(player)),
+                now, raid.end(), settings.switchSeconds(), match.downed(id));
+        // Every navigation re-reads the current raid. Never retain eligibility across a click.
+        boolean list = detail < 0;
+        var page = list ? info.list(first, next -> raidInfo(player, next, -1), index -> raidInfo(player, first, index))
+                : info.detail(detail, () -> raidInfo(player, first, detail));
+        terminal.show(player, page, list ? "‹ 返回行动终端" : "‹ 返回撤离列表",
+                list ? () -> raidTerminal(player) : () -> raidInfo(player, first, -1),
+                () -> seats.get(id) == seat && canUseRaidTerminal(player));
+    }
+
+    void condition(Player player) {
+        if (!canUseRaidTerminal(player)) return;
+        Actions match = actions.get(player.getInstance());
+        if (match == null) return;
+        UUID id = player.getUuid();
+        var page = ConditionMenu.page(match.condition(id), match.stamina(id), match.exhausted(id), match.overloaded(id),
+                () -> condition(player));
+        terminal.show(player, page, "‹ 返回行动终端", () -> raidTerminal(player),
+                () -> canUseRaidTerminal(player) && actions.get(player.getInstance()) == match);
     }
 
     private void raidTerminal(Player player) {
@@ -1072,7 +1121,7 @@ final class Game {
 
     void shutdown() {
         stopping = true;
-        try (standings) {
+        try (standings; stations) {
             replay.shutdown();
         } finally {
             accounts.shutdown();
@@ -1084,6 +1133,7 @@ final class Game {
         // Minestom unschedules a repeating task if an exception escapes the callback.
         try {
             now++;
+            stations.tick(now);
             if (now % 200 == 0) market.tick();
             // Drain the previous input phase before the clock advances any exit. A valid down
             // or elimination must win over a simultaneous extraction deadline.

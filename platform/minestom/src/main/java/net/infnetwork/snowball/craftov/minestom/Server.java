@@ -174,8 +174,19 @@ public final class Server {
             var block = event.getBlockPosition();
             next(() -> game.pull(event.getPlayer(), source, block));
         });
+        events.addListener(PlayerResourcePackStatusEvent.class, event -> {
+            if (!event.getStatus().intermediate()) next(game::lobbyPackChanged);
+        });
         events.addListener(PlayerEntityInteractEvent.class, event -> {
-            if (event.getHand() == PlayerHand.MAIN) next(() -> game.search(event.getPlayer(), event.getTarget()));
+            if (event.getHand() != PlayerHand.MAIN) return;
+            var player = event.getPlayer();
+            var target = event.getTarget();
+            var source = player.getInstance();
+            next(() -> {
+                if (source != player.getInstance()) return;
+                if (source == worlds.lobby()) game.lobbyStation(player, target);
+                else game.search(player, target);
+            });
         });
         command(new Command("craftov", "cv", "sdz"), game::command);
         command(new Command("party", "squad"), game::party);

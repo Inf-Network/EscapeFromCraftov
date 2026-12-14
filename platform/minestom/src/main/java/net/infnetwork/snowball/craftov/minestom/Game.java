@@ -25,6 +25,7 @@ import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.storage.RankIndex;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
+import net.infnetwork.snowball.craftov.minestom.loot.GroundHandoff;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.LootPickups;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
@@ -83,6 +84,7 @@ final class Game {
     private final LobbyNetwork network;
     private final Accounts accounts;
     private final LootCatalog catalog;
+    private final InventoryIcons icons;
     private final CrateMenu menu;
     private final CargoMenu equipment;
     private final TerminalMenu terminal;
@@ -105,6 +107,7 @@ final class Game {
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
     private final Map<Instance, Crates> crates = new HashMap<>();
+    private final Map<Instance, GroundHandoff> ground = new HashMap<>();
     private final Map<Instance, RaidEvents> events = new HashMap<>();
     private record Login(Player player) {}
     private final Map<UUID, Login> loading = new HashMap<>();
@@ -328,6 +331,7 @@ final class Game {
          Map<String, String> environment) throws java.io.IOException {
         identity = new NetworkIdentity(environment);
         this.catalog = catalog;
+        icons = new InventoryIcons(catalog);
         menu = new CrateMenu(catalog);
         equipment = new CargoMenu(catalog, this::editable, this::save, packs::loaded);
         this.accounts = accounts;
@@ -352,6 +356,7 @@ final class Game {
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
+        equipment.ground(ground::get);
         equipment.appearance(p -> command(p, new String[]{"skins"}));
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
         equipment.connect(trades, hideout);
@@ -365,7 +370,7 @@ final class Game {
 
     // Constructors are also used by offline simulations. Install listeners only on the live host.
     void installMenus() {
-        tab.install(new InventoryIcons(catalog));
+        tab.install(icons);
         ChestTerminal.install();
         menu.install();
         equipment.install();
@@ -377,11 +382,13 @@ final class Game {
 
     void packChanged(Player player) {
         if (online.get(player.getUuid()) != player) return;
-        // Pack receipts may repeat. Only an actual transition changes the visible crate models.
+        // Pack receipts may repeat. Refresh both sets of visible models only on a transition.
         if (player instanceof SquadPlayer viewer && !viewer.packLoaded(packs.loaded(player))) return;
         stations.packChanged();
         var containers = crates.get(player.getInstance());
         if (containers != null) containers.packChanged(player);
+        var drops = ground.get(player.getInstance());
+        if (drops != null) drops.packChanged(player);
     }
 
     void lobbyStation(Player player, Entity target) {
@@ -1279,6 +1286,8 @@ final class Game {
         stopping = true;
         try (standings; stations) {
             for (Seat seat : List.copyOf(seats.values())) seat.avatar.clear();
+            ground.values().forEach(GroundHandoff::close);
+            ground.clear();
             replay.shutdown();
         } finally {
             accounts.shutdown();
@@ -1306,6 +1315,7 @@ final class Game {
             for (var entry : actions.entrySet()) {
                 try {
                     entry.getValue().tick(now);
+                    ground.get(entry.getKey()).tick(now);
                     crates.get(entry.getKey()).tick(now);
                     var running = events.get(entry.getKey());
                     if (running != null) running.tick(now);
@@ -1394,6 +1404,8 @@ final class Game {
             replay.forget(raid.world());
             var running = events.remove(raid.world());
             if (running != null) running.close();
+            var drops = ground.remove(raid.world());
+            if (drops != null) drops.close();
             Actions match = actions.remove(raid.world());
             if (match != null) match.close();
             worlds.close(raid.world());
@@ -1434,6 +1446,7 @@ final class Game {
             raids.put(raid.world(), raid);
             var access = new Access(raid);
             var match = new Actions(access, worlds.guards(map), cooldowns);
+            ground.put(instance, new GroundHandoff(access, Server::next, icons::project, packs::loaded));
             actions.put(raid.world(), match);
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
                     id -> credit(id, DailyTasks.Kind.SEARCH), squadFinds(access), packs::loaded));

@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.LoadSummary;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.GroundHandoff;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.minestom.trader.Trader;
@@ -22,6 +23,7 @@ import net.minestom.server.event.inventory.InventoryPreClickEvent;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.event.player.PlayerSwapItemEvent;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.inventory.Inventory;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
@@ -30,8 +32,11 @@ import net.minestom.server.item.Material;
 import net.minestom.server.item.component.Equippable;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
+import net.minestom.server.network.packet.client.play.ClientPlayerActionPacket;
+import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import net.minestom.server.network.packet.server.play.WindowItemsPacket;
+import net.minestom.server.tag.Tag;
 import net.minestom.server.timer.TaskSchedule;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -57,6 +62,9 @@ final class CargoMenu {
     enum View { STASH, BAG, SECURE, MAIL }
     // Include transient legacy extensions at every depth, just like the stash sale check.
     private static final Gson MAIL_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
+    // Minestom retains the same ItemStack when a replacement has an identical icon.
+    private record CarryView(int revision) {}
+    private static final Tag<CarryView> CARRY_VIEW = Tag.Transient("craftov:carry_view");
     private static final int[] GEAR = {15, 24, 33, 42};
     private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
     private static final int TIDY = 45; // Previous page occupies this cell everywhere except page one.
@@ -67,6 +75,9 @@ final class CargoMenu {
     private final BiConsumer<Player, Cargo> save;
     private final Predicate<Player> hasPack;
     private Consumer<Player> appearance = ignored -> {};
+
+    private Function<Instance, @Nullable GroundHandoff> ground = ignored -> null;
+    void ground(Function<Instance, @Nullable GroundHandoff> lookup) { ground = lookup; }
 
     void appearance(Consumer<Player> open) { appearance = open; }
     private final Map<Player, Integer> selected = new HashMap<>();
@@ -134,9 +145,23 @@ final class CargoMenu {
         events.addListener(PlayerPacketEvent.class, event -> {
             Player p = event.getPlayer();
             var open = p.getOpenInventory();
+            // Keep the original Q action for the first two slots. Vanilla icon drops stay cancelled.
+            if (open == null && event.getPacket() instanceof ClientPlayerActionPacket action) {
+                switch (action.status()) {
+                    case DROP_ITEM, DROP_ITEM_STACK -> drop(p, p.getHeldSlot(),
+                            action.status() == ClientPlayerActionPacket.Status.DROP_ITEM_STACK, null);
+                    default -> { }
+                }
+            }
             if (event.getPacket() instanceof ClientClickWindowPacket packet) {
                 if (packet.windowId() != (open == null ? 0 : open.getWindowId())) event.setCancelled(true);
-                else if (open instanceof Panel page && page.owner == this && packet.stateId() != page.revision) {
+                else if (open == null && packet.clickType() == ClientClickWindowPacket.ClickType.THROW) {
+                    // Only the packet still identifies the client view. Pre-click cancellation
+                    // below keeps vanilla from removing the icon and resyncs even stale throws.
+                    if (packet.slot() >= 9 && packet.slot() < 45 && (packet.button() == 0 || packet.button() == 1)) {
+                        drop(p, convertWindow0SlotToMinestomSlot(packet.slot()), packet.button() == 1, packet.stateId());
+                    }
+                } else if (open instanceof Panel page && page.owner == this && packet.stateId() != page.revision) {
                     // InventoryPreClickEvent has already lost the wire revision. Reject both
                     // inventory halves here and restore the client's predicted slot changes.
                     event.setCancelled(true);
@@ -164,6 +189,36 @@ final class CargoMenu {
                 if (open instanceof Panel panel && panel.cargo == cargo) panel.click(player, click, bottom);
                 else if (open == null && bottom) inventory(player, cargo, click);
             });
+        });
+    }
+
+    // Minestom sends zero for full resyncs and crafting slot changes. A cancelled
+    // click or pack refresh must not reset the revision last published by render().
+    static SendablePacket stampCarry(Player player, SendablePacket packet) {
+        if (packet instanceof WindowItemsPacket window && window.windowId() == 0) {
+            var view = player.getTag(CARRY_VIEW);
+            if (view != null) return new WindowItemsPacket(0, view.revision(), window.items(), window.carriedItem());
+        } else if (packet instanceof SetSlotPacket slot && slot.windowId() == 0) {
+            var view = player.getTag(CARRY_VIEW);
+            if (view != null && slot.stateId() != view.revision()) {
+                return new SetSlotPacket(0, view.revision(), slot.slot(), slot.itemStack());
+            }
+        }
+        return packet;
+    }
+
+    private void drop(Player player, int slot, boolean all, @Nullable Integer revision) {
+        if (slot <= Cargo.KNIFE || slot == Cargo.TERMINAL || slot >= Cargo.PACK) return;
+        var world = player.getInstance();
+        var icon = player.getInventory().getItemStack(slot);
+        var view = player.getTag(CARRY_VIEW);
+        if (view == null || world == null || icon.isAir() || !player.getInventory().getCursorItem().isAir()
+                || revision != null && revision != view.revision()) return;
+        Server.next(() -> {
+            if (player.getInstance() != world || player.getTag(CARRY_VIEW) != view || revision == null && player.getHeldSlot() != slot
+                    || player.getInventory().getItemStack(slot) != icon) return;
+            var drops = ground.apply(world);
+            if (drops != null) drops.drop(player, slot, all);
         });
     }
 
@@ -235,6 +290,14 @@ final class CargoMenu {
             inv.setItemStack(actual, cell(cargo, slot));
         }
         inv.setItemStack(OFFHAND_SLOT, ItemStack.AIR);
+        // Ordinary player-slot changes have no revision. Publish one versioned hotbar
+        // cell after the redraw, even when all icons were identical to the last view.
+        if (cargo.inRaid()) {
+            var view = new CarryView(WindowRevisions.issue(player, 0, false));
+            player.setTag(CARRY_VIEW, view);
+            player.sendPacket(new SetSlotPacket(0, view.revision(), (short) convertMinestomSlotToWindowSlot(Cargo.TERMINAL),
+                    inv.getItemStack(Cargo.TERMINAL)));
+        } else player.removeTag(CARRY_VIEW);
     }
 
     private ItemStack cell(Cargo c, int slot) {
@@ -246,6 +309,11 @@ final class CargoMenu {
         ItemRecord item = c.at(slot);
         if (item == null) return ItemStack.AIR;
         ItemStack stack = icon(item, c.inRaid() ? "物品栏内点击移位 · 行动背包内点击存入安全箱" : "点击移位 · Shift 点击入库");
+        if (c.inRaid() && GroundHandoff.transferable(c, slot)) {
+            var lore = new ArrayList<>(stack.get(DataComponents.LORE, List.of()));
+            lore.add(text("可转交 · Q 丢下一个 · Ctrl+Q 丢下整叠"));
+            stack = stack.withLore(lore);
+        }
         if (slot >= Cargo.PACK) {
             EquipmentSlot worn = switch (slot) {
                 case Cargo.HEAD -> EquipmentSlot.HELMET;

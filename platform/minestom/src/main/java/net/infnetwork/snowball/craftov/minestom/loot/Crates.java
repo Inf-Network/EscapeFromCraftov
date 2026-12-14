@@ -252,21 +252,25 @@ public final class Crates {
                 p.sendMessage("箱子已空。");
                 return true;
             }
-            java.util.function.IntConsumer select = slot -> {
+            CrateMenu.Transfer select = (slot, mode) -> {
                 if (view.stale()) {
                     p.sendMessage("箱内物品已变化，请重新选择。");
                 } else {
-                    int moved = view.collect(Math.max(0, slot), slot < 0, item -> bag.pickUp(item, p.getHeldSlot()));
+                    boolean secure = mode == CrateMenu.Pickup.SECURE;
+                    int moved = view.collect(slot, mode == CrateMenu.Pickup.ALL,
+                            secure ? bag::protectFromCrate : item -> bag.pickUp(item, p.getHeldSlot()));
                     if (moved > 0) {
                         refresh.run();
-                        p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
-                    } else if (view.items().isEmpty()) p.sendMessage("还没有发现物资。");
+                        if (secure) p.sendMessage("已放入安全箱，已用 " + bag.secureUsed() + "/" + bag.secureLimit() + " 格。");
+                        else p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
+                    } else if (secure) p.sendMessage("无法存入安全箱，请检查物品类型和剩余容量。");
+                    else if (view.items().isEmpty()) p.sendMessage("还没有发现物资。");
                     else p.sendMessage("没有合适的空位，物资仍在箱内。");
                 }
                 show(p, hit, search, bag, luck, active, refresh, false);
             };
             return menu.loot(p, search.name(), view, hit, () -> nearby(p, hit) && active.getAsBoolean(),
-                    select, () -> select.accept(-1), reveal);
+                    select, reveal);
         };
         var job = pending.get(p);
         if (job == null || job.hit != hit) return false;

@@ -102,7 +102,7 @@ public final class Crate {
                 ItemRecord item = items.get(i);
                 if (item == personal && owner != null) {
                     // Private awards are always individual, uniquely identified records.
-                    if (owner.take(Crate.this, item, record -> receiver.applyAsInt(record) == record.amount)) moved++;
+                    if (owner.take(Crate.this, item, record -> record.amount == 1 && receiver.applyAsInt(record) == 1)) moved++;
                     continue;
                 }
                 int slot = i - removed;

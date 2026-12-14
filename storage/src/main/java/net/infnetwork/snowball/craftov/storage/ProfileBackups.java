@@ -97,10 +97,9 @@ final class ProfileBackups {
                 ProfileArchive.write(snapshot, temp);
             }
             var summary = ProfileArchive.check(temp, null);
-            // Empty servers are legitimate until either backup series shows prior data.
-            // A later empty archive from an older release must not mask that evidence.
-            if (summary.players() == 0) {
-                for (Path archive : archives) ProfileArchive.checkEmptySnapshot(archive, summary);
+            // A newer incomplete archive must not mask evidence from either series.
+            if (summary.players() == 0 || !summary.hasMarket()) {
+                for (Path archive : archives) ProfileArchive.checkHistory(archive, summary);
             }
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
             try (var dir = FileChannel.open(folder)) { dir.force(true); }

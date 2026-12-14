@@ -29,7 +29,10 @@ final class ProfileArchive {
     private static final String FORMAT = "craftov-minestom-v1\n";
     private static final int MAX_DOCUMENT = 128 * 1024 * 1024;
 
-    record Summary(int players, long revision, int listings) {}
+    record Summary(int players, long revision, int listings) {
+        // MarketBook.decode requires a positive revision even after the last order is removed.
+        boolean hasMarket() { return revision > 0; }
+    }
 
     private ProfileArchive() {}
 
@@ -96,12 +99,14 @@ final class ProfileArchive {
         return new Summary(players.size(), market.revision, market.listings.size());
     }
 
-    /** Only inspect the old inventory when all players have disappeared, never decompress history. */
-    static void checkEmptySnapshot(Path archive, Summary current) throws IOException {
+    /** Compare the two inventories independently without decompressing historical data. */
+    static void checkHistory(Path archive, Summary current) throws IOException {
         try (var zip = new ZipFile(archive.toFile())) {
-            if (zip.stream().map(ZipEntry::getName).anyMatch(name -> name.startsWith("players/")
-                    || current.revision() == 0 && name.equals("market.json"))) {
+            if (current.players() == 0 && zip.stream().anyMatch(entry -> entry.getName().startsWith("players/"))) {
                 throw new IOException("Refusing empty snapshot, check the data directory against " + archive);
+            }
+            if (!current.hasMarket() && zip.getEntry("market.json") != null) {
+                throw new IOException("Refusing snapshot without market.json, check the data directory against " + archive);
             }
         }
     }

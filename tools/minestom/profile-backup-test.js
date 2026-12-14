@@ -37,7 +37,7 @@ async function start (cwd, enabled = true) {
   const child = spawn('java', [...java, 'net.infnetwork.snowball.craftov.minestom.Server'], { cwd, env: {
     ...env, CRAFTOV_CONTENT: path.join(root, 'build/world-content'), CRAFTOV_AUTH: 'local',
     CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '1', CRAFTOV_BACKUP_ENABLED: String(enabled),
-    CRAFTOV_BACKUP_FIRST_DELAY_MINUTES: '0', CRAFTOV_BACKUP_KEEP_SHUTDOWN: '1'
+    CRAFTOV_BACKUP_FIRST_DELAY_MINUTES: '0', CRAFTOV_BACKUP_KEEP_DAILY: '1', CRAFTOV_BACKUP_KEEP_SHUTDOWN: '1'
   } })
   const run = { cwd, child, log: '', stdout: '' }
   server = run
@@ -158,6 +158,9 @@ async function run () {
   assert.equal(copyBuyer.profile().money, 9000)
   assert.deepEqual(copyBuyer.profile().stash, [stack, stack])
   assert.deepEqual(book().listings, {})
+  const cleared = path.join(working, 'cleared')
+  restore(backups('shutdown')[0], cleared)
+  assert.deepEqual(fs.readFileSync(path.join(cleared, market)), fs.readFileSync(path.join(copy, market)))
   assert.deepEqual(files.map(name => fs.readFileSync(path.join(original, name))), before)
   console.log('PASS isolated boot, no repeated compensation, duplicate purchase refused and source unchanged')
 
@@ -168,13 +171,24 @@ async function run () {
   assert(!fs.existsSync(finalZip))
   console.log('PASS restart respects the daily interval and rotates only the shutdown copy')
 
-  // Model a missing data mount only after the synthetic host has fully stopped.
+  // Keep both players and lose only the market. The daily archive predates the first order.
   assert(server.closed && server.cwd === original)
-  fs.renameSync(path.join(original, 'minestom-data/players'), path.join(working, 'saved-players'))
   fs.renameSync(path.join(original, market), path.join(working, 'saved-market.json'))
   fs.renameSync(daily, path.join(path.dirname(daily), 'craftov-20000101-000000-000-auto.zip'))
   const history = () => [...backups('auto'), ...backups('shutdown')].map(file => [file, fs.readFileSync(file)])
   const saved = history()
+  await start(original)
+  await wait(() => server.log.includes('Refusing snapshot without market.json'), 'daily market warning')
+  await stop()
+  assert(server.log.match(/Refusing snapshot without market\.json/g)?.length >= 2, server.log)
+  assert.deepEqual(history(), saved)
+  const retained = path.join(working, 'retained')
+  restore(backups('shutdown')[0], retained)
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(retained, market))).listings), [remaining])
+  console.log('PASS missing market with both players present preserves the only archive with the outstanding order')
+
+  // Now model a missing data mount after the synthetic host has fully stopped.
+  fs.renameSync(path.join(original, 'minestom-data/players'), path.join(working, 'saved-players'))
   await start(original)
   await wait(() => server.log.includes('Refusing empty snapshot'), 'daily backup warning')
   await stop()

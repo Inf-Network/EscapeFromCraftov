@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.storage;
 
+import net.infnetwork.snowball.craftov.item.ItemRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -116,6 +117,63 @@ final class ProfileBackupsTest {
         try (var store = ProfileStore.open(root, 0)) {
             service(store, 24).daily();
             assertEquals(2, files().size());
+        }
+    }
+
+    private void listItem(ProfileStore store) {
+        store.load(id, "seller", player -> player.stash.add(new ItemRecord("screws", 2))).join();
+        store.exchange(Set.of(id), Map.of(), (market, parties) -> {
+            var listing = new MarketBook.Listing();
+            listing.id = "sale";
+            listing.seller = id;
+            listing.sellerName = "seller";
+            listing.price = 500;
+            listing.expires = 100;
+            listing.item = parties.get(id).stash.removeFirst();
+            market.listings.put(listing.id, listing);
+            return null;
+        }).join();
+    }
+
+    @Test void missingMarketCannotReplaceTheOnlyShutdownCopyWhilePlayersRemain() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            listItem(store);
+            service(store, 0).shutdown();
+        }
+        var old = folder().resolve(files().getFirst());
+        var bytes = Files.readAllBytes(old);
+        Files.delete(data().resolve("market.json"));
+        try (var store = ProfileStore.open(root, 0)) {
+            assertTrue(store.load(id, "seller").join().stash.isEmpty());
+            store.startBackups(policy);
+            var error = assertThrows(IOException.class, store::close);
+            assertTrue(error.getMessage().contains("market.json"));
+            assertTrue(error.getMessage().contains(old.getFileName().toString()));
+        }
+        assertEquals(List.of(old.getFileName().toString()), files());
+        assertArrayEquals(bytes, Files.readAllBytes(old));
+        assertEquals(new ProfileArchive.Summary(1, 1, 1), RestoreDrill.restore(old, root.resolve("restored")));
+    }
+
+    @Test void emptyListingsMayRotateButADeletedMarketStillBlocksBothSeries() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            listItem(store);
+            service(store, 0).shutdown();
+            var first = folder().resolve(files().getFirst());
+            store.exchange(Set.of(id), Map.of(), (market, parties) -> {
+                parties.get(id).stash.add(market.listings.remove("sale").item);
+                return null;
+            }).join();
+            service(store, 1).shutdown();
+            assertFalse(Files.exists(first));
+        }
+        var old = folder().resolve(files().getFirst());
+        assertEquals(new ProfileArchive.Summary(1, 2, 0), ProfileArchive.check(old, null));
+        Files.delete(data().resolve("market.json"));
+        try (var store = ProfileStore.open(root, 0)) {
+            assertThrows(IOException.class, () -> service(store, 24).daily());
+            assertThrows(IOException.class, () -> service(store, 24).shutdown());
+            assertEquals(List.of(old.getFileName().toString()), files());
         }
     }
 

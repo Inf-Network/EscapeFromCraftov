@@ -106,15 +106,21 @@ public final class Guards {
         private @Nullable Crates.Drop target;
         private ArrayDeque<Pos> path = new ArrayDeque<>();
         private long searchUntil;
+        private boolean approached;
         private long resume;
         private @Nullable Pos blocked;
 
         void reset(long resume) {
             target = null;
+            approached = false;
+            interrupt();
+            this.resume = resume;
+        }
+
+        void interrupt() {
             path.clear();
             searchUntil = 0;
             blocked = null;
-            this.resume = resume;
         }
     }
 
@@ -242,6 +248,19 @@ public final class Guards {
             if (npc.health <= 0 || now < npc.nextThink) continue;
             npc.nextThink = now + 4;
             if (npc.body != null && !owns(npc.body)) detach(npc);
+            // Check before activation as well as movement: distant searches have no entity.
+            if (npc.rival != null && !walkable(npc.home, true)) {
+                npc.rival.interrupt();
+                Pos safe = footing(npc);
+                if (safe == null) {
+                    detach(npc);
+                    npc.nextThink = now + 12;
+                    continue;
+                }
+                npc.home = safe;
+                if (npc.body != null) npc.body.refreshPosition(safe);
+                continue; // Recovery already used this update's movement.
+            }
             double range = (npc.lookout ? rules.lookoutSight() : rules.sight()) * (night ? .5 : 1);
             // Distant reinforcements advance as markers. Materialize them only inside the
             // ordinary activation budget, with no chunk requests along the way.
@@ -324,8 +343,7 @@ public final class Guards {
             npc.body = entity;
             if (npc.rival != null && !p.sameBlock(npc.home)) {
                 npc.home = p;
-                npc.rival.path.clear();
-                npc.rival.searchUntil = 0;
+                npc.rival.interrupt();
             }
             npc.heading = random.nextDouble(2 * Math.PI);
             npc.detourSteps = 0;
@@ -359,6 +377,24 @@ public final class Guards {
         return block.isAir() || doors && block.compare(Block.IRON_DOOR) && "true".equals(block.getProperty("open"));
     }
 
+    /** Recover locally after a support disappears or the current cell becomes obstructed. */
+    private @Nullable Pos footing(Resident npc) {
+        Pos from = npc.home;
+        if (!world.isChunkLoaded(from)) return null;
+        var blocks = access.blocks();
+        Block.Getter terrain = blocks == null ? world : blocks;
+        // Stop at the first obstruction, even when the landing there is occupied.
+        for (int depth = 1; depth <= 16; depth++) {
+            Pos below = from.sub(0, depth, 0);
+            if (!terrain.getBlock(below).isAir()) break;
+            if (walkable(below, true) && !occupiedByOther(below, npc.body)) return below;
+        }
+        for (var next : List.of(from.add(1, 0, 0), from.sub(1, 0, 0), from.add(0, 0, 1), from.sub(0, 0, 1))) {
+            if (walkable(next, true) && !occupiedByOther(next, npc.body)) return next;
+        }
+        return null;
+    }
+
     private boolean step(Pos from, Pos to) {
         if (!walkable(to, true)) return false;
         if (from.blockY() == to.blockY()) return true;
@@ -378,7 +414,7 @@ public final class Guards {
 
     /** Both visible and distant operators walk the same local terrain and use the same clock. */
     private void operate(Resident npc, Rival rival, long now) {
-        if (now < rival.resume || !walkable(npc.home, true)) return;
+        if (now < rival.resume) return;
         if (rival.leader != null && rival.leader.health <= 0) {
             rival.leader = null;
             rival.reset(now);
@@ -408,6 +444,7 @@ public final class Guards {
             rival.path.clear();
             if (following) return;
             if (rival.searchUntil == 0) {
+                rival.approached = true;
                 rival.searchUntil = now + 80;
                 if (npc.body != null) npc.body.refreshPosition(npc.home.withLookAt(goal));
             } else if (now >= rival.searchUntil) {
@@ -426,9 +463,9 @@ public final class Guards {
             rival.path = RivalPath.find(npc.home, goal, (from, to) -> !to.equals(rival.blocked) && step(from, to),
                     p -> reaches(p, goal, following));
             if (rival.path.isEmpty()) {
-                // A detour excludes a cell that may be the only way through. Give its
-                // occupant time to move before trying the full route again.
-                if (rival.blocked != null) {
+                // An occupied corridor or temporary cover can cut off a previously
+                // accessible crate. Try the complete route again after a short pause.
+                if (rival.blocked != null || rival.approached) {
                     rival.blocked = null;
                     rival.resume = now + 20;
                     return;

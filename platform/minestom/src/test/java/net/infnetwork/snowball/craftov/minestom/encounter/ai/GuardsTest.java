@@ -172,6 +172,103 @@ final class GuardsTest {
         guards.close();
     }
 
+    private static final class ObservedRoll extends Random {
+        boolean generated;
+        ObservedRoll() { super(19); }
+        @Override public int nextInt(int bound) { generated = true; return super.nextInt(bound); }
+    }
+
+    @Test void aLostFloorRequiresARealLandingAndAFreshSearch() {
+        floor(false);
+        var guards = rivals();
+        var roll = new ObservedRoll();
+        var floor = POST.sub(0, 1, 0).asBlockVec();
+        world.setBlock(floor, Block.AIR);
+        world.setBlock(floor.sub(0, 1, 0), Block.STONE);
+        raid.blocks.cover(floor, true);
+        raid.crates.drop(POST.add(0, 0, 1), roll);
+        guards.operators(POST);
+        for (int now = 0; now < 76; now++) guards.tick(now);
+        var leader = operators().getFirst();
+        assertTrue(leader.getPosition().sameBlock(POST));
+        raid.blocks.cover(floor, false);
+        guards.tick(76);
+        assertTrue(leader.getPosition().sameBlock(floor), leader.getPosition().toString());
+        for (int now = 77; now < 156; now++) guards.tick(now);
+        assertFalse(roll.generated);
+        for (int now = 156; now <= 168; now++) guards.tick(now);
+        assertTrue(roll.generated);
+        assertTrue(guards.hit(raid.player, leader, 200));
+        assertEquals(3, raid.drops.getFirst().size());
+        guards.close();
+    }
+
+    @Test void temporaryHeadCoverMovesTheSearcherAndNeverResumesItsOldClock() {
+        floor(false);
+        var guards = rivals();
+        var roll = new ObservedRoll();
+        raid.crates.drop(POST.add(0, 0, 1), roll);
+        guards.operators(POST);
+        for (int now = 0; now < 76; now++) guards.tick(now);
+        var leader = operators().getFirst();
+        var head = POST.add(0, 1, 0).asBlockVec();
+        raid.blocks.cover(head, true);
+        guards.tick(76);
+        var next = leader.getPosition();
+        assertEquals(1, POST.distance(next));
+        assertTrue(raid.blocks.getBlock(next.sub(0, 1, 0)).isSolid());
+        assertTrue(raid.blocks.getBlock(next).isAir());
+        assertTrue(raid.blocks.getBlock(next.add(0, 1, 0)).isAir());
+        raid.blocks.cover(head, false);
+        for (int now = 77; now < 156; now++) guards.tick(now);
+        assertFalse(roll.generated);
+        for (int now = 156; now < 200; now++) guards.tick(now);
+        assertTrue(roll.generated);
+        assertEquals(1, world.getChunks().size());
+        guards.close();
+    }
+
+    @Test void briefObstructionBetweenSearcherAndCrateRestartsTheSearch() {
+        corridor();
+        var guards = rivals();
+        var roll = new ObservedRoll();
+        raid.crates.drop(POST.add(2, 0, 0), roll);
+        guards.operators(POST);
+        for (int now = 0; now < 76; now++) guards.tick(now);
+        var wall = POST.add(1, 0, 0).asBlockVec();
+        raid.blocks.cover(wall, true);
+        raid.blocks.cover(wall.add(0, 1, 0), true);
+        for (int now = 76; now < 108; now++) guards.tick(now);
+        raid.blocks.cover(wall, false);
+        raid.blocks.cover(wall.add(0, 1, 0), false);
+        for (int now = 108; now < 188; now++) guards.tick(now);
+        assertFalse(roll.generated);
+        for (int now = 188; now < 230; now++) guards.tick(now);
+        assertTrue(roll.generated);
+        guards.close();
+    }
+
+    @Test void aDistantSearcherWithNoSafeNeighbourWaitsForSpaceWithoutRolling() {
+        corridor();
+        var guards = rivals();
+        var roll = new ObservedRoll();
+        raid.player.move(POST.add(100, 0, 0));
+        raid.crates.drop(POST, roll);
+        guards.operators(POST);
+        for (int now = 0; now < 76; now++) guards.tick(now);
+        for (int x = -1; x <= 1; x++) raid.blocks.cover(POST.add(x, 1, 0).asBlockVec(), true);
+        for (int now = 76; now < 136; now++) guards.tick(now);
+        assertFalse(roll.generated);
+        raid.blocks.cover(POST.add(0, 1, 0).asBlockVec(), false);
+        for (int now = 136; now < 216; now++) guards.tick(now);
+        assertFalse(roll.generated);
+        for (int now = 216; now <= 228; now++) guards.tick(now);
+        assertTrue(roll.generated);
+        assertTrue(operators().isEmpty());
+        assertEquals(1, world.getChunks().size());
+        guards.close();
+    }
+
     @Test void distantLeaderSearchesOnceAndKeepsActualLootAcrossTwoActivations() {
         floor(false);
         var guards = rivals();

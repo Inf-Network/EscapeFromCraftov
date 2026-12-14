@@ -3,6 +3,24 @@ import json
 import sys
 from pathlib import Path
 from statistics import median
+from math import ceil
+
+
+def pacing_metrics(record, rows):
+    """End-of-tick spacing includes gameplay. Estimate start spacing using monitor work time."""
+    assert all(len(row) == 13 for row in rows), 'Missing monotonic or scheduler samples'
+    assert abs((int(rows[-1][12]) - int(rows[0][12])) / 1e9 - record['schedulerCpuSec']) < .02
+    assert 0 < record['schedulerCpuSec'] <= record['processCpuSec']
+    starts = [int(row[11]) - round(float(row[2]) * 1e6) for row in rows]
+    intervals = sorted((b - a) / 1e6 for a, b in zip(starts, starts[1:]))
+    assert intervals[0] > 0
+    for percentile in (1, 50, 99):
+        value = intervals[ceil(len(intervals) * percentile / 100) - 1]
+        record[f'estimatedStartP{percentile:02}'] = round(value, 3)
+    record['estimatedStartMax'] = round(intervals[-1], 3)
+    record['estimatedStartsOver55ms'] = sum(ms > 55 for ms in intervals)
+    record['cpuMsPerTick'] = round(record['processCpuSec'] * 1000 / len(intervals), 3)
+    record['schedulerMsPerTick'] = round(record['schedulerCpuSec'] * 1000 / len(intervals), 3)
 
 
 def collect(folder, heap_trial=False):
@@ -20,6 +38,8 @@ def collect(folder, heap_trial=False):
     if 'totalAllocatedMiB' in record:
         measured = log.rsplit('在线 8', 1)[0]
         rows = [line.split() for line in measured.splitlines() if line.startswith('tick ')]
+        if 'schedulerCpuSec' in record:
+            pacing_metrics(record, rows)
         times = [float(row[2]) for row in rows]
         record['measuredTicks'] = len(times)
         record['measuredMaxMs'] = round(max(times), 3)
@@ -54,7 +74,10 @@ def summarize(runs):
         values = [r[key] for r in runs]
         stats[key] = median(values) if None not in values else None
     for key in ('startupMs', 'totalAllocatedMiB', 'processCpuSec', 'elapsedSec',
-                'measuredTicks', 'measuredMaxMs', 'ticksOver50ms', 'actualTps'):
+                'measuredTicks', 'measuredMaxMs', 'ticksOver50ms', 'actualTps',
+                'schedulerCpuSec', 'cpuMsPerTick', 'schedulerMsPerTick', 'intervalP01', 'intervalP50',
+                'intervalP99', 'intervalMax', 'intervalsOver55ms', 'estimatedStartP01', 'estimatedStartP50',
+                'estimatedStartP99', 'estimatedStartMax', 'estimatedStartsOver55ms'):
         if all(key in r for r in runs):
             stats[key] = median(r[key] for r in runs)
     return stats
@@ -75,6 +98,9 @@ if __name__ == '__main__':
     assert len({'totalAllocatedMiB' in r for r in records}) == 1, 'Mixed probe versions'
     assert len(set(Path(arg).resolve() for arg in directories)) == len(records), 'Repeated run directory'
     assert len({r.get('pocketValue') for r in records}) == 1, 'Mixed profile fixtures'
+    if any('schedulerCpuSec' in r for r in records):
+        assert all('schedulerCpuSec' in r and 'spawnSeed' in r for r in records), 'Mixed pacing probes'
+        assert len({(r['spawnSeed'], r['java'], r['node']) for r in records}) == 1, 'Unmatched pacing input'
     assert not any(r.get('checkAdmission') for r in records), 'Exclude admission regression runs from timings'
     data = {label: [r for r in records if r['label'] == label] for label in ('before', 'after')}
     assert len(data['before']) == len(data['after'])

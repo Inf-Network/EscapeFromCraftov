@@ -11,6 +11,9 @@ const root = path.resolve(__dirname, '../../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const label = process.argv[2]
 const soak = label === 'soak'
+const pacing = process.env.PACING === '1'
+const seed = process.env.SPAWN_SEED
+if (pacing) assert(!soak && !process.env.HEAP_TRIAL && /^-?\d+$/.test(seed || ''), 'PACING requires a numeric SPAWN_SEED')
 const port = Number(process.env.PORT || (soak ? 26215 : 26190))
 const { text } = require('../model-pack')(port)
 const rounds = soak ? Number(process.argv[3] || 41) : 3
@@ -19,7 +22,7 @@ if (soak) {
   assert.equal(port, 26215, 'Use PORT=26215 for soak')
   assert(Number.isInteger(rounds) && rounds >= 2 && rounds <= 60, 'Expected 2..60 rounds')
   assert(!process.env.PROFILE && !process.env.HEAP_TRIAL, 'Run soak separately from profiling and heap trials')
-} else assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216].includes(port), 'Usage: [PORT=26190|26191|26215|26216] node tools/minestom/perf/run.js before|after')
+} else assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216, 26985].includes(port), 'Usage: [PORT=26190|26191|26215|26216|26985] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
 const heapTrial = process.env.HEAP_TRIAL === '1'
 const lib = path.join(root, !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
@@ -41,11 +44,13 @@ const jvm = heapTrial || soak
   ? ['-Djava.awt.headless=true', '-Dminestom.chunk-view-distance=6', label !== 'after' ? '-Xms128m' : '-Xms64m', '-Xmx1024m', '-XX:+UseG1GC']
   : ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
 if (soak) jvm.push('-Dcraftov.soak=true')
+if (pacing) jvm.push('-Dcraftov.pacingProbe=true')
 if (process.env.PROFILE) {
   const settings = process.env.PROFILE === '1' ? 'profile' : fs.realpathSync(process.env.PROFILE)
   jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
 }
 const report = { label, checkAdmission, pocketValue, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
+if (pacing) Object.assign(report, { spawnSeed: seed, java: exec('java', '--version').split('\n')[0], node: process.version })
 if (soak) {
   const digest = createHash('sha256')
   for (const file of fs.readdirSync(content, { recursive: true }).sort()) {
@@ -57,7 +62,7 @@ if (soak) {
 }
 const child = spawn('java', [...jvm, '-cp', classpath, 'RaidProbe'], {
   cwd, env: { PATH: process.env.PATH, LANG: 'en_US.UTF-8', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
-    CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: content }
+    CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: content, ...(pacing ? { CRAFTOV_LOCAL_SPAWN_SEED: seed } : {}) }
 })
 console.log(cwd, child.pid)
 const log = fs.createWriteStream(path.join(cwd, 'server.log'))
@@ -311,6 +316,15 @@ async function run () {
   report.totalAllocatedMiB = round((ticks.at(-1)[8] - ticks[0][8]) / 2 ** 20)
   report.processCpuSec = round((ticks.at(-1)[9] - ticks[0][9]) / 1e9)
   report.elapsedSec = round((ticks.at(-1)[0] - ticks[0][0]) / 1000)
+  if (pacing) {
+    const intervals = ticks.slice(1).map((row, i) => (row[10] - ticks[i][10]) / 1e6).sort((a, b) => a - b)
+    assert(intervals.length && intervals.every(ms => ms > 0))
+    const quantile = q => round(intervals[Math.ceil(q * intervals.length) - 1])
+    report.schedulerCpuSec = round((ticks.at(-1)[11] - ticks[0][11]) / 1e9)
+    assert(report.schedulerCpuSec > 0 && report.schedulerCpuSec <= report.processCpuSec)
+    Object.assign(report, { intervalP01: quantile(.01), intervalP50: quantile(.5), intervalP99: quantile(.99),
+      intervalMax: round(intervals.at(-1)), intervalsOver55ms: intervals.filter(ms => ms > 55).length })
+  }
   const warm = soak ? ticks[report.phases[0].end - 1][6] : report.phases[0].chunks
   assert(ticks.slice(-100).every(tick => tick[6] === warm), 'last 100 ticks must hold only the warm map set')
   child.stdin.write('list\n')

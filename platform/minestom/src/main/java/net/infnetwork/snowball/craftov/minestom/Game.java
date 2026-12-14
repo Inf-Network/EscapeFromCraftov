@@ -377,8 +377,11 @@ final class Game {
 
     void packChanged(Player player) {
         if (online.get(player.getUuid()) != player) return;
+        // Pack receipts may repeat. Only an actual transition changes the visible crate models.
+        if (player instanceof SquadPlayer viewer && !viewer.packLoaded(packs.loaded(player))) return;
         stations.packChanged();
-        if (player instanceof SquadPlayer viewer) viewer.packLoaded(packs.loaded(player));
+        var containers = crates.get(player.getInstance());
+        if (containers != null) containers.packChanged(player);
     }
 
     void lobbyStation(Player player, Entity target) {
@@ -1433,7 +1436,7 @@ final class Game {
             var match = new Actions(access, worlds.guards(map), cooldowns);
             actions.put(raid.world(), match);
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
-                    id -> credit(id, DailyTasks.Kind.SEARCH), squadFinds(access)));
+                    id -> credit(id, DailyTasks.Kind.SEARCH), squadFinds(access), packs::loaded));
             if (!worlds.guards(map).spawns().isEmpty()) {
                 events.put(instance, new RaidEvents(access, worlds.guards(map), match.guards(), exits,
                         crates.get(instance), now, raid.end(), ThreadLocalRandom.current()));

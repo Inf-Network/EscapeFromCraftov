@@ -3,18 +3,13 @@ package net.infnetwork.snowball.craftov.minestom.loot;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds.CratePoint;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.kyori.adventure.text.Component;
-import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.Pos;
-import net.minestom.server.coordinate.Vec;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
-import net.minestom.server.entity.metadata.display.ItemDisplayMeta;
 import net.minestom.server.entity.metadata.other.InteractionMeta;
 import net.minestom.server.instance.Instance;
-import net.minestom.server.item.ItemStack;
-import net.minestom.server.item.Material;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -29,13 +24,14 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
 
 /** One raid's physical search points and their lazily rolled contents. Terrain is never modified. */
 public final class Crates {
     // Only explicit moves can change a marker. Minestom still integrates velocity for
     // no-gravity entities with physics disabled. Keep its viewer, scheduler and interaction paths.
-    private static final class Marker extends Entity {
+    static class Marker extends Entity {
         Marker(EntityType type) {
             super(type);
             setNoGravity(true);
@@ -59,6 +55,7 @@ public final class Crates {
     private final String tier;
     private final CrateMenu menu;
     private final LootCatalog catalog;
+    private final Predicate<Player> loaded;
     private static final class Pending {
         final Entity hit;
         final SearchClock clock;
@@ -89,13 +86,27 @@ public final class Crates {
 
     public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
                   Consumer<UUID> firstSearch, BiConsumer<Player, List<LootPickups.Find>> found) {
+        this(instance, locations, tier, catalog, menu, firstSearch, found, player -> false);
+    }
+
+    public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
+                  Consumer<UUID> firstSearch, BiConsumer<Player, List<LootPickups.Find>> found, Predicate<Player> loaded) {
         this.instance = instance;
+        this.loaded = loaded;
         this.found = found;
         this.tier = tier;
         this.firstSearch = firstSearch;
         this.catalog = catalog;
         this.menu = menu;
         for (CratePoint point : locations) add(point, ThreadLocalRandom.current());
+    }
+
+    /** Only on a pack reply. The instance owns display lifetime, including relocated drops. */
+    public void packChanged(Player viewer) {
+        if (!viewer.isOnline() || viewer.getInstance() != instance || !instance.isRegistered()) return;
+        for (Entity entity : instance.getEntities()) {
+            if (entity instanceof CrateVisual visual) visual.refresh(viewer);
+        }
     }
 
     /** Event crates enter the same first-display, luck and transfer paths as map crates. */
@@ -188,12 +199,7 @@ public final class Crates {
         hit.setInstance(instance, point.pos());
         points.put(hit, new Search(name, point, crate));
         if (!body && (def.model().isBlank() || def.model().equals("none"))) return new Drop(hit, null);
-        Entity model = new Marker(EntityType.ITEM_DISPLAY);
-        var visual = (ItemDisplayMeta) model.getEntityMeta();
-        visual.setItemStack(body ? ItemStack.of(Material.CHEST) : ItemStack.of(Material.CHEST).with(DataComponents.ITEM_MODEL, def.model()));
-        visual.setDisplayContext(ItemDisplayMeta.DisplayContext.FIXED);
-        visual.setScale(new Vec(body ? 0.65 : def.scale()));
-        visual.setViewRange(1.2f);
+        var model = new CrateVisual(body ? null : def.model(), body ? 0.65 : def.scale(), loaded);
         model.setInstance(instance, point.pos().add(0, body ? 0.25 : 0.5, 0));
         if (body) salvage.put(hit, model);
         return new Drop(hit, model);

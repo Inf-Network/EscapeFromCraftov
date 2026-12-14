@@ -1,4 +1,5 @@
 // node tools/minestom/rewards-test.js after installDist and export_maps.py. Only the spawned host is used.
+const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
 const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -232,7 +233,7 @@ async function startSearch (bot, x) {
 async function search (bot, x) {
   const mark = bot.lines.length
   await startSearch(bot, x)
-  await wait(() => bot.currentWindow || bot.lines.slice(mark).some(s => s.includes('箱子已空')), 'search')
+  await wait(() => lootWindow.revealed(bot.currentWindow) || bot.lines.slice(mark).some(s => s.includes('箱子已空')), 'search')
   if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
 }
 

@@ -18,6 +18,7 @@ import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -62,7 +63,12 @@ public final class CrateMenu {
             int slot = click.slot();
             if (slot < 0 || slot >= page.getSize() || page.getItemStack(slot).isAir()) return;
             if (page.snapshot.take == null && !page.navigation(slot)) return;
-            MinecraftServer.getSchedulerManager().scheduleNextTick(() -> page.select(player, slot));
+            // A reveal can redraw the same window before this click runs. The queued
+            // action may only use the exact cells that were selectable at receipt.
+            var clicked = page.snapshot;
+            MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
+                if (page.snapshot == clicked) page.select(player, slot);
+            });
         });
     }
 
@@ -78,8 +84,39 @@ public final class CrateMenu {
                  BooleanSupplier accessible, @Nullable IntConsumer take) {
         // Render now, including the later pages. ItemRecord and the source list are mutable.
         ItemStack[] items = records.stream().map(record -> icon(record, take != null)).toArray(ItemStack[]::new);
-        var page = new Page(new Snapshot(title, items, source, accessible, take), 0);
+        var page = new Page(new Snapshot(title, items, source, accessible, take, items.length, null, null), 0);
         return p.openInventory(page) && p.getOpenInventory() == page;
+    }
+
+    boolean viewing(Player player, Entity source) {
+        return player.getOpenInventory() instanceof Page page && page.owner == this && page.snapshot.source == source;
+    }
+
+    boolean loot(Player player, String title, Crate.View view, Entity source, BooleanSupplier accessible,
+                 IntConsumer take, Runnable takeAll, boolean reveal) {
+        int visible = view.items().size();
+        var items = new ItemStack[visible + view.hidden()];
+        for (int i = 0; i < visible; i++) items[i] = icon(view.items().get(i), true);
+        if (view.hidden() > 0) {
+            items[visible] = action(Material.CLOCK, "search_active", "搜索中…保持窗口打开");
+            Arrays.fill(items, visible + 1, items.length, action(Material.GRAY_STAINED_GLASS_PANE, "search_hidden", "未搜索"));
+        }
+        var next = new Snapshot(title, items, source, accessible, take, visible, takeAll, view);
+        if (reveal && player.getOpenInventory() instanceof Page page && page.owner == this
+                && page.snapshot.source == source && page.snapshot.items.length == items.length
+                && page.snapshot.view != null && !page.snapshot.view.stale()) {
+            // A newly visible slot does not change the indices. Keep the pointer and page
+            // steady. A removal or transfer always creates a new window instead.
+            page.draw(next);
+            return true;
+        }
+        var page = new Page(next, 0);
+        return player.openInventory(page) && player.getOpenInventory() == page;
+    }
+
+    private static ItemStack action(Material material, String model, String text) {
+        return ItemStack.of(material).with(DataComponents.ITEM_MODEL, "craftov:ui/" + model)
+                .withCustomName(label(text, NamedTextColor.GOLD));
     }
 
     void recheck(Player p, Entity source) {
@@ -110,22 +147,32 @@ public final class CrateMenu {
     }
 
     private record Snapshot(String title, ItemStack[] items, @Nullable Entity source, BooleanSupplier accessible,
-                            @Nullable IntConsumer take) {
-        boolean paged() { return items.length > 54; }
+                            @Nullable IntConsumer take, int visible, @Nullable Runnable takeAll, @Nullable Crate.View view) {
+        int cells() { return items.length + (takeAll == null ? 0 : 1); }
+        boolean paged() { return cells() > 54; }
     }
 
     private final class Page extends Inventory {
         private final CrateMenu owner = CrateMenu.this;
-        private final Snapshot snapshot;
+        private Snapshot snapshot;
         private final int offset;
 
         Page(Snapshot snapshot, int offset) {
-            super(CHESTS[Math.clamp((snapshot.items.length - 1) / 9, 0, 5)], label(snapshot.title, NamedTextColor.GOLD));
-            this.snapshot = snapshot;
+            super(CHESTS[Math.clamp((snapshot.cells() - 1) / 9, 0, 5)], label(snapshot.title, NamedTextColor.GOLD));
             this.offset = offset;
+            draw(snapshot);
+        }
+
+        private int allSlot() { return snapshot.paged() ? 49 : getSize() - 1; }
+
+        private void draw(Snapshot snapshot) {
+            this.snapshot = snapshot;
             int count = snapshot.paged() ? PAGE_SIZE : getSize();
             for (int slot = 0; slot < count && offset + slot < snapshot.items.length; slot++) {
                 setItemStack(slot, snapshot.items[offset + slot]);
+            }
+            if (snapshot.takeAll != null) {
+                setItemStack(allSlot(), action(Material.HOPPER, "info_take_all", "全部拾取 · 仅已发现的物资"));
             }
             if (snapshot.paged()) {
                 if (offset > 0) setItemStack(PREVIOUS, arrow("上一页"));
@@ -153,7 +200,13 @@ public final class CrateMenu {
                 return;
             }
             if (snapshot.take == null) return;
+            if (snapshot.takeAll != null && slot == allSlot()) {
+                setItemStack(slot, ItemStack.AIR);
+                snapshot.takeAll.run();
+                return;
+            }
             int index = offset + slot;
+            if (index >= snapshot.visible) return;
             // Consume the selection before invoking user code, even if it reopens the menu.
             snapshot.items[index] = ItemStack.AIR;
             setItemStack(slot, ItemStack.AIR);

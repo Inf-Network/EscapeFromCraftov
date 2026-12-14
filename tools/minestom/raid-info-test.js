@@ -1,4 +1,4 @@
-// Run after :platform:minestom:installDist. Only the private child on 26297 is used.
+// Run after :platform:minestom:installDist. Use --live for the private refresh regression on 26444.
 const assert = require('node:assert/strict')
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -12,7 +12,9 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26297
+assert(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--live'), 'Use raid-info-test.js [--live]')
+const live = process.argv.includes('--live')
+const port = live ? 26444 : 26297
 const prefix = 'info' + randomBytes(4).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -81,6 +83,8 @@ async function login (suffix) {
   clients.add(bot)
   bot.lines = []
   bot.dialogs = []
+  bot.clears = 0
+  bot._client.on('clear_dialog', () => { bot.clears++ })
   bot._client.on('show_dialog', packet => bot.dialogs.push(nbt.simplify(packet.dialog.data)))
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.once('end', () => clients.delete(bot))
@@ -104,9 +108,11 @@ async function login (suffix) {
 
 async function page (bot, command, title) {
   const index = bot.dialogs.length
+  const previous = bot.dialogs.at(-1)?.exit_action?.action.command
   bot.chat(command)
-  await wait(() => bot.dialogs.length > index && !bot.dialogs.at(-1).title.text.startsWith('新手指引'), `${command} opens ${title}`)
-  const dialog = bot.dialogs.at(-1)
+  // A clock update can arrive before the response. Only navigation issues a new return token.
+  const dialog = await wait(() => bot.dialogs.slice(index).find(d => !d.title.text.startsWith('新手指引') &&
+    d.exit_action?.action.command !== previous), `${command} opens ${title}`)
   assert(dialog.title.text.includes(title), JSON.stringify(dialog.title))
   return dialog
 }
@@ -147,7 +153,12 @@ raid.update(id='info', ai=[], bosses=[], containers=[], spawns=[dict(group=1,x=9
 raid['extracts'].append(dict(raid['extracts'][2],id='expensive',name='高价撤离点',cost=900000))
 raid['extracts'].append(dict(raid['extracts'][0],id='unavailable',name='未开放点',chance=0))
 (out/'maps/info.yml').write_text(yaml.safe_dump(raid,allow_unicode=True))
-`, path.join(root, 'build/world-content')], { cwd })
+if sys.argv[2] == 'live':
+    raid.update(id='live',containers=[dict(type='test_meds',x=99.5,y=65,z=33.5)])
+    raid['extracts'][6].update(cost=5000,name='东侧收费站',x=105.5,z=35.5,radius=1.5,seconds=3)
+    raid['extracts'].append(dict(raid['extracts'][1],id='short',name='短时窗口',opens=4,closes=9))
+    (out/'maps/live.yml').write_text(yaml.safe_dump(raid,allow_unicode=True))
+`, path.join(root, 'build/world-content'), live ? 'live' : 'basic'], { cwd })
 }
 
 async function list (bot) {
@@ -155,8 +166,173 @@ async function list (bot) {
   return page(bot, button(home, '撤离点情报'), '撤离点情报')
 }
 
+function sameControls (actual, original) {
+  assert.deepEqual(actual.title, original.title)
+  assert.deepEqual(actual.exit_action, original.exit_action)
+  assert.deepEqual(actual.actions, original.actions)
+  assert.equal(actual.columns, original.columns)
+}
+
+async function update (bot, original, check, what) {
+  return wait(() => {
+    const current = bot.dialogs.at(-1)
+    sameControls(current, original)
+    return check(body(current)) && current
+  }, what, 12000)
+}
+
+async function livePages () {
+  fs.mkdirSync(path.dirname(file('P')), { recursive: true })
+  for (const suffix of ['P', 'Q', 'R']) {
+    const name = prefix + suffix
+    const record = { name, uuid: nameToMcOfflineUUID(name), money: suffix === 'P' ? 4900 : 10000, level: 8,
+      receivedStarter: true, briefed: true, tutorialDone: true,
+      loadout: suffix === 'Q' ? { 36: { id: 'pack_1', amount: 1 } } : {},
+      stash: suffix === 'P' ? [{ id: 'screws', amount: 2 }] : [] }
+    fs.writeFileSync(file(suffix), JSON.stringify(record), { flag: 'wx' })
+  }
+  await start(5)
+  const [a, b, buyer] = await Promise.all(['P', 'Q', 'R'].map(login))
+  await a.ask('market list 1 500', '已上架')
+  const market = JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/market.json'), 'utf8'))
+  const order = Object.keys(market.listings)[0]
+  assert(order)
+  await a.ask('party invite ' + b.username, '已发出邀请')
+  await b.ask('party accept', '已加入小队')
+  await a.ask('queue live NORMAL', '· live · 小队')
+  await b.expect('· live · 小队')
+  const before = a.profile()
+  assert(before.activeRaid && before.activeRaid === b.profile().activeRaid)
+  const [first, other] = await Promise.all([list(a), list(b)])
+  assert(body(first).includes('余额不足') && !body(first).includes('无法携带背包'))
+  assert(!body(other).includes('余额不足') && body(other).includes('无法携带背包'))
+  const second = await page(a, button(first, '下一页'), '2/2')
+  assert(body(second).includes('秒后开放'))
+  const clears = a.clears
+  const sequence = a.dialogs.length
+  await update(a, second, s => s.includes('9. 短时窗口') && !s.includes('秒后开放') && s.includes('秒后关闭'), 'opens on second page')
+  await update(a, second, s => s.includes('已关闭'), 'closes on second page')
+  assert.equal(a.clears, clears)
+  let previous = second
+  for (const next of a.dialogs.slice(sequence)) {
+    sameControls(next, second)
+    assert.notEqual(body(next), body(previous), 'duplicate refresh')
+    previous = next
+  }
+  assert.deepEqual(a.profile(), before)
+  const paid = await page(a, button(second, '7. 东侧收费站'), '撤离点详情 · 7')
+  assert(body(paid).includes('余额不足') && body(paid).includes('当前余额 ◈' + before.money))
+  await buyer.ask('market buy ' + order, '已存入仓库')
+  const credited = before.money + 475
+  await update(a, paid, s => s.includes('当前余额 ◈' + credited) && s.includes('当前状态 · 可用'), 'sale changes eligibility')
+  assert.equal(a.profile().money, credited)
+  sameControls(b.dialogs.at(-1), other)
+  assert(body(b.dialogs.at(-1)).includes('余额 ◈10000'))
+  assert(body(b.dialogs.at(-1)).includes('无法携带背包'))
+  const returned = await page(a, paid.exit_action.action.command, '2/2')
+  assert(!body(returned).includes('余额不足'))
+  console.log('PASS second page opening and closing, live sale and personal fee/backpack eligibility', before.money, credited)
+
+  const main = await page(a, button(returned, '上一页'), '1/2')
+  const heading = s => s.match(/([↑↗→↘↓↙←↖]) 7 米 · 东/)?.[1]
+  const original = heading(body(main))
+  assert(original)
+  await a.look(a.entity.yaw + Math.PI, 0, true)
+  await update(a, main, s => heading(s) && heading(s) !== original, 'list turns with viewer')
+  const detail = await page(a, button(main, '4. 电闸撤离点'), '撤离点详情 · 4')
+  await a.look(-Math.PI / 2, 0, true)
+  a.setControlState('forward', true)
+  try { await wait(() => a.entity.position.x > 101.3, 'walk east') } finally { a.clearControlStates() }
+  await update(a, detail, s => /↑ [45] 米 · 东/.test(s), 'detail changes distance and bearing')
+  const leverPos = b.entity.position.floored().offset(-2, 1, 0)
+  const lever = await wait(() => b.blockAt(leverPos)?.name === 'lever' && b.blockAt(leverPos), 'lever')
+  await b.activateBlock(lever)
+  await b.expect('已拉下')
+  await update(a, detail, s => s.includes('秒后统一发车'), 'shared lever detail')
+  await update(b, other, s => s.includes('秒后统一发车'), 'shared lever list')
+  await update(a, detail, s => s.includes('需要先开启试验场电闸'), 'departure expired')
+  const refresh = button(detail, '刷新详情')
+  const fresh = await page(a, refresh, '撤离点详情 · 4')
+  assert.notEqual(refresh, button(fresh, '刷新详情'))
+  a.chat(refresh)
+  a.chat(detail.exit_action.action.command)
+  b.chat(button(fresh, '刷新详情'))
+  await sleep(1100)
+  sameControls(a.dialogs.at(-1), fresh)
+  sameControls(b.dialogs.at(-1), other)
+  console.log('PASS live heading, distance, shared lever, manual refresh and old or foreign tokens')
+
+  const hit = await wait(() => Object.values(b.entities).find(e => e.name === 'interaction' &&
+    Math.hypot(e.position.x - 99.5, e.position.z - 33.5) < 0.1), 'search target')
+  await b.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
+  const chest = await wait(() => b.currentWindow?.slots[0] && b.currentWindow, 'search opens')
+  assert(JSON.stringify(chest.title).includes('测试军械库'))
+  const marker = b.dialogs.length
+  const closed = b.clears
+  b.chat(button(other, '刷新列表'))
+  await sleep(350)
+  assert.equal(b.currentWindow, chest)
+  assert.equal(b.clears, closed)
+  b.closeWindow(chest)
+  b.chat(button(other, '4. 电闸撤离点'))
+  b.chat(other.exit_action.action.command)
+  await sleep(1200)
+  assert.equal(b.dialogs.length, marker)
+  const active = await list(b)
+  const terminal = await page(b, active.exit_action.action.command, '行动终端')
+  b.chat(button(active, '下一页'))
+  await sleep(1200)
+  assert.equal(b.dialogs.at(-1), terminal)
+  const exit = await page(a, '/cv leave', '放弃行动？')
+  a.chat(button(fresh, '刷新详情'))
+  await sleep(1200)
+  assert.equal(a.dialogs.at(-1), exit)
+  await page(a, exit.exit_action.action.command, '行动终端')
+  assert.equal(a.profile().money, credited)
+  assert.equal(a.profile().activeRaid, before.activeRaid)
+  console.log('PASS direct crate open and close, return and surrender warning own the screen')
+
+  const old = await list(a)
+  a.quit()
+  await wait(() => !clients.has(a), 'disconnect')
+  await sleep(300)
+  const back = await login('P')
+  await back.expect('· live · 小队')
+  assert.equal(back.profile().activeRaid, before.activeRaid)
+  const newList = await list(back)
+  back.chat(button(old, '下一页'))
+  await sleep(1200)
+  sameControls(back.dialogs.at(-1), newList)
+  const last = await page(back, button(newList, '下一页'), '2/2')
+  const hold = await page(back, button(last, '7. 东侧收费站'), '撤离点详情 · 7')
+  assert(body(hold).includes('尚未进圈') && body(hold).includes('当前状态 · 可用'))
+  await back.look(-Math.PI / 2, 0, true)
+  back.setControlState('forward', true)
+  try { await wait(() => back.entity.position.x >= 105, 'walk into paid exit') } finally { back.clearControlStates() }
+  await update(back, hold, s => s.includes('已在圈内'), 'visible hold')
+  assert.equal(back.profile().money, credited)
+  await back.expect('已支付 ◈5000')
+  const receipt = await wait(() => back.dialogs.find(d => d.title.text === '行动结算'), 'settled without closing details')
+  assert(!back.profile().activeRaid)
+  assert.equal(back.profile().stats.extracts, 1)
+  assert.equal(back.profile().reports.length, 1)
+  assert(back.profile().reports[0].outcome.includes('东侧收费站'))
+  back.chat(button(hold, '刷新详情'))
+  await sleep(1100)
+  assert.equal(back.dialogs.at(-1), receipt)
+  await back.ask('status', '大厅')
+  const end = back.dialogs.length
+  back.chat(button(newList, '刷新列表'))
+  await sleep(1100)
+  assert.equal(back.dialogs.length, end)
+  await b.ask('leave confirm', '已放弃')
+  console.log('PASS reconnect replaces controls, paid extraction through live detail, no reopening over receipt or lobby')
+  await stop()
+}
+
 async function run () {
   fixtures()
+  if (live) return livePages()
   await start()
   const a = await login('A'), b = await login('B')
   await a.ask('queue info NORMAL', '· info · 小队')
@@ -175,8 +351,8 @@ async function run () {
   a.chat(link)
   b.chat(link)
   await sleep(200)
-  assert.equal(a.dialogs.at(-1), paid)
-  assert.equal(b.dialogs.at(-1), other)
+  sameControls(a.dialogs.at(-1), paid)
+  sameControls(b.dialogs.at(-1), other)
   const updated = await page(a, button(paid, '刷新详情'), '撤离点详情')
   const back = await page(a, updated.exit_action.action.command, '撤离点情报')
   const last = await page(a, button(back, '下一页'), '2/2')
@@ -249,7 +425,7 @@ async function run () {
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })
 run().catch(error => {
   process.exitCode = 1
-  console.error(error, [...clients].map(bot => bot.lines.slice(-7)), server?.log)
+  console.error(error, [...clients].map(bot => [bot.lines.slice(-7), bot.entity?.position, bot.dialogs.at(-1)?.body]), server?.log)
 }).finally(async () => {
   for (const bot of clients) bot.quit()
   if (server && !server.closed) {

@@ -95,6 +95,7 @@ final class SquadPlayer extends Player {
                 projection.mannequin(spawn.entityId());
             } else if (packet instanceof EntityMetaDataPacket data) packet = projection.project(data);
         }
+        packet = CargoMenu.stampCarry(this, packet);
         if (!packed && icons != null) {
             packet = icons.project(packet);
         }

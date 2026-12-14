@@ -33,6 +33,7 @@ import net.minestom.server.item.component.Equippable;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
 import net.minestom.server.network.packet.client.play.ClientPlayerActionPacket;
+import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import net.minestom.server.tag.Tag;
@@ -62,7 +63,8 @@ final class CargoMenu {
     // Include transient legacy extensions at every depth, just like the stash sale check.
     private static final Gson MAIL_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
     // Minestom retains the same ItemStack when a replacement has an identical icon.
-    private static final Tag<Object> CARRY_VIEW = Tag.Transient("craftov:carry_view");
+    private record CarryView(int revision) {}
+    private static final Tag<CarryView> CARRY_VIEW = Tag.Transient("craftov:carry_view");
     private static final int[] GEAR = {15, 24, 33, 42};
     private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
     private static final int TIDY = 45; // Previous page occupies this cell everywhere except page one.
@@ -147,13 +149,19 @@ final class CargoMenu {
             if (open == null && event.getPacket() instanceof ClientPlayerActionPacket action) {
                 switch (action.status()) {
                     case DROP_ITEM, DROP_ITEM_STACK -> drop(p, p.getHeldSlot(),
-                            action.status() == ClientPlayerActionPacket.Status.DROP_ITEM_STACK, true);
+                            action.status() == ClientPlayerActionPacket.Status.DROP_ITEM_STACK, null);
                     default -> { }
                 }
             }
             if (event.getPacket() instanceof ClientClickWindowPacket packet) {
                 if (packet.windowId() != (open == null ? 0 : open.getWindowId())) event.setCancelled(true);
-                else if (open instanceof Panel page && page.owner == this && packet.stateId() != page.revision) {
+                else if (open == null && packet.clickType() == ClientClickWindowPacket.ClickType.THROW) {
+                    // Only the packet still identifies the client view. Pre-click cancellation
+                    // below keeps vanilla from removing the icon and resyncs even stale throws.
+                    if (packet.slot() >= 9 && packet.slot() < 45 && (packet.button() == 0 || packet.button() == 1)) {
+                        drop(p, convertWindow0SlotToMinestomSlot(packet.slot()), packet.button() == 1, packet.stateId());
+                    }
+                } else if (open instanceof Panel page && page.owner == this && packet.stateId() != page.revision) {
                     // InventoryPreClickEvent has already lost the wire revision. Reject both
                     // inventory halves here and restore the client's predicted slot changes.
                     event.setCancelled(true);
@@ -172,10 +180,6 @@ final class CargoMenu {
             if (open instanceof Panel page && page.view == View.STASH && page.owner != this) return;
             event.setCancelled(true);
             Click click = event.getClick();
-            if (open == null && event.getInventory() == player.getInventory() && click instanceof Click.DropSlot drop) {
-                drop(player, drop.slot(), drop.all(), false);
-                return;
-            }
             if (!(click instanceof Click.Left || click instanceof Click.Right || click instanceof Click.LeftShift
                     || click instanceof Click.RightShift || click instanceof Click.HotbarSwap)) return;
             boolean bottom = event.getInventory() == player.getInventory();
@@ -188,14 +192,30 @@ final class CargoMenu {
         });
     }
 
-    private void drop(Player player, int slot, boolean all, boolean held) {
+    // Minestom sends zero for full resyncs and crafting slot changes. A cancelled
+    // click or pack refresh must not reset the revision last published by render().
+    static SendablePacket stampCarry(Player player, SendablePacket packet) {
+        if (packet instanceof WindowItemsPacket window && window.windowId() == 0) {
+            var view = player.getTag(CARRY_VIEW);
+            if (view != null) return new WindowItemsPacket(0, view.revision(), window.items(), window.carriedItem());
+        } else if (packet instanceof SetSlotPacket slot && slot.windowId() == 0) {
+            var view = player.getTag(CARRY_VIEW);
+            if (view != null && slot.stateId() != view.revision()) {
+                return new SetSlotPacket(0, view.revision(), slot.slot(), slot.itemStack());
+            }
+        }
+        return packet;
+    }
+
+    private void drop(Player player, int slot, boolean all, @Nullable Integer revision) {
         if (slot <= Cargo.KNIFE || slot == Cargo.TERMINAL || slot >= Cargo.PACK) return;
         var world = player.getInstance();
         var icon = player.getInventory().getItemStack(slot);
         var view = player.getTag(CARRY_VIEW);
-        if (view == null || world == null || icon.isAir()) return;
+        if (view == null || world == null || icon.isAir() || !player.getInventory().getCursorItem().isAir()
+                || revision != null && revision != view.revision()) return;
         Server.next(() -> {
-            if (player.getInstance() != world || player.getTag(CARRY_VIEW) != view || held && player.getHeldSlot() != slot
+            if (player.getInstance() != world || player.getTag(CARRY_VIEW) != view || revision == null && player.getHeldSlot() != slot
                     || player.getInventory().getItemStack(slot) != icon) return;
             var drops = ground.apply(world);
             if (drops != null) drops.drop(player, slot, all);
@@ -270,7 +290,14 @@ final class CargoMenu {
             inv.setItemStack(actual, cell(cargo, slot));
         }
         inv.setItemStack(OFFHAND_SLOT, ItemStack.AIR);
-        player.setTag(CARRY_VIEW, cargo.inRaid() ? new Object() : null);
+        // Ordinary player-slot changes have no revision. Publish one versioned hotbar
+        // cell after the redraw, even when all icons were identical to the last view.
+        if (cargo.inRaid()) {
+            var view = new CarryView(WindowRevisions.issue(player, 0, false));
+            player.setTag(CARRY_VIEW, view);
+            player.sendPacket(new SetSlotPacket(0, view.revision(), (short) convertMinestomSlotToWindowSlot(Cargo.TERMINAL),
+                    inv.getItemStack(Cargo.TERMINAL)));
+        } else player.removeTag(CARRY_VIEW);
     }
 
     private ItemStack cell(Cargo c, int slot) {

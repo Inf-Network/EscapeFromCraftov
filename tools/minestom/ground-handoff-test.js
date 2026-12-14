@@ -175,10 +175,13 @@ async function login (suffix) {
     }
   })
   bot.carry = Array(36).fill(null)
+  bot.revision = 0
   bot._client.on('window_items', packet => {
+    if (packet.windowId === 0) bot.revision = packet.stateId
     if (packet.windowId === 0) bot.carry = packet.items.slice(9, 45).map(item => Item.fromNotch(item))
   })
   bot._client.on('set_slot', packet => {
+    if (packet.windowId === 0) bot.revision = packet.stateId
     if (packet.windowId === 0 && packet.slot >= 9 && packet.slot < 45) bot.carry[packet.slot - 9] = Item.fromNotch(packet.item)
   })
   bot._client.on('set_player_inventory', ({ slotId, contents }) => {
@@ -270,8 +273,8 @@ async function pausePickup (bot) {
   await wait(() => pageOf(bot), 'open action bag')
 }
 
-function throwSlot (bot, slot, all) {
-  bot._client.write('window_click', { windowId: 0, stateId: 0, slot, mouseButton: all ? 1 : 0,
+function throwSlot (bot, slot, all, stateId = bot.revision) {
+  bot._client.write('window_click', { windowId: 0, stateId, slot, mouseButton: all ? 1 : 0,
     mode: 4, changedSlots: [], cursorItem: null })
 }
 
@@ -295,9 +298,22 @@ async function transfer (price) {
   await a.expect('只能丢下本局')
   assert.equal(a.carry[34].count, 5)
   const cell = a.carry.findIndex(i => model(i) === screws && i.count === 5)
-  assert(cell >= 0)
-  throwSlot(a, cell + 9, true)
-  throwSlot(a, cell + 9, true)
+  assert(cell >= 27 && cell < 34)
+  const old = a.revision
+  // A pending throw for the original tape arrives after screws replace it in the same unheld cell.
+  a._client.write('window_click', { windowId: 0, stateId: old, slot: 43, mouseButton: cell - 27,
+    mode: 2, changedSlots: [], cursorItem: null })
+  await wait(() => model(a.carry[34]) === screws, 'ordinary window 0 swap')
+  assert.notEqual(a.quickBarSlot, 7)
+  throwSlot(a, 43, true, old)
+  await sleep(220)
+  assert.equal(count(a, onGround), 0, 'late throw consumed the replacement stack')
+  assert.equal(heldUnits(a), total)
+  assert.equal(a.carry[34].count, 5)
+  assert(a.revision > 0 && a.revision !== old)
+  console.log('PASS delayed window 0 throw rejected after swapping the unheld slot', old, a.revision)
+  throwSlot(a, 43, true)
+  throwSlot(a, 43, true)
   await a.expect(onGround)
   await wait(() => floor(b).length === 1 && heldUnits(a) === total - 5, 'one dropped stack')
   assert.equal(count(a, onGround), 1)

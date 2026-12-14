@@ -36,6 +36,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅点击「小队」或输入 `/party` 可查看成员、邀请队友、接受邀请和离队。邀请在 60 秒内有效，聊天中也可直接点击接受。匹配开始后名单固定。详见[小队菜单](docs/migration/party-menu.md)。
 
+单人训练完成、超时或主动退出后，回到机库会显示[训练结算清单](docs/migration/training-summary.md)，列出六课进度、用时和下次练习重点。训练不写入正式战报。
+
 行动结算写入成功后，返回机库会显示本次结果、净收益或损失、经验、排位变化及高价值物资。可打开仓库、查看个人战报或重新部署。观战时会等到返回大厅再显示。详见[行动结算页](docs/migration/settlement-screen.md)。
 
 大厅输入 `/cv mailbox` 可逐件入库或点击「全部领取」按顺序跨页领取。仓库放不下的记录和后续物品仍留在暂存箱。悬停暂存箱图标可查看在途理赔件数和预计到达时间。详见[暂存箱与理赔](docs/migration/mailbox-bulk.md)。

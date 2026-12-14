@@ -22,7 +22,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /** Each direct server address and player UUID has a separate, explicitly created key pair. */
-record DeviceRegistration(Path directory, String endpoint, UUID player) {
+record DeviceRegistration(Path directory, String endpoint, UUID player, @Nullable UUID localProfile) {
     private static final byte[] DOMAIN = "craftov/competition/v1\0".getBytes(StandardCharsets.US_ASCII);
 
     static @Nullable DeviceRegistration forServer(Path directory, String address, UUID player, boolean direct) {
@@ -31,12 +31,20 @@ record DeviceRegistration(Path directory, String endpoint, UUID player) {
         String host = parsed.getHost().toLowerCase(Locale.ROOT);
         if (host.isBlank() || parsed.getPort() < 1) return null;
         if (host.contains(":")) host = "[" + host + "]";
-        return new DeviceRegistration(directory, host + ":" + parsed.getPort(), player);
+        return new DeviceRegistration(directory, host + ":" + parsed.getPort(), player, null);
+    }
+
+    DeviceRegistration forwarded(UUID account, UUID launcher) {
+        // Existing direct keys remain in a separate namespace. A forwarded account
+        // may be used by multiple local launcher profiles sharing one installation.
+        // Never choose the namespace from the connection UUID: it can change on each login.
+        return new DeviceRegistration(directory, endpoint, account, launcher.equals(account) ? null : launcher);
     }
 
     Path file() throws GeneralSecurityException {
         // Never interpolate a host supplied by the game into a path.
-        byte[] hash = MessageDigest.getInstance("SHA-256").digest(endpoint.getBytes(StandardCharsets.UTF_8));
+        String scope = localProfile == null ? endpoint : "forwarded/v1\0" + localProfile + "\0" + endpoint;
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(scope.getBytes(StandardCharsets.UTF_8));
         return directory.resolve(player + "-" + HexFormat.of().formatHex(hash) + ".infkey");
     }
 

@@ -59,6 +59,9 @@ public final class InfClient implements ClientModInitializer {
             // A non-Fabric server can speak v1 without advertising minecraft:register.
             HUD.reset();
             if (SESSION.hello(hello.version())) {
+                if (context.responseSender() == ClientPlayNetworking.getSender()) {
+                    CompetitionClient.ready(context.client().getConnection());
+                }
                 context.responseSender().sendPacket(hello);
                 LOG.debug("Replied to craftov:hello {}", hello.version());
             }

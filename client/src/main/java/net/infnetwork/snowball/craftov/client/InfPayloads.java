@@ -60,6 +60,13 @@ final class InfPayloads {
         @Override public Type<Display> type() { return TYPE; }
     }
 
+    record Account(byte[] bytes) implements CustomPacketPayload {
+        static final Type<Account> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "account"));
+        static final StreamCodec<ByteBuf, Account> CODEC = fixed(17, Account::new, Account::bytes);
+
+        @Override public Type<Account> type() { return TYPE; }
+    }
+
     record Challenge(byte[] bytes) implements CustomPacketPayload {
         static final Type<Challenge> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "challenge"));
         static final StreamCodec<ByteBuf, Challenge> CODEC = fixed(49, Challenge::new, Challenge::bytes);

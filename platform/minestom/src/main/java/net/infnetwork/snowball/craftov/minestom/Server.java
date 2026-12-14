@@ -84,7 +84,8 @@ public final class Server {
         if (roster.isEmpty()) PublicStatus.start(game);
         var events = MinecraftServer.getGlobalEventHandler();
         var completion = new CommandCompletion(game, worlds);
-        var competition = new Competition(roster, game, worlds.lobby(), worlds.home());
+        var competition = new Competition(roster, game, worlds.lobby(), worlds.home(),
+                settings.auth() instanceof net.minestom.server.Auth.Velocity);
         events.addListener(AsyncPlayerConfigurationEvent.class, competition::configure);
         events.addListener(PlayerSpawnEvent.class, event -> {
             if (event.isFirstSpawn()) next(() -> competition.join(event.getPlayer()));

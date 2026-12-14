@@ -7,7 +7,7 @@ python3 tools/minestom/bundle_release.py
 python3 tools/minestom/bundle_release.py --check
 ```
 
-输出为 `build/distributions/craftov-<Git 短提交号>/`。目录中有 `Craftov-server-1.21.11-<短提交号>.zip`、INF 1.5.0 的 `.mrpack` 和独立 `.jar`、`craftov-velocity.jar`、可选的 `craftov-paper-bridge.jar` 和 `SHA256SUMS`。在发行目录里用 `shasum -a 256 -c SHA256SUMS` 或 `sha256sum -c SHA256SUMS` 核对五个下载文件。
+输出为 `build/distributions/craftov-<Git 短提交号>/`。目录中有 `Craftov-server-1.21.11-<短提交号>.zip`、INF 1.5.1 的 `.mrpack` 和独立 `.jar`、`craftov-velocity.jar`、可选的 `craftov-paper-bridge.jar` 和 `SHA256SUMS`。在发行目录里用 `shasum -a 256 -c SHA256SUMS` 或 `sha256sum -c SHA256SUMS` 核对五个下载文件。
 
 ## 构建与校验范围
 

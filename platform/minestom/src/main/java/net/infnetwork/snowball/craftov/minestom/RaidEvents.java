@@ -178,11 +178,18 @@ final class RaidEvents {
                 nextImpact = warningEnds = now + 400;
                 announce("区域预警 · 20 秒后红圈内出现伤害，持续 30 秒", zone, "craftov:event.siren");
             }
-            case REINFORCEMENTS, OPERATORS, SHIELDS -> {
+            case OPERATORS -> {
+                var alive = players.stream().filter(p -> !access.downed(p.getUuid())).toList();
+                if (alive.isEmpty()) return false;
+                var from = nearby(alive.get(random.nextInt(alive.size())).getPosition(), 25, 40);
+                if (from == null) return false;
+                guards.operators(from);
+            }
+            case REINFORCEMENTS, SHIELDS -> {
                 var from = layout.spawns().stream().max(Comparator.comparingDouble(anchor::distanceSquared)).orElse(null);
                 if (from == null) return false;
                 int count = kind == Kind.REINFORCEMENTS ? random.nextInt(3, 5) : 3;
-                String role = kind == Kind.OPERATORS ? "operator" : kind == Kind.SHIELDS ? "shield" : "guard";
+                String role = kind == Kind.SHIELDS ? "shield" : "guard";
                 guards.reinforce(from, anchor, count, role);
                 announce("敌方增援 · " + count + " 名守卫", from, "minecraft:event.raid.horn");
             }

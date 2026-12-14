@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.storage.EscortPayment;
 import net.minestom.server.entity.Player;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -101,6 +102,17 @@ final class EscortMenu {
         p.sendMessage("已接取 " + job.name() + " 的护航委托，赏金 ◈" + job.reward() + "。");
         online.get(job.client()).sendMessage(game.terminalName(p.getUuid()) + " 接取了你的护航委托！");
         show(p, 0);
+    }
+
+    void withdraw(List<UUID> signup) {
+        for (var order : contracts.withdrawn(signup)) {
+            var client = online.get(order.client());
+            if (client == null) continue;
+            var profile = game.lobbyEditor(client);
+            if (profile == null || contracts.refusal(profile, order) != null) continue;
+            game.submitLobbyEdit(client, () -> accounts.escrow(order),
+                    () -> client.sendMessage("未能出发，护航委托已取消，赏金已退回。"));
+        }
     }
 
     void paid(EscortPayment pay, boolean extracted) {

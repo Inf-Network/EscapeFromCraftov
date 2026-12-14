@@ -132,6 +132,20 @@ public final class Contracts {
         }
     }
 
+    /** A rejected signup is withdrawn as a group. Check clients before removing any guards,
+     * otherwise roster order could turn an accepted job into an open, non-refundable one. */
+    public synchronized List<Edit> withdrawn(List<UUID> signup) {
+        List<Edit> cancellations = new ArrayList<>();
+        for (UUID id : signup) {
+            Job job = members.get(id);
+            if (job == null || job.writing || job.raid != null) continue;
+            if (job.client.equals(id) && !job.guards.isEmpty()) {
+                cancellations.add(new Edit(id, job.name, job.reward, job.id));
+            } else if (!signup.contains(job.client)) leave(id);
+        }
+        return List.copyOf(cancellations);
+    }
+
     /** Membership is frozen against the actual starting squad, including any fill players. */
     public synchronized void lock(String raid, List<UUID> roster) {
         for (UUID client : roster) {

@@ -1099,7 +1099,10 @@ final class Game {
             List<Squad> ready = new ArrayList<>();
             for (Squad signup : team.signups()) {
                 if (eligible(signup.members(), launch.pool().tier())) ready.add(signup);
-                else signup.members().forEach(id -> idle(id, "队员状态或费用条件已变化，已取消匹配。"));
+                else {
+                    signup.members().forEach(id -> idle(id, "队员状态或费用条件已变化，已取消匹配。"));
+                    escorts.withdraw(signup.members());
+                }
             }
             if (!ready.isEmpty()) squads.add(new Team(ready));
         }

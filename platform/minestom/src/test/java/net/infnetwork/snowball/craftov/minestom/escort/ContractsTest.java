@@ -89,6 +89,22 @@ final class ContractsTest {
         assertNull(book.payment(client, "raid", true));
     }
 
+    @Test void rejectedSignupRefundsOnlyAcceptedClientsEvenWhenTheGuardComesFirst() {
+        var id = open();
+        assertTrue(book.withdrawn(List.of(client)).isEmpty());
+        join(first, id);
+        assertTrue(book.withdrawn(List.of(first)).isEmpty());
+        assertNull(book.current(first));
+        join(first, id);
+        var cancel = book.withdrawn(List.of(first, client)).getFirst();
+        assertEquals(id, cancel.cancel());
+        book.begin(profile, cancel);
+        assertTrue(book.withdrawn(List.of(first, client)).isEmpty());
+        book.complete(profile, cancel, true);
+        assertEquals(150000, profile.money);
+        assertNull(book.current(first));
+    }
+
     @Test void launchExceptionBeforeTheClientSeatUnlocksOnlyThatRaidsIncompleteJobs() {
         join(first, open());
         var other = new Profile(UUID.randomUUID(), "Other");

@@ -38,6 +38,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 报名后，动作栏会显示[个人等待时间、同场人数、预计小队数和出发倒计时](docs/migration/queue-feedback.md)。开局前输入 `/cv cancel` 可以取消本次报名。进入地图准备阶段后名单锁定。
 
+在仓库或行动背包中，把鼠标移到上半部分底排中间的箱子，可以查看[随身负重和估价](docs/migration/load-summary.md)，包括舒适和超载阈值、对移动速度的影响、战备值与独立计算的安全箱价值。
+
 习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。
 
 输入 `/cv ` 或 `/party ` 后按 Tab 可查看[当前可用的命令和参数](docs/migration/completion.md)。地图只列出本服开放的难度，邀请和移除只列出当前小队可以操作的人。
@@ -47,6 +49,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 进入对局后，只有本局队友显示[小队色轮廓和头顶名牌](docs/migration/squad-view.md)。回到机库后恢复大厅显示。 队友取得金色或红色物资、断线和重连时，会在[小队消息](docs/migration/squad-feed.md)里提示。物资只在成功拾取后播报，同一来源不会重复提醒。
 
 单人训练完成、超时或主动退出后，回到机库会显示[训练结算清单](docs/migration/training-summary.md)，列出六课进度、用时和下次练习重点。训练不写入正式战报。
+
+结算页底部的[本局受伤记录](docs/migration/raid-recap.md)按时间列出最近 12 条状态变化，标出末次和离线期间的记录。仅本人本次结算可见，不写入长期战报。
 
 行动结算写入成功后，返回机库会显示本次结果、净收益或损失、经验、排位变化及高价值物资。可打开仓库、查看个人战报或重新部署。观战时会等到返回大厅再显示。详见[行动结算页](docs/migration/settlement-screen.md)。
 

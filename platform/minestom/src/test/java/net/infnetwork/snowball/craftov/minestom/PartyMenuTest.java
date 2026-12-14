@@ -255,6 +255,24 @@ final class PartyMenuTest {
         assertNull(parties.pending(b.getUuid(), tick));
     }
 
+    @Test void anUnavailableContractPartyCannotDetachAGuardFromTheirTeam() {
+        command(c, invite(b, c));
+        var before = parties.snapshot(c.getUuid());
+        for (var unavailable : List.of(a, b, c)) {
+            practicing.add(unavailable);
+            assertNotNull(parties.escort(a.getUuid(), c.getUuid()));
+            assertSame(before, parties.snapshot(c.getUuid()));
+            assertTrue(departures.isEmpty());
+            practicing.clear();
+        }
+        a.getPlayerConnection().disconnect();
+        assertSame(a, online.get(a.getUuid()));
+        assertFalse(a.isOnline());
+        assertEquals("委托人不在线。", parties.escort(a.getUuid(), c.getUuid()));
+        assertSame(before, parties.snapshot(c.getUuid()));
+        assertTrue(departures.isEmpty());
+    }
+
     @Test void aClientMustLeadToAddAGuardButCanKeepAnExistingTeammate() {
         var d = add("David");
         command(a, invite(b, a));

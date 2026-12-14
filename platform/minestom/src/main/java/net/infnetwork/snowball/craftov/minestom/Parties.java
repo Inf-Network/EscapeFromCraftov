@@ -174,8 +174,9 @@ final class Parties {
 
     @Nullable String escort(UUID client, UUID guard) {
         var party = group(client);
-        if (!online.containsKey(client)) return "委托人不在线。";
-        if (party.stream().anyMatch(id -> !online.containsKey(id) || busy.test(id)) || group(guard).stream().anyMatch(busy)) {
+        // A closed connection stays in the online index until the next game tick.
+        if (member(client) == null) return "委托人不在线。";
+        if (locked(party) || locked(group(guard))) {
             return "请等双方小队回到大厅并取消匹配后再接取。";
         }
         if (party.contains(guard)) return null;

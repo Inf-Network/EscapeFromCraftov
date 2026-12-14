@@ -60,3 +60,21 @@ python3 -I -B client/tools/smoke_inf_prepare.py --cache "$HOME/.gradle/caches" -
 [真实工件回归](../../client/tools/smoke_inf_prepare.py) 在 `client/build/` 下用本树构建的 INF 1.5.0 JAR、原版 `.mrpack` 和本地缓存的 Fabric API 创建一次性副本，为这两份 INF 文件生成测试清单。两版 Python 均完成预览、拒绝错误码与截断 API、创建、拒绝覆盖、组件识别、Java 17 拒绝和原件不变检查。
 
 Python 3.14.7 另用本地缓存的 `minecraft-launcher-lib 8.0` 实际导入新包副本。禁用联网和运行库安装后，导入器解析到 `fabric-loader-0.20.1-1.21.11`，只写出两份与原件相同的 JAR，导入目录再经 #467 核对通过。未实测 Linux、图形启动器对目录的发现、游戏启动、登录或连接服务器。
+
+## 从导入包启动游戏（#481）
+
+2026 年 12 月 15 日，在 `9e063bb2f` 的独立测试环境中，INF 1.5.0 的本地导入包通过了两次全新导入和实机启动。第一次注册后与原版 26.4 组队进入试验场，断开后重新导入到另一个空目录再登录。两名玩家均回到原局和原来的小队。INF 重新收到对局阶段，画面恢复队友距离、生命、体力和撤离方向。主动放弃后每人一份战报。[测试输入和结果](evidence/inf-import-481.txt)记录实际载入的文件摘要。
+
+本地导入使用 `minecraft-launcher-lib 8.0`，游戏和 Fabric Loader 使用本机缓存。客户端由测试脚本启动，未验证图形启动器的账号管理、自动发现和资源下载。登录使用隔离认证代理和临时离线账号，普通服不要求比赛登记。
+
+按[混合客户端联测](auth-play.md)准备本树的依赖、游戏、资源包和导出地图。将新实例中的 `Craftov-INF-1.5.0-local.mrpack` 复制到工作树 `build/clients/fabric/`，与对应 Fabric API 放在一起。使用已安装 `minecraft-launcher-lib 8.0` 的 Python 解释器。
+
+```sh
+./gradlew --offline -Djava.awt.headless=true -p client build
+./gradlew --offline -Djava.awt.headless=true :platform:velocity:jar :platform:minestom:installDist
+export SHOTS_PYTHON="$(command -v python3)"
+node --test tools/minestom/proxy/social-harness-test.js
+node tools/minestom/proxy/social.js --inf-import-play
+```
+
+每次启动前，脚本按当前构建的模组和 API 原件重新计算导入包，逐字节核对后再交给启动器库。导入期间禁用下载，核对游戏版本、加载器版本和两份模组文件。测试用截图桥在导入完成后加入临时目录。导入失败时直接终止。`--inf-play` 仍支持直接加载构建产物。

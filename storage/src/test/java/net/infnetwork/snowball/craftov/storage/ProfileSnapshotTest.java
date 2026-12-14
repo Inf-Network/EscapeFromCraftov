@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -85,6 +86,25 @@ final class ProfileSnapshotTest {
         try (var recovered = ProfileStore.open(root, 0); var image = recovered.snapshot().join()) {
             assertEquals(10, balance(image, a));
             assertEquals(Set.of(name(a), "market.json"), image.entries().keySet());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void uncompressedSizeLimitAppliesBeforePinningEitherDocument(boolean market) throws IOException {
+        long limit = 128L * 1024 * 1024;
+        String entry = market ? "market.json" : name(a);
+        Path path = data().resolve(entry);
+        try (var store = ProfileStore.open(root, 0)) {
+            // Sparse fixtures exercise size admission without parsing 128 MiB of synthetic JSON.
+            try (var file = new RandomAccessFile(path.toFile(), "rw")) { file.setLength(limit); }
+            try (var image = store.snapshot().join()) {
+                assertEquals(limit, Files.size(image.entries().get(entry)));
+            }
+            try (var file = new RandomAccessFile(path.toFile(), "rw")) { file.setLength(limit + 1); }
+            var error = assertThrows(CompletionException.class, () -> store.snapshot().join());
+            assertInstanceOf(IOException.class, error.getCause());
+            assertTrue(error.getCause().getMessage().contains(entry));
+            try (var paths = Files.list(data().resolve("backups"))) { assertEquals(0, paths.count()); }
         }
     }
 

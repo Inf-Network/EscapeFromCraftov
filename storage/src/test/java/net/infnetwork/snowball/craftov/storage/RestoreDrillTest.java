@@ -50,6 +50,20 @@ final class RestoreDrillTest {
         }
     }
 
+    @Test void oversizedMarketIsRejectedByUncompressedSizeAndLeavesNoDrillRoot() throws Exception {
+        try (var out = new ZipOutputStream(Files.newOutputStream(archive()))) {
+            out.putNextEntry(new ZipEntry("market.json"));
+            byte[] block = new byte[64 * 1024];
+            for (int i = 0; i < 2048; i++) out.write(block);
+            out.write(0);
+            out.closeEntry();
+        }
+        var error = assertThrows(IOException.class, () -> RestoreDrill.restore(archive(), target()));
+        assertTrue(error.getMessage().contains("market.json"));
+        assertTrue(error.getMessage().contains("134217729"));
+        assertFalse(Files.exists(target()));
+    }
+
     @Test void originalBytesAndOrdersSurviveAnIndependentRestore() throws Exception {
         prepare();
         assertEquals(new ProfileArchive.Summary(1, 1, 1), RestoreDrill.restore(archive(), target()));

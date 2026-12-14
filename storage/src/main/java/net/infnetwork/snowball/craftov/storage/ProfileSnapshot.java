@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -59,7 +60,9 @@ final class ProfileSnapshot implements AutoCloseable {
     }
 
     private void pin(String name, Path original) throws IOException {
-        if (!Files.isRegularFile(original, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid snapshot source: " + name);
+        var attributes = Files.readAttributes(original, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!attributes.isRegularFile()) throw new IOException("Invalid snapshot source: " + name);
+        ProfileArchive.checkSize(name, attributes.size());
         Path version = directory.resolve(original.getFileName());
         // ProfileFiles.replace always swaps the inode, including every step of a journal install.
         // Once pinned, later commits cannot change the bytes read by the compressor.

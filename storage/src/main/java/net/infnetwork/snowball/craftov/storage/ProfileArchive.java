@@ -106,9 +106,13 @@ final class ProfileArchive {
         }
     }
 
+    static void checkSize(String name, long size) throws IOException {
+        if (size < 0 || size > MAX_DOCUMENT) throw new IOException("Unexpected document size for " + name + ": " + size);
+    }
+
     private static byte[] read(ZipFile file, ZipEntry entry) throws IOException {
         long size = entry.getSize();
-        if (size < 0 || size > MAX_DOCUMENT) throw new IOException("Unexpected document size: " + size);
+        checkSize(entry.getName(), size);
         try (var in = file.getInputStream(entry)) {
             byte[] bytes = in.readNBytes((int) size + 1);
             var crc = new CRC32();

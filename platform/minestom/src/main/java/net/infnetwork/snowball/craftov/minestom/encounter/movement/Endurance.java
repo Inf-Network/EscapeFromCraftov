@@ -64,7 +64,13 @@ public final class Endurance implements AutoCloseable {
 
     boolean canSlide(UUID id) {
         State state = states.get(id);
-        return state != null && !state.exhausted && !state.overloaded && state.stamina >= RULES.slide.stamina;
+        if (state == null) return false;
+        // A pickup or transfer can change the load between two regular weigh-ins. Reuse
+        // this measurement for the slide cost and the HUD on the same tick.
+        Cargo cargo = access.inventory(id);
+        if (cargo == null || !cargo.inRaid()) return false;
+        state.weigh(cargo);
+        return !state.exhausted && state.kilograms <= RULES.overload && state.stamina >= RULES.slide.stamina;
     }
 
     void slide(UUID id, long now, double cost) {
@@ -89,7 +95,7 @@ public final class Endurance implements AutoCloseable {
 
     public boolean overloaded(UUID id) {
         State state = states.get(id);
-        return state != null && state.overloaded;
+        return state != null && state.kilograms > RULES.overload;
     }
 
     public void remove(UUID id) {
@@ -134,9 +140,7 @@ public final class Endurance implements AutoCloseable {
 
             if (now >= nextWeigh) {
                 nextWeigh = now + 20;
-                Cargo cargo = access.inventory(id);
-                kilograms = cargo != null && cargo.inRaid() ? RULES.kilograms(cargo) : 0;
-                applyLoad(RULES.speedPenalty(kilograms));
+                weigh(access.inventory(id));
             }
             boolean heavy = kilograms > RULES.overload;
             boolean blocked = heavy || exhausted;
@@ -174,6 +178,11 @@ public final class Endurance implements AutoCloseable {
                     player.sendPacket(new SetExperiencePacket(percent / 100f, player.getLevel(), 0));
                 }
             }
+        }
+
+        private void weigh(@Nullable Cargo cargo) {
+            kilograms = cargo != null && cargo.inRaid() ? RULES.kilograms(cargo) : 0;
+            applyLoad(RULES.speedPenalty(kilograms));
         }
 
         private void applyLoad(double penalty) {

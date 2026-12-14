@@ -208,6 +208,25 @@ final class EnduranceTest {
         for (int i = 0; i < count; i++) assertTrue(raid.cargo.accept(new ItemRecord("lion_statue", 1), -1));
     }
 
+    @Test void slideChecksFreshCargoBetweenPeriodicWeighIns() {
+        endurance.tick(1);
+        assertEquals(1, raid.reads);
+        carryStatues(5);
+        assertFalse(endurance.canSlide(id));
+        assertTrue(endurance.overloaded(id));
+        endurance.tick(2);
+        assertEquals(6, player.getFood());
+        assertEquals(1, player.messages);
+        assertTrue(raid.cargo.consume(3, raid.cargo.at(3), 1));
+        assertTrue(endurance.canSlide(id));
+        assertFalse(endurance.overloaded(id));
+        endurance.slide(id, 3, 10);
+        endurance.tick(3);
+        assertEquals(20, player.getFood());
+        assertEquals(88, endurance.percent(id));
+        assertEquals(3, raid.reads);
+    }
+
     @Test void slideDrainsOnlyOncePerStepAndHonorsRestAndBoost() {
         endurance.tick(1);
         assertTrue(endurance.canSlide(id));

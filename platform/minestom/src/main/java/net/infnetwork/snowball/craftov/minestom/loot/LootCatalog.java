@@ -50,7 +50,7 @@ public final class LootCatalog {
         }
     }
 
-    private record Table(Container display, int min, int max, Map<Category, Double> categories,
+    private record Table(Container display, int cells, int min, int max, Map<Category, Double> categories,
                          Map<Rarity, Double> rarities, List<Item> samples, boolean jackpots) {}
 
     private final Map<String, Item> items = new LinkedHashMap<>();
@@ -301,6 +301,7 @@ public final class LootCatalog {
     int shift(String tier) { return shifts.getOrDefault(tier, 0); }
     List<String> jackpots() { return List.copyOf(jackpots.keySet()); }
     boolean jackpot(String id) { return jackpots.containsKey(id); }
+    int cells(String type) { return containers.get(type).cells; }
     boolean rolled(String type) {
         Table table = containers.get(type);
         return table != null && table.samples.isEmpty() && !type.equals("body_bag");
@@ -439,7 +440,8 @@ public final class LootCatalog {
                 .anyMatch(e -> stock.get(e.getKey()).get(Rarity.RED).stream()
                         .anyMatch(item -> item.rarity == Rarity.RED && item.stack == 1));
         List<?> range = list(data, "items");
-        return new Table(display, range.isEmpty() ? 2 : ((Number) range.get(0)).intValue(),
+        return new Table(display, Math.clamp(number(data, "rows", 3).intValue(), 1, 6) * 9,
+                range.isEmpty() ? 2 : ((Number) range.get(0)).intValue(),
                 range.size() < 2 ? 4 : ((Number) range.get(1)).intValue(), categories, rarities, samples, red);
     }
 

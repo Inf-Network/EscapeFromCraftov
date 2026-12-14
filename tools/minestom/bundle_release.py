@@ -17,6 +17,7 @@ import zlib
 import yaml
 
 import pack
+import release_chunks
 
 ROOT = Path(__file__).resolve().parents[2]
 MC = '1.21.11'
@@ -172,31 +173,30 @@ def worlds():
     base = 'build/world-content'
     names = tree(base)
     expected = {f'maps/{key}.yml' for key in MAPS}
-    maps = {}
+    result, maps = {}, []
     for key in MAPS:
         name = f'maps/{key}.yml'
-        maps[name] = read(f'{base}/{name}')
-        data = yaml.safe_load(maps[name])
+        raw = read(f'{base}/{name}')
+        result['content/' + name] = raw
+        data = yaml.safe_load(raw)
         require(isinstance(data, dict) and not re.search(
             rb'(?im)^\s*(?:[\w-]*[.\-_])?(?:password|token|secret|credentials|forwarding[-_]file|private[-_]key)\s*:',
-            maps[name]), f'地图含额外配置或凭据字段 {key}')
+            raw), f'地图含额外配置或凭据字段 {key}')
         require(data['id'] == key and data['template'] == 'craftov_tpl_' + key and data.get('enabled', True)
                 and data['spawns'] and data['extracts'], f'地图配置无效 {key}')
-        for spawn in data['spawns']:
-            region = f"r.{int(spawn['x'] // 512)}.{int(spawn['z'] // 512)}.mca"
-            require(f'templates/{data["template"]}/region/{region}' in names, f'{key} 缺少出生区域 {region}')
+        maps.append(data)
     for world in ['craftov_lobby'] + ['craftov_tpl_' + key for key in MAPS]:
         prefix = f'templates/{world}/region/'
         regions = {n for n in names if re.fullmatch(prefix + r'r\.-?\d+\.-?\d+\.mca', n)}
         require(regions, f'缺少地图区域 {world}')
         expected.update(regions)
     exact(names, expected, 'world-content')
-    result = {}
     for name in names:
-        data = maps.get(name) or read(f'{base}/{name}')
         if name.endswith('.mca'):
+            data = read(f'{base}/{name}')
             require(len(data) >= 8192 and not len(data) % 4096 and any(data[:4096]), f'无效的区域文件 {name}')
-        result['content/' + name] = data
+            result['content/' + name] = data
+    release_chunks.validate(result, maps)
     return result
 
 

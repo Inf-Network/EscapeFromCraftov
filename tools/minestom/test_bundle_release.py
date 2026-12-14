@@ -6,8 +6,28 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+import zlib
+
+import nbtlib as nbt
+import release_chunks
 
 import bundle_release as bundle
+
+
+def region_bytes(x, z, block='stone', status='full'):
+    palette = nbt.List[nbt.Compound]([nbt.Compound(Name=nbt.String('minecraft:' + block))])
+    section = nbt.Compound(Y=nbt.Byte(4), block_states=nbt.Compound(palette=palette))
+    chunk = nbt.File({'xPos': nbt.Int(x), 'zPos': nbt.Int(z), 'Status': nbt.String('minecraft:' + status),
+                      'sections': nbt.List[nbt.Compound]([section])})
+    buf = io.BytesIO()
+    chunk.write(buf)
+    payload = b'\x02' + zlib.compress(buf.getvalue())
+    data = bytearray(3 * 4096)
+    index = 4 * ((x & 31) + (z & 31) * 32)
+    data[index:index + 4] = bytes([0, 0, 2, 1])
+    data[8192:8196] = len(payload).to_bytes(4, 'big')
+    data[8196:8196 + len(payload)] = payload
+    return data
 
 
 class BundleTest(unittest.TestCase):
@@ -122,11 +142,11 @@ class BundleTest(unittest.TestCase):
         (content / 'maps').mkdir(parents=True)
         for key in bundle.MAPS:
             (content / 'maps' / f'{key}.yml').write_text(
-                f'id: {key}\ntemplate: craftov_tpl_{key}\nspawns: [{{x: 0, z: 0}}]\nextracts: [exit]\n')
+                f'id: {key}\ntemplate: craftov_tpl_{key}\nspawns: [{{x: 0, z: 0}}]\nextracts: [{{x: 1.5, z: 3}}]\n')
         for world in ['craftov_lobby'] + ['craftov_tpl_' + k for k in bundle.MAPS]:
             region = content / 'templates' / world / 'region'
             region.mkdir(parents=True)
-            (region / 'r.0.0.mca').write_bytes(b'X' * 8192)
+            (region / 'r.0.0.mca').write_bytes(region_bytes(0, int(world == 'craftov_lobby')))
         self.assertEqual(len(bundle.worlds()), 9)
         (content / 'server.properties').touch()
         with self.assertRaisesRegex(ValueError, 'server.properties'):
@@ -135,6 +155,32 @@ class BundleTest(unittest.TestCase):
         (region / 'r.0.0.mca').unlink()
         with self.assertRaises(ValueError):
             bundle.worlds()
+
+    def test_missing_lobby_and_non_primary_exit_even_with_other_regions_present(self):
+        lobby = 'content/templates/craftov_lobby/region/r.0.0.mca'
+        first = 'content/templates/test/region/r.0.0.mca'
+        second = 'content/templates/test/region/r.-1.1.mca'
+        files = {lobby: region_bytes(0, 1), first: region_bytes(0, 0), second: region_bytes(-1, 32)}
+        maps = [dict(template='test', id='test', spawns=[dict(x=0, z=0)],
+                     extracts=[dict(x=1, z=1), dict(x=-0.5, z=512)])]
+        self.assertEqual(3, release_chunks.validate(files, maps))
+        for key, message in [(lobby, '大厅'), (first, 'spawns'), (second, 'extracts')]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, message):
+                release_chunks.validate({k: v for k, v in files.items() if k != key}, maps)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, message):
+                release_chunks.validate({**files, key: region_bytes(3, 4)}, maps)
+
+    def test_bad_lobby_sectors_payload_coordinates_and_empty_terrain(self):
+        path = 'content/templates/craftov_lobby/region/r.0.0.mca'
+        for offset, data in [(128, b'\x00\x00\x03\x01'), (8192, b'\xff' * 4),
+                             (8196, b'\x04'), (8197, b'\xff')]:
+            region = region_bytes(0, 1)
+            region[offset:offset + len(data)] = data
+            with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, '大厅'):
+                release_chunks.validate({path: region}, [])
+        for region in (region_bytes(32, 1), region_bytes(0, 1, status='empty'), region_bytes(0, 1, 'air')):
+            with self.assertRaisesRegex(ValueError, '大厅'):
+                release_chunks.validate({path: region}, [])
 
     def test_failed_verification_leaves_no_release(self):
         with self.assertRaises(ValueError):

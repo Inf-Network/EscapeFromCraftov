@@ -20,14 +20,24 @@ PROTOCOLS = {'1.21.11': 774, '26.1': 775, '26.1.1': 775, '26.1.2': 775, '26.2': 
 
 def outcome(proxy, console, name, screen):
     """Only count this launch's two-sided evidence, never a generic disconnect or timeout."""
-    routed = f'[universalauth]: Login route: username={name},' in proxy
-    prompt = '[CHAT] 请输入 /register ' in console
+    _, routed, after_route = proxy.partition(f'[universalauth]: Login route: username={name},')
+    _, prompt, after_prompt = console.partition('[CHAT] 请输入 /register ')
     refused = re.search(r'\[initial connection\] /127\.0\.0\.1:\d+ has disconnected: UniversalAuth 仅支持 Minecraft ', proxy)
     if refused and not routed and not prompt and 'DisconnectedScreen' in screen:
         return 'UNSUPPORTED'
-    if routed and prompt and not refused and 'DisconnectedScreen' not in screen:
-        return 'REGISTRATION_PROMPT'
-    return None
+    if not routed or not prompt or refused or 'DisconnectedScreen' in screen:
+        return None
+
+    # GLFW has no screen query. The JVM and the old chat prompt both survive a disconnect.
+    if any('[CHAT]' not in line and ('Client disconnected with reason:' in line or 'Disconnected from server' in line)
+           for line in after_prompt.splitlines()):
+        return None
+    # The probe runs one client at a time. Ignore the previous client's delayed close before this route.
+    if re.search(r'\[initial connection\] /127\.0\.0\.1:\d+ has disconnected\b', after_route):
+        return None
+    if re.search(rf'\[connected player\] {re.escape(name)} \(/127\.0\.0\.1:\d+\) has disconnected\b', after_route):
+        return None
+    return 'REGISTRATION_PROMPT'
 
 
 def main():

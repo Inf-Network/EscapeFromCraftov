@@ -66,6 +66,26 @@ assert outcome(route, prompt, 'Entry1', screen) is None`
   assert.equal(result.status, 0, result.stderr)
 })
 
+test('a late disconnect overrides an earlier limbo prompt even if the client stays open', () => {
+  const code = String.raw`from limbo import outcome
+route = '[universalauth]: Login route: username=Entry1, protocol=26.3'
+prompt = '[System] [CHAT] 请输入 /register ...'
+closed = '[initial connection] /127.0.0.1:12345 has disconnected'
+for screen in ('', 'none'):
+    assert outcome(route, prompt, 'Entry1', screen) == 'REGISTRATION_PROMPT'
+    for event in ('Client disconnected with reason: Timed out', 'Disconnected from server'):
+        console = prompt + '\n[Render thread/WARN]: ' + event
+        assert outcome(route, console, 'Entry1', screen) is None, event
+    for event in (closed, closed + ': Timed out', '[connected player] Entry1 (/127.0.0.1:12345) has disconnected'):
+        assert outcome(route + '\n' + event, prompt, 'Entry1', screen) is None, event
+    assert outcome(closed + '\n' + route, prompt, 'Entry1', screen) == 'REGISTRATION_PROMPT'
+    other = '[connected player] Entry2 (/127.0.0.1:12346) has disconnected'
+    assert outcome(route + '\n' + other, prompt, 'Entry1', screen) == 'REGISTRATION_PROMPT'
+    assert outcome(route, prompt + '\n[CHAT] Disconnected from server', 'Entry1', screen) == 'REGISTRATION_PROMPT'`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
 test('only the exact expected identity is accepted', () => {
   const code = `from mixed import verify_identity
 verify_identity('群组身份 · default · 普通玩家')

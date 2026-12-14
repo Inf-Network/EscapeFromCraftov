@@ -116,6 +116,32 @@ final class GuardsTest {
         return world.getEntities().iterator().next();
     }
 
+    @Test void reinforcementKeepsItsDetourThenResumesApproachingTheDestination() {
+        floor(true); // The far wall keeps the visitor out of sight during movement.
+        world.setBlock(3, 65, 5, Block.STONE);
+        world.setBlock(3, 66, 5, Block.STONE);
+        var from = new Pos(1.5, 65, 5.5);
+        var destination = new Pos(6.5, 65, 5.5);
+        var layout = new GuardLayout(List.of(), List.of(), List.of(), 0, 0, 0, 15, 15);
+        var guards = new Guards(raid, layout, new Random(4) {
+            @Override public double nextDouble(double bound) { return Math.PI / 2; }
+        });
+        guards.reinforce(from, destination, 1, "guard");
+        boolean sidestepped = false;
+        for (int now = 0; now <= 500; now++) {
+            guards.tick(now);
+            var pos = onlyGuard().getPosition();
+            assertTrue(world.getBlock(pos).isAir());
+            if (pos.z() > from.z() + 1) sidestepped = true;
+            if (pos.distanceSquared(destination) < 4) {
+                assertTrue(sidestepped);
+                guards.close();
+                return;
+            }
+        }
+        fail("Reinforcement did not pass the obstacle: " + onlyGuard().getPosition());
+    }
+
     @Test void noTemplateOrUnloadedChunkDoesNotCreateEntitiesOrRequestTerrain() {
         var practice = new Guards(raid, Path.of("no-export"));
         practice.tick(300);

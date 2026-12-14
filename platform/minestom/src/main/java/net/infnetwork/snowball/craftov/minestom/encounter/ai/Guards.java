@@ -30,6 +30,7 @@ public final class Guards {
     static final int MAX_ACTIVE = 24;
     static final int SPAWNS_PER_TICK = 2;
     private static final int CHECKS_PER_TICK = 12;
+    private static final int DETOUR_STEPS = 6;
     private final RaidAccess access;
     private final Instance world;
     private final GuardLayout layout;
@@ -103,6 +104,7 @@ public final class Guards {
         private long nextHit;
         private long nextThink;
         private double heading;
+        private int detourSteps;
 
         Resident(Pos home, double radius, String kind, String name, int grade, Group group) {
             this.home = home;
@@ -271,6 +273,7 @@ public final class Guards {
             if (entity.isRemoved() || entity.getInstance() != world) return false;
             npc.body = entity;
             npc.heading = random.nextDouble(2 * Math.PI);
+            npc.detourSteps = 0;
             living.put(entity, npc);
             return true;
         }
@@ -310,13 +313,18 @@ public final class Guards {
             if (!asleep && !npc.lookout && !eligible.isEmpty()) {
                 if (npc.destination != null) {
                     if (pos.distanceSquared(npc.destination) < 4) npc.destination = null;
-                    else npc.heading = Math.atan2(npc.destination.z() - pos.z(), npc.destination.x() - pos.x());
+                    else if (npc.detourSteps == 0) {
+                        npc.heading = Math.atan2(npc.destination.z() - pos.z(), npc.destination.x() - pos.x());
+                    }
                 }
                 double dx = Math.cos(npc.heading) * .4, dz = Math.sin(npc.heading) * .4;
                 Pos step = pos.add(dx, 0, dz);
                 if ((npc.destination == null && step.distanceSquared(npc.home) > npc.radius * npc.radius) || !walkable(step) || occupiedByOther(step, body)) {
                     npc.heading = random.nextDouble(2 * Math.PI);
+                    // Keep a new direction long enough to clear a block before steering back.
+                    if (npc.destination != null) npc.detourSteps = DETOUR_STEPS;
                 } else {
+                    if (npc.detourSteps > 0) npc.detourSteps--;
                     if (npc.destination != null) npc.home = step;
                     body.refreshPosition(step.withLookAt(step.add(dx, 0, dz)));
                 }
@@ -324,6 +332,7 @@ public final class Guards {
             return;
         }
         npc.group.wake = 0;
+        npc.detourSteps = 0;
         body.refreshPosition(pos.withLookAt(target.getPosition()));
         if (!target.getUuid().equals(npc.focus)) {
             npc.focus = target.getUuid();

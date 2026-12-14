@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import UUID
 
 from auth_play import check_raid, connect, snapshot
+import original_route
 from mixed import CONTROL, ROOT, Client, client_wrapper
 
 
@@ -28,7 +29,6 @@ def prepare_content(game):
             'extracts': [dict(id='t_always', name='常驻撤离点', x=106.5, y=65, z=8.5, radius=2.5,
                               type='ALWAYS', seconds=6)]}
     (content / 'maps/proving.yml').write_text(json.dumps(data, ensure_ascii=False))
-    (game / 'event.yml').write_text('tiers:\n  NORMAL:\n    entry-fee: 1000\n')
 
 
 def switch(game, rows=None):
@@ -111,13 +111,16 @@ def check_loadout(before, after):
     return identifiers
 
 
-def walk_out(client):
+def walk_out(client, original=False):
     client.check_owner()
-    client.session.down('w')
-    try:
-        time.sleep(1.38)
-    finally:
-        client.session.up('w')
+    if original:
+        original_route.walk(client)
+    else:
+        client.session.down('w')
+        try:
+            time.sleep(1.38)
+        finally:
+            client.session.up('w')
     client.until(lambda: 'Received craftov:state 3 -> EXTRACTING' in client.log.read_text(errors='replace'),
                  'entered the permanent exit by walking', 5)
     time.sleep(.6)
@@ -140,7 +143,10 @@ def verify_trace_state(client, expected):
 
 
 def main():
-    directory, proxy, backend = sys.argv[1:]
+    directory, proxy, backend, *options = sys.argv[1:]
+    if options not in ([], ['--original']):
+        raise SystemExit('Unexpected competition scenario')
+    original = bool(options)
     run = Path(directory).resolve()
     if (sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file()
             or run.parent != ROOT / 'build/social' or not run.name.startswith('run-')
@@ -150,7 +156,9 @@ def main():
     game = run / 'game'
     ordinary = game / 'minestom-data/players'
     competition = game / 'competition/minestom-data/players'
-    prepare_content(game)
+    if not original:
+        prepare_content(game)
+    (game / 'event.yml').write_text('tiers:\n  NORMAL:\n    entry-fee: 1000\n')
     client_wrapper(run, allow_pack=True, second_control=True)
     names = [prefix + secrets.token_hex(4) for prefix in ('Alpha', 'Bravo')]
     passwords = ['Px' + secrets.token_hex(12) for _ in names]
@@ -203,6 +211,8 @@ def main():
                 raise RuntimeError('Wrong tournament entry fee')
         print('PASS same competition raid, squad and single entry fee', flush=True)
         time.sleep(2)
+        if original:
+            starts = original_route.check_bays(a, b)
         a.disconnect()
         b.expect('已断线')
         b.session.clear_chat()
@@ -210,6 +220,8 @@ def main():
         a = enter(0, resume=True)
         a.expect(entries[0])
         verify_trace_state(a, 'RAID')
+        if original and original_route.check_bays(a, b) != starts:
+            raise RuntimeError('Competition rejoin changed the original positions')
         now = snapshot(competition, names)
         for n in names:
             check_raid(now[n], live[n]['uuid'], raid)
@@ -219,7 +231,7 @@ def main():
         a.session.shot('competition-rejoin')
         print('PASS fresh device check and original competition seat on reconnect', flush=True)
         for current in (a, b):
-            walk_out(current)
+            walk_out(current, original)
             current.disconnect()
         settled = snapshot(competition, names)
         for n in names:

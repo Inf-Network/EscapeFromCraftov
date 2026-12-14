@@ -1,0 +1,174 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.trader.Trade;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.Player;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.network.ConnectionState;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.player.GameProfile;
+import net.minestom.server.network.player.PlayerConnection;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static net.minestom.server.network.packet.client.play.ClientClickWindowPacket.ClickType.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Use real window IDs and defer successful completion to exercise stale clicks during I/O. */
+final class StashMenuTest {
+    private static final LootCatalog CATALOG = new LootCatalog();
+    private static final Map<Player, Cargo> bags = new HashMap<>();
+    private static final Map<Player, Profile> owners = new HashMap<>();
+    private static final Map<Player, List<Trade>> pending = new HashMap<>();
+    private static final CargoMenu menu = new CargoMenu(CATALOG, bags::get,
+            (p, cargo) -> cargo.saveLobby(owners.get(p)), p -> false);
+
+    @BeforeAll static void init() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+        menu.stash(owners::get, (player, order, done) -> pending.get(player).add(order));
+        menu.install();
+    }
+
+    private final PlayerConnection connection = new PlayerConnection() {
+        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
+    };
+    private final Player player = new Player(connection, new GameProfile(UUID.randomUUID(), "StashTest"));
+    private final Profile profile = new Profile(player.getUuid(), "StashTest");
+    private final List<Trade> submitted = new ArrayList<>();
+    private final Cargo bag;
+
+    StashMenuTest() {
+        connection.setPlayer(player);
+        connection.setClientState(ConnectionState.PLAY);
+        connection.setServerState(ConnectionState.PLAY);
+        for (int i = 0; i < 24; i++) profile.stash.add(new ItemRecord("tape", 1));
+        profile.stash.add(new ItemRecord("pack_1", 1));
+        profile.stash.add(new ItemRecord("screws", 1));
+        bag = new Cargo(CATALOG, profile, false);
+        owners.put(player, profile);
+        bags.put(player, bag);
+        pending.put(player, submitted);
+        menu.open(player, CargoMenu.View.STASH);
+    }
+
+    @AfterEach void close() {
+        menu.close(player);
+        bags.remove(player);
+        owners.remove(player);
+        pending.remove(player);
+    }
+
+    @Test void selectionFollowsIdentitiesAcrossPagesTabsAndSortsAndOnlyOneOrderLeaves() {
+        click(9, true, false);
+        assertTrue(picked(9));
+        click(53);
+        click(47);
+        click(10);
+        assertTrue(picked(10));
+        click(6);
+        assertTrue(picked(9));
+        click(46);
+        click(0);
+        assertEquals("craftov:pack_1", model(9));
+        assertTrue(picked(10));
+        assertFalse(picked(11));
+        int old = window();
+        send(old, 48, false, false);
+        send(old, 48, false, false);
+        tick();
+        assertTrue(submitted.isEmpty());
+        assertEquals("craftov:ui/info_sell_confirm", model(48));
+        send(old, 48, false, false);
+        int armed = window();
+        send(armed, 48, false, false);
+        send(armed, 48, false, false);
+        tick();
+        click(48);
+        click(9, false, true);
+        assertEquals(1, submitted.size());
+        assertTrue(submitted.getFirst().result().message().contains("◈413"));
+        assertEquals(26, profile.stash.size());
+        assertEquals(26, bag.stash().size());
+        assertNull(bag.at(Cargo.PACK));
+    }
+
+    @Test void timeoutSurvivesNavigationAndTheNextClickOnlyRearms() {
+        click(9, true, true);
+        click(48);
+        click(53);
+        assertEquals("craftov:ui/info_sell_confirm", model(48));
+        for (int i = 1; i < StashActions.CONFIRM_TICKS; i++) tick();
+        assertEquals("craftov:ui/icon_sell", model(48));
+        click(48);
+        assertTrue(submitted.isEmpty());
+        assertEquals("craftov:ui/info_sell_confirm", model(48));
+        click(47, false, true);
+        click(48);
+        assertTrue(submitted.isEmpty());
+        click(45);
+        assertFalse(picked(9));
+    }
+
+    @Test void rightClickStillEquipsAndInventoryChangesCancelTheQuote() {
+        click(47);
+        click(9);
+        click(48);
+        click(53);
+        click(9, false, true);
+        assertEquals("pack_1", bag.at(Cargo.PACK).id);
+        assertEquals("craftov:ui/icon_sell", model(48));
+        click(48);
+        assertTrue(submitted.isEmpty());
+        click(42);
+        assertNull(bag.at(Cargo.PACK));
+        assertEquals("craftov:ui/icon_sell", model(48));
+        click(45);
+        assertTrue(picked(9));
+        click(9);
+        assertFalse(picked(9));
+    }
+
+    @Test void closingOrReplacingAWindowDoesNotConfirmQueuedSales() {
+        click(9, true, false);
+        click(48);
+        send(window(), 48, false, false);
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientCloseWindowPacket(window()), connection);
+        tick();
+        menu.open(player, CargoMenu.View.STASH);
+        assertFalse(picked(9));
+        click(9, true, false);
+        click(48);
+        send(window(), 48, false, false);
+        bags.put(player, new Cargo(CATALOG, profile, false));
+        tick();
+        assertTrue(submitted.isEmpty());
+    }
+
+    private int window() { return player.getOpenInventory().getWindowId(); }
+    private String model(int slot) { return player.getOpenInventory().getItemStack(slot).get(DataComponents.ITEM_MODEL); }
+    private boolean picked(int slot) { return Boolean.TRUE.equals(player.getOpenInventory().getItemStack(slot).get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)); }
+    private void tick() { MinecraftServer.getSchedulerManager().processTick(); }
+    private void click(int slot) { click(slot, false, false); }
+    private void click(int slot, boolean shift, boolean right) { send(window(), slot, shift, right); tick(); }
+    private void send(int window, int slot, boolean shift, boolean right) {
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                window, 0, (short) slot, (byte) (right ? 1 : 0), shift ? QUICK_MOVE : PICKUP, Map.of(), ItemStack.Hash.AIR), connection);
+    }
+}

@@ -339,6 +339,7 @@ final class Game {
 
     // Constructors are also used by offline simulations. Install listeners only on the live host.
     void installMenus() {
+        tab.install();
         menu.install();
         equipment.install();
         trades.install();
@@ -1125,6 +1126,18 @@ final class Game {
         return !seats.containsKey(viewer.getUuid()) || visible(viewer, target);
     }
 
+    private int avatarSquad(Entity model) {
+        int found = 0;
+        for (var seat : seats.values()) {
+            if (seat.raid.world() != model.getInstance() || !seat.avatar.detached() || !seat.durable
+                    || seat.life.waiting() || !seat.resume.samePoint(model.getPosition())
+                    || !Component.text(seat.name).equals(model.getCustomName())) continue;
+            if (found != 0) return 0; // Ambiguous masked names at the same position stay private.
+            found = seat.squad;
+        }
+        return found;
+    }
+
     private boolean visible(Player sender, Player receiver) {
         Seat from = seats.get(sender.getUuid());
         Seat to = seats.get(receiver.getUuid());
@@ -1227,6 +1240,7 @@ final class Game {
             }
             network.tick(now);
             if (now % 400 == 0) online.values().forEach(identity::refresh);
+            if (now % 5 == 0) tab.avatars(online.values(), this::avatarSquad);
             if (refreshTab) {
                 refreshTab = false;
                 tab.refresh(online.values(), this::listed);
@@ -1521,6 +1535,7 @@ final class Game {
         menu.close(player);
         equipment.close(player);
         refreshTab = true;
+        tab.deploy(player, seat.raid.world(), seat.squad, seat.members);
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
             UUID id = player.getUuid();
             if (stopping || online.get(id) != player || seats.get(id) != seat || settling.contains(id)
@@ -1871,6 +1886,7 @@ final class Game {
         if (player.isRemoved() || !player.isOnline()) return;
         Runnable arrived = () -> {
             if (online.get(id) != player) return;
+            tab.clear(player);
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
             equipment.render(player, cargo);

@@ -14,7 +14,8 @@ const label = process.argv[2]
 const checkAdmission = process.env.CHECK_ADMISSION === '1'
 assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216].includes(port), 'Usage: [PORT=26190|26191|26215|26216] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
-const lib = path.join(root, label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
+const heapTrial = process.env.HEAP_TRIAL === '1'
+const lib = path.join(root, !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
 const content = path.join(root, 'build/world-content')
 const jar = path.join(lib, 'minestom.jar')
 for (const file of [jar, content]) assert.equal(fs.realpathSync(file), file)
@@ -28,7 +29,10 @@ assert.equal(spawnSync('lsof', listen).status, 1, 'Port in use')
 const tag = 'load' + randomBytes(4).toString('hex')
 const pocketValue = Number(exec('java', '-Djava.awt.headless=true', '-cp', classpath, path.join(__dirname, 'SeedProfiles.java'), tag))
 assert(pocketValue >= 250000)
-const jvm = ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
+// For the heap experiment use the same build and staging settings on both sides.
+const jvm = heapTrial
+  ? ['-Djava.awt.headless=true', '-Dminestom.chunk-view-distance=6', label === 'before' ? '-Xms128m' : '-Xms64m', '-Xmx1024m', '-XX:+UseG1GC']
+  : ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
 if (process.env.PROFILE) {
   const settings = process.env.PROFILE === '1' ? 'profile' : fs.realpathSync(process.env.PROFILE)
   jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
@@ -191,7 +195,7 @@ async function roundTrip (name, concurrent) {
   await sleep(1500)
   await phase(name, 10, n, true)
   assert(visibleGuards.size > 0, `${name} had no visible guards`)
-  if (label === 'after') assert.equal(markerUpdates, 0, `${name} streamed stationary markers`)
+  if (heapTrial || label === 'after') assert.equal(markerUpdates, 0, `${name} streamed stationary markers`)
   if (quotes) {
     for (const [i, bot] of bots.entries()) {
       const { map, tier, fee, remaining } = quotes[i]

@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import median
 
 
-def collect(folder):
+def collect(folder, heap_trial=False):
     record = json.loads((folder / 'report.json').read_text())
     log = (folder / 'server.log').read_text()
     assert '在线 8 · 活动对局 0 · 保留席位 0' in log, folder
@@ -35,7 +35,7 @@ def collect(folder):
     for phase in record['phases']:
         if phase.get('raids') and 'visibleGuards' in phase:
             assert phase['visibleGuards'] > 0, folder
-            if record['label'] == 'after':
+            if heap_trial or record['label'] == 'after':
                 assert phase['markerUpdates'] == 0, folder
     record['final5sP95'] = round(sorted(float(row[2]) for row in ticks[-100:])[94], 3)
     return record
@@ -61,10 +61,19 @@ def summarize(runs):
 
 
 if __name__ == '__main__':
-    records = [collect(Path(arg).resolve()) for arg in sys.argv[1:]]
-    assert len({tuple(r['jvm']) for r in records}) == 1
+    heap_trial = sys.argv[1:2] == ['--heap-trial']
+    directories = sys.argv[2:] if heap_trial else sys.argv[1:]
+    records = [collect(Path(arg).resolve(), heap_trial) for arg in directories]
+    if heap_trial:
+        assert len({r['jar'] for r in records}) == 1, 'Different builds in a heap comparison'
+        for r in records:
+            initial = '-Xms128m' if r['label'] == 'before' else '-Xms64m'
+            assert r['jvm'] == ['-Djava.awt.headless=true', '-Dminestom.chunk-view-distance=6', initial,
+                                '-Xmx1024m', '-XX:+UseG1GC'], 'Unexpected JVM settings'
+    else:
+        assert len({tuple(r['jvm']) for r in records}) == 1
     assert len({'totalAllocatedMiB' in r for r in records}) == 1, 'Mixed probe versions'
-    assert len(set(Path(arg).resolve() for arg in sys.argv[1:])) == len(records), 'Repeated run directory'
+    assert len(set(Path(arg).resolve() for arg in directories)) == len(records), 'Repeated run directory'
     assert len({r.get('pocketValue') for r in records}) == 1, 'Mixed profile fixtures'
     assert not any(r.get('checkAdmission') for r in records), 'Exclude admission regression runs from timings'
     data = {label: [r for r in records if r['label'] == label] for label in ('before', 'after')}

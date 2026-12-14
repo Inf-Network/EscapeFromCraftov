@@ -257,7 +257,7 @@ final class Game {
         terminal = new TerminalMenu(this, worlds, packs::loaded);
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
         equipment.connect(trades, hideout);
-        rewards = new RewardsMenu(accounts, catalog, terminal, this::editable, this::submitTrade);
+        rewards = new RewardsMenu(accounts, catalog, terminal, packs::rewardPanels, this::editable, this::submitTrade);
         hud = new RaidHud(packs);
         this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
     }

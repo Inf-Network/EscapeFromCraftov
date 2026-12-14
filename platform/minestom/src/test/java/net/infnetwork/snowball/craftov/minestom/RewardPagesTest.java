@@ -68,6 +68,7 @@ final class RewardPagesTest {
     }
 
     @Test void allPassRewardsFitWithoutTruncation() {
+        profile.seasonXp = 120000;
         for (int i = 0; i < SeasonPass.TIERS; i += RewardPages.PAGE) {
             var page = RewardPages.season(true, profile, CATALOG, i / RewardPages.PAGE, t -> fail(), n -> fail());
             String text = TEXT.serialize(body(page));

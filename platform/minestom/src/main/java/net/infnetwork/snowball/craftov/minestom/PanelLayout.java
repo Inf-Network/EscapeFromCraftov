@@ -36,7 +36,7 @@ final class PanelLayout {
     private final JsonObject layout;
 
     PanelLayout(String id) {
-        layout = read(id);
+        layout = read("compact_" + id);
     }
 
     private static JsonObject read(String id) {

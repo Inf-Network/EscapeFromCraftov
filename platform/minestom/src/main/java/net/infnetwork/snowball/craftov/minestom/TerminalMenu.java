@@ -168,7 +168,8 @@ final class TerminalMenu {
                     unlocked ? hint : "未解锁 · " + hint, unlocked ? () -> game.operator(p, op.id, true) : null);
         }
         page.info(current == null ? List.of(Component.text("暂无可用干员")) : List.of(
-                Component.text(current.summary(), NamedTextColor.GOLD), Component.text("被动：" + current.passive)), "", null);
+                Component.text(current.skill + " · 冷却 " + current.seconds + " 秒", NamedTextColor.GOLD),
+                Component.text(current.effect), Component.text("被动 " + current.passive)), "", null);
         show(p, page, "返回终端", () -> main(p));
     }
 

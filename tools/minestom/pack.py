@@ -135,7 +135,7 @@ def export(source, output):
         checksum.replace(output.with_name(checksum.name))
     print(output, len(data), 'bytes', *(f'{key}={value}' for key, value in counts.items()))
     print('CRAFTOV_PACK_SHA1=' + digest)
-    print('CRAFTOV_PACK_REWARD_SHA1=' + (digest if rewards else ''))
+    print('CRAFTOV_PACK_COMPACT_V1_SHA1=' + (digest if rewards else ''))
 
 
 def main():

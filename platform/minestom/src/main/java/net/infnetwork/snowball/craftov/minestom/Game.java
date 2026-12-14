@@ -152,7 +152,7 @@ final class Game {
         }
         @Override public boolean drawsHud(Player p) {
             ClientLink link = links.get(p);
-            return link != null && link.drawsHud(now);
+            return link != null && link.drawsHud(p, now);
         }
         @Override public boolean boosted(UUID id) {
             Actions match = actions.get(world());
@@ -271,7 +271,9 @@ final class Game {
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
         equipment.connect(trades, hideout);
         rewards = new RewardsMenu(accounts, catalog, terminal, packs::rewardPanels, this::editable, this::submitTrade);
-        hud = new RaidHud(packs);
+        // A proxy may already own the sidebar. Only a standalone local trial can assume it is free.
+        hud = new RaidHud(packs, Boolean.parseBoolean(environment.getOrDefault("CRAFTOV_STATUS_PANEL",
+                Boolean.toString(settings.auth() instanceof net.minestom.server.Auth.Offline))));
         this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
     }
 
@@ -1327,7 +1329,7 @@ final class Game {
             seat.hold.reset();
             links.get(player).update(player, Phase.RAID);
             hud.clear(player);
-            if (links.get(player).drawsHud(now)) display(player, seat, match, null, Component.empty());
+            if (links.get(player).drawsHud(player, now)) display(player, seat, match, null, Component.empty());
             return;
         }
         var access = accounts.access(id, seat.bag, packedCursor(player));
@@ -1360,13 +1362,18 @@ final class Game {
         String map = seat.raid.pool().map();
         RaidHud.View view = new RaidHud.View(worlds.name(map), seat.resume, seat.raid.end() - now,
                 worlds.duration(map) * 20L, target, seat.squad, teammates(seat), compass);
-        if (match == null || !links.get(player).drawsHud(now)) {
-            hud.update(player, view);
+        if (match == null) {
+            hud.update(player, view, null);
             return;
         }
         UUID id = player.getUuid();
         int flags = (match.downed(id) ? HudFrame.DOWN : 0) | (match.exhausted(id) ? HudFrame.TIRED : 0)
                 | (match.overloaded(id) ? HudFrame.HEAVY : 0);
+        if (!links.get(player).drawsHud(player, now)) {
+            hud.update(player, view, new RaidHud.Status(match.health(id), match.stamina(id), flags,
+                    seat.operator == null ? "" : seat.operator.skill, cooldowns.left(id, now)));
+            return;
+        }
         var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
         player.sendPluginMessage("craftov:hud", frame.encode());
         hud.clear(player);
@@ -1378,12 +1385,14 @@ final class Game {
         for (UUID id : viewer.members) {
             Seat mate = seats.get(id);
             if (mate == null || mate == viewer || mate.raid != viewer.raid || mate.squad != viewer.squad
-                    || settling.contains(id)) continue;
+                    || mate.life.waiting() || settling.contains(id)) continue;
             Player player = online.get(id);
             if (player == null || !player.isOnline() || player.isRemoved()) {
                 mates.add(new RaidHud.Mate(mate.name, null));
             } else if (player.getInstance() == viewer.raid.world()) {
-                mates.add(new RaidHud.Mate(mate.name, player.getPosition()));
+                Actions match = actions.get(viewer.raid.world());
+                mates.add(new RaidHud.Mate(mate.name, player.getPosition(),
+                        match == null ? 100 : match.health(id), match != null && match.downed(id)));
             }
         }
         return mates;
@@ -1487,7 +1496,13 @@ final class Game {
             if (seat.life.pending()) {
                 // Personal exits recheck live eligibility on the next heartbeat. Other terminal
                 // outcomes keep their cause until all dependent writes have completed.
-                if (gate == null) seat.life.defer(() -> finish(id, message, null, cancelled));
+                if (gate == null) {
+                    seat.life.defer(() -> finish(id, message, null, cancelled));
+                    if (previous != null) {
+                        hud.clear(previous);
+                        links.get(previous).stopHud(previous);
+                    }
+                }
                 return;
             }
             seat.hold.reset();

@@ -38,6 +38,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅聊天和小队聊天分开。已配置代理适配器的群组服可使用 `/ac`、`/sc`、`/bc` 切换权限频道，`/nc` 回到本地聊天。见[昵称与跨服聊天配置及验证](docs/migration/social-test.md)。
 
+[原版行动状态栏](docs/migration/vanilla-hud.md)显示生命、体力、负重、干员技能冷却和队友状态。本地试运行默认开启。Velocity 服确认没有其他插件占用侧栏后可设置 `CRAFTOV_STATUS_PANEL=true`。INF 接管后自动清除原版面板。
+
 对局顶部显示地图、剩余时间、当前可用撤离点的方向和距离，进入撤离区后显示读秒。快捷栏上方显示坐标、队友距离与断线状态。用 `/cv exits` 查看本局撤离点和开关。常驻、限时、付费、拉闸、禁背包、限员六种条件分别按地图配置生效。地面光圈标明状态，站圈倒计时中离开会重置，成功撤离才扣费。详见[撤离与电闸](docs/migration/exits.md)。
 
 终端里的「每日任务」「赛季通行证」「收藏室」也可用 `/cv tasks`、`/cv season`、`/cv collection` 打开。每天 04:00 更新任务。收录、领奖与行动结算共用原有档案。详见[任务和成长奖励](docs/migration/rewards.md)。

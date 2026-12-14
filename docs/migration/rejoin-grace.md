@@ -10,7 +10,7 @@
 
 ## 与其他模块对接
 
-`RaidAccess.rejoinProtected(UUID id)` 在游戏线程查询本局席位，默认返回 `false`。`rejoinBlocksHit(UUID victim, @Nullable UUID source)` 检查双方，来源为空时只检查接收者。接入留场替身时仍须核对当前局、连接和席位状态。替身使用所属玩家的 UUID 查询，不能用模型实体的 UUID 代替。
+`RaidAccess.rejoinProtected(UUID id)` 在游戏线程查询本局席位，默认返回 `false`。`rejoinBlocksHit(UUID victim, @Nullable UUID source)` 检查双方，来源为空时只检查接收者。与[断线留场角色](disconnect-avatar.md)互动时，服务端先核对原局、当前角色、所属席位和时限，再用席位所有者的 UUID 查询保护状态。保护期内的玩家不能改变留场角色的生命、装备和交战记录。
 
 `Actions` 在受保护玩家发起交互、产生消耗或冷却前拒绝主动攻击，并在选择目标时跳过受保护的角色。玩家、守卫和区域事件的直接伤害在记录交战、回放、装备损耗和生命变化前拦截。被拦截的事件不会让普通断线变成交战断线。
 

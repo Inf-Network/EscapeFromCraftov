@@ -120,6 +120,7 @@ public final class RaidRecovery {
             if (gear.voidReturn(copy, mark)) continue;
             Profile.Claim kept = new Profile.Claim(copy, claim.readyAt);
             kept.extraJson = claim.extraJson;
+            kept.waitingFor = claim.waitingFor;
             claims.add(kept);
         }
 

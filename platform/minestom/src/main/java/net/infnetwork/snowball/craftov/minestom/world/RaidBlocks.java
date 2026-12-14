@@ -27,6 +27,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /** One raid's logical and visible blocks. A chunk packet always contains the original terrain. */
 public final class RaidBlocks implements Block.Getter {
@@ -35,6 +36,7 @@ public final class RaidBlocks implements Block.Getter {
     private final Instance world;
     private final Map<BlockVec, String> doors;
     private final Set<BlockVec> switches;
+    private @Nullable Consumer<BlockVec> supportLost;
     private final Set<BlockVec> unlocked = new HashSet<>();
     private final Map<BlockVec, Block> changes = new HashMap<>();
     private final Map<Long, Map<BlockVec, BlockChangePacket>> chunks = new HashMap<>();
@@ -59,6 +61,9 @@ public final class RaidBlocks implements Block.Getter {
         });
     }
 
+    /** The raid owns its support listener. Chunk replays only send packets and never invoke it. */
+    public void onSupportLost(@Nullable Consumer<BlockVec> listener) { supportLost = listener; }
+
     private static long chunk(int x, int z) { return ((long) x << 32) | (z & 0xffffffffL); }
 
     // Chunk delivery can run outside the game tick. Serialize it with changes so that an old
@@ -82,6 +87,12 @@ public final class RaidBlocks implements Block.Getter {
         for (Player player : world.getPlayers()) player.sendPacket(packet);
     }
 
+    private void clearSupport(BlockVec pos, Block air) {
+        show(pos, air);
+        // Moving entities and closing inventories must not hold the chunk replay lock.
+        if (supportLost != null) supportLost.accept(pos);
+    }
+
     @Override public Block getBlock(int x, int y, int z, Condition condition) {
         if (!changes.isEmpty()) {
             Block value = changes.get(new BlockVec(x, y, z));
@@ -99,7 +110,9 @@ public final class RaidBlocks implements Block.Getter {
     }
 
     public void cover(BlockVec pos, boolean active) {
-        if (canCover(pos)) show(pos, active ? Block.TINTED_GLASS : world.getBlock(pos));
+        if (!canCover(pos)) return;
+        if (active) show(pos, Block.TINTED_GLASS);
+        else clearSupport(pos, world.getBlock(pos));
     }
 
     public void power(BlockVec pos, boolean active) {
@@ -159,7 +172,7 @@ public final class RaidBlocks implements Block.Getter {
     boolean shatter(BlockVec pos) {
         var block = getBlock(pos);
         if (switches.contains(pos) || !glass(block)) return false;
-        show(pos, Block.AIR);
+        clearSupport(pos, Block.AIR);
         var center = new Pos(pos).add(.5, .5, .5);
         world.playSound(Sound.sound(SoundEvent.BLOCK_GLASS_BREAK, Sound.Source.BLOCK, 1f, 1f), center.x(), center.y(), center.z());
         var particles = new ParticlePacket(Particle.BLOCK.withBlock(block), false, false, center, new Vec(.3), 0, 20);

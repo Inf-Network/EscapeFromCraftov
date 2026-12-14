@@ -174,7 +174,13 @@ final class TerminalMenu {
         close(p);
         Choice choice = new Choice(map, Tier.valueOf(tier), options);
         signups.put(p, choice);
-        if (leader) choices.put(p, choice);
+        if (leader) {
+            // Even a compact command may select a new map and tier. Keep those fields, but
+            // do not turn a party-imposed trio into the leader's personal mode.
+            Choice previous = choices.get(p);
+            boolean forced = previous != null && !previous.options.trio() && game.terminalRoster(p).size() > 1;
+            choices.put(p, forced ? choice.mode(false, false) : choice);
+        }
     }
 
     private Tier allowed(String map, Tier preferred) {
@@ -199,6 +205,7 @@ final class TerminalMenu {
     private void deploy(Player p, Choice requested, boolean changed) {
         List<UUID> roster = game.terminalRoster(p);
         int members = roster.size();
+        // A party can force a trio for display and signup. Unrelated edits keep the personal mode.
         Choice choice = members > 1 && !requested.options.trio() ? requested.mode(true, false) : requested;
         QueueOptions options = choice.options;
         boolean queued = game.queued(p);
@@ -213,7 +220,7 @@ final class TerminalMenu {
                 training ? () -> game.command(p, new String[]{"training"}) : null);
         for (String id : worlds.maps().stream().sorted().toList()) {
             String name = worlds.name(id);
-            Runnable select = () -> deploy(p, new Choice(id, allowed(id, choice.tier), options));
+            Runnable select = () -> deploy(p, new Choice(id, allowed(id, choice.tier), requested.options));
             boolean selected = choice.map.equals(id);
             if (CARDS.contains(id)) {
                 page.tile(id, name, selected ? "next" : queued ? "dim" : "normal", name + " · " + worlds.duration(id) / 60 + " 分钟",
@@ -224,7 +231,7 @@ final class TerminalMenu {
             boolean enabled = worlds.allows(choice.map, tier.name());
             String variant = choice.tier == tier ? "next" : !enabled || queued ? "dim" : "normal";
             page.tile(tier.name(), tier.label, variant, enabled ? tier.label : "这张地图不开放该难度",
-                    !enabled || queued ? null : () -> deploy(p, new Choice(choice.map, tier, options)));
+                    !enabled || queued ? null : () -> deploy(p, new Choice(choice.map, tier, requested.options)));
         }
         if (members > 1 || changed) {
             String names = roster.stream().map(game::terminalName).collect(Collectors.joining("、"));
@@ -240,14 +247,14 @@ final class TerminalMenu {
                 queued || !options.trio() ? null : () -> deploy(p, choice.mode(true, !options.fill())));
         page.tile("ranked", options.ranked() ? "取消排位" : "排位赛", options.ranked() ? "next" : "normal", "排位不影响匹配池",
                 queued ? null : () -> deploy(p, new Choice(choice.map, choice.tier,
-                        new QueueOptions(options.trio(), !options.ranked(), options.fill()))));
+                        new QueueOptions(requested.options.trio(), !options.ranked(), requested.options.fill()))));
         var quote = game.terminalQuote(p, choice.tier.name());
         String toggle = quote.insured() ? "关闭自动投保" : "开启自动投保";
         page.tile("insure", toggle, quote.insured() ? "next" : queued ? "dim" : "normal",
                 (queued ? "匹配中不可更改" : toggle) + " · 预计保费 ◈" + money(quote.premium()), queued ? null : () -> {
                     // The command updates the profile before queuing the save. Re-read it for this exact map and tier.
                     game.command(p, new String[]{"insurance", quote.insured() ? "off" : "on"});
-                    deploy(p, choice);
+                    deploy(p, requested);
                 });
         page.info(summary(members, quote), quote.summary(), queued ? null
                 : () -> game.command(p, new String[]{"quote", choice.tier.name()}));
@@ -257,7 +264,7 @@ final class TerminalMenu {
                         game.command(p, new String[]{"cancel"});
                     } else if (!roster.equals(game.terminalRoster(p))) {
                         // Membership and leadership can both change while this page is on screen.
-                        deploy(p, choice, true);
+                        deploy(p, requested, true);
                     } else {
                         game.command(p, new String[]{"queue", choice.map, choice.tier.name(), options.trio() ? "trio" : "solo",
                                 options.ranked() ? "ranked" : "casual", options.fill() ? "fill" : "nofill"});

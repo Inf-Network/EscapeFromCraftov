@@ -7,6 +7,7 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
 import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.minestom.server.MinecraftServer;
@@ -16,7 +17,11 @@ import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
+import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.block.Block;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.network.ConnectionState;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
@@ -36,8 +41,12 @@ import static net.infnetwork.snowball.craftov.minestom.RaidEvents.Kind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class RaidEventsTest {
+    private static CrateMenu menu;
+
     @BeforeAll static void init() {
         if (MinecraftServer.process() == null) MinecraftServer.init();
+        menu = new CrateMenu(new LootCatalog());
+        menu.install();
     }
 
     @Test void plansRespectAvailableFeaturesAndDeadlines() {
@@ -62,27 +71,45 @@ final class RaidEventsTest {
                 @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
             }, new GameProfile(UUID.randomUUID(), "MapVisitor"));
             instance = world;
+            getPlayerConnection().setPlayer(this);
+            getPlayerConnection().setClientState(ConnectionState.PLAY);
+            getPlayerConnection().setServerState(ConnectionState.PLAY);
             setPositionInternal(new Pos(0, 65, 0), 0);
         }
+        void clickFirst() {
+            var packet = new ClientClickWindowPacket(getOpenInventory().getWindowId(), 0, (short) 0, (byte) 0,
+                    ClientClickWindowPacket.ClickType.PICKUP, Map.of(), ItemStack.Hash.AIR);
+            MinecraftServer.getPacketListenerManager().processClientPacket(packet, getPlayerConnection());
+        }
+        void move(Pos pos) { setPositionInternal(pos, 0); }
         void lookUp() { setPositionInternal(new Pos(.5, 65, .5, 0, -90), 0); }
     }
 
     private static final class Session implements RaidAccess, AutoCloseable {
-        final Instance world = MinecraftServer.getInstanceManager().createInstanceContainer();
+        final Instance world;
         final LootCatalog catalog = new LootCatalog();
         final Avatar visitor;
-        final RaidBlocks blocks = new RaidBlocks(world, Map.of(), Set.of());
+        final RaidBlocks blocks;
         final Guards guards;
         final RaidExits exits;
         final RaidEvents events;
+        final Crates crates;
+        final Cargo bag = new Cargo(catalog, new Profile(), true);
+        int searches, takes;
         final ExitLayout.Lever lever = new ExitLayout.Lever("grid", "电闸", new BlockVec(3, 66, 3));
         int hits;
 
         Session() { this(new Random(33)); }
 
-        Session(Random random) {
-            world.setGenerator(region -> region.modifier().fillHeight(64, 65, Block.STONE));
-            for (int x = -2; x <= 1; x++) for (int z = -2; z <= 1; z++) world.loadChunk(x, z).join();
+        Session(Random random) { this(random, MinecraftServer.getInstanceManager().createInstanceContainer()); }
+
+        Session(Random random, Instance world) {
+            this.world = world;
+            if (world instanceof InstanceContainer) {
+                world.setGenerator(region -> region.modifier().fillHeight(64, 65, Block.STONE));
+                for (int x = -2; x <= 1; x++) for (int z = -2; z <= 1; z++) world.loadChunk(x, z).join();
+            }
+            blocks = new RaidBlocks(world, Map.of(), Set.of());
             visitor = new Avatar(world);
             var normal = new ExitLayout.Exit("main", "常驻", new Pos(6, 65, 6), 3, ExitLayout.Type.ALWAYS, 5, 0, 0, 0, "", 0, 1);
             var grid = new ExitLayout.Exit("grid", "电闸", new Pos(9, 65, 9), 3, ExitLayout.Type.SWITCH, 5, 0, 0, 0, "grid", 0, 1);
@@ -91,8 +118,14 @@ final class RaidEventsTest {
                     "spawns", List.of(Map.of("x", 10, "y", 65, "z", 10)),
                     "bosses", List.of(Map.of("x", 4, "y", 65, "z", 4, "chance", 1, "guards", 2))));
             guards = new Guards(this, layout);
-            var crates = new Crates(world, List.of(), tier(), catalog, new CrateMenu(catalog), id -> fail());
+            crates = new Crates(world, List.of(), tier(), catalog, menu, id -> searches++);
             events = new RaidEvents(this, layout, guards, exits, crates, 0, 50000, random);
+        }
+
+        void search(Entity hit) {
+            crates.search(visitor, hit, bag, null, null, () -> blocks.reachable(
+                    visitor.getPosition().add(0, visitor.getEyeHeight(), 0),
+                    hit.getPosition().add(0, hit.getBoundingBox().height() / 2, 0)), () -> takes++);
         }
 
         @Override public Instance world() { return world; }
@@ -114,6 +147,7 @@ final class RaidEventsTest {
         @Override public void defeated(Player user, Entity npc) { fail(); }
         long count(EntityType type) { return world.getEntities().stream().filter(e -> e.getEntityType() == type).count(); }
         @Override public void close() {
+            menu.close(visitor);
             events.close();
             guards.close();
             for (Entity e : List.copyOf(world.getEntities())) e.remove();
@@ -155,11 +189,13 @@ final class RaidEventsTest {
         }
     }
 
-    private Session centeredDrop() {
-        return new Session(new Random(33) {
+    private static Random centered() {
+        return new Random(33) {
             @Override public double nextDouble(double origin, double bound) { return (origin + bound) / 2; }
-        });
+        };
     }
+
+    private Session centeredDrop() { return new Session(centered()); }
 
     @Test void dropsUseTheRaidFloorWhenGlassBreaksBeforeOrAfterTheWarning() {
         for (boolean beforeWarning : List.of(true, false)) {
@@ -181,6 +217,159 @@ final class RaidEventsTest {
                 assertEquals(new Pos(.5, 65, .5), crate);
                 assertTrue(s.blocks.getBlock(crate.sub(0, 1, 0)).isSolid());
             }
+        }
+    }
+
+    private static Entity only(Session s, EntityType type) {
+        assertEquals(1, s.count(type));
+        return s.world.getEntities().stream().filter(e -> e.getEntityType() == type).findFirst().orElseThrow();
+    }
+
+    @Test void landedDropFollowsSuccessiveSupportsEvenAfterSmokeStops() {
+        try (var s = centeredDrop()) {
+            s.world.setBlock(0, 66, 0, Block.GLASS);
+            s.world.setBlock(0, 69, 0, Block.GLASS);
+            assertTrue(s.events.fire(SUPPLY_DROP, 0));
+            s.events.tick(400);
+            Entity hit = only(s, EntityType.INTERACTION);
+            Entity model = only(s, EntityType.ITEM_DISPLAY);
+            assertEquals(70, hit.getPosition().blockY());
+            s.visitor.move(new Pos(.5, 66.5, .5, 0, -90));
+            assertTrue(s.blocks.breakFirst(s.visitor, 5));
+            s.events.tick(405);
+            assertEquals(new Pos(.5, 67, .5), hit.getPosition());
+            assertEquals(hit.getPosition().add(0, .5, 0), model.getPosition());
+            s.events.tick(1600);
+            s.visitor.move(new Pos(.5, 67, .5, 0, 90));
+            assertTrue(s.blocks.breakFirst(s.visitor, 5));
+            s.events.tick(1605);
+            assertSame(hit, only(s, EntityType.INTERACTION));
+            assertSame(model, only(s, EntityType.ITEM_DISPLAY));
+            assertEquals(new Pos(.5, 65, .5), hit.getPosition());
+            assertEquals(hit.getPosition().add(0, .5, 0), model.getPosition());
+            assertEquals(Block.GLASS, s.world.getBlock(0, 69, 0));
+            assertEquals(Block.GLASS, s.world.getBlock(0, 66, 0));
+        }
+    }
+
+    private static void breakBelow(Session s, int y) {
+        var breaker = new Avatar(s.world);
+        breaker.move(new Pos(.5, y + 1, .5, 0, 90));
+        assertTrue(s.blocks.breakFirst(breaker, 5));
+    }
+
+    @Test void fallKeepsNearbySearchAndLootButInvalidatesOutOfReachClicks() {
+        try (var s = centeredDrop()) {
+            for (int y : List.of(67, 68, 69)) s.world.setBlock(0, y, 0, Block.GLASS);
+            assertTrue(s.events.fire(SUPPLY_DROP, 0));
+            s.events.tick(400);
+            var hit = only(s, EntityType.INTERACTION);
+            s.visitor.move(hit.getPosition());
+            s.search(hit);
+            s.crates.tick(401);
+            assertNull(s.visitor.getOpenInventory());
+            breakBelow(s, 69);
+            for (int i = 402; i <= 1200; i++) s.crates.tick(i);
+            assertEquals(1, s.searches);
+            var open = s.visitor.getOpenInventory();
+            assertNotNull(open);
+            breakBelow(s, 68);
+            assertSame(open, s.visitor.getOpenInventory());
+            s.visitor.clickFirst();
+            MinecraftServer.getSchedulerManager().processTick();
+            assertEquals(1, s.takes);
+            var remaining = s.visitor.getOpenInventory().getItemStacks();
+            s.visitor.clickFirst();
+            breakBelow(s, 67);
+            assertNull(s.visitor.getOpenInventory());
+            MinecraftServer.getSchedulerManager().processTick();
+            assertEquals(1, s.takes);
+            s.search(hit);
+            assertNull(s.visitor.getOpenInventory());
+            s.visitor.move(hit.getPosition());
+            s.search(hit);
+            assertArrayEquals(remaining, s.visitor.getOpenInventory().getItemStacks());
+            assertEquals(1, s.searches);
+        }
+    }
+
+    @Test void sharedTerrainKeepsSeparateBoxesAndCancelsOnlyOutOfRangeSearchers() {
+        var manager = MinecraftServer.getInstanceManager();
+        var base = manager.createInstanceContainer();
+        base.loadChunk(0, 0).join();
+        base.setBlock(0, 64, 0, Block.STONE);
+        base.setBlock(0, 69, 0, Block.GLASS);
+        try (var first = new Session(centered(), manager.createSharedInstance(base));
+             var other = new Session(centered(), manager.createSharedInstance(base))) {
+            for (var session : List.of(first, other)) {
+                assertTrue(session.events.fire(SUPPLY_DROP, 0));
+                session.events.tick(400);
+                var hit = only(session, EntityType.INTERACTION);
+                session.visitor.move(hit.getPosition());
+                session.search(hit);
+            }
+            breakBelow(first, 69);
+            var moved = only(first, EntityType.INTERACTION);
+            assertEquals(65, moved.getPosition().blockY());
+            assertEquals(70, only(other, EntityType.INTERACTION).getPosition().blockY());
+            assertEquals(Block.GLASS, base.getBlock(0, 69, 0));
+            // Re-entering range alone must not silently resume a cancelled search.
+            first.visitor.move(moved.getPosition());
+            for (int i = 401; i <= 1200; i++) {
+                first.crates.tick(i);
+                other.crates.tick(i);
+            }
+            assertEquals(0, first.searches);
+            assertNull(first.visitor.getOpenInventory());
+            assertEquals(1, other.searches);
+            assertNotNull(other.visitor.getOpenInventory());
+            first.search(moved);
+            for (int i = 1201; i <= 2000; i++) first.crates.tick(i);
+            assertEquals(1, first.searches);
+        } finally {
+            manager.unregisterInstance(base);
+        }
+    }
+
+    @Test void aLaterDropDoesNotReplaceTheEarlierSupportSubscription() {
+        try (var s = centeredDrop()) {
+            s.world.setBlock(0, 69, 0, Block.GLASS);
+            assertTrue(s.events.fire(SUPPLY_DROP, 0));
+            s.events.tick(400);
+            s.events.tick(1600);
+            assertTrue(s.events.fire(SUPPLY_DROP, 1605));
+            s.events.tick(2005);
+            assertEquals(2, s.count(EntityType.INTERACTION));
+            breakBelow(s, 69);
+            s.events.tick(2010);
+            assertEquals(2, s.count(EntityType.INTERACTION));
+            for (Entity entity : s.world.getEntities()) {
+                if (entity.getEntityType() == EntityType.INTERACTION) assertEquals(65, entity.getPosition().y());
+                if (entity.getEntityType() == EntityType.ITEM_DISPLAY) assertEquals(65.5, entity.getPosition().y());
+            }
+        }
+    }
+
+    @Test void farSearchStopsAndAnUnsupportedDeliveryIsRetiredOnlyInItsRaid() {
+        try (var s = centeredDrop(); var other = centeredDrop()) {
+            for (var session : List.of(s, other)) {
+                session.world.setBlock(0, 64, 0, Block.AIR);
+                session.world.setBlock(0, 69, 0, Block.GLASS);
+                assertTrue(session.events.fire(SUPPLY_DROP, 0));
+                session.events.tick(400);
+            }
+            var hit = only(s, EntityType.INTERACTION);
+            s.visitor.move(hit.getPosition());
+            s.search(hit);
+            breakBelow(s, 69);
+            for (int i = 401; i <= 1200; i++) s.crates.tick(i);
+            assertTrue(hit.isRemoved());
+            assertNull(s.visitor.getOpenInventory());
+            assertEquals(0, s.searches);
+            assertEquals(0, s.count(EntityType.ITEM_DISPLAY));
+            assertEquals(0, s.count(EntityType.INTERACTION));
+            assertEquals(70, only(other, EntityType.INTERACTION).getPosition().blockY());
+            assertEquals(70.5, only(other, EntityType.ITEM_DISPLAY).getPosition().y());
         }
     }
 

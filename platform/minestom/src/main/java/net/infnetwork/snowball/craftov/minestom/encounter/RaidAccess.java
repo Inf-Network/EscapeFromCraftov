@@ -40,5 +40,6 @@ public interface RaidAccess {
     default void rescued(Player helper) {}
     void defeated(Player user, Entity npc);
     default void defeated(Player user, Entity npc, boolean boss) { defeated(user, npc); }
+    default void remains(Entity npc, String name, String kind, int grade, int baseGrade) {}
     void eliminated(UUID id, @Nullable UUID source, String cause);
 }

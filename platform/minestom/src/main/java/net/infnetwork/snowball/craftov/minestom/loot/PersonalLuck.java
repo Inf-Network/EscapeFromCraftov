@@ -36,6 +36,7 @@ public final class PersonalLuck {
     private final long startTick;
     private final Profile.Luck working;
     private final boolean boosted;
+    private final long openingQuota;
     private final Set<String> foundJackpots = new HashSet<>();
     private final List<Payout> payouts = new ArrayList<>();
     // A null value means already searched (including an award that has since been collected).
@@ -51,6 +52,7 @@ public final class PersonalLuck {
         this.tier = tier;
         this.startTick = startTick;
         this.working = copy(original);
+        this.openingQuota = original.quota;
         this.boosted = original.boostRaids > 0;
     }
 
@@ -144,8 +146,7 @@ public final class PersonalLuck {
         return true;
     }
 
-    /** Only the actual settlement result counts, including nested items and newly mailed overflow.
-     * Each award belongs to a private view and cannot be transferred to a different seat. */
+    /** Use only the retained inventory, including nested items and newly mailed overflow. */
     public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
                                long exitFee, int alongside, long tick, long now) {
         return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, List.of());
@@ -155,10 +156,18 @@ public final class PersonalLuck {
      * Historical claims and their delivery times do not belong to the current raid's result. */
     public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
                                long exitFee, int alongside, long tick, long now, Collection<Profile.Claim> activeClaims) {
+        return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, activeClaims, List.of(), Set.of(), 0, false);
+    }
+
+    public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
+                               long exitFee, int alongside, long tick, long now, Collection<Profile.Claim> activeClaims,
+                               List<ItemRecord> remains, Set<String> startingIds, long fromSquad, boolean squadOpen) {
         if (!player.equals(profile.uuid) || !raid.equals(deployed.raid) || !tier.equals(deployed.tier)) {
             throw new IllegalStateException("Wrong luck session for " + profile.uuid);
         }
         var inventory = new InventoryDelta();
+        // Legacy singletons receive a UID on the raid copy after the crash snapshot is taken.
+        inventory.brought.addAll(startingIds);
         inventory.visit(deployed.loadout.values(), false);
         inventory.visit(deployed.secure, false);
         inventory.visit(profile.loadout.values(), true);
@@ -168,19 +177,40 @@ public final class PersonalLuck {
         line.raid = raid;
         line.tier = tier;
         line.time = now;
-        long net = inventory.net - deployed.entryFee - deployed.premium - exitFee;
+        long net = Math.subtractExact(inventory.net, fromSquad) - deployed.entryFee - deployed.premium - exitFee;
         line.net = inventory.afterInsurance(net, activeClaims);
         line.red = extracted && inventory.red;
         line.kills = deployed.stats.getOrDefault("kills", 0L).intValue();
         line.deaths = extracted ? 0 : 1;
         line.coop = deployed.stats.getOrDefault("revives", 0L).intValue() + (extracted ? alongside : 0);
-        var next = copy(working);
+        // A previous raid may close or have a claim revoked while this detached seat is live.
+        var next = copy(working, profile.luck);
+        next.boostRaids = profile.luck.boostRaids;
+        rules.credit(next, profile.luck.quota - openingQuota);
+        var pending = new Profile.PendingLuck();
+        pending.beforeInsurance = net;
+        pending.squadOpen = squadOpen;
+        for (var claim : activeClaims) {
+            if (claim.item.uid != null && raid.equals(claim.waitingFor)) {
+                pending.returns.put(claim.item.uid, Math.max(0, catalog.gearValue(claim.item)));
+            }
+        }
+        Set<String> transferable = new HashSet<>();
+        for (var item : remains) if (item.uid != null) transferable.add(item.uid);
         rules.decay(next, now);
         for (Payout payout : payouts) {
             if (payout.source.startsWith("boost-") || inventory.kept.contains(payout.uid)) continue;
             long refund = rules.refund(payout.value);
+            if (transferable.contains(payout.uid)) {
+                pending.refunds.put(payout.uid, refund);
+                continue;
+            }
             rules.credit(next, refund);
             LOG.info("[luck] player={} raid={} unkept={} source={} refund={}", player, raid, payout.uid, payout.source, refund);
+        }
+        if (squadOpen || !pending.returns.isEmpty() || !pending.refunds.isEmpty()) {
+            line.pending = pending;
+            line.open = true;
         }
         int seconds = (int) Math.clamp((tick - startTick) / 20, 0, Integer.MAX_VALUE);
         rules.finish(next, line, catalog.shift(tier), seconds, searches, boosted, catalog.jackpots(), foundJackpots);
@@ -237,6 +267,10 @@ public final class PersonalLuck {
 
     // Compensation marks historical lines. Never mutate any object still owned by the old save.
     private static Profile.Luck copy(Profile.Luck old) {
+        return copy(old, old);
+    }
+
+    private static Profile.Luck copy(Profile.Luck old, Profile.Luck history) {
         Profile.Luck next = new Profile.Luck();
         next.extraJson = old.extraJson;
         next.pity.putAll(old.pity);
@@ -245,7 +279,7 @@ public final class PersonalLuck {
         next.quotaAt = old.quotaAt;
         next.playedAt = old.playedAt;
         next.boostRaids = old.boostRaids;
-        for (var entry : old.raids) {
+        for (var entry : history.raids) {
             var line = new Profile.LuckRaid();
             line.extraJson = entry.extraJson;
             line.raid = entry.raid;
@@ -253,6 +287,7 @@ public final class PersonalLuck {
             line.tier = entry.tier;
             line.net = entry.net;
             line.open = entry.open;
+            line.pending = entry.pending == null ? null : entry.pending.copy();
             line.compensated = entry.compensated;
             line.kills = entry.kills;
             line.deaths = entry.deaths;

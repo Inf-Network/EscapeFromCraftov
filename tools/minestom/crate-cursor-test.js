@@ -73,12 +73,17 @@ print(json.dumps({key:items['items'][key]['value'] for key in ('screws','quantum
   fs.mkdirSync(path.dirname(file('A')), { recursive: true })
   for (const suffix of 'ABCD') {
     const name = tag + suffix
-    const loadout = {}, secure = []
+    const loadout = {}, secure = [], stash = []
     if (suffix === 'A' || suffix === 'D') loadout[7] = { id: 'tape', amount: 2 }
-    if (spread && suffix === 'D') loadout[7].amount = 5
+    if (spread && suffix === 'D') {
+      loadout[7].amount = 5
+      // Distinct, nonempty stores catch both clearing and misrouting during recovery.
+      secure.push({ id: 'battery', amount: 1 })
+      stash.push({ id: 'copper_coil', amount: 2 })
+    }
     const luck = suffix === 'C' ? { jackpots: { master_chip: 1000 } } : {}
     const profile = { name, uuid: nameToMcOfflineUUID(name), receivedStarter: true, tutorialDone: true,
-      briefed: true, level: 8, money: 150000, autoInsure: false, stash: [], loadout, secure, secureTier: 1, luck,
+      briefed: true, level: 8, money: 150000, autoInsure: false, stash, loadout, secure, secureTier: 1, luck,
       taskDay: Math.floor((Date.now() - 14400000) / 86400000),
       tasks: ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 20, progress: 0 })) }
     fs.writeFileSync(file(suffix), JSON.stringify(profile), { flag: 'wx' })
@@ -370,6 +375,12 @@ async function run () {
   const prices = fixtures()
   await start()
   let [a, b, c, d] = await Promise.all([...'ABCD'].map(login))
+  const departure = d.saved()
+  if (spread) {
+    assert.deepEqual(departure.loadout, { 7: { id: 'tape', amount: 5 } })
+    assert.deepEqual(departure.secure, [{ id: 'battery', amount: 1 }])
+    assert.deepEqual(departure.stash, [{ id: 'copper_coil', amount: 2 }])
+  }
   const raids = await Promise.all([a, b, c, d].map(queue))
   assert.equal(new Set(raids).size, 1)
   const initial = a.saved()
@@ -547,6 +558,9 @@ async function run () {
   const back = await login('D')
   const restored = back.saved()
   assert(!restored.activeRaid && !restored.deployment)
+  assert.deepEqual(restored.loadout, departure.loadout, 'void must restore the original carry slots')
+  assert.deepEqual(restored.secure, departure.secure, 'void changed the secure case')
+  assert.deepEqual(restored.stash, departure.stash, 'void changed the stash')
   assert.equal(units(items(restored), 'tape'), spread ? 5 : 2)
   assert.equal(units(items(restored), 'screws'), 0)
   assert.equal(restored.reports.length, 0)
@@ -557,7 +571,7 @@ async function run () {
     assert.deepEqual(after.secure, results[index].secure)
   }
   await stop()
-  console.log('PASS void restores selection once without changing committed owners', crash ? 'crash' : 'shutdown')
+  console.log('PASS void restores exact carry slots, secure case and stash without changing committed owners', crash ? 'crash' : 'shutdown')
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })

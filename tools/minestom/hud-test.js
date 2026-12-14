@@ -18,6 +18,8 @@ const exported = process.argv.includes('--exported')
 const maps = path.join(root, 'build/world-content')
 const prefix = 'h' + randomBytes(2).toString('hex')
 const clients = new Set()
+const port = Number(process.env.PORT || 26193)
+assert([26193, 26954].includes(port))
 let child, cwd, failure, closed, stopping
 let log = ''
 
@@ -42,7 +44,7 @@ function plain (tag) {
 
 async function login (suffix, status) {
   const username = prefix + suffix
-  const bot = mineflayer.createBot({ username, host: '127.0.0.1', port: 26193, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
+  const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   clients.add(bot)
   bot.hud = { top: '', bottom: '', added: 0, removed: 0, bars: new Set(), events: [] }
   const hud = bot.hud
@@ -154,8 +156,8 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-hud-'))
   child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', TMPDIR: cwd, HOME: cwd,
-    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: '26193', CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '10',
-    CRAFTOV_CONTENT: exported ? maps : 'content', CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: '26194'
+    ...require('./spawn-fixture'), CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '10',
+    CRAFTOV_CONTENT: exported ? maps : 'content', CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port + 1)
   } })
   child.once('close', () => { closed = true })
   child.on('error', error => { failure = error })
@@ -167,7 +169,7 @@ async function run () {
       if (stream === child.stdout) stdout += data
     })
   }
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26193 maps=/m.test(stdout), 'own server', 45000)
+  await wait(() => stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
   await exercise()
   for (const bot of clients) bot.quit()
   await wait(() => !clients.size, 'logout')

@@ -47,7 +47,7 @@ async function start (offer = true) {
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     ...(offer ? { CRAFTOV_PACK_URL: packURL, CRAFTOV_PACK_SHA1: sha1 } : {}),
-    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2',
+    ...require('./spawn-fixture'), CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2',
     TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: offer ? 'content' : path.join(root, 'build/world-content')
   } })
   const run = { child, log: '', stdout: '' }

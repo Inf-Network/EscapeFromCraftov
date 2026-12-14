@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -23,9 +24,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Matchmaking data from Paper's published maps. Each squad gets the first position of its group. */
-record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set<String> tiers, int duration, long time,
+/** Matchmaking data and ordered squad starts from Paper's published maps. */
+record RaidMap(String name, boolean test, String template, List<SpawnGroup> groups, Set<String> tiers, int duration, long time,
                ExitLayout exits, Map<BlockVec, String> doors, List<Worlds.CratePoint> crates, @Nullable MapBounds bounds, GuardLayout guards, @Nullable Pos camera) {
+    List<Pos> spawns() { return groups.stream().flatMap(group -> group.points().stream()).toList(); }
     Pos exit() { return exits.primary().center(); }
     double radius() { return exits.primary().radius(); }
     int holdSeconds() { return exits.primary().seconds(); }
@@ -60,15 +62,20 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
     private static RaidMap parse(String id, Map<String, Object> data) {
         String template = (String) data.getOrDefault("template", "craftov_tpl_" + id);
         if (!template.matches("[a-zA-Z0-9_-]+")) throw new IllegalArgumentException("Invalid template name");
-        var groups = new LinkedHashMap<Integer, Pos>();
+        MapBounds bounds = MapBounds.read(data.get("bounds"));
+        var groups = new LinkedHashMap<Integer, List<Pos>>();
         for (var spawn : entries(data, "spawns")) {
-            groups.putIfAbsent(integer(spawn, "group", 1), position(spawn));
+            double group = number(spawn.getOrDefault("group", 1));
+            if (group != (int) group) throw new IllegalArgumentException("Invalid spawn group: " + group);
+            Pos point = position(spawn);
+            if (bounds != null && !bounds.contains(point)) throw new IllegalArgumentException("Spawn outside map bounds: " + point);
+            if (point.y() < -63 || point.y() >= 319 || !Float.isFinite(point.yaw())) {
+                throw new IllegalArgumentException("Invalid spawn height or yaw: " + point);
+            }
+            groups.computeIfAbsent((int) group, ignored -> new ArrayList<>()).add(point);
         }
         if (groups.isEmpty()) throw new IllegalArgumentException("No spawns");
-        MapBounds bounds = MapBounds.read(data.get("bounds"));
-        if (bounds != null && !groups.values().stream().allMatch(bounds::contains)) {
-            throw new IllegalArgumentException("Spawn outside map bounds");
-        }
+        var starts = groups.entrySet().stream().map(e -> new SpawnGroup(e.getKey(), e.getValue())).toList();
         var tiers = new LinkedHashSet<String>();
         for (Object raw : (List<?>) data.getOrDefault("tiers", List.of())) {
             if (raw instanceof String tier && !tier.isBlank()) tiers.add(tier.strip().toUpperCase(Locale.ROOT));
@@ -103,7 +110,7 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
                 integer(row, "opens", 0), integer(row, "closes", 0), text(row, "switch", ""),
                 integer(row, "capacity", 0), number(row.getOrDefault("chance", 1)))).toList();
         return new RaidMap(label(data, id), (boolean) data.getOrDefault("test", id.equals("proving")),
-                template, List.copyOf(groups.values()), Set.copyOf(tiers), duration, time,
+                template, starts, Set.copyOf(tiers), duration, time,
                 new ExitLayout(points, levers), Map.copyOf(doors), crates, bounds, GuardLayout.parse(data), camera(data.get("camera"), bounds));
     }
 
@@ -147,8 +154,11 @@ record RaidMap(String name, boolean test, String template, List<Pos> spawns, Set
 
     private static RaidMap practice() {
         Pos center = new Pos(8.5, 65, 8.5);
-        return new RaidMap("试验场", true, "", List.of(center.add(0, 0, 5).withYaw(180), center.add(0, 0, -5),
-                center.add(-5, 0, 0).withYaw(-90), center.add(5, 0, 0).withYaw(90)),
+        return new RaidMap("试验场", true, "", List.of(
+                new SpawnGroup(1, List.of(center.add(0, 0, 5).withYaw(180))),
+                new SpawnGroup(2, List.of(center.add(0, 0, -5))),
+                new SpawnGroup(3, List.of(center.add(-5, 0, 0).withYaw(-90))),
+                new SpawnGroup(4, List.of(center.add(5, 0, 0).withYaw(90)))),
                 Set.of(), 1800, 3000, new ExitLayout(List.of(new Exit("home", "常驻撤离点", center, 2, Type.ALWAYS,
                         3, 0, 0, 0, "", 0, 1)), Map.of()), Map.of(), List.of(new Worlds.CratePoint("crate", center.add(2, 0, 5), 0),
                         new Worlds.CratePoint("test_meds", center.add(-2, 0, 5), 0)), null, GuardLayout.EMPTY, null);

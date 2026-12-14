@@ -130,13 +130,18 @@ public final class Crate {
         return java.util.Objects.requireNonNull(open(owner, type, zone, random, now, view -> true));
     }
 
-    /** Keep the private offer and first-search credit on the completed search. The preview
-     * contains no hidden records, even for a queued action arriving after another reveal. */
-    @Nullable View preview(Predicate<View> display) {
+    /** Credit the first actual reveal, but draw the private offer only on completion.
+     * Preview snapshots never contain an unrevealed record, even in a queued click. */
+    @Nullable View preview(@Nullable PersonalLuck owner, Predicate<View> display) {
         if (clock == null || clock.ready()) return null;
-        var view = new View(false, List.copyOf(generated().subList(0, clock.revealed())), null, null);
+        var visible = List.copyOf(generated().subList(0, clock.revealed()));
+        var view = new View(!presented && !visible.isEmpty(), visible, null, null);
         if (!display.test(view)) return null;
         view.displayed = true;
+        if (!visible.isEmpty()) {
+            presented = true;
+            if (owner != null) owner.observe(this, visible);
+        }
         return view;
     }
 

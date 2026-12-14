@@ -18,29 +18,31 @@ final class ProgressiveLootTest {
     @Test void onlyTheRevealedPrefixIsSelectableAndStaleClicksNeverFollowAShift() {
         var box = new Crate(() -> List.of(new ItemRecord("screws", 4), new ItemRecord("master_chip", 1)));
         var clock = box.clock(CATALOG, "crate");
-        var empty = box.preview(v -> true);
+        var empty = box.preview(null, v -> true);
         assertEquals(2, empty.hidden());
         assertTrue(empty.items().isEmpty());
         int tick = 0;
         while (clock.revealed() == 0) assertFalse(clock.advance(++tick, null));
-        assertNull(box.preview(view -> {
+        assertNull(box.preview(null, view -> {
             assertEquals(0, view.collect(0, true, item -> fail()));
             return false;
         }));
-        var first = box.preview(v -> true);
-        var other = box.preview(v -> true);
+        var first = box.preview(null, v -> true);
+        var other = box.preview(null, v -> true);
+        assertTrue(first.firstDisplay());
+        assertFalse(other.firstDisplay());
         assertEquals(1, first.hidden());
         assertEquals(1, first.items().size());
         assertEquals(0, first.collect(1, false, item -> fail()));
         assertEquals(1, first.collect(0, true, item -> item.amount));
         assertEquals(0, other.collect(0, false, item -> fail()));
-        assertTrue(box.preview(v -> true).items().isEmpty());
+        assertTrue(box.preview(null, v -> true).items().isEmpty());
         assertEquals(1, clock.hidden());
         assertEquals(0, clock.revealed());
         while (!clock.ready()) clock.advance(++tick, null);
-        assertNull(box.preview(v -> fail()));
+        assertNull(box.preview(null, v -> fail()));
         var complete = box.view(null, "crate", 0, new Random(1), tick);
-        assertTrue(complete.firstDisplay());
+        assertFalse(complete.firstDisplay());
         assertEquals("master_chip", complete.items().getFirst().id);
         assertFalse(box.view(null, "crate", 0, new Random(1), tick).firstDisplay());
     }

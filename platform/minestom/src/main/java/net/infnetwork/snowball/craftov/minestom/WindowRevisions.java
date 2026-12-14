@@ -5,7 +5,7 @@ import net.minestom.server.tag.Tag;
 
 /** Inventory IDs cycle across all menus, but only the pages seen on this connection can have
  * delayed clicks. Allocate on the game thread and keep the counter off disk and off the wire. */
-final class WindowRevisions {
+public final class WindowRevisions {
     private static final Tag<int[]> NEXT = Tag.Transient("craftov:window_revisions");
 
     private WindowRevisions() {}
@@ -25,7 +25,7 @@ final class WindowRevisions {
         if (next[id] == 0) next[id] = 1;
     }
 
-    static int issue(Player player, int id, boolean allowInitialZero) {
+    public static int issue(Player player, int id, boolean allowInitialZero) {
         var next = counters(player);
         int revision = allowInitialZero ? next[id] : Math.max(1, next[id]);
         next[id] = revision == 32767 ? 1 : revision + 1;

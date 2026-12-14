@@ -18,6 +18,8 @@ public final class SharedDeposit {
     static final class Origins {
         private final Set<ItemRecord> deposited = Collections.newSetFromMap(new IdentityHashMap<>());
 
+        void add(ItemRecord item) { deposited.add(item); }
+
         List<ItemRecord> natural(List<ItemRecord> shared) {
             if (deposited.isEmpty()) return shared;
             return shared.stream().filter(item -> !deposited.contains(item)).toList();
@@ -98,7 +100,7 @@ public final class SharedDeposit {
                 else contents.set(free, null);
                 return false;
             }
-            origins.deposited.add(moved);
+            origins.add(moved);
             placed = free;
             return true;
         }

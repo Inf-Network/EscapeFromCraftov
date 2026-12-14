@@ -128,7 +128,13 @@ public final class Crate {
         /** Walk only this page's revealed snapshot. A successful removal shifts the next
          * shared index left, whereas a partial pickup replaces just the original entry. */
         int collect(int index, boolean all, ToIntFunction<ItemRecord> receiver) {
+            return collect(index, all, receiver, null);
+        }
+
+        int collect(int index, boolean all, ToIntFunction<ItemRecord> receiver, @Nullable ItemRecord exchange) {
             if (!displayed || stale() || index < 0 || index >= items.size()) return 0;
+            // A private reward has no shared cell to exchange. Reject before touching the bag.
+            if (exchange != null && (all || items.get(index) == personal)) return 0;
             int moved = 0, removed = 0;
             for (int i = index; i < (all ? items.size() : index + 1); i++) {
                 ItemRecord item = items.get(i);
@@ -142,7 +148,13 @@ public final class Crate {
                 int count = receiver.applyAsInt(item);
                 if (count == 0) continue;
                 if (count < 0 || count > item.amount) throw new IllegalStateException("Invalid transferred quantity");
-                if (count == item.amount) {
+                if (exchange != null) {
+                    // Exact replacement keeps the visible cell and the next search deadline.
+                    if (count != item.amount) throw new IllegalStateException("Partial hotbar exchange");
+                    contents.set(slot, exchange);
+                    replaced(item, null);
+                    depositOrigins().add(exchange);
+                } else if (count == item.amount) {
                     contents.remove(slot);
                     replaced(item, null);
                     if (clock != null) clock.remove(slot);

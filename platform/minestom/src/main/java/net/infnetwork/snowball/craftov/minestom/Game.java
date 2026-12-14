@@ -677,14 +677,30 @@ final class Game {
     }
 
     void condition(Player player) {
-        if (!canUseRaidTerminal(player)) return;
+        if (!canUseRaidTerminal(player) || player.getOpenInventory() != null) return;
+        UUID id = player.getUuid();
+        Seat seat = seats.get(id);
         Actions match = actions.get(player.getInstance());
         if (match == null) return;
-        UUID id = player.getUuid();
-        var page = ConditionMenu.page(match.condition(id), match.stamina(id), match.exhausted(id), match.overloaded(id),
-                () -> condition(player));
-        terminal.show(player, page, "‹ 返回行动终端", () -> raidTerminal(player),
-                () -> canUseRaidTerminal(player) && actions.get(player.getInstance()) == match);
+        ConditionMenu.open(terminal, player, catalog, seat.bag, match, () -> raidTerminal(player),
+                () -> seats.get(id) == seat && canUseRaidTerminal(player) && actions.get(player.getInstance()) == match
+                        && player.getOpenInventory() == null,
+                choice -> {
+                    if (choice.target() < 0) {
+                        player.sendMessage("请先腾出一个口袋格位。");
+                        return;
+                    }
+                    if (editable(player) != seat.bag || !player.getInventory().getCursorItem().isAir()
+                            || !choice.select(seat.bag)) {
+                        player.sendMessage("物资或格位已变化，请重新查看伤势详情。");
+                        return;
+                    }
+                    int slot = choice.target();
+                    if (choice.slot() != slot || player.getHeldSlot() != slot) match.switched(player);
+                    if (choice.slot() != slot) equipment.render(player, seat.bag);
+                    if (player.getHeldSlot() != slot) player.setHeldItemSlot((byte) slot);
+                    player.sendMessage("已选中「" + catalog.name(choice.id()) + "」 · 快捷栏第 " + (slot + 1) + " 格");
+                });
     }
 
     private void raidTerminal(Player player) {

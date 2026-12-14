@@ -6,6 +6,7 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 import java.util.ArrayList;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.minestom.server.dialog.Dialog;
 import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
 import org.jspecify.annotations.Nullable;
@@ -94,9 +95,19 @@ final class TerminalMenu {
             page.chest().open(p, page, exit, back, () -> valid.getAsBoolean() && game.queued(p) == queued);
             return;
         }
+        show(p, page, page.build(exit, back), valid);
+    }
+
+    void show(Player p, TerminalDialog page, Dialog dialog, BooleanSupplier valid) {
         if (p.getOpenInventory() != null) p.closeInventory();
         visible.put(p, new Page(page, p.getInstance(), valid));
-        p.showDialog(page.build(exit, back));
+        p.showDialog(dialog);
+    }
+
+    boolean showing(Player p, TerminalDialog expected) {
+        var page = visible.get(p);
+        return page != null && page.dialog() == expected && p.getInstance() == page.instance()
+                && p.getOpenInventory() == null && page.valid().getAsBoolean();
     }
 
     void raid(Player p, @Nullable Operator op, int left, boolean down, String health,

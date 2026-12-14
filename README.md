@@ -36,6 +36,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在交易行点击搜索，输入中文物品名称的一部分或物品 ID，留空可恢复全部商品。按 Esc 或「返回」可保留原筛选和页码。详见[交易行搜索](docs/migration/market-search.md)。
 
+行动中遇到的敌对干员小队会搜索地图箱和已落地的空投。它们拿走的物品会随身携带，击败后可在遗留包内找到。个人任务进度和保底仍由自己的行动触发。详见[敌对小队搜箱规则](docs/migration/npc-loot.md)。
+
 大厅终端「一键维修」和商人服务页「维修全部护甲」共用报价，悬停可看件数和总价。只处理已穿戴和随身携带的护甲与头盔。余额不足时不会扣款。详见[护甲维修](docs/migration/armor-service.md)。
 
 在[藏身处](docs/migration/hideout.md)升级发电机、工作台、医疗站和情报中心。`/cv hideout` 查看材料、制作进度和情报收益，离线也会继续生产，领取后在 `/cv mailbox` 取出。用 `/cv expand` 查看仓库和安全箱扩容价格，点击对应项目才会扣费。

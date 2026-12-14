@@ -1,5 +1,6 @@
 // node tools/minestom/cargo-test.js after :platform:minestom:installDist.
 // Use the bundled proving ground and a fresh account. Only Minestom writes the profile.
+const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -167,7 +168,7 @@ async function search (dx, title) {
     Math.hypot(e.position.x - (8.5 + dx), e.position.y - 65, e.position.z - 13.5) < 0.1), title)
   const from = bot.lines.length
   bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
-  await wait(() => opened.has(bot.currentWindow) || bot.lines.slice(from).some(line => line.includes('箱子已空')), title)
+  await wait(() => (opened.has(bot.currentWindow) && lootWindow.revealed(bot.currentWindow)) || bot.lines.slice(from).some(line => line.includes('箱子已空')), title)
   if (!bot.currentWindow) return null
   assert(text(bot.currentWindow.title).startsWith(title))
   return bot.currentWindow

@@ -217,7 +217,7 @@ public final class Cargo {
         return !raid && catalog.category(source.id) != Category.MELEE && carry(source, -1, Remainder.STASH) > 0;
     }
 
-    private enum Remainder { REJECT, STASH, SECURE }
+    private enum Remainder { REJECT, STASH, PARTIAL }
 
     private static boolean hasAdditions(ItemRecord item) {
         return item.ammo != null || item.ammoType != null || item.optic != null
@@ -239,7 +239,13 @@ public final class Cargo {
         return item.amount <= 0 || item.amount > catalog.stack(item.id) && !divisible(item);
     }
 
-    /** Stage merges before committing. Only secure withdrawals may leave a remainder at the source. */
+    /** A search click may fill a partial carry stack. The crate owns the original record
+     * and removes exactly the number of units committed here. */
+    int pickUp(ItemRecord source, int held) {
+        return raid ? carry(source, held, Remainder.PARTIAL) : 0;
+    }
+
+    /** Stage merges before committing. A partial source keeps its own unaccepted units. */
     private int carry(ItemRecord source, int held, Remainder remainder) {
         if (!catalog.known(source.id) || source.amount < 1 || source.amount > catalog.stack(source.id)
                 || (!raid && source.isTest()) || source.hasContents()) return 0;
@@ -262,7 +268,7 @@ public final class Cargo {
             int target = route.stream().filter(slot -> !slots.containsKey(slot)).findFirst().orElse(-1);
             if (target >= 0) changes.put(target, rest);
             else if (remainder == Remainder.STASH && stashUsed() < stashLimit) stash.add(rest);
-            else if (remainder == Remainder.SECURE) moved -= rest.amount;
+            else if (remainder == Remainder.PARTIAL) moved -= rest.amount;
             else return 0;
         }
         slots.putAll(changes);
@@ -464,7 +470,7 @@ public final class Cargo {
         }
         ItemRecord stack = expected.copy();
         stack.amount = Math.min(expected.amount, catalog.stack(expected.id));
-        int moved = carry(stack, -1, Remainder.SECURE);
+        int moved = carry(stack, -1, Remainder.PARTIAL);
         if (moved == 0) return false;
         if (moved == expected.amount) secure.remove(index);
         else {

@@ -126,6 +126,28 @@ final class PersonalLuckTest {
         assertEquals(1, finish(session, false).pity.get("GOLD"));
     }
 
+    @Test void takingTheFirstGoldBeforeCompletionCannotAlsoAwardGoldPity() {
+        p.luck.pity.put("GOLD", 29);
+        var session = start(p);
+        var gold = new ItemRecord(CATALOG.finds("crate", GOLD).getFirst(), 1);
+        var natural = new Crate(() -> List.of(gold, new ItemRecord("screws", 1)));
+        var clock = natural.clock(CATALOG, "crate");
+        int tick = 0;
+        while (clock.revealed() == 0) clock.advance(++tick, null);
+        assertNull(natural.preview(session, v -> false));
+        assertEquals(29, finish(session, false).pity.get("GOLD"));
+        var view = natural.preview(session, v -> true);
+        assertTrue(view.firstDisplay());
+        assertEquals(0, finish(session, false).pity.get("GOLD"));
+        assertEquals(1, view.collect(0, true, item -> item.amount));
+        box.view(session, "crate", 0, rng, NOW);
+        while (!clock.ready()) clock.advance(++tick, null);
+        var finalView = natural.view(session, "crate", 0, rng, NOW);
+        assertFalse(finalView.firstDisplay());
+        assertEquals(List.of("screws"), finalView.items().stream().map(item -> item.id).toList());
+        assertEquals(1, finish(session, false).pity.get("GOLD"));
+    }
+
     @Test void delayedPickupOfPrivateAwardPreservesLaterPity() {
         p.luck.pity.put("GOLD", 29);
         var session = start(p);

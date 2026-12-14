@@ -688,6 +688,7 @@ final class Game {
 
     boolean queued(Player p) { return queue.queued(p.getUuid()); }
     List<UUID> terminalRoster(Player p) { return List.copyOf(parties.group(p.getUuid())); }
+    Parties.Roster terminalParty(Player p) { return parties.snapshot(p.getUuid()); }
 
     String terminalName(UUID id) {
         var member = online.get(id);

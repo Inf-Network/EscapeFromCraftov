@@ -212,6 +212,81 @@ final class PartyMenuTest {
         assertEquals(List.of(b.getUuid()), parties.group(b.getUuid()));
     }
 
+    @Test void staleInviteCannotJoinARebuiltDuoOrConsumeItsNewInvitation() {
+        assertEquals("已加入小队。", command(b, invite(a, b)));
+        String stale = invite(a, c);
+        open(c);
+        var oldAccept = action("接受邀请");
+        command(b, "leave");
+        assertEquals("已加入小队。", command(b, invite(a, b)));
+        command(c, stale);
+        assertEquals(List.of(c.getUuid()), parties.group(c.getUuid()));
+        assertNull(parties.pending(c.getUuid(), tick));
+        String current = invite(a, c);
+        oldAccept.run();
+        assertEquals(List.of(c.getUuid()), parties.group(c.getUuid()));
+        assertEquals("已加入小队。", command(c, current));
+    }
+
+    @Test void aLostLastSeatNeverReopensForAnOldLinkOrBareAccept() {
+        command(b, invite(a, b));
+        var fourth = add("David");
+        var fifth = add("Eve");
+        String lost = invite(a, fourth);
+        invite(a, fifth);
+        assertEquals("已加入小队。", command(c, invite(a, c)));
+        assertEquals("现在无法加入该小队。", command(fourth, lost));
+        command(c, "leave");
+        command(fourth, lost);
+        command(fifth, "accept");
+        assertEquals(List.of(a.getUuid(), b.getUuid()), parties.group(a.getUuid()));
+        assertNull(parties.pending(fourth.getUuid(), tick));
+        assertNull(parties.pending(fifth.getUuid(), tick));
+    }
+
+    @Test void receivingAJoinAlsoRetiresTheLeadersIncomingInvite() {
+        String incoming = invite(c, a);
+        assertEquals("已加入小队。", command(b, invite(a, b)));
+        assertEquals("你已离开小队。", command(b, "leave"));
+        assertEquals("没有有效邀请。", command(a, incoming));
+        assertEquals(List.of(a.getUuid()), parties.group(a.getUuid()));
+        assertEquals("已加入小队。", command(a, invite(c, a)));
+    }
+
+    @Test void membershipNoticesUseDisplayNamesAndSkipBusyRosters() {
+        aliases.put(a, "甲");
+        aliases.put(b, "乙");
+        command(b, invite(a, b));
+        assertEquals("当前小队人数 2/3 · 队长 甲 · 队员 乙", text(b.messages.getLast()));
+        assertTrue(c.messages.isEmpty());
+        busy.add(b.getUuid());
+        parties.leave(a.getUuid());
+        assertEquals("当前小队人数 1/3", text(b.messages.getLast()));
+    }
+
+    @Test void aSoloMenuCannotInviteAfterAnInterveningParty() {
+        open(a);
+        var send = action("邀请 1");
+        command(c, invite(a, c));
+        command(c, "leave");
+        send.run();
+        assertNull(parties.pending(b.getUuid(), tick));
+        action("邀请 1").run();
+        assertNotNull(parties.pending(b.getUuid(), tick));
+    }
+
+    @Test void aNewConnectionOnEitherEndNeedsANewInvitation() {
+        String first = invite(a, b);
+        var newB = new Visitor(b.getUuid(), b.getUsername());
+        online.put(b.getUuid(), newB);
+        assertEquals("没有有效邀请。", command(newB, first));
+        String second = invite(a, newB);
+        var newA = new Visitor(a.getUuid(), a.getUsername());
+        online.put(a.getUuid(), newA);
+        assertEquals("没有有效邀请。", command(newB, second));
+        assertEquals("已加入小队。", command(newB, invite(newA, newB)));
+    }
+
     @Test void fullNamesStayInWrappingRowsAndBothPagesFit320Pixels() {
         for (int i = 0; i < 7; i++) add("LongCandidate" + i);
         aliases.put(b, "本地显示名称特别长的玩家");

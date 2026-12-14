@@ -42,6 +42,7 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playC2S().register(HudAck.TYPE, HudAck.CODEC);
         PayloadTypeRegistry.playC2S().register(HudCaps.TYPE, HudCaps.CODEC);
         CompetitionClient.install();
+        MenuKeys.register(SESSION);
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> reset());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());

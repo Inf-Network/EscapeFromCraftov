@@ -66,6 +66,13 @@ async function login (suffix) {
   bot.pages = new WeakSet()
   bot.dialogs = []
   bot.on('windowOpen', page => bot.pages.add(page))
+  bot._client.on('window_items', packet => {
+    const window = bot.currentWindow
+    if (window && window.id === packet.windowId) {
+      window.revision = packet.stateId
+      window.syncs = (window.syncs || 0) + 1
+    }
+  })
   bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.once('end', () => bots.delete(bot))
@@ -97,7 +104,8 @@ async function page (bot, act, label) {
   return current
 }
 function click (bot, window, slot) {
-  bot._client.write('window_click', { windowId: window.id, stateId: 0, slot, mouseButton: 0, mode: 0,
+  assert(Number.isInteger(window.revision))
+  bot._client.write('window_click', { windowId: window.id, stateId: window.revision, slot, mouseButton: 0, mode: 0,
     changedSlots: [], cursorItem: null })
 }
 async function panel (bot, command, title) { return page(bot, () => bot.chat('/cv market ' + command), title) }

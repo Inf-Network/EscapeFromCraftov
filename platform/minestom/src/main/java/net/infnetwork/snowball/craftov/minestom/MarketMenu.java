@@ -14,10 +14,13 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
+import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -68,6 +71,18 @@ final class MarketMenu {
 
     void install() {
         searchInput.install();
+        // A recycled container ID can put a different listing under an old click. Check
+        // the version before Minestom converts the packet to a slot-only click event.
+        MinecraftServer.getGlobalEventHandler().addListener(PlayerPacketEvent.class, event -> {
+            if (!(event.getPacket() instanceof ClientClickWindowPacket packet)) return;
+            Player player = event.getPlayer();
+            if (!(player.getOpenInventory() instanceof Page page) || page.owner != this
+                    || packet.windowId() != page.getWindowId() || packet.stateId() == page.revision) return;
+            event.setCancelled(true);
+            Server.next(() -> {
+                if (player.isOnline() && player.getOpenInventory() == page) page.update(player);
+            });
+        });
         MinecraftServer.getGlobalEventHandler().addListener(InventoryPreClickEvent.class, event -> {
             Player player = event.getPlayer();
             if (!(player.getOpenInventory() instanceof Page page) || page.owner != this) return;
@@ -311,6 +326,7 @@ final class MarketMenu {
 
     private final class Page extends PersonalMenu {
         private final MarketMenu owner = MarketMenu.this;
+        private final int revision;
         private final Profile actor;
         private final List<ItemRecord> stash;
         private final Map<Integer, Runnable> buttons = new HashMap<>();
@@ -318,6 +334,7 @@ final class MarketMenu {
 
         Page(Player p, Profile actor, String title, String query, Runnable redraw) {
             super(InventoryType.CHEST_6_ROW, Component.text(title, NamedTextColor.GOLD));
+            revision = WindowRevisions.issue(p, getWindowId(), false);
             this.actor = actor;
             stash = actor.stash;
             for (int tab = 0; tab < TABS.length; tab++) {
@@ -344,6 +361,10 @@ final class MarketMenu {
             if ((current + 1) * PAGE < size) button(44, icon("craftov:ui/arrow_right", "下一页"), () -> change.accept(current + 1));
         }
 
-        @Override public void update(Player p) { CargoMenu.syncWindow(this, p); }
+        @Override public void update(Player p) { CargoMenu.syncWindow(this, p, revision); }
+
+        @Override public void sendSlotRefresh(int slot, ItemStack item) {
+            sendPacketToViewers(new SetSlotPacket(getWindowId(), revision, (short) slot, item));
+        }
     }
 }

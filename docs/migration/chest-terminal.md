@@ -1,8 +1,8 @@
 # 可选箱式终端和部署页（#392）
 
-大厅默认仍使用对话框。输入 `/cv menu chest` 打开六行箱式战术终端，或输入 `/cv deploy chest` 直接打开五行箱式部署页。两条指令都为当前玩家启用这两张箱式页面。与 Paper 一样，选择按 UUID 保留到本次服务器重启，断线重连后仍有效，不写入玩家档案。
+大厅默认仍使用对话框。输入 `/cv menu chest` 打开六行箱式战术终端，或输入 `/cv deploy chest` 直接打开五行箱式部署页。两条指令都为当前玩家启用这两张箱式页面。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可将两个页面切回默认对话框。选择按 UUID 保留到本次服务器重启，断线重连后仍有效，不写入玩家档案。
 
-之后用 `/cv`、`/cv menu`、`/cv deploy` 或大厅终端即可继续使用箱式界面。排队时重新打开终端可查看本次报名并取消匹配。行动中、练习区及各功能子页沿用各自的原有界面。原有 `/cv deploy <地图> <难度> …` 和 `/cv queue` 不变。如果自定义地图的 ID 也叫 `chest`，请用 `/cv queue chest` 报名，或用 `/cv queue chest NORMAL` 明确难度。`/cv deploy chest` 保留给箱式部署入口。
+之后用 `/cv`、`/cv menu`、`/cv deploy` 或大厅终端即可继续使用箱式界面。排队时重新打开终端可查看本次报名并取消匹配。行动中、练习区及各功能子页沿用各自的原有界面。原有 `/cv deploy <地图> <难度> …` 和 `/cv queue` 不变。若自定义地图的 ID 也叫 `dialog`，可用 `/cv queue dialog` 报名。如果自定义地图的 ID 也叫 `chest`，请用 `/cv queue chest` 报名，或用 `/cv queue chest NORMAL` 明确难度。`/cv deploy chest` 保留给箱式部署入口。
 
 ## 操作与槽位
 

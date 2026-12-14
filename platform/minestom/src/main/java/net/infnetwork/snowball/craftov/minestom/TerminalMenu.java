@@ -33,7 +33,7 @@ final class TerminalMenu {
     private final Predicate<Player> loaded;
     private final TradeMenu trades;
     private record Page(TerminalDialog dialog, Instance instance, BooleanSupplier valid) {}
-    // Like Paper, keep the opt-in until restart. Only the preference crosses connections.
+    // The preference survives reconnects. Open pages are always connection-local.
     private final Set<UUID> chests = new HashSet<>();
     private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
@@ -58,9 +58,9 @@ final class TerminalMenu {
         this.trades = trades;
     }
 
-    void useChests(Player p) {
-        if (chests.isEmpty()) ChestTerminal.install();
-        chests.add(p.getUuid());
+    void useChests(Player p, boolean enabled) {
+        if (enabled) chests.add(p.getUuid());
+        else chests.remove(p.getUuid());
     }
 
     void close(Player p) {

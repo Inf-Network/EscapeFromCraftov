@@ -82,9 +82,10 @@ final class CommandCompletion {
         if (sub.equals("party")) return party(player, args.subList(1, args.size()));
         if (sub.equals("fov") && args.size() == 1 && player.getInstance() instanceof PracticeWorld) return List.of("ok");
         if (args.size() == 1 && (sub.equals("menu") || sub.equals("deploy")) && game.canUseTerminal(player)) {
-            if (sub.equals("menu") || !available(player)) return List.of("chest");
+            if (sub.equals("menu") || !available(player)) return List.of("chest", "dialog");
             var options = new ArrayList<>(deployment(player, args));
             if (!options.contains("chest")) options.add("chest");
+            if (!options.contains("dialog")) options.add("dialog");
             return options;
         }
         if (!available(player)) return List.of();

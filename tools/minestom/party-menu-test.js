@@ -1,6 +1,6 @@
 // Run with the installed distribution and local map templates. No external server is used.
 const assert = require('node:assert/strict')
-const { spawn, spawnSync } = require('node:child_process')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -12,8 +12,9 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = Number(process.env.PORT || 26293)
-assert([26293, 26464].includes(port), 'Use an isolated party test port')
+const settled = process.argv[2] === '--settled'
+const port = Number(process.env.PORT || (settled ? 26855 : 26293))
+assert([26293, 26464, 26855, 26857].includes(port), 'Use an isolated party test port')
 const prefix = 'p' + randomBytes(6).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -43,8 +44,8 @@ async function start () {
   assert.deepEqual(listener(), [])
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
-    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: '5',
-    TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: path.join(root, 'build/world-content')
+    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: settled ? '30' : '5',
+    TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: settled ? 'content' : path.join(root, 'build/world-content')
   } })
   const run = { child, log: '', stdout: '' }
   server = run
@@ -424,20 +425,131 @@ async function parallelInvites (a, b, c, d, send) {
   console.log('PASS parallel invites in both acceptance orders, original menu and chat links, no revival after full')
 }
 
+// Two independent pools on the exported terrain, with an exit five blocks from spawn.
+function settledMaps () {
+  execFileSync('python3', ['-B', '-c', `
+from pathlib import Path
+import sys, yaml
+src = Path(sys.argv[1]); dest = Path('content'); (dest / 'maps').mkdir(parents=True)
+(dest / 'templates').symlink_to(src / 'templates', target_is_directory=True)
+data = yaml.safe_load((src / 'maps/proving.yml').read_text())
+point = next(e for e in data['extracts'] if e['type'] == 'ALWAYS')
+point.update(x=106.5, y=65, z=8.5, seconds=1, radius=1.5, chance=1)
+data.update(test=False, spawns=[dict(group=g, x=106.5, y=65, z=13.5) for g in (1, 2)],
+            extracts=[point], ai=[], bosses=[], switches=[], containers=[])
+for key in ['first', 'second']:
+    (dest / 'maps' / (key + '.yml')).write_text(yaml.safe_dump(dict(data, id=key, name=key)))
+`, path.join(root, 'build/world-content')], { cwd })
+}
+
+async function extract (bot) {
+  const mark = bot.lines.length
+  const { x, z } = bot.entity.position
+  await bot.look(Math.atan2(x - 106.5, z - 8.5), 0, true)
+  bot.setControlState('forward', true)
+  try {
+    await wait(() => Math.hypot(bot.entity.position.x - 106.5, bot.entity.position.z - 8.5) < 1.2, 'walk to exit')
+  } finally { bot.clearControlStates() }
+  await bot.expect('行动结算', mark)
+  await bot.ask('/cv status', '大厅')
+  const saved = bot.profile()
+  assert(!saved.activeRaid && !saved.deployment)
+  assert(saved.reports[0].outcome.includes('撤离成功'))
+}
+
+async function settledParty (a, b, c) {
+  const posted = await page(a, '/cv escort create 50000', '护航大厅')
+  const id = posted.actions.find(x => x.label.startsWith('取消 #')).label.split('#')[1]
+  for (const guard of [b, c]) await guard.ask('/cv escort accept ' + id, '已接取')
+  const before = await roster(b, a, b, c)
+  await a.ask('/cv queue first NORMAL', '已加入匹配')
+  b.chat(button(before, '离开小队'))
+  await b.ask('/party leave', '请先离开匹配或行动')
+  await b.ask('/cv status', '匹配中')
+  const entries = await Promise.all([a, b, c].map(p => p.expect('· first · 小队')))
+  assert.equal(new Set(entries).size, 1)
+  const raid = a.profile().activeRaid
+  assert(raid && [b, c].every(p => p.profile().activeRaid === raid))
+  await b.ask('/cv party leave', '请先离开匹配或行动')
+  await extract(b)
+  assert([a, c].every(p => p.profile().activeRaid === raid))
+  const returned = await roster(b, a, b, c)
+  assert.deepEqual(returned.actions.map(x => x.label), ['离开小队', '刷新'])
+  const leave = button(returned, '离开小队')
+  const start = b.lines.length
+  await page(b, leave, '1/3')
+  b.chat(leave)
+  await b.ask('/cv escort create 20000', '老板这局结束后')
+  assert.equal(b.lines.slice(start).filter(line => line.includes('你已离开小队')).length, 1)
+  const solo = await b.ask('/cv queue second NORMAL solo', '· second · 小队')
+  const next = b.profile().activeRaid
+  assert(next && next !== raid)
+  assert.equal(b.profile().reports.length, 1)
+  console.log('PASS queue and raid locked, extracted guard leaves by button and enters another map')
+
+  // The clients left in the original squad still share its private channel.
+  const text = 'check' + randomBytes(5).toString('hex')
+  a.chat(text)
+  await c.expect(text)
+  await c.ask('/squad leave', '请先离开匹配或行动')
+  await extract(a)
+  await wait(() => [b, c].every(p => p.profile().stats.escort_income === 25000), 'frozen escort shares')
+  assert.equal(a.profile().escortEscrow, 0)
+  assert.equal(a.profile().money, 100000)
+  assert.equal(b.profile().activeRaid, next)
+  assert.equal(c.profile().activeRaid, raid)
+  assert(!b.lines.some(line => line.includes(text)))
+  assert.equal(await b.ask('/cv status', '· second · 小队'), solo.split(' · /cv exits')[0])
+  console.log('PASS original squad chat isolated and both original guards paid exactly once across maps')
+
+  const mark = a.lines.length
+  c.quit()
+  await wait(() => !clients.has(c), 'teammate disconnected')
+  let leader = await page(a, '/party', '2/3')
+  if (!body(leader).includes('离线队员')) leader = await page(a, button(leader, '刷新'), '2/3')
+  assert(body(leader).includes('离线队员'))
+  assert.deepEqual(leader.actions.map(x => x.label), ['离开小队', '刷新'])
+  await a.ask('/party kick ' + c.username, '不能改动小队')
+  await a.ask('/party leave', '已离开小队')
+  await roster(a, a)
+  assert.equal(a.lines.slice(mark).filter(line => line.includes('你已离开小队')).length, 1)
+  c = await login('c')
+  assert.equal(await c.expect('· first · 小队'), entries[2])
+  assert.equal(c.profile().activeRaid, raid)
+  await Promise.all([b, c].map(extract))
+  assert.deepEqual(b.profile().reports.map(r => r.map), ['second', 'first'])
+  for (const guard of [b, c]) {
+    assert.equal(guard.profile().stats.escort_income, 25000)
+    assert.equal(guard.profile().money, 175000)
+  }
+  for (const bot of [a, c]) assert.equal(bot.profile().reports.length, 1)
+  console.log('PASS settled leader leaves by command, offline teammate rejoins original raid, receipts and balances intact')
+}
+
 async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/party-menu-'))
   fs.mkdirSync(path.dirname(file('a')), { recursive: true })
-  const suffixes = ['a', 'b', 'c', 'd']
+  if (settled) settledMaps()
+  const suffixes = settled ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd']
   for (const suffix of suffixes) {
     const name = prefix + suffix
-    fs.writeFileSync(file(suffix), JSON.stringify({ name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
-      briefed: true, tutorialDone: true, level: 8, money: 150000, loadout: {}, stash: [] }), { flag: 'wx' })
+    const profile = { name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
+      briefed: true, tutorialDone: true, level: 8, money: 150000, loadout: {}, stash: [] }
+    if (settled) {
+      // Keep random extraction objectives from changing the balances under test.
+      profile.taskDay = Math.floor((Date.now() - 14400000) / 86400000)
+      profile.tasks = ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 10 }))
+    }
+    fs.writeFileSync(file(suffix), JSON.stringify(profile), { flag: 'wx' })
   }
   await start()
   const players = await Promise.all(suffixes.map(login))
-  await exercise(...players)
-  await recheck(...players)
+  if (settled) await settledParty(...players)
+  else {
+    await exercise(...players)
+    await recheck(...players)
+  }
   await stop()
 }
 

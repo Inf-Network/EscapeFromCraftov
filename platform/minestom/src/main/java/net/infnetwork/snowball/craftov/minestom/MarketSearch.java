@@ -58,9 +58,9 @@ final class MarketSearch {
         });
     }
 
-    void forget(Player player) { visible.remove(player); }
+    private void forget(Player player) { visible.remove(player); }
 
-    private void dismiss(Player player) {
+    void dismiss(Player player) {
         if (visible.remove(player) != null && player.isOnline()) player.closeDialog();
     }
 

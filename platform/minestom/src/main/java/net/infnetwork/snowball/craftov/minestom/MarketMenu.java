@@ -90,7 +90,7 @@ final class MarketMenu {
     }
 
     void close(Player player) {
-        searchInput.forget(player);
+        searchInput.dismiss(player);
         if (player.getOpenInventory() instanceof Page page && page.owner == this) player.closeInventory();
     }
 

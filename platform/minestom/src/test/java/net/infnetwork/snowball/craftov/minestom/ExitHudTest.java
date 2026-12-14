@@ -110,6 +110,9 @@ final class ExitHudTest {
             assertSame(original, bars.getPlayerBossBars(player).iterator().next());
             assertTrue(original.name().toString().contains("余额不足"));
             game.command(player, new String[]{"leave"});
+            assertNotNull(player.profile.activeRaid);
+            assertEquals(0, player.clears);
+            game.command(player, new String[]{"leave", "confirm"});
             assertEquals(1, player.clears);
             assertTrue(bars.getPlayerBossBars(player).isEmpty());
         } finally {

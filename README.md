@@ -32,6 +32,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 用 `/cv presets` 保存最多五套[配装方案](docs/migration/cosmetic.md)。一键配装会先用仓库库存，再按商人价格补齐缺少的物品。用 `/cv skins` 切换档案外观。测试服默认开放四种形态和十二款配色，外观不占仓库和战备值，也不消耗块币。
 
+终端「排位战绩」可查看个人统计、排位分榜和累计带出榜。每份榜单显示前八名，包含离线玩家。「个人战报」可回看最近 20 场行动，每页五场。详见[战绩和战报](docs/migration/rank-panel.md)。
+
 大厅终端「一键维修」和商人服务页「维修全部护甲」共用报价，悬停可看件数和总价。只处理已穿戴和随身携带的护甲与头盔。余额不足时不会扣款。详见[护甲维修](docs/migration/armor-service.md)。
 
 在[藏身处](docs/migration/hideout.md)升级发电机、工作台、医疗站和情报中心。`/cv hideout` 查看材料、制作进度和情报收益，离线也会继续生产，领取后在 `/cv mailbox` 取出。用 `/cv expand` 查看仓库和安全箱扩容价格，点击对应项目才会扣费。

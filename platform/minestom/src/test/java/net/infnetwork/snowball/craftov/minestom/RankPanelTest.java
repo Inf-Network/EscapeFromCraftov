@@ -24,6 +24,7 @@ final class RankPanelTest {
             assertTrue(menu.columns() * width + 10 * (menu.columns() - 1) <= 320 - 20);
             assertTrue(menu.exitAction().width() <= 300);
         }
+        assertTrue(dialog.metadata().body().size() <= 5, "one widget per section");
         var result = new StringBuilder();
         for (var part : dialog.metadata().body()) {
             var line = assertInstanceOf(DialogBody.PlainMessage.class, part);

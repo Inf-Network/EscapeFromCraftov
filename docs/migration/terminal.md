@@ -36,7 +36,7 @@
 | --- | --- | --- |
 | 仓库、安全箱、暂存箱 | `/cv stash`、`/cv secure`、`/cv mailbox` | 打开对应的物资界面 |
 | 商人、免费补给、邮件 | `/cv trader`、`/cv kit`、`/cv mail` | 打开商人、按资格领取补给或查看系统邮件 |
-| 排位战绩、个人战报 | `/cv rank`、`/cv report` | 在聊天栏显示本人等级、排位资格或最近一次战报。历史记录用 `/cv report [序号]` 查询 |
+| 排位战绩、个人战报 | `/cv rank`、`/cv report` | 终端显示[榜单和战报](rank-panel.md)。聊天指令仍能查阅个人记录 |
 | 小队、操作说明 | `/party`、`/cv help` | 打开小队管理页或显示操作指令 |
 
 部署页通过 `Accounts.quote` 获取与匹配流程一致的 `DeploymentPolicy.Quote`，不重复计算或扣费。战备不足、入场费不足、保费不足时页面标红。余额够入场但不够投保时允许出发，本局不扣保费。详细规则见 [入场与保险](insurance.md)、[商人与邮件](trader.md) 和 [排位与个人战报](rank.md)。

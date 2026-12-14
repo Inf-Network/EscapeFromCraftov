@@ -65,20 +65,26 @@ final class RankPanel {
                 () -> game.lobbyEditor(viewer) == p && p.reports == records);
     }
 
+    // Vanilla adds vertical padding between every body widget. Keep each group in one
+    // widget so a small screen can show a whole table without scrolling between rows.
+    private static void section(TerminalDialog page, String id, List<String> lines) {
+        page.rows(id, List.of(String.join("\n", lines)));
+    }
+
     static TerminalDialog overview(Profile p, RankIndex.Board board, Runnable history, Runnable refresh) {
         var page = new TerminalDialog(null, "排位战绩 · " + RankRules.division(p.rankPoints));
         int required = RankRules.INSTANCE.minLevel();
         String xp = p.level >= RankRules.MAX_LEVEL ? "已满级" : "经验 " + p.xp + "/" + RankRules.nextLevel(p.level);
-        page.rows("me", List.of("账号 Lv." + p.level + " · " + xp,
+        section(page, "me", List.of("账号 Lv." + p.level + " · " + xp,
                 "排位分 " + p.rankPoints + " · " + (p.level >= required ? "可报名排位" : "排位需 Lv." + required),
                 "出击 " + p.stat("raids") + " · 撤离 " + p.stat("extracts") + " · 阵亡 " + p.stat("deaths"),
                 "击败干员 " + p.stat("kills") + " · 击败守卫 " + p.stat("ai_kills"),
                 "累计带出 " + money(p.stat("extracted_value"))));
-        if (board.loading()) page.rows("status", List.of("正在读取离线战绩，请稍后刷新榜单。"));
-        else if (board.incomplete()) page.rows("status", List.of("部分档案无法读取，榜单仅含有效战绩。"));
-        page.rows("rank", leaders(board.points(), true));
-        page.rows("value", leaders(board.extracted(), false));
-        page.rows("recent", recent(p, 0));
+        if (board.loading()) section(page, "status", List.of("正在读取离线战绩，请稍后刷新榜单。"));
+        else if (board.incomplete()) section(page, "status", List.of("部分档案无法读取，榜单仅含有效战绩。"));
+        section(page, "rank", leaders(board.points(), true));
+        section(page, "value", leaders(board.extracted(), false));
+        section(page, "recent", recent(p, 0));
         page.button("个人战报", "查看行动详情", history);
         page.button("刷新榜单", "更新排位分与累计带出榜", refresh);
         return page;
@@ -101,7 +107,7 @@ final class RankPanel {
         int pages = Math.max(1, Math.ceilDiv(size, PAGE));
         int first = Math.clamp(offset / PAGE, 0, pages - 1) * PAGE;
         var page = new TerminalDialog(null, "个人战报 · " + (first / PAGE + 1) + "/" + pages);
-        page.rows("reports", recent(p, first));
+        section(page, "reports", recent(p, first));
         for (int i = first; i < Math.min(first + PAGE, size); i++) {
             int index = i;
             if (p.reports.get(i) != null) page.button("战报 #" + (i + 1), "查看本场详情", () -> select.accept(index));
@@ -136,7 +142,7 @@ final class RankPanel {
                 "击败干员 " + r.kills + " · 击败守卫 " + r.aiKills,
                 result(r), "经验 +" + r.xp + " · 排位分 " + signed(r.rankDelta)));
         if (r.levelReward != null) lines.add("升级奖励 " + money(r.levelReward));
-        page.rows("detail", lines);
+        section(page, "detail", lines);
         if (index > 0 && p.reports.get(index - 1) != null) page.button("较新一场", "", () -> move.accept(index - 1));
         if (index + 1 < size(p) && p.reports.get(index + 1) != null) page.button("较早一场", "", () -> move.accept(index + 1));
         return page;

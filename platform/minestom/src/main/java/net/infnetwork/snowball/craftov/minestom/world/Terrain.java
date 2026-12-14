@@ -125,10 +125,9 @@ interface Terrain extends ChunkLoader {
         };
     }
 
-    private static void decode(Chunk chunk, CompoundBinaryTag data) {
-        if (!"minecraft:full".equals(data.getString("Status"))) return; // Paper's outer generation ring.
+    private static void decode(Chunk chunk, RegionTags.Data data) {
         var biomes = MinecraftServer.getBiomeRegistry();
-        for (var tag : data.getList("sections")) {
+        for (var tag : data.sections()) {
             var section = (CompoundBinaryTag) tag;
             int y = section.getInt("Y");
             if (y < chunk.getMinSection() || y >= chunk.getMaxSection()) continue;
@@ -147,14 +146,14 @@ interface Terrain extends ChunkLoader {
             if (light.length == 2048) dest.setBlockLight(light);
         }
         // Keep static decorations such as the proving ground's signs. Never attach tick handlers.
-        for (var tag : data.getList("block_entities")) {
+        for (var tag : data.entities()) {
             var entity = (CompoundBinaryTag) tag;
             int x = entity.getInt("x"), y = entity.getInt("y"), z = entity.getInt("z");
             var block = chunk.getBlock(x, y, z);
             var nbt = entity.remove("id").remove("x").remove("y").remove("z").remove("keepPacked");
             chunk.setBlock(x, y, z, block.withNbt(nbt));
         }
-        chunk.loadHeightmapsFromNBT(data.getCompound("Heightmaps"));
+        chunk.loadHeightmapsFromNBT(data.heights());
     }
 
     private static void palette(Palette target, CompoundBinaryTag data, IntUnaryOperator convert) {

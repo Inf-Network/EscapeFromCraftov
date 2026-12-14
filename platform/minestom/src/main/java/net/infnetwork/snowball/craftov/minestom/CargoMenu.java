@@ -63,7 +63,7 @@ final class CargoMenu {
     // Include transient legacy extensions at every depth, just like the stash sale check.
     private static final Gson MAIL_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
     // Minestom retains the same ItemStack when a replacement has an identical icon.
-    private record CarryView(int revision) {}
+    private record CarryView(CargoMenu owner, int revision, boolean raid, @Nullable CarrySnapshot carriers) {}
     private static final Tag<CarryView> CARRY_VIEW = Tag.Transient("craftov:carry_view");
     private static final int[] GEAR = {15, 24, 33, 42};
     private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
@@ -145,6 +145,8 @@ final class CargoMenu {
         events.addListener(PlayerPacketEvent.class, event -> {
             Player p = event.getPlayer();
             var open = p.getOpenInventory();
+            var view = p.getTag(CARRY_VIEW);
+            if (open == null && view != null && view.owner() != this) return;
             // Keep the original Q action for the first two slots. Vanilla icon drops stay cancelled.
             if (open == null && event.getPacket() instanceof ClientPlayerActionPacket action) {
                 switch (action.status()) {
@@ -155,7 +157,14 @@ final class CargoMenu {
             }
             if (event.getPacket() instanceof ClientClickWindowPacket packet) {
                 if (packet.windowId() != (open == null ? 0 : open.getWindowId())) event.setCancelled(true);
-                else if (open == null && packet.clickType() == ClientClickWindowPacket.ClickType.THROW) {
+                else if (open == null && view != null && !view.raid() && packet.stateId() != view.revision()) {
+                    // A late window-zero click can arrive after the same icon has acquired a
+                    // different owner. Only the packet still carries the displayed revision.
+                    event.setCancelled(true);
+                    Server.next(() -> {
+                        if (p.isOnline() && p.getOpenInventory() == null) p.getInventory().update(p);
+                    });
+                } else if (open == null && packet.clickType() == ClientClickWindowPacket.ClickType.THROW) {
                     // Only the packet still identifies the client view. Pre-click cancellation
                     // below keeps vanilla from removing the icon and resyncs even stale throws.
                     if (packet.slot() >= 9 && packet.slot() < 45 && (packet.button() == 0 || packet.button() == 1)) {
@@ -177,7 +186,9 @@ final class CargoMenu {
             var open = player.getOpenInventory();
             // The search menu has its own guarded click handler, including its lower half.
             if (open != null && !(open instanceof Panel)) return;
-            if (open instanceof Panel page && page.view == View.STASH && page.owner != this) return;
+            if (open instanceof Panel page && page.owner != this) return;
+            var shown = player.getTag(CARRY_VIEW);
+            if (open == null && shown != null && shown.owner() != this) return;
             event.setCancelled(true);
             Click click = event.getClick();
             if (!(click instanceof Click.Left || click instanceof Click.Right || click instanceof Click.LeftShift
@@ -187,7 +198,9 @@ final class CargoMenu {
                 Cargo cargo = current.apply(player);
                 if (cargo == null || open != player.getOpenInventory() || !player.getInventory().getCursorItem().isAir()) return;
                 if (open instanceof Panel panel && panel.cargo == cargo) panel.click(player, click, bottom);
-                else if (open == null && bottom) inventory(player, cargo, click);
+                else if (open == null && bottom && shown == player.getTag(CARRY_VIEW)) {
+                    inventory(player, cargo, click, shown == null ? null : shown.carriers());
+                }
             });
         });
     }
@@ -212,7 +225,7 @@ final class CargoMenu {
         var world = player.getInstance();
         var icon = player.getInventory().getItemStack(slot);
         var view = player.getTag(CARRY_VIEW);
-        if (view == null || world == null || icon.isAir() || !player.getInventory().getCursorItem().isAir()
+        if (view == null || !view.raid() || world == null || icon.isAir() || !player.getInventory().getCursorItem().isAir()
                 || revision != null && revision != view.revision()) return;
         Server.next(() -> {
             if (player.getInstance() != world || player.getTag(CARRY_VIEW) != view || revision == null && player.getHeldSlot() != slot
@@ -245,7 +258,18 @@ final class CargoMenu {
         };
     }
 
-    private void inventory(Player p, Cargo cargo, Click click) {
+    // Taking a packed item off or wearing it from window zero uses the same save barrier.
+    private void packed(Player player, Cargo cargo, @Nullable CarrySnapshot shown, int from, int to) {
+        var profile = editor.apply(player);
+        if (profile == null || !profile.uuid.equals(player.getUuid()) || submit == null || shown == null) return;
+        var exchange = new CarrierExchange(profile, catalog, List.of(), List.of());
+        if (!exchange.matches(profile, cargo, shown, -1)) return;
+        var order = to < 0 ? exchange.order(-1, from, false) : exchange.move(from, to);
+        if (order.result().changed()) submit.save(player, order, () -> {});
+        else player.sendMessage(order.result().message());
+    }
+
+    private void inventory(Player p, Cargo cargo, Click click, @Nullable CarrySnapshot shown) {
         int slot = paper(click.slot());
         if (slot == Cargo.KNIFE && !cargo.inRaid() && (click instanceof Click.Left || click instanceof Click.Right)) {
             selected.remove(p);
@@ -263,9 +287,15 @@ final class CargoMenu {
             if (key < 0 || key >= 9) return;
             changed(p, cargo, cargo.at(slot) != null ? cargo.move(slot, key) : cargo.move(key, slot));
         } else if (!cargo.inRaid() && (click instanceof Click.LeftShift || click instanceof Click.RightShift)) {
-            changed(p, cargo, cargo.deposit(slot));
+            if (cargo.packed(slot)) packed(p, cargo, shown, slot, -1);
+            else changed(p, cargo, cargo.deposit(slot));
         } else if (previous != null) {
-            if (previous != slot) changed(p, cargo, cargo.move(previous, slot));
+            if (previous == slot) return;
+            if (!cargo.inRaid() && (slot == Cargo.PACK || slot == Cargo.RIG || previous == Cargo.PACK || previous == Cargo.RIG)
+                    && (cargo.packed(slot) || cargo.packed(previous) || cargo.at(slot) != null && cargo.at(slot).hasContents()
+                    || cargo.at(previous) != null && cargo.at(previous).hasContents())) {
+                packed(p, cargo, shown, previous, slot);
+            } else changed(p, cargo, cargo.move(previous, slot));
         } else if (cargo.at(slot) != null) {
             selected.put(p, slot);
             p.sendMessage("已选中「" + catalog.name(cargo.at(slot).id) + "」，点击目标格移动，再点原格取消。");
@@ -290,14 +320,14 @@ final class CargoMenu {
             inv.setItemStack(actual, cell(cargo, slot));
         }
         inv.setItemStack(OFFHAND_SLOT, ItemStack.AIR);
-        // Ordinary player-slot changes have no revision. Publish one versioned hotbar
-        // cell after the redraw, even when all icons were identical to the last view.
-        if (cargo.inRaid()) {
-            var view = new CarryView(WindowRevisions.issue(player, 0, false));
-            player.setTag(CARRY_VIEW, view);
-            player.sendPacket(new SetSlotPacket(0, view.revision(), (short) convertMinestomSlotToWindowSlot(Cargo.TERMINAL),
-                    inv.getItemStack(Cargo.TERMINAL)));
-        } else player.removeTag(CARRY_VIEW);
+        // Always advance window zero, including transitions to an empty lobby loadout.
+        // Cancelled clicks and pack reloads keep this revision through stampCarry().
+        var snapshot = !cargo.inRaid() && (cargo.packed(Cargo.PACK) || cargo.packed(Cargo.RIG))
+                ? new CarrySnapshot(cargo) : null;
+        var view = new CarryView(this, WindowRevisions.issue(player, 0, false), cargo.inRaid(), snapshot);
+        player.setTag(CARRY_VIEW, view);
+        player.sendPacket(new SetSlotPacket(0, view.revision(), (short) convertMinestomSlotToWindowSlot(Cargo.TERMINAL),
+                inv.getItemStack(Cargo.TERMINAL)));
     }
 
     private ItemStack cell(Cargo c, int slot) {
@@ -413,6 +443,7 @@ final class CargoMenu {
         private final @Nullable StashActions stash;
         private final List<ItemRecord> displayed;
         private final @Nullable CarrySnapshot carry;
+        private final @Nullable CarrierExchange carriers;
         private boolean retired;
 
         Panel(Player p, Cargo cargo, View view, int tab, int requested) {
@@ -425,7 +456,7 @@ final class CargoMenu {
             this.cargo = cargo;
             this.view = view;
             this.tab = tab;
-            carry = view == View.STASH || view == View.BAG ? new CarrySnapshot(cargo) : null;
+            carry = view == View.SECURE ? null : new CarrySnapshot(cargo);
             shownSecure = view == View.SECURE ? cargo.secure() : List.of();
             this.stash = stash;
             displayed = view == View.MAIL ? cargo.mailbox() : stash == null ? List.of() : cargo.stash();
@@ -459,7 +490,13 @@ final class CargoMenu {
                     for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
                 } else page = drawSecure(requested);
             }
-            if (carry != null && page == 0 && getItemStack(TIDY).isAir()) {
+            // The mailbox mirrors worn gear too. Its entries address mail, never the stash.
+            carriers = switch (view) {
+                case STASH -> new CarrierExchange(editor.apply(p), catalog, displayed, entries.values());
+                case MAIL -> new CarrierExchange(editor.apply(p), catalog, List.of(), List.of());
+                default -> null;
+            };
+            if ((view == View.STASH || view == View.BAG) && page == 0 && getItemStack(TIDY).isAir()) {
                 setItemStack(TIDY, button("info_tidy", "一键整理").withLore(List.of(
                         text("合并胸挂与背包中的半叠"), text("快捷栏和穿戴位置不变"))));
             }
@@ -663,6 +700,34 @@ final class CargoMenu {
             setItemStack(cell, CargoMenu.this.cell(cargo, slot));
         }
 
+        private boolean carrier(Player p, int index, int slot, boolean equip) {
+            if (slot != Cargo.PACK && slot != Cargo.RIG) return false;
+            var profile = editor.apply(p);
+            if (profile == null || !profile.uuid.equals(p.getUuid()) || submit == null || carriers == null
+                    || carry == null || !carriers.matches(profile, cargo, carry, index)) {
+                p.sendMessage("容器或配装已变化，请重新打开仓库。");
+                return true;
+            }
+            // Empty carriers with no replacement have no dependent cells to exchange.
+            if (index >= 0 && cargo.at(slot) == null && !displayed.get(index).hasContents()) return false;
+            if (index < 0 && !cargo.packed(slot)) return false;
+            Trade order = carriers.order(index, slot, equip);
+            if (!order.result().changed()) {
+                p.sendMessage(order.result().message());
+                return true;
+            }
+            retired = true;
+            if (stash != null) stash.cancel();
+            submit.save(p, order, () -> {
+                if (p.getOpenInventory() != this || editor.apply(p) != profile) return;
+                var updated = current.apply(p);
+                if (updated == null || updated.inRaid()) return;
+                if (stash != null) stash.rebind(displayed, updated.stash(), index);
+                p.openInventory(new Panel(p, updated, view, tab, page, stash));
+            });
+            return true;
+        }
+
         private void reorder(Player p, int slot, boolean matching) {
             if (carry == null) return;
             retired = true;
@@ -712,7 +777,7 @@ final class CargoMenu {
                     return;
                 }
                 if (!(click instanceof Click.Left || click instanceof Click.Right)) return;
-                if (slot == TIDY && page == 0 && carry != null) {
+                if (slot == TIDY && page == 0 && (view == View.STASH || view == View.BAG)) {
                     reorder(p, TIDY, false);
                     return;
                 }
@@ -749,6 +814,7 @@ final class CargoMenu {
             boolean success;
             if (!bottom && entries.containsKey(slot)) {
                 int index = entries.get(slot);
+                if (stash != null && carriers != null && carrier(p, index, carriers.slot(index, displayed.get(index)), click instanceof Click.Right)) return;
                 success = switch (view) {
                     case STASH -> cargo.withdraw(index, click instanceof Click.Right);
                     case SECURE -> cargo.unprotect(index, shownSecure.get(index));
@@ -757,6 +823,7 @@ final class CargoMenu {
             } else {
                 int from = bottom ? slot : carried.getOrDefault(slot, -1);
                 if (from < 0 || cargo.at(from) == null) return;
+                if (carriers != null && carrier(p, -1, from, false)) return;
                 if (stash != null && from < Cargo.PACK) {
                     reorder(p, from, shift);
                     return;

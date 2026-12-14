@@ -13,6 +13,8 @@ import net.minestom.server.network.ConnectionState;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
 import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
+import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
 import org.junit.jupiter.api.AfterEach;
@@ -45,11 +47,15 @@ final class StashMenuTest {
         menu.install();
     }
 
+    private int carryState;
     private final PlayerConnection connection = new PlayerConnection() {
-        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof WindowItemsPacket full && full.windowId() == 0) carryState = full.stateId();
+            if (packet instanceof SetSlotPacket slot && slot.windowId() == 0) carryState = slot.stateId();
+        }
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     };
-    private final Player player = new Player(connection, new GameProfile(UUID.randomUUID(), "StashTest"));
+    private final Player player = new SquadPlayer(connection, new GameProfile(UUID.randomUUID(), "StashTest"), new InventoryIcons(CATALOG));
     private final Profile profile = new Profile(player.getUuid(), "StashTest");
     private final List<Trade> submitted = new ArrayList<>();
     private final Cargo bag;
@@ -159,6 +165,107 @@ final class StashMenuTest {
         bags.put(player, new Cargo(CATALOG, profile, false));
         tick();
         assertTrue(submitted.isEmpty());
+    }
+
+    private Cargo packed() {
+        var pack = new ItemRecord("pack_2", 1);
+        pack.contents = List.of(new ItemRecord("screws", 3));
+        profile.stash.set(0, pack);
+        profile.loadout.put(Cargo.PACK, new ItemRecord("pack_1", 1));
+        profile.loadout.put(18, new ItemRecord("tape", 1));
+        var shown = new Cargo(CATALOG, profile, false);
+        bags.put(player, shown);
+        menu.open(player, CargoMenu.View.STASH);
+        return shown;
+    }
+
+    @Test void deferredCarrierClickRejectsReplacedGearAndInPlaceEditsToEitherTree() {
+        for (int i = 0; i < 4; i++) {
+            var shown = packed();
+            send(window(), 9, false, true);
+            switch (i) {
+                case 0 -> shown.at(18).amount++;
+                case 1 -> shown.stash().getFirst().contents.getFirst().extraJson = "{\"old\":1}";
+                case 2 -> profile.stash.getFirst().contents.getFirst().amount++;
+                case 3 -> profile.loadout.put(18, profile.loadout.get(18).copy());
+            }
+            tick();
+            assertTrue(submitted.isEmpty());
+            assertEquals("pack_1", shown.at(Cargo.PACK).id);
+            assertEquals("pack_1", profile.loadout.get(Cargo.PACK).id);
+        }
+    }
+
+    @Test void duplicatePackedSwapsStageOnceWithoutPublishingBeforeSave() {
+        var shown = packed();
+        int id = window();
+        send(id, 9, false, false);
+        send(id, 9, false, true);
+        tick();
+        send(id, 9, false, true);
+        tick();
+        assertEquals(1, submitted.size());
+        assertEquals("pack_1", shown.at(Cargo.PACK).id);
+        assertEquals("pack_1", profile.loadout.get(Cargo.PACK).id);
+        assertEquals("pack_2", profile.stash.getFirst().id);
+    }
+
+    @Test void mailboxGearUsesTheSameDeferredTransactionAndRejectsOldContents() {
+        var shown = packed();
+        menu.open(player, CargoMenu.View.MAIL);
+        int first = window();
+        send(first, 42, false, false);
+        shown.at(18).extraJson = "{\"old\":true}";
+        tick();
+        assertTrue(submitted.isEmpty());
+        assertNotNull(shown.at(Cargo.PACK));
+        assertEquals(first, window());
+
+        shown = packed();
+        menu.open(player, CargoMenu.View.MAIL);
+        int current = window();
+        send(first, 42, false, false);
+        send(current, 42, false, false);
+        send(current, 42, false, true);
+        tick();
+        assertEquals(1, submitted.size());
+        assertTrue(submitted.getFirst().result().changed());
+        assertEquals(current, window());
+        assertNotNull(shown.at(Cargo.PACK));
+        assertNotNull(profile.loadout.get(Cargo.PACK));
+        assertEquals(26, profile.stash.size());
+    }
+
+    private void shiftPack(int state) {
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                0, state, (short) 8, (byte) 0, QUICK_MOVE, Map.of(), ItemStack.Hash.AIR), connection);
+    }
+
+    @Test void windowZeroRejectsQueuedAndLateShiftsEvenWhenTheReplacementLooksIdentical() {
+        var original = packed();
+        menu.close(player);
+        menu.render(player, original);
+        int previous = carryState;
+        shiftPack(previous);
+        profile.loadout.get(18).uid = "new-owner";
+        var replacement = new Cargo(CATALOG, profile, false);
+        bags.put(player, replacement);
+        menu.render(player, replacement);
+        tick();
+        assertTrue(submitted.isEmpty());
+        int next = carryState;
+        shiftPack(previous);
+        shiftPack(0);
+        tick();
+        assertTrue(submitted.isEmpty());
+        assertTrue(next > 0 && previous > 0);
+        assertNotEquals(previous, next);
+        assertEquals(next, carryState);
+        assertEquals("new-owner", replacement.at(18).uid);
+        shiftPack(next);
+        tick();
+        assertEquals(1, submitted.size());
+        assertTrue(submitted.getFirst().result().changed());
     }
 
     private int window() { return player.getOpenInventory().getWindowId(); }

@@ -74,6 +74,21 @@ final class StashActions {
         selected.retainAll(records);
     }
 
+    // A committed carrier edit rebuilds the lobby records. Removal shifts later entries
+    // by one, and any displaced carrier is appended. Never select that replacement.
+    void rebind(List<ItemRecord> before, List<ItemRecord> after, int removed) {
+        var retained = new ArrayList<ItemRecord>();
+        for (int i = 0; i < before.size(); i++) {
+            if (i == removed || !picked(before.get(i))) continue;
+            int next = removed >= 0 && i > removed ? i - 1 : i;
+            if (next < after.size() && SNAPSHOT.toJsonTree(before.get(i)).equals(SNAPSHOT.toJsonTree(after.get(next)))) {
+                retained.add(after.get(next));
+            }
+        }
+        selected.clear();
+        selected.addAll(retained);
+    }
+
     void sort(List<Integer> indices, List<ItemRecord> records) {
         Comparator<Integer> value = Comparator.<Integer>comparingLong(i -> value(records.get(i))).reversed();
         Comparator<Integer> rarity = Comparator.<Integer>comparingInt(i -> QUALITY.indexOf(catalog.quality(records.get(i).id))).reversed();

@@ -613,7 +613,7 @@ final class Accounts {
         try {
             store.close();
         } catch (IOException e) {
-            LOG.error("Could not flush all profiles", e);
+            LOG.error("Could not complete profile flush or shutdown backup", e);
         }
     }
 }

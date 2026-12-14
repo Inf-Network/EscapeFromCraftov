@@ -1043,8 +1043,11 @@ final class Game {
 
     void shutdown() {
         stopping = true;
-        replay.shutdown();
-        accounts.shutdown();
+        try {
+            replay.shutdown();
+        } finally {
+            accounts.shutdown();
+        }
     }
 
     void tick() {

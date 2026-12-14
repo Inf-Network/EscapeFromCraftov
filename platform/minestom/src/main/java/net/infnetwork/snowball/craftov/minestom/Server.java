@@ -65,7 +65,9 @@ public final class Server {
         long compensation = Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000"));
         var daily = DailyTasks.forWorlds(worlds);
         var policy = new DeploymentPolicy(catalog);
-        Accounts accounts = new Accounts(ProfileStore.open(dataRoot, compensation), compensation, catalog, policy, daily);
+        var backups = BackupConfig.read(System.getenv());
+        var store = ProfileStore.open(dataRoot, compensation);
+        Accounts accounts = new Accounts(store, compensation, catalog, policy, daily);
         Game game;
         try {
             game = new Game(settings, worlds, packs, accounts, catalog);
@@ -181,6 +183,7 @@ public final class Server {
         MinecraftServer.getSchedulerManager().scheduleTask(game::tick, TaskSchedule.nextTick(), TaskSchedule.nextTick());
         try {
             server.start("127.0.0.1", settings.port());
+            store.startBackups(backups);
         } catch (RuntimeException error) {
             MinecraftServer.stopCleanly();
             throw error;

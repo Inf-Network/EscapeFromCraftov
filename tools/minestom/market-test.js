@@ -1,7 +1,7 @@
 // Run after :platform:minestom:installDist in the market worktree. Only this child owns the fixture.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
-const { randomBytes } = require('node:crypto')
+const { randomBytes, randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
 const path = require('node:path')
@@ -11,7 +11,9 @@ const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/cr
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const simplify = fromBot('prismarine-nbt').simplify
-const port = 26221
+assert(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--search'), 'Use market-test.js [--search]')
+const search = process.argv.includes('--search')
+const port = search ? 26294 : 26221
 const tag = 'Mx' + randomBytes(4).toString('hex')
 const bots = new Set()
 let server, cwd, interrupted
@@ -103,12 +105,155 @@ function seed (bot, stash) {
   fs.writeFileSync(bot.file, JSON.stringify(fixture))
 }
 
+// The 1.21.11 client frames anonymous NBT with a byte length. This bot version still
+// models the field as an optional tag, so use the game's framing for this one action.
+function respond (bot, dialog, keyword) {
+  const nbt = fromBot('prismarine-nbt')
+  const action = keyword === undefined ? dialog.exit_action.action : dialog.actions[0].action
+  const id = Buffer.from(action.id)
+  const data = { page: nbt.string((action.additions || action.payload).page) }
+  if (keyword !== undefined) data.keyword = typeof keyword === 'string' ? nbt.string(keyword) : keyword
+  const named = nbt.writeUncompressed(nbt.comp(data))
+  const tag = Buffer.concat([named.subarray(0, 1), named.subarray(3)])
+  assert(id.length < 128 && tag.length < 16384)
+  const length = tag.length < 128 ? [tag.length] : [(tag.length & 127) | 128, tag.length >> 7]
+  bot._client.writeRaw(Buffer.concat([Buffer.from([0x41, id.length]), id, Buffer.from(length), tag]))
+}
+
+async function prompt (bot, initial = '') {
+  const old = bot.currentWindow
+  const start = bot.dialogs.length
+  click(bot, old, 41)
+  click(bot, old, 41)
+  const dialog = await wait(() => valid(bot, () => bot.dialogs[start]), 'market search input')
+  assert.equal(dialog.title, '交易行搜索', JSON.stringify(dialog))
+  assert.equal(dialog.inputs[0].key, 'keyword', JSON.stringify(dialog))
+  assert.equal(dialog.inputs[0].initial || '', initial)
+  assert.equal(dialog.actions[0].action.type, 'minecraft:dynamic/custom')
+  assert.equal(dialog.exit_action.label, '返回')
+  assert(dialog.actions[0].action.additions.page)
+  assert.equal(dialog.actions[0].action.additions.page, dialog.exit_action.action.payload.page)
+  assert(!bot.currentWindow)
+  return dialog
+}
+
+async function searchWindows () {
+  // Generate enough distinct IDs for a filtered second page, without trading or using real data.
+  const dir = path.join(cwd, 'minestom-data')
+  fs.mkdirSync(dir)
+  const file = path.join(dir, 'market.json')
+  const items = fs.readFileSync(path.join(root, 'src/main/resources/items.yml'), 'utf8')
+  const listings = {}
+  const seller = randomUUID()
+  const created = Date.now()
+  for (const [, id] of items.matchAll(/^  ([a-z0-9_]+):/gm)) {
+    if (!id.includes('e') && id !== 'gold_bar') continue
+    listings[id] = { id, seller, sellerName: 'Fixture', item: { id, amount: 1 }, price: 99999999, created, expires: created + 3600000 }
+  }
+  fs.writeFileSync(file, JSON.stringify({ revision: 1, listings }))
+  await start()
+  let buyer = await login('Q')
+  const other = await login('O')
+  const opens = []
+  buyer.on('windowOpen', window => opens.push(window))
+  await panel(buyer, 'browse', '全部')
+  const first = await prompt(buyer)
+  await panel(other, 'mine', '我的上架')
+  const foreign = await prompt(other)
+  respond(other, first, '金条')
+  await page(other, () => respond(other, foreign), '我的上架')
+  const count = opens.length
+  const chinese = await page(buyer, () => {
+    respond(buyer, first, '　螺丝钉盒 ')
+    respond(buyer, first, '金条')
+    respond(buyer, first)
+  }, '螺丝钉盒')
+  assert.equal(model(chinese.slots[0]), 'craftov:screws')
+  const second = await prompt(buyer, '螺丝钉盒')
+  assert.equal(opens.length, count + 1)
+  assert.notEqual(first.actions[0].action.additions.page, second.actions[0].action.additions.page)
+  respond(buyer, first, '金条')
+  await page(buyer, () => respond(buyer, second), '螺丝钉盒')
+  const third = await prompt(buyer, '螺丝钉盒')
+  respond(buyer, second, '金条')
+  const result = await page(buyer, () => respond(buyer, third, 'GOLD_BAR'), 'gold_bar')
+  assert.equal(model(result.slots[0]), 'craftov:gold_bar')
+  await pick(buyer, 0, '金条')
+  await pick(buyer, 42, 'gold_bar')
+  console.log('PASS native input, non-ASCII, trimmed keyword, ID case, foreign clicks, repeat and stale replies')
+
+  const rows = window => window.slots.slice(0, 36).map(model)
+  const commandPage = await panel(buyer, 'search E', '交易行 · e')
+  const filter = await prompt(buyer, 'e')
+  const typed = await page(buyer, () => respond(buyer, filter, 'E'), '交易行 · e')
+  assert.deepEqual(rows(typed), rows(commandPage))
+  const two = await pick(buyer, 44, '交易行 · e')
+  assert(two.slots[0] && two.slots[36])
+  const cancel = await prompt(buyer, 'e')
+  const restored = await page(buyer, () => respond(buyer, cancel), '交易行 · e')
+  assert.deepEqual(rows(restored), rows(two))
+  await pick(buyer, 36, '交易行 · e')
+  const empty = await prompt(buyer, 'e')
+  await page(buyer, () => respond(buyer, empty, '　 '), '全部')
+  await pick(buyer, 51, '物资')
+  const category = await prompt(buyer)
+  await page(buyer, () => respond(buyer, category), '物资')
+  const none = await prompt(buyer)
+  const noHits = await page(buyer, () => respond(buyer, none, '冰湖 星光'), '冰湖 星光')
+  assert(!noHits.slots[0] && noHits.slots[22])
+  for (const invalid of ['雪'.repeat(33), 'a\nb', fromBot('prismarine-nbt').int(7)]) {
+    const bad = await prompt(buyer, '冰湖 星光')
+    await page(buyer, () => respond(buyer, bad, invalid), '冰湖 星光')
+  }
+  console.log('PASS pagination, category return, blank query, no matches, oversize and malformed input')
+
+  const old = await prompt(buyer, '冰湖 星光')
+  await panel(buyer, 'mine', '我的上架')
+  buyer.closeWindow(buyer.currentWindow)
+  const mark = opens.length
+  respond(buyer, old, '金条')
+  await ask(buyer, 'help', '/cv market list')
+  assert.equal(opens.length, mark)
+  await panel(buyer, 'browse', '全部')
+  const replaced = await prompt(buyer)
+  const dialogs = buyer.dialogs.length
+  buyer.chat('/cv')
+  const home = await wait(() => buyer.dialogs[dialogs], 'terminal replaces input')
+  respond(buyer, replaced, '金条')
+  const market = home.actions.find(item => item.label === '交易行').action.command
+  await page(buyer, () => buyer.chat(market), '全部')
+  const queue = await prompt(buyer)
+  const from = buyer.lines.length
+  buyer.chat('/cv queue proving NORMAL')
+  await message(buyer, '已加入匹配', from)
+  respond(buyer, queue, '金条')
+  await ask(buyer, 'browse', '交易行只在大厅')
+  buyer.chat('/cv cancel')
+  await message(buyer, '已取消匹配', from)
+  assert(!buyer.currentWindow)
+  await panel(buyer, 'mine', '我的上架')
+  const disconnect = await prompt(buyer)
+  buyer.quit()
+  await wait(() => !bots.has(buyer), 'logout with pending input')
+  await sleep(350)
+  buyer = await login('Q')
+  await panel(buyer, 'mine', '我的上架')
+  const live = await prompt(buyer)
+  respond(buyer, disconnect, '金条')
+  await page(buyer, () => respond(buyer, live), '我的上架')
+  assert.equal(book().revision, 1)
+  await stop()
+  fs.unlinkSync(file)
+  console.log('PASS replacement, queue exclusion, reconnect and unchanged market')
+}
+
 async function exercise () {
   assert(fs.statSync(path.join(root, '.git')).isFile())
   fs.accessSync(launcher, fs.constants.X_OK)
   fs.accessSync(path.join(root, 'build/world-content/maps/proving.yml'))
   cwd = fs.mkdtempSync(path.join(root, 'build/market-'))
   console.log('Isolated Minestom', port, cwd, tag)
+  if (search) await searchWindows()
   await start()
   const first = await login('S'), second = await login('B'), third = await login('C')
   await stop()
@@ -125,7 +270,16 @@ async function exercise () {
   assert(action)
   await page(seller, () => seller.chat(action), '交易行')
   await pick(seller, 40, '从仓库上架')
-  const price = await pick(seller, 0, '整组定价')
+  let price = await pick(seller, 0, '整组定价')
+  if (search) {
+    price = await pick(seller, 16, '整组定价')
+    const before = price.slots[13].componentMap.get('lore')
+    const input = await prompt(seller)
+    price = await page(seller, () => respond(seller, input), '整组定价')
+    assert.deepEqual(price.slots[13].componentMap.get('lore'), before)
+    price = await pick(seller, 22, '整组定价')
+    console.log('PASS cancellation preserves the adjusted price and listing controls')
+  }
   const mine = await page(seller, () => { click(seller, price, 26); click(seller, price, 26) }, '我的上架')
   assert.equal(Object.keys(book().listings).length, 1)
   assert.equal(listing().price, 510)

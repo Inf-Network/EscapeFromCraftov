@@ -14,6 +14,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -27,6 +28,7 @@ final class ProfileBackups {
     private static final System.Logger LOG = System.getLogger(ProfileBackups.class.getName());
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss-SSS", Locale.ROOT)
             .withResolverStyle(ResolverStyle.STRICT).withZone(ZoneOffset.UTC);
+    private static final Pattern ARCHIVE = Pattern.compile("craftov-([0-9]{8}-[0-9]{6}-[0-9]{3})-(auto|shutdown)[.]zip");
     private static final Pattern PARTIAL = Pattern.compile("\\.writing-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\\.tmp");
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("craftov-profile-backup").factory());
@@ -62,16 +64,19 @@ final class ProfileBackups {
         String suffix = daily ? "-auto.zip" : "-shutdown.zip";
         Path folder = ProfileSnapshot.folder(data);
         ProfileSnapshot.discardStale(folder);
+        var archives = new ArrayList<Path>();
         var history = new TreeMap<Instant, Path>();
         try (var paths = Files.newDirectoryStream(folder)) {
             for (Path path : paths) {
                 if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue;
                 String name = path.getFileName().toString();
                 if (PARTIAL.matcher(name).matches()) Files.delete(path);
-                if (name.length() != 27 + suffix.length() || !name.startsWith("craftov-") || !name.endsWith(suffix)) continue;
+                var match = ARCHIVE.matcher(name);
+                if (!match.matches()) continue;
                 try {
-                    var time = LocalDateTime.parse(name.substring(8, name.length() - suffix.length()), STAMP);
-                    history.put(time.toInstant(ZoneOffset.UTC), path);
+                    var time = LocalDateTime.parse(match.group(1), STAMP);
+                    archives.add(path);
+                    if (name.endsWith(suffix)) history.put(time.toInstant(ZoneOffset.UTC), path);
                 } catch (DateTimeParseException ignored) {
                     // Never rotate unrelated or manually named archives.
                 }
@@ -92,6 +97,11 @@ final class ProfileBackups {
                 ProfileArchive.write(snapshot, temp);
             }
             var summary = ProfileArchive.check(temp, null);
+            // Empty servers are legitimate until either backup series shows prior data.
+            // A later empty archive from an older release must not mask that evidence.
+            if (summary.players() == 0) {
+                for (Path archive : archives) ProfileArchive.checkEmptySnapshot(archive, summary);
+            }
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
             try (var dir = FileChannel.open(folder)) { dir.force(true); }
             LOG.log(System.Logger.Level.INFO, "Saved " + target.getFileName() + " " + summary);

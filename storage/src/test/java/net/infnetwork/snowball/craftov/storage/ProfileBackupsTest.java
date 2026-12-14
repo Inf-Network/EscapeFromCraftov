@@ -3,6 +3,8 @@ package net.infnetwork.snowball.craftov.storage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -53,6 +55,51 @@ final class ProfileBackupsTest {
             service(store, 48).shutdown();
             assertEquals(List.of("craftov-19700102-000000-000-auto.zip", "craftov-19700103-000000-000-auto.zip",
                     "craftov-19700103-000000-001-shutdown.zip", "craftov-manual-auto.zip"), files());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void losingAllPlayersRejectsBothCategoriesEvenIfMarketRemains(boolean market) throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            store.load(id, "p", p -> p.money = 100).join();
+            if (market) store.exchange(Set.of(id), Map.of(), (book, parties) -> null).join();
+            service(store, 0).shutdown();
+        }
+        var old = folder().resolve(files().getFirst());
+        var bytes = Files.readAllBytes(old);
+        // Simulate a fresh empty players directory on restart. Only the shutdown history has data.
+        Path players = data().resolve("players");
+        Path saved = Files.move(players, root.resolve("saved"));
+        try (var store = ProfileStore.open(root, 0)) {
+            var error = assertThrows(IOException.class, () -> service(store, 24).daily());
+            assertTrue(error.getMessage().contains(old.getFileName().toString()));
+            store.startBackups(policy);
+            assertThrows(IOException.class, store::close);
+        }
+        assertEquals(List.of(old.getFileName().toString()), files());
+        assertArrayEquals(bytes, Files.readAllBytes(old));
+        Files.delete(players);
+        Files.move(saved, players);
+        try (var store = ProfileStore.open(root, 0)) {
+            service(store, 24).daily();
+            assertEquals(2, files().size());
+        }
+    }
+
+    @Test void emptyHistoryIsAllowedButCannotHideAnOlderPopulatedDailyCopy() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            service(store, 0).daily();
+            service(store, 1).shutdown();
+            var empty = folder().resolve(files().getFirst());
+            store.load(id, "p", p -> p.money = 100).join();
+            service(store, 24).daily();
+            // Model a later empty archive produced by an older version.
+            Files.move(empty, folder().resolve("craftov-19700103-000000-000-auto.zip"));
+            Files.delete(data().resolve("players/" + id + ".json"));
+            var original = files();
+            assertThrows(IOException.class, () -> service(store, 72).daily());
+            assertThrows(IOException.class, () -> service(store, 72).shutdown());
+            assertEquals(original, files());
         }
     }
 

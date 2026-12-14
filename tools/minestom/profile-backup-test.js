@@ -167,6 +167,20 @@ async function run () {
   assert.equal(backups('shutdown').length, 1)
   assert(!fs.existsSync(finalZip))
   console.log('PASS restart respects the daily interval and rotates only the shutdown copy')
+
+  // Model a missing data mount only after the synthetic host has fully stopped.
+  assert(server.closed && server.cwd === original)
+  fs.renameSync(path.join(original, 'minestom-data/players'), path.join(working, 'saved-players'))
+  fs.renameSync(path.join(original, market), path.join(working, 'saved-market.json'))
+  fs.renameSync(daily, path.join(path.dirname(daily), 'craftov-20000101-000000-000-auto.zip'))
+  const history = () => [...backups('auto'), ...backups('shutdown')].map(file => [file, fs.readFileSync(file)])
+  const saved = history()
+  await start(original)
+  await wait(() => server.log.includes('Refusing empty snapshot'), 'daily backup warning')
+  await stop()
+  assert(server.log.match(/Refusing empty snapshot/g)?.length >= 2, server.log)
+  assert.deepEqual(history(), saved)
+  console.log('PASS missing player data raises daily and shutdown alarms without rotating either archive')
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })

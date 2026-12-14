@@ -96,6 +96,16 @@ final class ProfileArchive {
         return new Summary(players.size(), market.revision, market.listings.size());
     }
 
+    /** Only inspect the old inventory when all players have disappeared, never decompress history. */
+    static void checkEmptySnapshot(Path archive, Summary current) throws IOException {
+        try (var zip = new ZipFile(archive.toFile())) {
+            if (zip.stream().map(ZipEntry::getName).anyMatch(name -> name.startsWith("players/")
+                    || current.revision() == 0 && name.equals("market.json"))) {
+                throw new IOException("Refusing empty snapshot, check the data directory against " + archive);
+            }
+        }
+    }
+
     private static byte[] read(ZipFile file, ZipEntry entry) throws IOException {
         long size = entry.getSize();
         if (size < 0 || size > MAX_DOCUMENT) throw new IOException("Unexpected document size: " + size);

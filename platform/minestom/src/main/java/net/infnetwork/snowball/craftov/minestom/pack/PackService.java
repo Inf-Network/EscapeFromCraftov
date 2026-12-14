@@ -31,7 +31,7 @@ public final class PackService {
     private final boolean rewardPanels;
 
     public PackService() {
-        this(setting("url"), setting("sha1"), setting("required"));
+        this(setting("url"), setting("sha1"), setting("required"), setting("reward_sha1"));
     }
 
     private static String setting(String name) {
@@ -40,8 +40,13 @@ public final class PackService {
     }
 
     PackService(String url, String sha1, String required) {
-        // External URLs are published with the matching export. Never fetch them on the server.
-        this(url, sha1, required, true);
+        this(url, sha1, required, false);
+    }
+
+    PackService(String url, String sha1, String required, String rewardSha1) {
+        // A load acknowledgement cannot identify the glyphs in an external ZIP. Pin the
+        // operator's compatibility declaration to one export, so replacing it resets to text.
+        this(url, sha1, required, !sha1.isEmpty() && sha1.equalsIgnoreCase(rewardSha1));
     }
 
     PackService(String url, String sha1, String required, boolean rewardPanels) {

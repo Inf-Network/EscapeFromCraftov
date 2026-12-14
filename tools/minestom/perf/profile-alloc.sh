@@ -21,6 +21,12 @@ for version in before after; do
     tools/minestom/perf/ProfileAllocation.java
 done
 cd "$work"
+for version in before after; do
+  java -Djava.awt.headless=true -Xmx128m -cp "$version-classes:$gson:$annotations" \
+    net.infnetwork.snowball.craftov.storage.ProfileAllocation corpus > "$version.txt"
+done
+cmp before.txt after.txt
+awk '/^rejected$/ {bad++} END {print NR " corpus cases matched, " bad " rejected"}' after.txt >&2
 echo 'pair,case,pass,ops,checkpoints,sha256,beforeBytes,afterBytes'
 for pair in 1 2; do
   order=(before after)

@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.core.luck.LuckRules;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.profile.Profile;
 
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -115,7 +116,37 @@ public final class ProfileAllocation {
         }
     }
 
+    // Compare emitted bytes or checked rejection for every case, outside the measured JVMs.
+    private static void corpus() {
+        String start = "{\"uuid\":\"" + CLIENT + "\",";
+        for (String field : List.of("money", "level", "stats", "loadout", "stash", "luck", "mail", "deployment",
+                "future", "stashItem", "mailItem", "nestedAmount", "nestedFuture", "nestedMap")) {
+            for (String value : List.of("null", "0", "-1", "1e2", "1.000", "true", "\"03\"", "[]", "{}",
+                    "[null]", "[{}]", "9223372036854775807", "9223372036854775808", "-9223372036854775809",
+                    "2147483648", "{\"1\":null,\"01\":{}}", "{\"1\":{},\"01\":null}", "{\"a\":0,\"\\u0061\":1}",
+                    "{\"future\":[null,1.200e+30]}", "{\"id\":\"a\",\"amount\":null}", "{\"id\":\"c\",\"contents\":[null,{}]}")) {
+                String body = switch (field) {
+                    case "stashItem" -> "\"stash\":[" + value + "]";
+                    case "mailItem" -> "\"mail\":[{\"items\":[" + value + "]}]";
+                    case "nestedAmount" -> "\"secure\":[{\"contents\":[{\"amount\":" + value + "}]}]";
+                    case "nestedFuture" -> "\"loadout\":{\"7\":{\"future\":" + value + "}}";
+                    case "nestedMap" -> "\"deployment\":{\"loadout\":" + value + "}";
+                    default -> "\"" + field + "\":" + value;
+                };
+                try {
+                    System.out.println(ProfileJson.write(ProfileJson.read(CLIENT, start + body + "}")));
+                } catch (IOException rejected) {
+                    System.out.println("rejected");
+                }
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("corpus")) {
+            corpus();
+            return;
+        }
         if (!MEMORY.isThreadAllocatedMemoryEnabled()) throw new IllegalStateException("No allocation counters");
         read("read-small", 0, false, 500);
         read("read-stash", 128, false, 160);

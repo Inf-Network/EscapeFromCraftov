@@ -73,14 +73,14 @@ public final class ProfileStore implements AutoCloseable {
             return changed;
         }
     }
-    private final Map<Profile, List<Revision>> revisions = new WeakHashMap<>();
+    private final Map<Profile, List<Consumer<Profile>>> revisions = new WeakHashMap<>();
 
-    private void merge(UUID id, Revision revision) {
+    private void merge(UUID id, Consumer<Profile> revision) {
         var ref = loaded.get(id);
         Profile live = ref == null ? null : ref.get();
         if (live == null) return;
         revisions.computeIfAbsent(live, unused -> new ArrayList<>()).add(revision);
-        revision.apply(live);
+        revision.accept(live);
     }
 
     ProfileStore(Path root, long compensation, IntConsumer checkpoint) throws IOException {
@@ -128,6 +128,8 @@ public final class ProfileStore implements AutoCloseable {
             profile.name = name;
             if (!loaded.containsKey(uuid)) {
                 boolean changed = RaidRecovery.voidRaid(profile, compensation);
+                // A new process has no live contracts. Redo replay has already closed paid ones.
+                changed |= EscortPayment.reclaim(profile);
                 // After redo replay no seat from a previous process can extract another UID.
                 for (var line : profile.luck.raids) changed |= rules.close(profile.luck, line, System.currentTimeMillis());
                 if (changed) files.write(uuid, ProfileJson.write(profile));
@@ -149,7 +151,7 @@ public final class ProfileStore implements AutoCloseable {
             try {
                 if (revisions.containsKey(profile)) {
                     Profile snapshot = ProfileJson.read(uuid, json);
-                    for (var change : revisions.get(profile)) change.apply(snapshot);
+                    for (var change : revisions.get(profile)) change.accept(snapshot);
                     files.write(uuid, ProfileJson.write(snapshot));
                 } else files.write(uuid, json);
                 failed.remove(uuid);
@@ -175,6 +177,12 @@ public final class ProfileStore implements AutoCloseable {
     public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered,
                                           Map<UUID, Set<String>> kept, Map<UUID, Long> squadCredits,
                                           LuckRules rules, Object monitor) {
+        return settle(player, raid, recovered, kept, squadCredits, rules, monitor, null);
+    }
+
+    public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered,
+                                          Map<UUID, Set<String>> kept, Map<UUID, Long> squadCredits,
+                                          LuckRules rules, Object monitor, @Nullable EscortPayment payment) {
         UUID id = player.uuid;
         var generation = loaded.get(id);
         String json = ProfileJson.write(player);
@@ -200,7 +208,7 @@ public final class ProfileStore implements AutoCloseable {
                         || result.activeRaid != null || result.deployment != null || changes.containsKey(id)) {
                     throw new IOException("Invalid raid settlement: " + id);
                 }
-                for (var change : revisions.getOrDefault(player, List.of())) change.apply(result);
+                for (var change : revisions.getOrDefault(player, List.of())) change.accept(result);
                 before.put(id, current);
                 after.put(id, result);
                 for (var entry : changes.entrySet()) {
@@ -229,16 +237,52 @@ public final class ProfileStore implements AutoCloseable {
                     before.put(owner, original);
                     after.put(owner, draft);
                 }
+                var incomes = new LinkedHashMap<UUID, Long>();
+                if (payment != null) {
+                    if (!payment.client().equals(id) || deployed.escortEscrow != payment.held() || result.escortEscrow != 0) {
+                        throw new IOException("Mismatched escort escrow: " + id);
+                    }
+                    for (var entry : payment.payouts().entrySet()) {
+                        UUID guard = entry.getKey();
+                        if (failed.containsKey(guard)) throw new IOException("Unsaved escort: " + guard);
+                        // A recipient can also own a return cancelled by the same extraction.
+                        Profile draft = after.get(guard);
+                        if (draft == null) {
+                            String original = Files.readString(files.file(guard));
+                            draft = ProfileJson.read(guard, original);
+                            before.put(guard, original);
+                            after.put(guard, draft);
+                        }
+                        long total = Math.addExact(draft.stat("escort_income"), entry.getValue());
+                        EscortPayment.credit(draft, total);
+                        incomes.put(guard, total);
+                    }
+                } else if (deployed.escortEscrow != result.escortEscrow) {
+                    throw new IOException("Unexpected escrow change: " + id);
+                }
                 market.settle(before, after);
                 synchronized (monitor) {
                     // A snapshot taken before settlement cannot put the raid marker back.
                     loaded.put(id, new WeakReference<>(player));
-                    changes.forEach(this::merge);
+                    changes.forEach((owner, change) -> merge(owner, change::apply));
+                    incomes.forEach((guard, total) -> merge(guard, p -> EscortPayment.credit(p, total)));
                 }
             } catch (IOException error) {
                 failed.put(id, error);
                 throw error;
             }
+            return null;
+        });
+    }
+
+    /** Shutdown only, after the final active snapshots. Offline clients need the same refund. */
+    public CompletableFuture<Void> refundEscort(UUID client, long reward) {
+        return submit(() -> {
+            if (failed.containsKey(client)) throw new IOException("Unsaved escort client: " + client);
+            Profile p = files.read(client);
+            if (p == null || p.escortEscrow != reward) throw new IOException("Missing escrow: " + client);
+            EscortPayment.reclaim(p);
+            files.write(client, ProfileJson.write(p));
             return null;
         });
     }
@@ -259,7 +303,7 @@ public final class ProfileStore implements AutoCloseable {
             var close = new Revision(raid, Set.of(), Set.of(), "", 0, System.currentTimeMillis(), rules, readyAt);
             if (close.apply(committed)) {
                 files.write(uuid, ProfileJson.write(committed));
-                synchronized (monitor) { merge(uuid, close); }
+                synchronized (monitor) { merge(uuid, close::apply); }
             }
             return null;
         });

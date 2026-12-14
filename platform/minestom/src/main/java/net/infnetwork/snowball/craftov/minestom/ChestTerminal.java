@@ -10,12 +10,15 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
+import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.inventory.Inventory;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -27,12 +30,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.function.BooleanSupplier;
 
 import static net.kyori.adventure.text.format.NamedTextColor.*;
 
 /** Chest rendering of the same terminal actions, with Paper's multi-cell buttons and slot numbers. */
 final class ChestTerminal {
+    // Minestom cycles inventory IDs from 1 through 127 across all inventories. Count
+    // terminal generations per ID, keeping zero for ordinary, unversioned inventories.
+    private static final AtomicIntegerArray GENERATIONS = new AtomicIntegerArray(128);
     private static final int MAPS_PER_PAGE = 7;
     private static final Map<String, Integer> MAIN = Map.ofEntries(
             Map.entry("stash", 11), Map.entry("trader", 12), Map.entry("market", 13), Map.entry("operator", 14),
@@ -56,7 +63,20 @@ final class ChestTerminal {
     }
 
     static void install() {
-        MinecraftServer.getGlobalEventHandler().addListener(InventoryPreClickEvent.class, event -> {
+        var events = MinecraftServer.getGlobalEventHandler();
+        // The pre-click event no longer carries the client state ID. Reject an old
+        // generation before routing the slot and undo any client-side prediction.
+        events.addListener(PlayerPacketEvent.class, event -> {
+            if (!(event.getPacket() instanceof ClientClickWindowPacket packet)) return;
+            Player player = event.getPlayer();
+            if (!(player.getOpenInventory() instanceof Window page) || packet.windowId() != page.getWindowId()
+                    || packet.stateId() == page.revision) return;
+            event.setCancelled(true);
+            Server.next(() -> {
+                if (player.isOnline() && player.getOpenInventory() == page) page.update(player);
+            });
+        });
+        events.addListener(InventoryPreClickEvent.class, event -> {
             Player player = event.getPlayer();
             if (!(player.getOpenInventory() instanceof Window page)) return;
             // CargoMenu checks the wire window ID. Cancel predictions for both halves here.
@@ -120,6 +140,8 @@ final class ChestTerminal {
     }
 
     private final class Window extends Inventory {
+        // A menu only changes by opening a new Window. All resyncs of this one use the same revision.
+        private final int revision = GENERATIONS.updateAndGet(getWindowId(), old -> old == 32767 ? 1 : old + 1);
         private final Player owner;
         private final Instance source;
         private final BooleanSupplier valid;
@@ -158,7 +180,11 @@ final class ChestTerminal {
             if (player.getInstance() == source && valid.getAsBoolean()) action.run();
         }
 
-        @Override public void update(Player player) { CargoMenu.syncWindow(this, player); }
+        @Override public void update(Player player) { CargoMenu.syncWindow(this, player, revision); }
+
+        @Override public void sendSlotRefresh(int slot, ItemStack item) {
+            sendPacketToViewers(new SetSlotPacket(getWindowId(), revision, (short) slot, item));
+        }
     }
 
     private static Material material(String id, boolean dim, boolean cancel) {

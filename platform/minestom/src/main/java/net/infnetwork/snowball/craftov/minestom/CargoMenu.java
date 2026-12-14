@@ -290,10 +290,14 @@ final class CargoMenu {
 
     // Include the bottom inventory: a purchase or carrier change also redraws carry cells.
     static void syncWindow(Inventory window, Player player) {
+        syncWindow(window, player, 0);
+    }
+
+    static void syncWindow(Inventory window, Player player, int stateId) {
         var rows = new ArrayList<>(List.of(window.getItemStacks()));
         var inventory = player.getInventory();
         for (int i = 0; i < 36; i++) rows.add(inventory.getItemStack((i + 9) % 36));
-        player.sendPacket(new WindowItemsPacket(window.getWindowId(), 0, rows, inventory.getCursorItem()));
+        player.sendPacket(new WindowItemsPacket(window.getWindowId(), stateId, rows, inventory.getCursorItem()));
     }
 
     static String claimHint(List<Profile.Claim> claims, long now) {

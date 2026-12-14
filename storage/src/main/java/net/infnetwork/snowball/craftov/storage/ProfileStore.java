@@ -38,6 +38,7 @@ public final class ProfileStore implements AutoCloseable {
     private final BountyWrites bounties;
     private final long compensation;
     private volatile Thread worker;
+    private @Nullable ProfileBackups backups;
     private final ExecutorService io = Executors.newSingleThreadExecutor(task -> {
         worker = Thread.ofPlatform().name("craftov-profile-io").unstarted(task);
         return worker;
@@ -391,6 +392,21 @@ public final class ProfileStore implements AutoCloseable {
         });
     }
 
+    /** Enable only for a host that finished startup, never for inspection or restore tools. */
+    public synchronized void startBackups(BackupPolicy policy) {
+        if (io.isShutdown() || backups != null) throw new IllegalStateException("Cannot start profile backups");
+        if (!policy.enabled()) return;
+        backups = new ProfileBackups(this, files.data(), policy, java.time.Clock.systemUTC());
+        backups.start();
+    }
+
+    CompletableFuture<ProfileSnapshot> snapshot() {
+        return submit(() -> {
+            checkWrites();
+            return ProfileSnapshot.capture(files.data());
+        });
+    }
+
     private void checkWrites() throws IOException {
         market.check();
         if (failed.isEmpty()) return;
@@ -424,7 +440,13 @@ public final class ProfileStore implements AutoCloseable {
     @Override
     public void close() throws IOException {
         if (Thread.currentThread() == worker) throw new IllegalStateException("Cannot close from profile I/O");
-        io.shutdown();
+        ProfileBackups service;
+        synchronized (this) {
+            if (io.isShutdown()) return;
+            service = backups;
+            if (service != null) service.stop();
+            io.shutdown();
+        }
         boolean interrupted = false;
         try (files) {
             while (!io.isTerminated()) {
@@ -434,7 +456,9 @@ public final class ProfileStore implements AutoCloseable {
                     interrupted = true;
                 }
             }
+            if (service != null) service.await();
             checkWrites();
+            if (service != null) service.shutdown();
         } finally {
             if (interrupted) Thread.currentThread().interrupt();
         }

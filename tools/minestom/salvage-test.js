@@ -14,6 +14,7 @@ const tag = 'Lost' + randomBytes(4).toString('hex')
 const online = new Set()
 const opened = new WeakSet()
 const squadTest = process.argv.includes('--squad')
+const consumedTest = process.argv.includes('--consumed')
 let cwd, run, interrupted
 
 function fixtures () {
@@ -52,18 +53,20 @@ if sys.argv[2] == 'squad':
     config['luck']['quota'].update({'per-minute':0,'per-search':1000})
     config['luck']['behaviour'].update({'profit-weight':0.4,'profit-base':50000,'profit-scale':2,
         'red-weight':0,'kd-weight':0,'coop-weight':0})
+if sys.argv[2] in ('squad', 'consumed'):
+    sample, category, rarity = ('painkiller','MEDICAL','BLUE') if sys.argv[2]=='consumed' else ('gold_bar','VALUABLE','GOLD')
     data=root/'src/main/resources'
     items=yaml.safe_load((data/'items.yml').read_text())
     for key,item in items['items'].items():
-        if key!='gold_bar' and item.get('category','VALUABLE')=='VALUABLE' and item.get('rarity')=='GOLD':
+        if key!=sample and item.get('category','VALUABLE')==category and item.get('rarity')==rarity:
             item['lootable']=False
     (fast/'items.yml').write_text(yaml.safe_dump(items, allow_unicode=True))
     loot=yaml.safe_load((data/'loot.yml').read_text())
-    loot['containers']['vault'].update(items=[1,1],categories={'VALUABLE':1},rarity={'GOLD':1})
+    loot['containers']['vault'].update(items=[1,1],categories={category:1},rarity={rarity:1})
     loot['jackpots']={}
     (fast/'loot.yml').write_text(yaml.safe_dump(loot, allow_unicode=True))
 (fast/'config.yml').write_text(yaml.safe_dump(config,allow_unicode=True))
-`, root, squadTest ? 'squad' : 'default'], { cwd })
+`, root, consumedTest ? 'consumed' : squadTest ? 'squad' : 'default'], { cwd })
 }
 
 async function wait (check, description, timeout = 18000) {
@@ -496,11 +499,58 @@ async function squadSettlement (donor, receiver, together) {
   console.log('PASS', together ? 'squad' : 'enemy', 'offline owner, second stack and two restarts', { net, wage, fresh })
 }
 
+async function consumedStack (donor, receiver, initial) {
+  prepare(donor, receiver)
+  seed(donor, p => {
+    p.autoInsure = false
+    p.loadout = { 3: { id: 'painkiller', amount: initial }, 4: { id: 'screws', amount: 1 } }
+    p.luck = {}
+  })
+  seed(receiver, p => { p.luck = {} })
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  a.chat('/party invite ' + b.username)
+  await message(a, '已发出邀请')
+  b.chat('/party accept')
+  await message(b, '已加入小队')
+  await Promise.all([deploy(a, 'jackpot'), message(b, '· jackpot · 小队')])
+  assert.equal(profile(a).activeRaid, profile(b).activeRaid)
+  a.setQuickBarSlot(3)
+  await sleep(180)
+  a.activateItem()
+  await message(a, '已使用止痛药')
+  a.deactivateItem()
+  await leave(a)
+  const vault = e => Math.abs(e.position.x - 104.5) < 0.1
+  const model = i => i.componentMap.get('item_model').data
+  const body = await openBody(b, e => !vault(e))
+  assert.equal(body.items.filter(i => model(i) === 'craftov:painkiller').reduce((n, i) => n + i.count, 0), initial - 1)
+  if (initial > 1) await takeSlot(b, body.items.findIndex(i => model(i) === 'craftov:painkiller'))
+  await closeMenu(b)
+  const found = await openBody(b, vault)
+  assert.deepEqual(found.items.map(model), ['craftov:painkiller'])
+  await takeSlot(b, 0)
+  await extract(b)
+  await wait(() => !profile(a).luck.raids[0].pending, 'owner net after close')
+  const saved = profile(b)
+  assert.equal(saved.reports[0].profit, 4500)
+  assert.equal(saved.luck.raids[0].net, 4500)
+  assert.equal(profile(a).luck.raids[0].net, -4800)
+  assert.equal(Object.values(saved.loadout).filter(i => i.id === 'painkiller').reduce((n, i) => n + i.amount, 0), initial)
+  console.log('PASS consumed stack, A net -4800, B independent find +4500', { initial, dropped: initial - 1 })
+  await stop()
+}
+
 async function exercise () {
   fixtures()
   await start()
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
   await stop()
+  if (consumedTest) {
+    await consumedStack(a, b, 1)
+    await consumedStack(a, b, 2)
+    return
+  }
   if (squadTest) {
     await squadSettlement(a, b, true)
     await squadSettlement(a, b, false)

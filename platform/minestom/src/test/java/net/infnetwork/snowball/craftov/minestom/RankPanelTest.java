@@ -81,19 +81,38 @@ final class RankPanelTest {
     @Test void pagesUseTheSameIndicesAsChatAndStopAfterTwenty() {
         for (int i = 1; i <= 21; i++) add(i);
         var selected = new AtomicInteger(-1);
-        var page = RankPanel.list(p, 5, selected::set, selected::set, () -> {});
+        var page = RankPanel.list(p, 6, selected::set, selected::set, () -> {});
         String text = body(page);
-        assertTrue(text.contains("地图6") && text.contains("地图10"));
-        assertFalse(text.contains("地图5") || text.contains("地图11"));
-        click(page, "战报 #10");
-        assertEquals(9, selected.get());
+        assertTrue(text.contains("地图7") && text.contains("地图9"));
+        assertFalse(text.contains("地图6") || text.contains("地图10"));
+        click(page, "战报 #9");
+        assertEquals(8, selected.get());
         click(page, "下一页");
-        assertEquals(10, selected.get());
+        assertEquals(9, selected.get());
         click(page, "上一页");
-        assertEquals(0, selected.get());
+        assertEquals(3, selected.get());
         var last = body(RankPanel.list(p, 20, i -> {}, i -> {}, () -> {}));
         assertTrue(last.contains("地图20"));
         assertFalse(last.contains("地图21"));
+    }
+
+    @Test void longNamesLeaveTwoRowsForSelectionAndNavigation() {
+        for (int i = 1; i <= 20; i++) {
+            var r = add(i);
+            r.map = "港区".repeat(18) + "夜班";
+            r.tier = "常规 · 排位";
+            r.outcome = "撤离成功 · " + "海岸车站".repeat(8);
+            r.profit = 12_345_678L;
+        }
+        for (int offset = 0; offset < 20; offset += 3) {
+            var page = RankPanel.list(p, offset, i -> {}, i -> {}, () -> {});
+            var dialog = assertInstanceOf(Dialog.MultiAction.class, page.build("返回", () -> {}));
+            assertTrue(dialog.actions().size() <= 6);
+            assertTrue(body(page).lines().count() <= 11);
+            assertTrue(body(page).contains("…"));
+            assertFalse(body(page).contains("夜班"));
+            assertTrue(body(RankPanel.single(p, offset, i -> {})).contains("夜班"));
+        }
     }
 
     @Test void signedReportsAndLegacyFallbacksAreDistinct() {

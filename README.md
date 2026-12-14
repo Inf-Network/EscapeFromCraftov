@@ -38,7 +38,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 行动终端点击「伤势详情」可查看生命、体力、倒地与救援倒计时、部位伤势和当前效果。正文会自动刷新，也能手动刷新。点击[恢复用品](docs/migration/condition-actions.md)可选中或移到快捷栏，使用仍由自己决定。按 Esc 返回。详见[角色状态](docs/migration/condition-menu.md)。
 
-战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局，原版客户端无需更改 GUI 缩放。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮，仓库和随身物资使用[原版图标](docs/migration/inventory-fallback.md)。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
+战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局。加载配套资源包后，即使原版窗口只有 [320×180](docs/migration/terminal-short-screen.md)，大厅终端首屏也能完整看到并点击每日任务、赛季通行证、排位战绩和收藏室。邮件、个人战报和暂存箱在顶部和底部都有入口。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮，仓库和随身物资使用[原版图标](docs/migration/inventory-fallback.md)。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
 
 报名后，动作栏会显示[个人等待时间、同场人数、预计小队数和出发倒计时](docs/migration/queue-feedback.md)。开局前输入 `/cv cancel` 可以取消本次报名。进入地图准备阶段后名单锁定。
 

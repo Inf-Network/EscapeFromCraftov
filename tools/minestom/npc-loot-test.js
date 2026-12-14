@@ -14,6 +14,7 @@ const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('min
 const dist = path.join(root, 'platform/minestom/build/install/craftov')
 const host = '127.0.0.1'
 const port = 26281
+const modelPack = require('./model-pack')(port)
 const tag = 'Rival' + randomBytes(4).toString('hex')
 const bots = []
 const x = 109.5, spawnZ = 84.5, crateZ = 39.5, exitZ = 45.5
@@ -84,6 +85,7 @@ for file in ['items', 'loot', 'config']:
     'net.infnetwork.snowball.craftov.minestom.Server']
   child = spawn(launcher, args, { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
+    ...modelPack.env,
     LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
     CRAFTOV_CONTENT: path.join(cwd, 'content'), CRAFTOV_WAIT_SECONDS: '1'
   } })
@@ -101,6 +103,7 @@ async function login (suffix) {
   const username = tag + suffix
   require('./eligible')(cwd, username)
   const bot = mineflayer.createBot({ host, port, username, version: '1.21.11', auth: 'offline', viewDistance: 8, logErrors: false })
+  const modelsReady = modelPack.attach(bot)
   bots.push(bot)
   bot.lines = []
   bot.seen = new Set()
@@ -117,6 +120,7 @@ async function login (suffix) {
     return wait(() => bot.lines.slice(start).find(line => pattern.test(line)), `${username} ${pattern}`)
   }
   await bot.ask('', /独立测试档案/)
+  await wait(modelsReady, 'Craftov pack and inventory projection')
   assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
   bot.profile = () => {
     const profile = JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json'), 'utf8'))

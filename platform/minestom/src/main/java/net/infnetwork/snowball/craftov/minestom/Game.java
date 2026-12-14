@@ -342,7 +342,7 @@ final class Game {
 
     // Constructors are also used by offline simulations. Install listeners only on the live host.
     void installMenus() {
-        tab.install();
+        tab.install(new InventoryIcons(catalog));
         ChestTerminal.install();
         menu.install();
         equipment.install();
@@ -352,7 +352,11 @@ final class Game {
         if (Files.isDirectory(settings.content().resolve("templates/craftov_lobby/region"))) stations.install(catalog);
     }
 
-    void lobbyPackChanged() { stations.packChanged(); }
+    void packChanged(Player player) {
+        if (online.get(player.getUuid()) != player) return;
+        stations.packChanged();
+        if (player instanceof SquadPlayer viewer) viewer.packLoaded(packs.loaded(player));
+    }
 
     void lobbyStation(Player player, Entity target) {
         if (!canUseTerminal(player) || replay.watching(player)) return;

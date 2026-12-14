@@ -16,6 +16,7 @@ const { simplify } = fromBot('prismarine-nbt')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 assert(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--condition'), 'Use encounter-test.js [--condition]')
 const port = process.argv.includes('--condition') ? 26299 : Number(process.env.PORT || 26188)
+const modelPack = require('./model-pack')(port)
 assert([26188, 26273, 26299].includes(port))
 const condition = port === 26299
 const prefix = 'enc' + randomBytes(4).toString('hex')
@@ -41,6 +42,7 @@ async function start () {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-encounter-'))
   child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
+    ...modelPack.env,
     LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
     CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '5', CRAFTOV_CONTENT: path.join(cwd, 'content')
   } })
@@ -65,6 +67,7 @@ function message (bot, pattern, from = 0) {
 async function login (suffix) {
   const username = prefix + suffix
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', username, viewDistance: 'tiny' })
+  const modelsReady = modelPack.attach(bot)
   clients.push(bot)
   bot.lines = []
   bot.dialogs = []
@@ -83,6 +86,7 @@ async function login (suffix) {
     return message(bot, pattern, from)
   }
   await message(bot, /独立测试档案/)
+  await wait(modelsReady, 'Craftov pack and inventory projection')
   assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
   bot.file = path.join(cwd, 'minestom-data', 'players', bot._client.uuid + '.json')
   return bot

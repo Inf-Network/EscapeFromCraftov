@@ -14,6 +14,7 @@ const simplify = fromBot('prismarine-nbt').simplify
 assert(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--search'), 'Use market-test.js [--search]')
 const search = process.argv.includes('--search')
 const port = search ? 26294 : 26221
+const modelPack = require('./model-pack')(port)
 const tag = 'Mx' + randomBytes(4).toString('hex')
 const bots = new Set()
 let server, cwd, interrupted
@@ -35,6 +36,7 @@ async function start () {
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8',
     JAVA_OPTS: '-Djava.awt.headless=true', CRAFTOV_CONTENT: path.join(root, 'build/world-content'),
+    ...modelPack.env,
     CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '1'
   } })
   const run = { child, log: '' }
@@ -58,6 +60,7 @@ async function stop () {
 async function login (suffix) {
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + suffix, version: '1.21.11',
     auth: 'offline', viewDistance: 'tiny', logErrors: false })
+  const modelsReady = modelPack.attach(bot)
   bots.add(bot)
   bot.lines = []
   bot.pages = new WeakSet()
@@ -69,6 +72,7 @@ async function login (suffix) {
   bot.on('error', error => { bot.failure = error })
   bot.on('kicked', reason => { bot.failure = Error(JSON.stringify(reason)) })
   await message(bot, '独立测试档案', 0)
+  await wait(modelsReady, 'Craftov pack and inventory projection')
   assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
   bot.file = path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')
   return bot

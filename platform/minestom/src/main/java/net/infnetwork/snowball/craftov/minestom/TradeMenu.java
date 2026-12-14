@@ -15,7 +15,6 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
-import net.minestom.server.inventory.Inventory;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
@@ -178,7 +177,7 @@ final class TradeMenu {
                 .with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, !mail.claimed);
     }
 
-    private final class Panel extends Inventory {
+    private final class Panel extends PersonalMenu {
         private final TradeMenu owner = TradeMenu.this;
         private final Profile profile;
         private final Map<Integer, ItemRecord> loadout;

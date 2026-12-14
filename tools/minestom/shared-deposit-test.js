@@ -15,6 +15,7 @@ const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const crash = process.argv.includes('--crash')
 const port = 26302
+const modelPack = require('./model-pack')(port)
 const host = '127.0.0.1'
 const tag = 'Share' + randomBytes(4).toString('hex')
 const clients = new Set()
@@ -121,6 +122,7 @@ async function start () {
   const child = spawn('java', ['-Djava.awt.headless=true', '-Duser.timezone=UTC', '-cp', cp,
     'net.infnetwork.snowball.craftov.minestom.Server'], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', TZ: 'UTC',
+    ...modelPack.env,
     CRAFTOV_CONTENT: 'content', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2',
     CRAFTOV_MAX_SQUADS: '4', CRAFTOV_RECONNECT_SECONDS: '20'
   } })
@@ -155,6 +157,7 @@ async function login (suffix) {
   assert.deepEqual(listener(), [`p${server.child.pid}`, `n${host}:${port}`])
   const username = tag + suffix
   const bot = mineflayer.createBot({ username, host, port, auth: 'offline', version: '1.21.11', viewDistance: 'tiny', logErrors: false })
+  const modelsReady = modelPack.attach(bot)
   clients.add(bot)
   bot.lines = []
   // Minestom sends the player inventory separately from the top-only chest packet.
@@ -182,6 +185,7 @@ async function login (suffix) {
   }, `${username} ${text}`)
   bot.saved = () => JSON.parse(fs.readFileSync(file(suffix), 'utf8'))
   await bot.expect('独立测试档案')
+  await wait(modelsReady, 'Craftov pack and inventory projection')
   assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
   return bot
 }

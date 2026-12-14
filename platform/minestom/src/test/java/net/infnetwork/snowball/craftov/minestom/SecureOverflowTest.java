@@ -2,8 +2,10 @@ package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.cosmetic.Presets;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.trader.Trader;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.RaidRecovery;
 import org.junit.jupiter.api.Test;
@@ -13,6 +15,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 
@@ -97,29 +100,30 @@ final class SecureOverflowTest {
 
     @Test void oversizedStackUsesOneCarryStackPerClickAndPreservesTheRemainder() {
         var record = new ItemRecord("screws", 13);
-        record.extraJson = "{\"batch\":7}";
         profile.secure.add(record);
-        profile.loadout.put(3, new ItemRecord("screws", 4));
+        var kit = new ItemRecord("screws", 4);
+        kit.kit = true;
+        profile.loadout.put(3, kit);
         var bag = new Cargo(CATALOG, profile, false);
         for (int left : List.of(8, 3, 0)) {
             assertTrue(bag.unprotect(0));
             if (left > 0) {
                 assertEquals(left, bag.secure().getFirst().amount);
-                assertEquals(record.extraJson, bag.secure().getFirst().extraJson);
+                assertFalse(bag.secure().getFirst().isKit());
             }
         }
         assertEquals(4, bag.at(3).amount);
         assertEquals(5, bag.at(4).amount);
         assertEquals(5, bag.at(5).amount);
         assertEquals(3, bag.at(6).amount);
-        assertEquals(record.extraJson, bag.at(6).extraJson);
+        assertFalse(bag.at(6).isKit());
         assertTrue(bag.secure().isEmpty());
         assertEquals(13, record.amount);
     }
 
     @Test void incompatibleLegacyFieldsCannotDisappearInAMerge() {
         var record = new ItemRecord("screws", 1);
-        record.attach = java.util.Map.of("legacy", "custom");
+        record.attach = Map.of("legacy", "custom");
         record.contents = List.of();
         profile.secure.add(record);
         for (int i = 3; i <= 7; i++) profile.loadout.put(i, new ItemRecord("screws", 4));
@@ -131,6 +135,166 @@ final class SecureOverflowTest {
         assertEquals(record.contents, bag.at(3).contents);
         assertEquals(1, bag.at(3).amount);
         assertEquals(4, bag.at(4).amount);
+    }
+
+    private static ItemRecord unique() {
+        var item = new ItemRecord("screws", 6);
+        item.uid = "one-only";
+        return item;
+    }
+
+    private static ItemRecord valued(int count) {
+        var item = new ItemRecord("screws", count);
+        item.attach = Map.of("legacy", "gold_bar");
+        return item;
+    }
+
+    private static void assertIntact(ItemRecord expected, ItemRecord actual) {
+        assertEquals(expected.id, actual.id);
+        assertEquals(expected.amount, actual.amount);
+        assertEquals(expected.uid, actual.uid);
+        assertEquals(expected.optic, actual.optic);
+        assertEquals(expected.attach, actual.attach);
+        assertEquals(expected.ammo, actual.ammo);
+        assertEquals(expected.ammoType, actual.ammoType);
+        assertEquals(expected.dura, actual.dura);
+        assertEquals(expected.extraJson, actual.extraJson);
+        assertEquals(CATALOG.gearValue(expected), CATALOG.gearValue(actual));
+    }
+
+    private void assertQuarantined(ItemRecord source) {
+        profile.secure.add(source.copy());
+        profile.stash.add(new ItemRecord("screws", 4));
+        var bag = new Cargo(CATALOG, profile, false);
+        var displayed = bag.secure().getFirst();
+        assertTrue(bag.unprotect(0, displayed));
+        assertFalse(bag.unprotect(0, displayed));
+        for (int n = 0; n < 2; n++) {
+            bag.saveLobby(profile);
+            bag = new Cargo(CATALOG, profile, false);
+            assertFalse(bag.claim(0));
+            assertFalse(bag.withdraw(1, false));
+            assertTrue(bag.secure().isEmpty());
+            assertEquals(0, bag.used());
+            assertEquals(1, bag.stash().size());
+            assertIntact(new ItemRecord("screws", 4), bag.stash().getFirst());
+            assertEquals(1, bag.mailbox().size());
+            assertIntact(source, bag.mailbox().getFirst());
+        }
+    }
+
+    @Test void oversizedUidCannotSplitThroughMailboxAfterReload() {
+        assertQuarantined(unique());
+    }
+
+    @Test void oversizedValuedRecordCannotDuplicateAnAdditiveField() {
+        assertTrue(CATALOG.gearValue(valued(6)) > CATALOG.gearValue(new ItemRecord("screws", 6)));
+        assertQuarantined(valued(6));
+    }
+
+    @Test void legalUniqueStackCanMakeARoundTripWithoutSharingItsIdentity() {
+        var item = unique();
+        item.amount = 3;
+        profile.mailbox.add(item.copy());
+        profile.stash.add(new ItemRecord("screws", 4));
+        var bag = new Cargo(CATALOG, profile, false);
+        assertTrue(bag.claim(0));
+        assertFalse(bag.claim(0));
+        assertTrue(bag.withdraw(1, false));
+        assertFalse(bag.withdraw(1, true));
+        assertTrue(bag.protect(3));
+        assertTrue(bag.unprotect(0));
+        assertTrue(bag.deposit(3));
+        bag.saveLobby(profile);
+        assertTrue(profile.loadout.isEmpty());
+        assertTrue(profile.secure.isEmpty());
+        assertTrue(profile.mailbox.isEmpty());
+        assertEquals(2, profile.stash.size());
+        assertIntact(new ItemRecord("screws", 4), profile.stash.getFirst());
+        assertIntact(item, profile.stash.getLast());
+    }
+
+    @Test void extractionCannotTurnLegacyStateIntoExtraIncome() {
+        profile.secure.add(unique());
+        profile.secure.add(valued(6));
+        var bag = raid();
+        assertTrue(bag.unprotect(0));
+        assertTrue(bag.unprotect(0));
+        assertEquals(0, bag.settle(profile, true).profit());
+        assertEquals(0, profile.stat("extracted_value"));
+        var lobby = new Cargo(CATALOG, profile, false);
+        assertFalse(lobby.claim(1));
+        assertFalse(lobby.claim(0));
+        assertTrue(lobby.stash().isEmpty());
+        assertTrue(lobby.secure().isEmpty());
+        assertEquals(0, lobby.used());
+        assertEquals(2, lobby.mailbox().size());
+        assertIntact(unique(), lobby.mailbox().getFirst());
+        assertIntact(valued(6), lobby.mailbox().getLast());
+    }
+
+    @Test void legacyStashCannotSplitUniqueOrValuedRecordsByEitherClickOrPreset() {
+        var single = valued(2);
+        single.id = "lion_statue";
+        for (var source : List.of(unique(), valued(6), single)) {
+            var p = new Profile(id, "stored");
+            p.stash.add(source.copy());
+            var bag = new Cargo(CATALOG, p, false);
+            assertFalse(bag.withdraw(0, false));
+            assertFalse(bag.withdraw(0, true));
+            bag.saveLobby(p);
+            var plan = new Profile.Preset("single");
+            plan.slots.put(3, source.id);
+            p.presets.add(plan);
+            assertFalse(new Presets(CATALOG, new Trader(CATALOG)).apply(p, 0).changed());
+            assertTrue(p.loadout.isEmpty());
+            assertEquals(1, p.stash.size());
+            assertIntact(source, p.stash.getFirst());
+        }
+    }
+
+    @Test void equalValuedRecordsNeverMergeOrLeaveAnExtraCopy() {
+        profile.secure.add(valued(3));
+        profile.stash.add(valued(4));
+        for (int slot = 3; slot <= 7; slot++) profile.loadout.put(slot, valued(4));
+        var bag = new Cargo(CATALOG, profile, false);
+        assertFalse(bag.unprotect(0));
+        assertIntact(valued(3), bag.secure().getFirst());
+        assertTrue(bag.deposit(3));
+        assertEquals(2, bag.stash().size());
+        assertTrue(bag.unprotect(0));
+        assertTrue(bag.move(3, 4));
+        assertIntact(valued(3), bag.at(4));
+        assertIntact(valued(4), bag.at(3));
+        assertTrue(bag.protect(4));
+        assertTrue(bag.protect(3));
+        assertEquals(2, bag.secure().size());
+        assertIntact(valued(3), bag.secure().getFirst());
+        assertIntact(valued(4), bag.secure().getLast());
+        assertTrue(bag.withdraw(0, false));
+        assertIntact(valued(4), bag.stash().getFirst());
+        assertIntact(valued(4), bag.at(3));
+    }
+
+    @Test void oversizedOpaqueAndStatefulRecordsStayWholeWithoutUid() {
+        var extension = new ItemRecord("screws", 13);
+        extension.extraJson = "{\"batch\":7}";
+        var condition = new ItemRecord("screws", 6);
+        condition.dura = 0.25;
+        var reference = new ItemRecord("screws", 6);
+        reference.optic = "gold_bar";
+        var quantity = new ItemRecord("screws", 6);
+        quantity.ammo = 3;
+        quantity.ammoType = "gold_bar";
+        for (var item : List.of(extension, condition, reference, quantity)) {
+            profile.secure.add(item.copy());
+            var bag = new Cargo(CATALOG, profile, false);
+            assertTrue(bag.unprotect(0));
+            assertFalse(bag.claim(0));
+            assertEquals(0, bag.used());
+            assertIntact(item, bag.mailbox().getFirst());
+            profile.secure.clear();
+        }
     }
 
     @Test void overCapacityAndInvalidQuantitiesCannotCreateOrConsumeItems() {

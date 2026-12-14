@@ -10,7 +10,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -198,6 +197,9 @@ public final class Cargo {
     /** Respect the requested position first, then route old layouts through normal carry rules. */
     public boolean placePreset(int slot, ItemRecord item) {
         if (raid || item.isTest() || item.hasContents() || !unlocked(slot)) return false;
+        // Presets validate UIDs but may already have cut a portion from an untagged record.
+        // Even a one-unit portion can carry the entire additive value of its source.
+        if (item.uid == null && (hasAdditions(item) || item.dura != null && catalog.stack(item.id) > 1)) return false;
         if (!slots.containsKey(slot) && fits(slot, item)) {
             slots.put(slot, item.copy());
             return true;
@@ -217,10 +219,24 @@ public final class Cargo {
 
     private enum Remainder { REJECT, STASH, SECURE }
 
-    // Some legacy records have optional fields on items whose current definition stacks.
-    // Merging only the quantity into a different record would discard those fields.
-    private static boolean sameSecureStack(ItemRecord a, ItemRecord b) {
-        return a.stacksWith(b) && Objects.equals(a.optic, b.optic) && Objects.equals(a.attach, b.attach);
+    private static boolean hasAdditions(ItemRecord item) {
+        return item.ammo != null || item.ammoType != null || item.optic != null
+                || item.attach != null && !item.attach.isEmpty();
+    }
+
+    // Copying a record to split its amount can also duplicate an identity or a one-off value.
+    // Unknown extensions cannot safely be assumed to apply to every unit in the stack.
+    private static boolean divisible(ItemRecord item) {
+        return item.uid == null && !hasAdditions(item) && item.dura == null && !item.hasContents()
+                && item.insured == null && item.insuredAs == null && item.extraJson == null;
+    }
+
+    private static boolean canMerge(ItemRecord a, ItemRecord b) {
+        return a.amount > 0 && b.amount > 0 && divisible(a) && divisible(b) && a.stacksWith(b);
+    }
+
+    private boolean quarantined(ItemRecord item) {
+        return item.amount <= 0 || item.amount > catalog.stack(item.id) && !divisible(item);
     }
 
     /** Stage merges before committing. Only secure withdrawals may leave a remainder at the source. */
@@ -232,8 +248,7 @@ public final class Cargo {
         ItemRecord rest = source.copy();
         for (int target : route) {
             ItemRecord old = slots.get(target);
-            if (old == null) continue;
-            if (remainder == Remainder.SECURE ? !sameSecureStack(old, rest) : !old.stacksWith(rest)) continue;
+            if (old == null || !canMerge(old, rest)) continue;
             int amount = Math.min(catalog.stack(rest.id) - old.amount, rest.amount);
             if (amount <= 0) continue;
             ItemRecord merged = old.copy();
@@ -307,7 +322,7 @@ public final class Cargo {
         var before = new TreeMap<>(slots);
         ItemRecord a = remove(from);
         ItemRecord b = remove(to);
-        if (b != null && a.stacksWith(b) && b.amount < catalog.stack(a.id)) {
+        if (b != null && canMerge(a, b) && b.amount < catalog.stack(a.id)) {
             int count = Math.min(a.amount, catalog.stack(a.id) - b.amount);
             ItemRecord merged = b.copy();
             merged.amount += count;
@@ -336,13 +351,14 @@ public final class Cargo {
 
     /** The outgoing stash stack frees its cells in the same transaction as a gear swap. */
     private boolean store(ItemRecord item, int replace) {
+        if (quarantined(item)) return false;
         int available = stashLimit - stashUsed() + (replace < 0 ? 0 : stash.get(replace).footprint());
         ItemRecord left = item.copy();
         var updated = new ArrayList<>(stash);
         if (replace >= 0) updated.remove(replace);
         for (int i = 0; i < updated.size(); i++) {
             ItemRecord old = updated.get(i);
-            if (!old.stacksWith(left)) continue;
+            if (!canMerge(old, left)) continue;
             int count = Math.min(left.amount, catalog.stack(left.id) - old.amount);
             if (count <= 0) continue;
             ItemRecord merged = old.copy();
@@ -363,6 +379,7 @@ public final class Cargo {
     public boolean withdraw(int index, boolean equip) {
         if (raid || index < 0 || index >= stash.size()) return false;
         ItemRecord item = stash.get(index);
+        if (quarantined(item)) return false;
         int slot = wear(item);
         if (slot >= 0 && (equip || item.hasContents() || !slots.containsKey(slot))) {
             var before = new TreeMap<>(slots);
@@ -388,8 +405,7 @@ public final class Cargo {
     }
 
     public boolean claim(int index) {
-        if (raid || index < 0 || index >= mailbox.size() || mailbox.get(index).amount <= 0
-                || !store(mailbox.get(index), -1)) return false;
+        if (raid || index < 0 || index >= mailbox.size() || !store(mailbox.get(index), -1)) return false;
         mailbox.remove(index);
         return true;
     }
@@ -400,11 +416,11 @@ public final class Cargo {
                 || catalog.category(item.id) == Category.WEAPON || secureUsed() > secureLimit) return false;
         // Paper fills paid-for cells first, then starts one record per secure stack.
         int unit = catalog.secureStack(item.id);
-        if (item.uid != null && item.amount > unit) return false;
+        if (item.amount > unit && !divisible(item)) return false;
         int left = item.amount;
         for (int i = 0; i < secure.size() && left > 0; i++) {
             ItemRecord held = secure.get(i);
-            if (held.amount <= 0 || !sameSecureStack(held, item)) continue;
+            if (!canMerge(held, item)) continue;
             int room = Math.min(catalog.stack(item.id), Math.ceilDiv(held.amount, unit) * unit) - held.amount;
             if (room <= 0) continue;
             ItemRecord merged = held.copy();
@@ -435,8 +451,7 @@ public final class Cargo {
 
     /** An unknown or indivisible legacy record cannot be rebuilt as a normal carried stack. */
     public boolean secureToMailbox(ItemRecord item) {
-        return !catalog.known(item.id) || item.amount <= 0 || item.hasContents()
-                || item.uid != null && item.amount > catalog.stack(item.id);
+        return !catalog.known(item.id) || item.hasContents() || quarantined(item);
     }
 
     /** Bind the click to the displayed record, including after a partial take or index shift. */

@@ -38,10 +38,13 @@ public final class Server {
 
     public static void main(String[] args) throws Exception {
         long start = System.nanoTime();
-        Settings settings = Settings.read(System.getenv());
+        // Resolve and validate the entire overlay before opening any listener or profile store.
+        var env = GameConfig.hostDefaults(System.getenv(), ContentTables.CONFIG);
+        Settings settings = Settings.read(env);
+        long compensation = Long.parseLong(env.get("CRAFTOV_VOID_MONEY"));
         var server = MinecraftServer.init(settings.auth());
         try {
-            launch(server, settings, start);
+            launch(server, settings, start, compensation);
         } catch (Exception | LinkageError error) {
             // Even before Minecraft starts, a bound pack origin may own a non-daemon thread.
             MinecraftServer.getSchedulerManager().shutdown();
@@ -49,7 +52,7 @@ public final class Server {
         }
     }
 
-    private static void launch(MinecraftServer server, Settings settings, long start) throws IOException {
+    private static void launch(MinecraftServer server, Settings settings, long start, long compensation) throws IOException {
         var roster = Competition.roster(System.getenv("CRAFTOV_TOURNAMENT_ROSTER"));
         Worlds worlds = new Worlds(settings.content());
         Transfers.load(worlds.lobby(), worlds.home(), worlds.lobby().viewDistance() + 1).join();
@@ -64,9 +67,8 @@ public final class Server {
         }
         LootCatalog catalog = new LootCatalog();
         Path dataRoot = roster.isEmpty() ? Path.of(".") : Path.of("competition");
-        long compensation = Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000"));
         var daily = DailyTasks.forWorlds(worlds);
-        var policy = new DeploymentPolicy(catalog);
+        var policy = new DeploymentPolicy(catalog, ContentTables.CONFIG);
         var backups = BackupConfig.read(System.getenv());
         var store = ProfileStore.open(dataRoot, compensation);
         Accounts accounts = new Accounts(store, compensation, catalog, policy, daily);

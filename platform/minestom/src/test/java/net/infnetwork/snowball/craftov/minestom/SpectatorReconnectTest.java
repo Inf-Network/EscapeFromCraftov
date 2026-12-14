@@ -101,7 +101,7 @@ final class SpectatorReconnectTest {
         worlds.lobby().viewDistance(2);
         var key = Files.write(root.resolve("bridge"), new byte[32]);
         var wire = new IdentityWire(key, "craftov-test");
-        var env = Map.of("CRAFTOV_META", "true", "CRAFTOV_BRIDGE_FILE", key.toString(), "CRAFTOV_WAIT_SECONDS", "1",
+        var env = Map.of("CRAFTOV_META", "true", "CRAFTOV_BRIDGE_FILE", key.toString(), "CRAFTOV_WAIT_SECONDS", "1", "CRAFTOV_TEST_MAPS", "true",
                 "CRAFTOV_FORWARDING_FILE", Files.writeString(root.resolve("forwarding"), UUID.randomUUID().toString()).toString(),
                 "CRAFTOV_CONTENT", root.toString());
         var catalog = new LootCatalog();

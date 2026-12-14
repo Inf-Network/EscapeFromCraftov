@@ -1010,7 +1010,7 @@ final class Game {
             }
             case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
-            default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+            default -> player.sendMessage("地图 " + String.join("、", visibleMaps(player))
                     + "\n/cv guide 新手指引 · /cv training 训练行动 · /cv range 个人靶场"
                     + "\n/cv tasks 每日任务 · /cv season 赛季通行证 · /cv collection 收藏室"
                     + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
@@ -1158,8 +1158,19 @@ final class Game {
         else player.sendMessage("/cv insurance [on|off] · /cv quote [NORMAL|CONFIDENTIAL|SECRET]");
     }
 
-    PartyReadiness readiness(UUID viewer, List<UUID> roster, String tier, boolean ranked) {
-        return PartyReadiness.check(viewer, roster, ranked, id -> inLobby(id) && !busy(id),
+    // The published map flag is authoritative, including for custom maps. Never cache a
+    // signed permission on a party, menu or queue entry: it can expire before launch.
+    boolean mayPlay(Player player, String map) {
+        return worlds.maps().contains(map) && (!worlds.test(map) || settings.testMaps() || identity.admin(player));
+    }
+
+    List<String> visibleMaps(Player player) {
+        return worlds.maps().stream().filter(map -> mayPlay(player, map)).toList();
+    }
+
+    PartyReadiness readiness(UUID viewer, List<UUID> roster, String map, String tier, boolean ranked) {
+        return PartyReadiness.check(viewer, roster, ranked,
+                id -> inLobby(id) && !busy(id) && mayPlay(online.get(id), map),
                 accounts::level, id -> accounts.quote(id, tier));
     }
 
@@ -1169,7 +1180,7 @@ final class Game {
         String tier = args.length > 2 ? args[2].toUpperCase(Locale.ROOT) : "NORMAL";
         List<UUID> squad = parties.group(id);
         QueueOptions options = QueueOptions.parse(args, squad.size());
-        if (options == null || !worlds.maps().contains(map) || !TIERS.contains(tier) || !worlds.allows(map, tier)) {
+        if (options == null || !mayPlay(player, map) || !TIERS.contains(tier) || !worlds.allows(map, tier)) {
             player.sendMessage("无效地图、难度或排位参数。输入 /cv help 查看用法。");
             return;
         }
@@ -1186,7 +1197,7 @@ final class Game {
             player.sendMessage("队员离线、正在匹配或还未回到大厅。");
             return;
         }
-        var check = readiness(id, squad, tier, ranked);
+        var check = readiness(id, squad, map, tier, ranked);
         if (check.missing() > 0) {
             if (squad.size() == 1) player.sendMessage(check.personal());
             else {
@@ -1454,7 +1465,7 @@ final class Game {
             for (Squad signup : team.signups()) {
                 // Rank gates registration only. Recheck availability and fees on each original signup.
                 var members = signup.members();
-                if (readiness(members.getFirst(), members, launch.pool().tier(), false).missing() == 0) ready.add(signup);
+                if (readiness(members.getFirst(), members, map, launch.pool().tier(), false).missing() == 0) ready.add(signup);
                 else {
                     signup.members().forEach(id -> idle(id, "队员状态或费用条件已变化，已取消匹配。"));
                     escorts.withdraw(signup.members());

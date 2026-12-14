@@ -56,6 +56,17 @@ final class PanelLayout {
         return layout.get("width").getAsInt();
     }
 
+    // Each button's later text lines specify the same advance as its image on the first line.
+    private int blankWidth(String id) {
+        for (JsonElement line : layout.getAsJsonArray("lines")) {
+            for (JsonElement element : line.getAsJsonArray()) {
+                JsonObject part = element.getAsJsonObject();
+                if (part.has("w") && id.equals(part.get("tile").getAsString())) return part.get("w").getAsInt();
+            }
+        }
+        throw new IllegalArgumentException("No width for hidden tile " + id);
+    }
+
     private static final Tile LOCKED = new Tile("dim", null, Component.text("暂未开放"));
 
     /**
@@ -77,6 +88,10 @@ final class PanelLayout {
                 String id = seg.get("tile").getAsString();
                 Tile tile = tiles.getOrDefault(id, LOCKED);
                 Component part;
+                if (tile.variant().equals("hidden")) {
+                    out.append(space(seg.has("w") ? seg.get("w").getAsInt() : blankWidth(id)));
+                    continue;
+                }
                 if (seg.has("glyph")) {
                     JsonObject variants = chars.getAsJsonObject(id);
                     JsonElement c = variants.get(tile.variant());

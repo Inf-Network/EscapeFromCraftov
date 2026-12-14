@@ -118,7 +118,7 @@ async function checkTerminal (a, b, c) {
   await b.ask('/cv cancel', '已取消匹配')
   console.log('PASS terminal, deployment selection, stale and foreign dialog clicks')
 
-  // Keep the original INF participant's state sequence untouched. B is a separate Lv.3 leader.
+  // B leads the party preview. A will join one signup and cancel it before the actual match.
   let preview = await page(b, '/cv deploy', '试验场')
   preview = await select(b, preview, '开启自动投保')
   assert(body(preview).includes('自动投保'))
@@ -149,6 +149,11 @@ async function checkTerminal (a, b, c) {
   await c.ask('/party leave', '已离开小队')
   await select(a, await page(a, '/cv deploy', '部署行动'), '单人行动')
   await invite(a)
+  // The party forces a trio preview, but insurance must not change A's own solo choice.
+  const forced = await page(a, '/cv deploy', '部署行动')
+  assert(button(forced, '✔ 三人小队') && !button(forced, '单人行动'))
+  const insured = await select(a, forced, '开启自动投保')
+  assert(button(insured, '✔ 三人小队') && button(insured, '✔ 关闭自动投保'))
   preview = await changed(preview)
   assert(body(preview).includes(a.username) && !body(preview).includes(c.username))
   await b.ask('/cv queue proving NORMAL trio ranked fill', '自动补位')
@@ -158,7 +163,10 @@ async function checkTerminal (a, b, c) {
   preview = await page(b, '/cv deploy', '排位')
   await a.ask('/party leave', '已离开小队')
   const personal = await page(a, '/cv deploy', '部署行动')
-  assert(button(personal, '✔ 单人行动') && button(personal, '排位赛'))
+  assert(button(personal, '✔ 单人行动') && button(personal, '排位赛'), 'party insurance overwrote solo preference')
+  const reset = await select(a, personal, '✔ 关闭自动投保')
+  assert(button(reset, '✔ 单人行动') && button(reset, '开启自动投保'))
+  console.log('PASS party insurance redraw preserves solo preference after leaving')
   preview = await changed(preview)
   assert(!body(preview).includes(a.username))
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -186,6 +194,7 @@ async function run () {
   const c = await login('c', false)
   await wait(() => a.states[0] === 0, 'INF handshake')
   await checkTerminal(a, b, c)
+  assert.deepEqual(a.states, [0, 1, 0], 'terminal signup and cancellation')
   await a.ask('/cv competition', '比赛尚未开放')
   await a.ask('/cv queue proving unknown', '无效地图')
   await a.ask(`/party invite ${b.username}`, '已发出邀请')
@@ -223,7 +232,7 @@ async function run () {
     a.clearControlStates()
     await a.expect('撤离成功')
     await wait(() => a.states.at(-1) === 0, 'lobby after extraction')
-    assert.deepEqual(a.states, [0, 1, 0, 1, 2, 3, 0])
+    assert.deepEqual(a.states, [0, 1, 0, 1, 0, 1, 2, 3, 0])
     console.log('PASS timed extraction and INF state sequence', a.states)
   } else {
     await a.ask('/cv leave', '已放弃')

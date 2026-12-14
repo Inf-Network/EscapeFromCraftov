@@ -31,7 +31,25 @@ final class DisconnectAvatar {
     }
 
     record Loss(String reason, @Nullable UUID credit) {}
-    private record Appearance(String name, EntityPose pose, @Nullable PlayerSkin skin) {}
+    private record Appearance(UUID owner, String name, EntityPose pose, @Nullable PlayerSkin skin) {}
+
+    /** Keep the owner on the server. A public entity UUID must never reveal a masked identity. */
+    private static final class Model extends Entity {
+        private final UUID owner;
+
+        Model(UUID owner) {
+            super(EntityType.MANNEQUIN);
+            this.owner = owner;
+        }
+    }
+
+    static @Nullable UUID owner(Entity entity) {
+        return entity instanceof Model shell ? shell.owner : null;
+    }
+
+    boolean represents(Entity entity) {
+        return model == entity && detached() && !entity.isRemoved();
+    }
 
     private long lastContact = -1;
     private long lastReceived = -1;
@@ -59,7 +77,7 @@ final class DisconnectAvatar {
     void detach(Player player, String name) {
         if (detached()) return;
         // A masked player must not reveal the original skin or login name through metadata.
-        appearance = new Appearance(name, player.isSneaking() ? EntityPose.SNEAKING : EntityPose.STANDING,
+        appearance = new Appearance(player.getUuid(), name, player.isSneaking() ? EntityPose.SNEAKING : EntityPose.STANDING,
                 name.equals(player.getUsername()) ? player.getSkin() : null);
     }
 
@@ -80,7 +98,7 @@ final class DisconnectAvatar {
 
     private void spawn(Instance world, Pos at, Appearance ticket) {
         try {
-            Entity entity = new Entity(EntityType.MANNEQUIN);
+            Entity entity = new Model(ticket.owner());
             entity.setNoGravity(true);
             entity.setSilent(true);
             entity.setPose(ticket.pose());

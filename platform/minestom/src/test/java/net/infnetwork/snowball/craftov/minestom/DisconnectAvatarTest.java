@@ -54,6 +54,41 @@ final class DisconnectAvatarTest {
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     }
 
+    @Test void identicalMaskedNamesAndLocationsNeverConflateTwoSeatsOrPreviousModels() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+        var manager = MinecraftServer.getInstanceManager();
+        var instance = manager.createInstanceContainer();
+        var other = new DisconnectAvatar();
+        var at = new Pos(8, 65, 8);
+        try {
+            instance.loadChunk(at).join();
+            var a = new Player(new Connection(), new GameProfile(UUID.randomUUID(), "First"));
+            var b = new Player(new Connection(), new GameProfile(UUID.randomUUID(), "Second"));
+            avatar.detach(a, "相同名字");
+            other.detach(b, "相同名字");
+            avatar.show(instance, at);
+            other.show(instance, at);
+            assertEquals(2, instance.getEntities().size());
+            var first = instance.getEntities().stream().filter(avatar::represents).findFirst().orElseThrow();
+            var second = instance.getEntities().stream().filter(other::represents).findFirst().orElseThrow();
+            assertNotSame(first, second);
+            assertEquals(a.getUuid(), DisconnectAvatar.owner(first));
+            assertEquals(b.getUuid(), DisconnectAvatar.owner(second));
+            assertFalse(other.represents(first));
+            assertNull(DisconnectAvatar.owner(a));
+            avatar.clear();
+            avatar.detach(a, "相同名字");
+            avatar.show(instance, at);
+            assertFalse(avatar.represents(first));
+            assertTrue(other.represents(second));
+            assertEquals(1, instance.getEntities().stream().filter(avatar::represents).count());
+        } finally {
+            avatar.clear();
+            other.clear();
+            manager.unregisterInstance(instance);
+        }
+    }
+
     @Test void aSeatHasOneImmovableModelNoInventoryAndNoReferenceToTheConnection() {
         if (MinecraftServer.process() == null) MinecraftServer.init();
         var manager = MinecraftServer.getInstanceManager();

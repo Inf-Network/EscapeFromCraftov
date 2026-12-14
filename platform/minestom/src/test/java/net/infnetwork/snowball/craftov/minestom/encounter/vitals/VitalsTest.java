@@ -272,6 +272,31 @@ final class VitalsTest implements RaidAccess {
         assertTrue(lost.isEmpty());
     }
 
+    @Test void detachedDamageBelongsToTheSeatAndStopsAtRejoinOrSettlement() {
+        var helper = join(UUID.randomUUID());
+        vitals.tick(5);
+        vitals.detachedHit(id, SOURCE, 5);
+        assertEquals(100, vitals.health(id));
+        detach(id);
+        vitals.detachedHit(id, helper.getUuid(), 40);
+        vitals.detachedHit(id, id, 100);
+        vitals.detachedHit(id, SOURCE, Double.NaN);
+        assertEquals(100, vitals.health(id));
+        vitals.detachedHit(id, SOURCE, 21);
+        assertEquals(79, vitals.health(id));
+        join(id);
+        vitals.tick(6);
+        vitals.detachedHit(id, SOURCE, 100);
+        assertEquals(79, vitals.health(id));
+        detach(id);
+        vitals.detachedHit(id, SOURCE, 79);
+        vitals.detachedHit(id, SOURCE, 100);
+        vitals.tick(50);
+        assertEquals(List.of(id), lost);
+        assertEquals(SOURCE, credit);
+        assertFalse(downed(id));
+    }
+
     @Test void disconnectPreservesDownCountAndClockButCancelsRescue() {
         Actor helper = join(UUID.randomUUID());
         hit(runner, SOURCE, 100, "交战");

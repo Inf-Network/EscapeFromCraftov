@@ -44,6 +44,9 @@ public interface RaidAccess {
     default void guardHit(Player victim, Entity guard, double points, String name) {
         hit(victim, null, points, name);
     }
+    /** A live detached seat is distinct from a replay or cosmetic mannequin. */
+    default @Nullable UUID detachedOwner(Entity target) { return null; }
+    default void detachedHit(Entity target, Player source, double points) {}
     void cast(Player user, double points, double range);
     default void rescued(Player helper) {}
     /** Notify the seat's logout clock of a confirmed guard encounter. */

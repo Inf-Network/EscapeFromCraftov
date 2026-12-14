@@ -41,6 +41,7 @@ final class InjuryRecapTest implements RaidAccess {
     private final Cargo cargo = new Cargo(CATALOG, new Profile(), true);
     private final Player player = join(id);
     private boolean bleed;
+    private long returnedAt = Long.MAX_VALUE;
     private final Vitals vitals = new Vitals(this, new Random() {
         @Override public double nextDouble() { return bleed ? 0 : .99; }
     });
@@ -68,6 +69,9 @@ final class InjuryRecapTest implements RaidAccess {
     @Override public LootCatalog catalog() { return CATALOG; }
     @Override public Collection<Player> players() { return online; }
     @Override public boolean active(Player player) { return online.contains(player); }
+    @Override public boolean rejoinProtectedAt(UUID who, long tick) {
+        return id.equals(who) && tick >= returnedAt && tick - returnedAt < 40;
+    }
     @Override public boolean allies(UUID a, UUID b) { return !opponent.equals(a) && !opponent.equals(b); }
     @Override public Cargo inventory(UUID id) { return cargo; }
     @Override public void sync(Player player) {}
@@ -119,6 +123,71 @@ final class InjuryRecapTest implements RaidAccess {
         vitals.close();
         assertEquals(InjuryRecap.EMPTY, vitals.recap(id));
         assertEquals(23, result.total());
+    }
+
+    private void returnWithBleed(int loss, long arrival) {
+        bleed = true;
+        vitals.tick(100); // Original deadlines are 130, 160, 190, regardless of arrival.
+        vitals.hit(player, opponent, loss, "交战");
+        vitals.disconnect(id);
+        online.clear();
+        join(id);
+        returnedAt = arrival;
+        vitals.tick(arrival);
+    }
+
+    @Test void protectedPeriodsThroughTick39LeaveTheInjuryButNoDebtOrRecap() {
+        returnWithBleed(30, 121);
+        var injury = vitals.condition(id);
+        assertTrue(injury.injuries().getFirst().heavyBleed());
+        var original = vitals.recap(id);
+        vitals.tick(130);
+        vitals.tick(160); // Return + 39, the second protected period.
+        assertEquals(injury, vitals.condition(id));
+        vitals.tick(161);
+        vitals.tick(189);
+        assertEquals(injury, vitals.condition(id));
+        assertEquals(original, vitals.recap(id));
+        vitals.tick(190);
+        assertEquals(2, vitals.recap(id).total());
+        assertEquals(new InjuryRecap.Entry(190, "失血", 70, 67.4, HURT, false), vitals.recap(id).entries().getLast());
+    }
+
+    @Test void delayedUpdateAcrossExpiryOnlyAppliesUnprotectedPeriods() {
+        returnWithBleed(30, 120);
+        vitals.tick(160); // Batch the protected period at 130 and the first due loss at 160.
+        assertEquals(2, vitals.recap(id).total());
+        assertEquals(new InjuryRecap.Entry(160, "失血", 70, 67.4, HURT, false), vitals.recap(id).entries().getLast());
+    }
+
+    @Test void lethalPeriodAtTick40KeepsOriginalCreditAndOneFinalEntry() {
+        returnWithBleed(99, 120);
+        vitals.tick(130);
+        vitals.tick(159);
+        assertEquals(1, vitals.health(id));
+        assertEquals(0, eliminations);
+        assertEquals(1, vitals.recap(id).total());
+        vitals.tick(160); // Return + 40, exactly on the original deadline.
+        vitals.tick(190);
+        assertEquals(1, eliminations);
+        assertEquals(opponent, credit);
+        assertEquals("失血", cause);
+        assertEquals(2, vitals.recap(id).total());
+        assertEquals(new InjuryRecap.Entry(160, "失血", 1, null, ELIMINATED, false), vitals.recap(id).entries().getLast());
+    }
+
+    @Test void disconnectDuringGraceResumesTheOriginalOfflineSchedule() {
+        returnWithBleed(30, 121);
+        vitals.tick(130);
+        vitals.disconnect(id);
+        online.clear();
+        // Even a lingering protection flag cannot shield the detached seat.
+        vitals.tick(159);
+        assertEquals(70, vitals.health(id));
+        assertEquals(1, vitals.recap(id).total());
+        vitals.tick(160);
+        assertEquals(2, vitals.recap(id).total());
+        assertEquals(new InjuryRecap.Entry(160, "失血", 70, 67.4, HURT, true), vitals.recap(id).entries().getLast());
     }
 
     @Test void offlinePeriodicLossStaysWithTheSeatAndRebindingAddsNothing() {

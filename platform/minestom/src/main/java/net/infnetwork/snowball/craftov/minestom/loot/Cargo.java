@@ -8,6 +8,7 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -225,8 +226,7 @@ public final class Cargo {
         if (wear >= 0 && !slots.containsKey(wear)) result.add(wear);
         Category category = catalog.category(item.id);
         // Common supplies prefer pockets, then rig. Other small items fill the pack first.
-        boolean quick = category == Category.AMMO || category == Category.MEDICAL || category == Category.THROWABLE;
-        int[] starts = quick ? new int[]{3, 9, 18} : new int[]{0, 18, 9, 3};
+        int[] starts = quick(category) ? new int[]{3, 9, 18} : new int[]{0, 18, 9, 3};
         for (int start : starts) {
             int end = switch (start) { case 0 -> 2; case 3 -> 8; case 9 -> 18; default -> 36; };
             for (int i = start; i < end; i++) if (i != held && fits(i, item)) result.add(i);
@@ -387,7 +387,107 @@ public final class Cargo {
         return false;
     }
 
+    private static boolean quick(Category category) {
+        return category == Category.AMMO || category == Category.MEDICAL || category == Category.THROWABLE;
+    }
+
+    /** Repack just the open cells. A rejected layout leaves even partially merged stacks intact. */
+    public int tidy() {
+        var cells = slots.subMap(9, PACK);
+        var merged = new ArrayList<ItemRecord>();
+        // Read each category's preferred zone first. Otherwise equal stacks that overflow into
+        // the rig would swap places on every click, including individually numbered records.
+        for (boolean preferred : new boolean[]{true, false}) {
+            for (var entry : cells.entrySet()) {
+                var item = entry.getValue();
+                boolean inRig = entry.getKey() < 18;
+                boolean inPreferredZone = inRig == quick(catalog.category(item.id));
+                if (inPreferredZone != preferred) continue;
+                if (!fits(entry.getKey(), item)) return -1;
+                if (!divisible(item)) {
+                    merged.add(item);
+                    continue;
+                }
+                var left = item.copy();
+                merge(merged, left);
+                if (left.amount > 0) merged.add(left.amount == item.amount ? item : left);
+            }
+        }
+        try {
+            merged.sort(Comparator.comparing((ItemRecord item) -> catalog.category(item.id))
+                    .thenComparing(item -> LootCatalog.Rarity.valueOf(catalog.quality(item.id)), Comparator.reverseOrder())
+                    .thenComparing(Comparator.comparingLong(catalog::gearValue).reversed()));
+        } catch (ArithmeticException invalid) {
+            return -1;
+        }
+        var ordered = new TreeMap<Integer, ItemRecord>();
+        for (var item : merged) {
+            int target = route(item, -1).stream().filter(i -> i >= 9 && i < PACK && !ordered.containsKey(i))
+                    .findFirst().orElse(-1);
+            if (target < 0) return -1;
+            ordered.put(target, item);
+        }
+        int freed = cells.size() - ordered.size();
+        cells.clear();
+        cells.putAll(ordered);
+        return freed;
+    }
+
+    public record Deposit(int moved, int remaining) {}
+
+    /** Shift matches the displayed item id, but only compatible records can share a stack.
+     * Work in slot order, stopping at the first remainder. Worn containers stay equipped. */
+    public Deposit depositCarry(int slot, boolean matching) {
+        var selected = slots.get(slot);
+        if (raid || slot < 0 || slot >= PACK || selected == null || !fits(slot, selected)) return new Deposit(0, 0);
+        var source = new TreeMap<Integer, ItemRecord>();
+        var ids = new HashSet<String>();
+        for (var item : stash) rememberIds(item, ids);
+        for (var item : secure) rememberIds(item, ids);
+        for (var item : mailbox) rememberIds(item, ids);
+        slots.forEach((key, item) -> {
+            if (key == slot || matching && key < PACK && selected.id.equals(item.id)) source.put(key, item);
+            else rememberIds(item, ids);
+        });
+        int total = 0;
+        for (var entry : source.entrySet()) {
+            var item = entry.getValue();
+            if (!fits(entry.getKey(), item) || !claimable(item, ids)) return new Deposit(0, 0);
+            total += item.amount;
+        }
+        var updated = new ArrayList<>(stash);
+        var carried = new TreeMap<>(slots);
+        long space = (long) stashLimit - stashUsed();
+        int moved = 0;
+        for (var entry : source.entrySet()) {
+            var item = entry.getValue();
+            var left = item.copy();
+            merge(updated, left);
+            int footprint = left.amount > 0 ? left.footprint() : 0;
+            if (footprint > 0 && footprint > space) {
+                // Even a full stash can accept the top-up. Leave the rest in its own cell.
+                if (left.amount != item.amount) carried.put(entry.getKey(), left);
+                moved += item.amount - left.amount;
+                break;
+            }
+            if (left.amount > 0) {
+                updated.add(left);
+                space -= footprint;
+            }
+            carried.remove(entry.getKey());
+            moved += item.amount;
+        }
+        if (moved > 0) {
+            slots.clear();
+            slots.putAll(carried);
+            stash.clear();
+            stash.addAll(updated);
+        }
+        return new Deposit(moved, total - moved);
+    }
+
     public boolean deposit(int slot) {
+        if (slot < PACK) return depositCarry(slot, false).moved() > 0;
         if (raid || !slots.containsKey(slot)) return false;
         var before = new TreeMap<>(slots);
         ItemRecord record = remove(slot);

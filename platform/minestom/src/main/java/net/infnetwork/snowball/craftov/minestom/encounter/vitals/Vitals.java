@@ -32,6 +32,7 @@ public final class Vitals {
     private static final VitalRules RULES = VitalRules.DEFAULT;
     private static final Key SPEED = Key.key("craftov:vitals");
     private static final double MAX_HP = 100;
+    private static final int BLEED_TICKS = 30;
     private final RaidAccess access;
     private final RandomGenerator random;
     private final Map<UUID, State> states = new HashMap<>();
@@ -65,7 +66,7 @@ public final class Vitals {
         State(UUID id, long now) {
             this.id = id;
             updated = now;
-            nextBleed = now + 30;
+            nextBleed = now + BLEED_TICKS;
         }
     }
 
@@ -205,15 +206,28 @@ public final class Vitals {
                     bar(s, "倒地 · 剩余 " + (long) Math.ceil(s.downTicks / 20) + " 秒");
                 }
             } else if (now >= s.nextBleed) {
-                long periods = 1 + (now - s.nextBleed) / 30;
-                s.nextBleed += periods * 30;
-                double bleed = s.wounds.bleed();
-                if (bleed > 0) damage(s, s.wounds.source(), bleed * periods, "失血");
+                tickBleed(s);
             }
             if (states.get(s.id) != s || s.player == null) continue;
             if (s.use != null) continueUse(s, s.player, s.use);
             display(s);
         }
+    }
+
+    private void tickBleed(State s) {
+        long first = s.nextBleed;
+        long periods = 1 + (now - first) / BLEED_TICKS;
+        s.nextBleed += periods * BLEED_TICKS;
+        double bleed = s.wounds.bleed();
+        if (bleed <= 0) return;
+        // A delayed update can straddle grace. Discard protected deadlines without
+        // shifting the next one or shielding a detached seat.
+        if (s.player != null) {
+            for (long due = first; due < s.nextBleed; due += BLEED_TICKS) {
+                if (access.rejoinProtectedAt(s.id, due)) periods--;
+            }
+        }
+        if (periods > 0) damage(s, s.wounds.source(), bleed * periods, "失血");
     }
 
     public void hit(Player victim, @Nullable UUID source, double points, String cause) {
@@ -374,7 +388,7 @@ public final class Vitals {
         s.hp = s.downs == 1 ? 35 : 20;
         record(s, s.rescue == null ? "自救" : "队友救援", before, Result.REVIVED);
         s.getUpUntil = now + RULES.getUpTicks();
-        s.nextBleed = now + 30;
+        s.nextBleed = now + BLEED_TICKS;
         s.source = null;
         s.rescue = null;
         s.use = null;

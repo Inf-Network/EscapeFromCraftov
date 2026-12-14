@@ -70,7 +70,8 @@ public final class Actions {
     public String status(Player player) { return vitals.status(player); }
 
     public void hit(Player victim, @Nullable UUID source, double points, String cause) {
-        if (!access.active(victim) || points <= 0 || !Double.isFinite(points)) return;
+        if (!access.active(victim) || access.rejoinBlocksHit(victim.getUuid(), source)
+                || points <= 0 || !Double.isFinite(points)) return;
         if (source != null && access.allies(source, victim.getUuid())) return;
         // Use only direct encounter hits, never the periodic effects managed inside Vitals.
         UUID id = victim.getUuid();
@@ -86,7 +87,8 @@ public final class Actions {
 
     /** Called on the raid tick after the current model and its owner were checked together. */
     public void detachedHit(UUID id, UUID source, double points) {
-        if (id.equals(source) || access.allies(id, source) || !Double.isFinite(points) || points <= 0) return;
+        if (id.equals(source) || access.allies(id, source) || access.rejoinBlocksHit(id, source)
+                || !Double.isFinite(points) || points <= 0) return;
         wear(id, points);
         vitals.detachedHit(id, source, points);
     }
@@ -96,9 +98,11 @@ public final class Actions {
     }
 
     public void cast(Player player, double points, double range) {
-        if (!ready(player) || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
+        if (!ready(player) || access.rejoinProtected(player.getUuid())
+                || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
         var blocks = access.blocks();
-        java.util.function.Predicate<Entity> valid = e -> e instanceof Player p ? access.active(p)
+        java.util.function.Predicate<Entity> valid = e -> e instanceof Player p
+                ? access.active(p) && !access.rejoinProtected(p.getUuid())
                 : guards.owns(e) || access.detachedOwner(e) != null;
         Entity target;
         if (blocks == null) {
@@ -122,7 +126,9 @@ public final class Actions {
 
     public void primary(Player player, long tick) {
         // One physical click can produce both a hand animation and an entity attack.
-        if (!ready(player) || lastAction.getOrDefault(player.getUuid(), -1L) == tick) return;
+        // Check before accepting the input so it spends neither resources nor cooldown.
+        if (!ready(player) || access.rejoinProtected(player.getUuid())
+                || lastAction.getOrDefault(player.getUuid(), -1L) == tick) return;
         lastAction.put(player.getUuid(), tick);
         if (player.getHeldSlot() == Cargo.KNIFE && access.blocks() != null) {
             access.blocks().breakFirst(player, 4.5);

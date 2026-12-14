@@ -591,9 +591,15 @@ def build_agent(cfg):
     the LWJGL it is compiled against change. It uses the java.lang.classfile API, so the JDK that
     runs the client must be 24 or later (the Mac's is 25)."""
     sources = sorted(AGENT_SRC.glob('*.java'))
-    lwjgl = sorted(jar for name in ('lwjgl', 'lwjgl-glfw', 'lwjgl-opengl')
-                   for jar in (MC_DIR / 'libraries' / 'org' / 'lwjgl' / name).glob(f'*/{name}-*.jar')
-                   if not re.search(r'-natives-|-sources|-javadoc', jar.name))
+    # Multiple versions can share a launcher cache. Use the exact libraries of this client,
+    # including the unsafe classifier in 26.2, rather than every jar present on disk.
+    manifest = MC_DIR / 'versions' / VERSION / f'{VERSION}.json'
+    metadata = json.loads(manifest.read_text(encoding='utf-8'))
+    lwjgl = []
+    for library in metadata['libraries']:
+        group, name, _, *classifier = library['name'].split(':')
+        if group == 'org.lwjgl' and name in ('lwjgl', 'lwjgl-glfw', 'lwjgl-opengl') and classifier in ([], ['unsafe']):
+            lwjgl.append(MC_DIR / 'libraries' / library['downloads']['artifact']['path'])
     if len(lwjgl) != 3:
         raise Fail(f'expected the LWJGL, GLFW and OpenGL jars of {VERSION} in {MC_DIR / "libraries"}, found {lwjgl}')
     javac = Path(cfg.java).with_name('javac')

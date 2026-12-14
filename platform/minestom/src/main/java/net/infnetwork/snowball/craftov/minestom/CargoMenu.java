@@ -262,7 +262,10 @@ final class CargoMenu {
                 yield background(p, "stash_" + tab, title);
             }
             case MAIL -> text("暂存箱 · 点击入库");
-            case SECURE -> text("安全箱 " + c.secureUsed() + "/" + c.secureLimit());
+            case SECURE -> {
+                int used = c.secureUsed();
+                yield text("安全箱 " + used + "/" + c.secureLimit() + (used > c.secureLimit() ? " · 已超容量，请先取出" : ""));
+            }
             case BAG -> text("行动背包 " + c.used() + "/" + c.capacity());
         };
     }
@@ -296,6 +299,7 @@ final class CargoMenu {
         private final int page;
         private final Map<Integer, Integer> entries = new HashMap<>();
         private final Map<Integer, Integer> carried = new HashMap<>();
+        private final List<ItemRecord> shownSecure;
         private final @Nullable StashActions stash;
         private final List<ItemRecord> displayed;
         private boolean retired;
@@ -309,6 +313,7 @@ final class CargoMenu {
             this.cargo = cargo;
             this.view = view;
             this.tab = tab;
+            shownSecure = view == View.SECURE ? cargo.secure() : List.of();
             this.stash = stash;
             displayed = stash == null ? List.of() : cargo.stash();
             if (view == View.STASH || view == View.MAIL) {
@@ -335,21 +340,10 @@ final class CargoMenu {
                 for (int i = 0; i < GEAR.length; i++) show(GEAR[i], Cargo.HEAD - i);
                 for (int i = 0; i < KEYS.length; i++) show(KEYS[i], i);
             } else {
-                page = 0;
                 if (view == View.BAG) {
+                    page = 0;
                     for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
-                } else {
-                    int cell = 0;
-                    var secure = cargo.secure();
-                    for (int i = 0; i < secure.size() && cell < 45; i++) {
-                        entries.put(cell, i);
-                        setItemStack(cell++, icon(secure.get(i), "点击取回 · 下方物品点击存入"));
-                        for (int j = 1; j < catalog.secureCells(secure.get(i)) && cell < 45; j++) {
-                            setItemStack(cell++, button("secure_used", "占用"));
-                        }
-                    }
-                    for (int i = Math.max(cell, cargo.secureLimit()); i < 9; i++) setItemStack(i, button("locked_secure", "未解锁"));
-                }
+                } else page = drawSecure(requested);
             }
             setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
             if (!cargo.inRaid()) setItemStack(50, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
@@ -442,6 +436,35 @@ final class CargoMenu {
 
         @Override public void update(Player player) { syncWindow(this, player); }
 
+        private int drawSecure(int requested) {
+            // Paper compacts legacy overflows to one icon per record. Page unusually long saves too.
+            boolean compact = cargo.secureUsed() > 9;
+            int last = Math.max(0, (shownSecure.size() - 1) / 45);
+            int current = Math.clamp(requested, 0, last);
+            int cell = 0;
+            for (int i = current * 45; i < shownSecure.size() && cell < 45; i++) {
+                ItemRecord item = shownSecure.get(i);
+                entries.put(cell, i);
+                if (cargo.secureToMailbox(item)) {
+                    String label = (catalog.known(item.id) ? "异常物品 " : "未知物品 ")
+                            + (item.id == null || item.id.isBlank() ? "（缺少编号）" : item.id);
+                    setItemStack(cell++, button("collection_unknown", label).withLore(List.of(
+                            text("原数量 " + item.amount), text(cargo.inRaid() ? "点击后于结算时移入暂存箱" : "点击整件移入暂存箱"))));
+                } else {
+                    setItemStack(cell++, icon(item, "点击取回 · 空间不足时只取能放下的部分"));
+                }
+                int cells = compact ? 1 : catalog.secureCells(item);
+                for (int j = 1; j < cells; j++) {
+                    entries.put(cell, i);
+                    setItemStack(cell++, button("secure_used", "占用 · 点击取回"));
+                }
+            }
+            for (int i = Math.max(cell, cargo.secureLimit()); i < 9; i++) setItemStack(i, button("locked_secure", "未解锁"));
+            if (current > 0) setItemStack(45, button("arrow_left", "上一页"));
+            if (current < last) setItemStack(53, button("arrow_right", "下一页"));
+            return current;
+        }
+
         private void show(int cell, int slot) {
             carried.put(cell, slot);
             setItemStack(cell, CargoMenu.this.cell(cargo, slot));
@@ -498,13 +521,18 @@ final class CargoMenu {
                 success = switch (view) {
                     case STASH -> cargo.withdraw(index, click instanceof Click.Right);
                     case MAIL -> cargo.claim(index);
-                    case SECURE -> cargo.unprotect(index);
+                    case SECURE -> cargo.unprotect(index, shownSecure.get(index));
                     default -> false;
                 };
             } else {
                 int from = bottom ? slot : carried.getOrDefault(slot, -1);
                 if (from < 0 || cargo.at(from) == null) return;
                 success = view == View.SECURE || view == View.BAG && cargo.inRaid() ? cargo.protect(from) : cargo.deposit(from);
+            }
+            if (!success && view == View.SECURE) {
+                p.sendMessage(!bottom ? "携行空间不足，物品仍在安全箱中。"
+                        : cargo.secureUsed() > cargo.secureLimit() ? "安全箱已超出容量，请先取出物品。" : "安全箱空间不足或无法存入此物品。");
+                return;
             }
             changed(p, cargo, success);
             if (success) {

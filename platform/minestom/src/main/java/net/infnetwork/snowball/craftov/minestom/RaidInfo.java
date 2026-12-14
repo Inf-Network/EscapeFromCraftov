@@ -16,12 +16,27 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
         int pages = Math.ceilDiv(count, PAGE);
         int first = Math.clamp(start / PAGE, 0, pages - 1) * PAGE;
         var page = new TerminalDialog(null, "撤离点情报 · " + (first / PAGE + 1) + "/" + pages);
-        var lines = new ArrayList<String>();
-        lines.add("行动剩余 " + seconds(end) + " 秒 · 余额 ◈" + access.balance());
-        lines.add("箭头相对当前朝向 · 点击刷新更新状态");
-        if (downed) lines.add("倒地中，暂不能撤离。");
+        page.rows("points", List.of(listText(first)));
+        // A raid's map order is fixed. Bind the absolute indices once, even as gates open or fill.
         for (int i = first; i < Math.min(first + PAGE, count); i++) {
             int index = i;
+            String name = exits.gates.get(i).exit.name();
+            String shortName = name.codePointCount(0, name.length()) <= 7 ? name : name.substring(0, name.offsetByCodePoints(0, 6)) + "…";
+            page.button((i + 1) + ". " + shortName, "查看「" + name + "」详情", () -> inspect.accept(index));
+        }
+        if (first > 0) page.button("上一页", "", () -> turn.accept(first - PAGE));
+        if (first + PAGE < count) page.button("下一页", "", () -> turn.accept(first + PAGE));
+        page.button("刷新列表", "更新方向、时间与可用状态", () -> turn.accept(first));
+        return page;
+    }
+
+    String listText(int first) {
+        int count = exits.gates.size();
+        var lines = new ArrayList<String>();
+        lines.add("行动剩余 " + seconds(end) + " 秒 · 余额 ◈" + access.balance());
+        lines.add("箭头相对当前朝向 · 状态自动更新");
+        if (downed) lines.add("倒地中，暂不能撤离。");
+        for (int i = first; i < Math.min(first + PAGE, count); i++) {
             var gate = exits.gates.get(i);
             var exit = gate.exit;
             var option = exits.option(gate, now, access);
@@ -35,21 +50,21 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
             Long until = option.window().departure();
             if (gate.available && until != null && until < end) hints.add(departure(until));
             if (!hints.isEmpty()) lines.add(String.join(" · ", hints));
-            String shortName = name.codePointCount(0, name.length()) <= 7 ? name : name.substring(0, name.offsetByCodePoints(0, 6)) + "…";
-            page.button((i + 1) + ". " + shortName, "查看「" + name + "」详情", () -> inspect.accept(index));
         }
-        page.rows("points", List.of(String.join("\n", lines)));
-        if (first > 0) page.button("上一页", "", () -> turn.accept(first - PAGE));
-        if (first + PAGE < count) page.button("下一页", "", () -> turn.accept(first + PAGE));
-        page.button("刷新列表", "更新方向、时间与可用状态", () -> turn.accept(first));
-        return page;
+        return String.join("\n", lines);
     }
 
     TerminalDialog detail(int index, Runnable refresh) {
+        var page = new TerminalDialog(null, "撤离点详情 · " + (index + 1));
+        page.rows("detail", List.of(detailText(index)));
+        page.button("刷新详情", "重新查询本局状态", refresh);
+        return page;
+    }
+
+    String detailText(int index) {
         var gate = exits.gates.get(index);
         var exit = gate.exit;
         var option = exits.option(gate, now, access);
-        var page = new TerminalDialog(null, "撤离点详情 · " + (index + 1));
         var lines = new ArrayList<String>();
         lines.add(exit.name() + " · " + exit.type().label);
         lines.add("当前状态 · " + status(option));
@@ -74,9 +89,7 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
         }
         if (exit.type() == Type.SWITCH) lever(lines, option);
         else lines.add("需连续在圈内停留 " + exit.seconds() + " 秒，离圈后重新计时。");
-        page.rows("detail", List.of(String.join("\n", lines)));
-        page.button("刷新详情", "重新查询本局状态", refresh);
-        return page;
+        return String.join("\n", lines);
     }
 
     private String status(RaidExits.Option option) {

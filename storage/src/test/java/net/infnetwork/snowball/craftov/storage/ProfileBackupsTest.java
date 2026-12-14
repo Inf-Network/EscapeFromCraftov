@@ -12,7 +12,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -95,6 +98,44 @@ final class ProfileBackupsTest {
         try (var reopened = ProfileStore.open(root, 0); var drill = ProfileStore.open(copy, 0)) {
             assertEquals(100, drill.load(id, "p").join().money);
             assertEquals(100, reopened.load(id, "p").join().money);
+        }
+    }
+
+    @Test @Timeout(10) void shutdownDuringDailyCheckKeepsTheLockUntilTheLastOrderIsArchived() throws Exception {
+        var halfway = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        try (var store = new ProfileStore(root, 0, step -> {
+            if (step != 1) return;
+            halfway.countDown();
+            try { proceed.await(); } catch (InterruptedException error) { throw new AssertionError(error); }
+        })) {
+            store.load(id, "seller", p -> p.money = 1).join();
+            var sale = store.exchange(Set.of(id), Map.of(), (book, parties) -> {
+                parties.get(id).money += 30;
+                return null;
+            });
+            CompletableFuture<Void> closing;
+            try {
+                assertTrue(halfway.await(3, TimeUnit.SECONDS));
+                store.startBackups(new BackupPolicy(true, 0, 1, 1, 1));
+                while (!Files.isDirectory(folder())) Thread.sleep(10);
+                closing = CompletableFuture.runAsync(() -> {
+                    try { store.close(); } catch (IOException error) { throw new CompletionException(error); }
+                });
+                while (!store.flush().isCompletedExceptionally()) Thread.sleep(10);
+                assertFalse(closing.isDone());
+                assertThrows(IOException.class, () -> ProfileStore.open(root, 0));
+                assertTrue(files().isEmpty());
+            } finally { proceed.countDown(); }
+            sale.join();
+            closing.join();
+        }
+        assertTrue(files().stream().allMatch(name -> name.endsWith(".zip")));
+        assertEquals(1, files().stream().filter(name -> name.endsWith("-shutdown.zip")).count());
+        for (String name : files()) {
+            var restored = root.resolve("copy-" + name);
+            assertEquals(1, RestoreDrill.restore(folder().resolve(name), restored).revision());
+            try (var copy = ProfileStore.open(restored, 0)) { assertEquals(31, copy.load(id, "seller").join().money); }
         }
     }
 

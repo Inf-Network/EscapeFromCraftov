@@ -36,7 +36,8 @@ if (solo && (args.length !== 1 || !clients.some(v => solo === `--auth-solo=${v}`
   process.exit(2)
 }
 if (solo) supported.push(solo)
-const infPlay = args.find(arg => arg === '--inf-play' || arg === '--inf-import-play' || arg === '--inf-enroll' || arg === '--inf-match')
+const infPlay = args.find(arg => arg === '--inf-play' || arg === '--inf-import-play' || arg === '--inf-enroll' || arg === '--inf-match' || arg === '--inf-route')
+const route = infPlay === '--inf-route'
 if (infPlay && args.length !== 1) {
   console.error(`Use ${infPlay} alone with the built client and local Fabric cache`)
   process.exit(2)
@@ -346,7 +347,16 @@ async function main () {
         const fixtures = require('./social-fixtures')(run, velocity, lib, withMeta)
         peer = await start(run, 'peer', ['-cp', fixtures + ':' + lib + '/*', 'SocialPeer', String(port.peer)], forward, port.peer, /PEER READY/)
       }
-      startGame = (extra = {}) => start(run, 'game', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
+      const observation = path.join(run, 'game', 'observer')
+      if (route) {
+        fs.mkdirSync(observation, { recursive: true })
+        execFileSync('javac', ['-J-Djava.awt.headless=true', '-proc:none', '-cp', lib + '/*', '-d', observation,
+          path.join(__dirname, 'RouteObserver.java')])
+        console.log('Original map SHA-256', digest(local(path.join(content, 'maps/proving.yml'))))
+      }
+      const server = ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server']
+      const observed = ['-cp', observation + ':' + lib + '/*', 'RouteObserver']
+      startGame = (extra = {}) => start(run, 'game', route && extra.CRAFTOV_TOURNAMENT_ROSTER ? observed : server, {
         ...(authPlay ? { CRAFTOV_CONTENT: content } : {}),
         ...(combined ? { CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin) } : {}),
         // Opt into the private sidebar only on this backend, where the proxy has no scoreboard layout.
@@ -419,10 +429,11 @@ async function main () {
     }
     if (authPlay) {
       assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.4,/)
-      const match = infPlay === '--inf-match'
+      const match = route || infPlay === '--inf-match'
       const enrollment = infPlay === '--inf-enroll' || match
       const players = match ? 2 : solo || enrollment ? 1 : 2
       const script = ['-B', path.join(__dirname, match ? 'competition_raid.py' : enrollment ? 'enroll.py' : 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
+      if (route) script.push('--original')
       if (solo) script.push(solo.split('=')[1])
       if (infPlay && !enrollment) script.push(infPlay)
       let switches = 0
@@ -440,7 +451,7 @@ async function main () {
           services.splice(services.indexOf(game), 1)
           fs.renameSync(game.log, path.join(run, 'game', restart ? 'first-match.log' : 'ordinary.log'))
           game = await startGame({ CRAFTOV_TOURNAMENT_ROSTER: roster,
-            ...(match ? { CRAFTOV_CONTENT: local(path.join(run, 'game', 'event-content')),
+            ...(match ? { CRAFTOV_CONTENT: route ? content : local(path.join(run, 'game', 'event-content')),
               CRAFTOV_GAME_CONFIG: local(path.join(run, 'game', 'event.yml')) } : {}) })
           switches++
           write(run, 'game/ready.tmp', String(game.child.pid))

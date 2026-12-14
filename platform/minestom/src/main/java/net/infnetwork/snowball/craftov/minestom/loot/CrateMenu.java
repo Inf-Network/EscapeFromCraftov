@@ -34,7 +34,8 @@ public final class CrateMenu {
     enum Pickup { CARRY, SECURE, ALL }
     @FunctionalInterface interface Transfer { void select(int index, Pickup mode); }
     @FunctionalInterface interface NumberKey { void select(int slot, int key, boolean bottom); }
-    record CursorActions(CrateCursor cursor, Consumer<Boolean> complete) {}
+    record CursorActions(CrateCursor cursor, CrateCursor.@Nullable Choice resume,
+                         Consumer<CrateCursor.Placement> complete) {}
     private static final int PAGE_SIZE = 45;
     private static final int PREVIOUS = 45, NEXT = 53;
     private static final InventoryType[] CHESTS = {
@@ -59,7 +60,10 @@ public final class CrateMenu {
             Player player = event.getPlayer();
             if (!(event.getPacket() instanceof ClientClickWindowPacket packet)
                     || !(player.getOpenInventory() instanceof Page page) || page.owner != this) return;
-            if (packet.windowId() != page.getWindowId() || packet.stateId() != page.revision) {
+            // Vanilla never starts a drag with our empty cursor. Don't let synthetic stages
+            // accumulate in the click preprocessor or carry across windows.
+            if (packet.clickType() == ClientClickWindowPacket.ClickType.QUICK_CRAFT
+                    || packet.windowId() != page.getWindowId() || packet.stateId() != page.revision) {
                 event.setCancelled(true);
                 MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
                     if (player.isOnline() && player.getOpenInventory() == page) page.update(player);
@@ -129,17 +133,24 @@ public final class CrateMenu {
             Arrays.fill(items, visible + 1, items.length, action(Material.GRAY_STAINED_GLASS_PANE, "search_hidden", "未搜索"));
         }
         var next = new Snapshot(title, items, source, accessible, take, visible, view, deposit, keys, cursor);
-        if (reveal && player.getOpenInventory() instanceof Page page && page.owner == this
+        if (player.getOpenInventory() instanceof Page page && page.owner == this
                 && page.snapshot.source == source && page.snapshot.items.length == items.length
-                && page.snapshot.view != null && !page.snapshot.view.stale()) {
-            // A newly visible slot does not change the indices. Keep the pointer and page
-            // steady. A removal or transfer always creates a new window instead.
-            boolean selected = page.choice != null;
-            page.draw(player, next);
-            // Reveals on another page may leave all visible icons unchanged. Still send the
-            // current state so a client never needs a rejected click to learn it.
-            if (next.paged() || selected) page.update(player);
-            return true;
+                && page.snapshot.view != null) {
+            // Only the actor gets a continuation, synchronously after one committed split.
+            // Other viewers of the stale crate must get a fresh, unselected window.
+            if (cursor != null && cursor.resume != null && cursor.cursor.valid(cursor.resume)) {
+                page.choice = cursor.resume;
+                page.draw(player, next);
+                page.update(player);
+                return true;
+            }
+            if (reveal && !page.snapshot.view.stale()) {
+                boolean selected = page.choice != null;
+                page.draw(player, next);
+                // Reveals on another page may leave all visible icons unchanged.
+                if (next.paged() || selected) page.update(player);
+                return true;
+            }
         }
         var page = new Page(player, next, 0);
         return player.openInventory(page) && player.getOpenInventory() == page;
@@ -219,7 +230,7 @@ public final class CrateMenu {
                 items.set(index, icon.with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true));
                 items.set(allSlot(), items.get(allSlot()).withLore(List.of(
                         label("已选中「" + selected.name() + "」×" + selected.amount(), NamedTextColor.GOLD),
-                        label("左键放置 · 右键放一个 · 再点原格取消", NamedTextColor.AQUA))));
+                        label("下方逐格右键分放 · 左键放余量 · 点原格取消", NamedTextColor.AQUA))));
             }
             player.sendPacket(new WindowItemsPacket(getWindowId(), revision, items, inventory.getCursorItem()));
         }
@@ -232,7 +243,7 @@ public final class CrateMenu {
 
         private void draw(Player player, Snapshot snapshot) {
             // A key pressed over a hidden cell must never select its later contents.
-            revision = snapshot.view != null && snapshot.view.hidden() > 0
+            revision = choice != null || snapshot.view != null && snapshot.view.hidden() > 0
                     ? WindowRevisions.issue(player, getWindowId(), false) : readyRevision;
             this.snapshot = snapshot;
             if (choice != null && (snapshot.cursor == null || !snapshot.cursor.cursor.valid(choice))) choice = null;
@@ -302,7 +313,7 @@ public final class CrateMenu {
                 player.sendMessage("已取消选择。");
             } else if (selected != null && (click instanceof Click.Left || click instanceof Click.Right)) {
                 choice = null;
-                actions.complete.accept(actions.cursor.place(selected, bottom, index, click instanceof Click.Right));
+                actions.complete.accept(actions.cursor.commit(selected, bottom, index, click instanceof Click.Right));
                 return;
             } else {
                 // Shift+right always selects a source, even with a transferable carry stack selected.
@@ -310,7 +321,7 @@ public final class CrateMenu {
                 if (next == null) return;
                 choice = next;
                 player.sendMessage("已选中「" + next.name() + "」×" + next.amount()
-                        + "，左键放置，右键放一个，再点原格取消。");
+                        + "，可逐格右键分放到下方，左键放置，再点原格取消。");
             }
             // Reject both queued double clicks and late packets for the previous selection.
             revision = WindowRevisions.issue(player, getWindowId(), false);

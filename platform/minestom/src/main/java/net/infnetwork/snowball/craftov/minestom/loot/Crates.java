@@ -252,16 +252,16 @@ public final class Crates {
         cancel(p);
         menu.close(p);
         var job = new Pending(hit, clock, search.crate(), operator, active,
-                () -> show(p, hit, search, bag, luck, active, refresh, true));
+                () -> show(p, hit, search, bag, luck, active, refresh, true, null));
         job.emptyHandoff = p.isSneaking() && clock.ready() && search.crate().depleted() && catalog.rolled(search.point().type());
         pending.put(p, job);
         if (clock.ready() || clock.revealed() > 0) {
-            if (!show(p, hit, search, bag, luck, active, refresh, false)) pending.remove(p);
+            if (!show(p, hit, search, bag, luck, active, refresh, false, null)) pending.remove(p);
         } else p.sendActionBar(Component.text(clock.status()));
     }
 
     private boolean show(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
-                         BooleanSupplier active, Runnable refresh, boolean reveal) {
+                         BooleanSupplier active, Runnable refresh, boolean reveal, CrateCursor.@Nullable Choice resume) {
         var job = pending.get(p);
         if (job == null || job.hit != hit) return false;
         var crate = search.crate();
@@ -294,7 +294,7 @@ public final class Crates {
                     else if (view.items().isEmpty()) p.sendMessage("还没有发现物资。");
                     else p.sendMessage("没有合适的空位，物资仍在箱内。");
                 }
-                show(p, hit, search, bag, luck, active, refresh, false);
+                show(p, hit, search, bag, luck, active, refresh, false, null);
             };
             java.util.function.IntConsumer deposit = null;
             String type = search.point().type();
@@ -306,7 +306,7 @@ public final class Crates {
                         refresh.run();
                         p.sendMessage("已放入共享箱，其他玩家可以取走。");
                     } else p.sendMessage("无法放入共享箱，请检查物品来源和箱内空位。");
-                    show(p, hit, search, bag, luck, active, refresh, false);
+                    show(p, hit, search, bag, luck, active, refresh, false, null);
                 };
             }
             var keys = new CrateKeys(bag, handoff);
@@ -324,15 +324,17 @@ public final class Crates {
                         p.sendMessage("已放入快捷栏第 " + (key + 1) + " 格，共 " + moved + " 件。");
                     } else p.sendMessage("无法放入该快捷栏，物品类型不符或原物品不可转交。");
                 }
-                show(p, hit, search, bag, luck, active, refresh, false);
+                show(p, hit, search, bag, luck, active, refresh, false, null);
             };
             var cursor = new CrateCursor(crate, view, bag, keys, handoff, pickups, items -> found.accept(p, items), catalog);
-            var placement = new CrateMenu.CursorActions(cursor, moved -> {
-                if (moved) {
+            var placement = new CrateMenu.CursorActions(cursor, resume, result -> {
+                var remaining = result.remaining();
+                if (result.moved()) {
                     refresh.run();
-                    p.sendMessage("已放置物资，余量保留在原格。");
+                    p.sendMessage(remaining == null ? "已放置物资，余量保留在原格。"
+                            : "已放置物资，还可分放 " + remaining.amount() + " 件，点原格取消。");
                 } else p.sendMessage("无法放置，请检查格位、来源和剩余容量。寄放请选空格或可合并的寄放物。");
-                show(p, hit, search, bag, luck, active, refresh, false);
+                show(p, hit, search, bag, luck, active, refresh, false, remaining);
             });
             return menu.loot(p, search.name(), view, hit, () -> nearby(p, hit) && active.getAsBoolean(),
                     select, reveal, deposit, number, placement);

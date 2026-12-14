@@ -13,7 +13,8 @@ const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
-const port = 26455
+const spread = process.argv.includes('--spread')
+const port = spread ? 26565 : 26455
 const crash = process.argv.includes('--crash')
 const modelPack = require('./model-pack')(port)
 const host = '127.0.0.1'
@@ -74,6 +75,7 @@ print(json.dumps({key:items['items'][key]['value'] for key in ('screws','quantum
     const name = tag + suffix
     const loadout = {}, secure = []
     if (suffix === 'A' || suffix === 'D') loadout[7] = { id: 'tape', amount: 2 }
+    if (spread && suffix === 'D') loadout[7].amount = 5
     const luck = suffix === 'C' ? { jackpots: { master_chip: 1000 } } : {}
     const profile = { name, uuid: nameToMcOfflineUUID(name), receivedStarter: true, tutorialDone: true,
       briefed: true, level: 8, money: 150000, autoInsure: false, stash: [], loadout, secure, secureTier: 1, luck,
@@ -104,7 +106,7 @@ async function wait (check, description, timeout = 15000) {
 
 async function start () {
   assert(!server || server.closed)
-  assert.deepEqual(listener(), [], '26455 already in use')
+  assert.deepEqual(listener(), [], `${port} already in use`)
   const cp = path.join(cwd, 'fixture') + path.delimiter + path.join(lib, '*')
   const child = spawn('java', ['-Djava.awt.headless=true', '-Duser.timezone=UTC', '-cp', cp,
     'net.infnetwork.snowball.craftov.minestom.Server'], { cwd, env: {
@@ -267,12 +269,100 @@ async function reselect (bot, index, cancel = false) {
 async function commit (bot, slot, expected = placed, button = 0, mode = 0) {
   const page = pageOf(bot)
   const mark = bot.lines.length
-  click(bot, page, slot, button, mode)
-  click(bot, page, slot, button, mode)
+  const old = view(page)
+  click(bot, old, slot, button, mode)
+  click(bot, old, slot, button, mode)
   await bot.expect(expected, mark)
-  await wait(() => !bot.currentWindow || pageOf(bot) && bot.currentWindow !== page, 'operation redraw')
+  await wait(() => !bot.currentWindow || pageOf(bot) && (bot.currentWindow !== page || page.state !== old.state), 'operation redraw')
   assert.equal(bot.lines.slice(mark).filter(line => line.includes(expected)).length, 1)
   return bot.currentWindow
+}
+
+// Every commit sends the same revision twice. Only the acknowledged click can spend a unit.
+async function split (bot, slot, remaining) {
+  const page = pageOf(bot)
+  const old = view(page)
+  const mark = bot.lines.length
+  const next = await commit(bot, bottom(page, slot), placed, 1)
+  assert.equal(next, page)
+  assert.notEqual(next.state, old.state)
+  await bot.expect(`还可分放 ${remaining} 件`, mark)
+  assert(!page.selectedItem)
+  return next
+}
+
+async function spreadTest (a, b, c) {
+  const profiles = [a.saved(), b.saved(), c.saved()]
+  const donated = [[cpu, 1], [screws, 5]]
+  const reward = [chip, 1]
+  await select(a, 3, true)
+  assert.deepEqual(top(await commit(a, 3)), donated)
+  const page = await search(b, 'safe')
+  assert.deepEqual(top(page), donated)
+  const selected = await select(b, 1)
+  for (const [slot, button] of [[-999, 4], [bottom(page, 6), 5], [bottom(page, 7), 5], [-999, 6]]) {
+    click(b, selected, slot, button, 5)
+  }
+  await sleep(180)
+  assert.deepEqual(top(page), donated)
+  assert(!cell(page, 6) && !cell(page, 7))
+  assert.equal(page.state, selected.state)
+  await split(b, 3, 4)
+  click(b, selected, bottom(page, 5), 1)
+  await split(b, 4, 3)
+  assert.deepEqual(top(page), [[cpu, 1], [screws, 3]])
+  const stale = view(page)
+  await wait(() => pageOf(c) && top(c.currentWindow)[1]?.[1] === 3, 'other viewer sees the remainder')
+  assert.deepEqual(top(c.currentWindow), [...top(page), reward])
+  await select(c, 1)
+  const privatePage = await commit(c, bottom(c.currentWindow, 3))
+  await wait(() => pageOf(b) && b.currentWindow !== page && top(b.currentWindow).length === 1, 'competing pickup')
+  click(b, stale, bottom(page, 5), 1)
+  await sleep(180)
+  assert.deepEqual([3, 4, 5].map(i => cell(b.currentWindow, i)?.count || 0), [1, 1, 0])
+  assert.equal(cell(privatePage, 3).count, 3)
+  assert.deepEqual(top(privatePage), [[cpu, 1], reward])
+  assert.deepEqual([a.saved(), b.saved(), c.saved()], profiles)
+  console.log('PASS empty cursor rejects synthetic drag, two real splits, stale replay and a rival taking the rest')
+
+  // Return all five to the same deposited origin. The private award must remain private.
+  await select(c, 3, true)
+  await commit(c, 3)
+  for (const i of [3, 4]) {
+    await wait(() => pageOf(b) && top(b.currentWindow)[1]?.[1] === i, 'handoff top-up')
+    await select(b, i, true)
+    await commit(b, 1)
+  }
+  await close(b)
+  await wait(() => pageOf(a) && top(a.currentWindow)[1]?.[1] === 5, 'all five returned')
+  // Auto-pickup would first fill another random partial stack from the initial roll.
+  await select(a, 1)
+  const returned = await commit(a, bottom(a.currentWindow, 3))
+  assert.equal(cell(returned, 3).count, 5)
+  await select(a, 3, true, true)
+  const carry = await split(a, 6, 2)
+  const old = view(carry)
+  assert.equal(cell(carry, 3).count, 4)
+  assert.equal(cell(carry, 6).count, 1)
+  a.quit()
+  await wait(() => !clients.has(a), 'disconnect between splits')
+  a = await login('A')
+  await a.expect('· handoff · 小队')
+  const fresh = await search(a, 'safe')
+  click(a, old, bottom(fresh, 6), 1)
+  await sleep(180)
+  assert.equal(cell(fresh, 3).count, 4)
+  assert.equal(cell(fresh, 6).count, 1)
+  assert(!cell(fresh, 3).componentMap.get('enchantment_glint_override')?.data)
+  await select(a, 6, true)
+  const merged = await commit(a, bottom(fresh, 3))
+  assert.equal(cell(merged, 3).count, 5)
+  assert(!cell(merged, 6))
+  await wait(() => pageOf(c) && top(c.currentWindow).length === 2, 'private offer retained')
+  assert.deepEqual(top(c.currentWindow), [[cpu, 1], reward])
+  assert.deepEqual([a.saved(), b.saved(), c.saved()], profiles)
+  console.log('PASS return, half-stack interruption, reconnect without selection, merge and unchanged private offer')
+  return a
 }
 
 async function run () {
@@ -328,6 +418,11 @@ async function run () {
   assert.deepEqual(top(page), [[cpu, 1]])
   let privatePage = await search(c, 'safe')
   assert.deepEqual(top(privatePage), [[cpu, 1], [chip, 1]])
+  if (spread) {
+    a = await spreadTest(a, b, c)
+    page = a.currentWindow
+    privatePage = c.currentWindow
+  }
   const beforeSwitch = [a.saved(), c.saved()]
   const lower = await select(a, 3, true)
   await reselect(a, 0)
@@ -442,13 +537,17 @@ async function run () {
 
   await search(d, 'test_meds')
   await select(d, 7, true)
-  assert.equal(cell(d.currentWindow, 7).count, 2)
+  if (spread) {
+    await split(d, 3, 4)
+    await split(d, 4, 3)
+    assert.deepEqual([3, 4, 7].map(i => cell(d.currentWindow, i).count), [1, 1, 3])
+  } else assert.equal(cell(d.currentWindow, 7).count, 2)
   await stop(crash)
   await start()
   const back = await login('D')
   const restored = back.saved()
   assert(!restored.activeRaid && !restored.deployment)
-  assert.equal(units(items(restored), 'tape'), 2)
+  assert.equal(units(items(restored), 'tape'), spread ? 5 : 2)
   assert.equal(units(items(restored), 'screws'), 0)
   assert.equal(restored.reports.length, 0)
   assert.equal(restored.mail.length, 1)

@@ -15,6 +15,7 @@ import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,7 @@ final class CrateCursorMenuTest {
     private final Crate box = new Crate(() -> List.of(new ItemRecord("screws", 3), new ItemRecord("tape", 1)));
     private final List<Boolean> results = new ArrayList<>();
     private final List<LootPickups.Find> finds = new ArrayList<>();
+    private final LootPickups pickups = new LootPickups();
     private boolean accessible = true;
 
     CrateCursorMenuTest() {
@@ -69,11 +71,20 @@ final class CrateCursorMenuTest {
     @AfterEach void close() { MENU.close(player); }
 
     private boolean show(Crate.View view) {
+        return show(view, null);
+    }
+
+    private boolean show(Crate.View view, CrateCursor.@Nullable Choice resume) {
         var handoff = new SharedDeposit(box, 4).snapshot(bag);
         var keys = new CrateKeys(bag, handoff);
-        var cursor = new CrateCursor(box, view, bag, keys, handoff, new LootPickups(), finds::addAll, CATALOG);
-        return MENU.loot(player, "物资", view, source, () -> accessible, (i, mode) -> fail(), true, null, null,
-                new CrateMenu.CursorActions(cursor, results::add));
+        var cursor = new CrateCursor(box, view, bag, keys, handoff, pickups, finds::addAll, CATALOG);
+        return MENU.loot(player, "物资", view, source, () -> accessible, (i, mode) -> fail(), resume == null, null, null,
+                new CrateMenu.CursorActions(cursor, resume, result -> {
+                    results.add(result.moved());
+                    if (result.remaining() != null) {
+                        assertTrue(show(box.view(null, "crate", 0, new Random(1), 0), result.remaining()));
+                    }
+                }));
     }
 
     private void send(int version, int slot, boolean select) {
@@ -82,9 +93,68 @@ final class CrateCursorMenuTest {
                 select ? QUICK_MOVE : PICKUP, Map.of(), ItemStack.Hash.AIR), connection);
     }
 
+    private void right(int state, int slot) {
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                player.getOpenInventory().getWindowId(), state, (short) slot, (byte) 1,
+                PICKUP, Map.of(), ItemStack.Hash.AIR), connection);
+    }
+
     private void tick() { MinecraftServer.getSchedulerManager().processTick(); }
     private int bottom() { return player.getOpenInventory().getSize() + 27 + 3; }
     private void open() { assertTrue(show(box.view(null, "crate", 0, new Random(1), 0))); }
+
+    @Test void consecutiveSinglesRejectQueuedAndLateClicksThenCancelOnTheOriginalCell() {
+        open();
+        var window = player.getOpenInventory();
+        int initial = revision;
+        send(initial, 0, true);
+        tick();
+        int first = revision;
+        right(first, bottom());
+        right(first, bottom() + 1);
+        tick();
+        assertEquals(List.of(true), results);
+        assertEquals(1, bag.at(3).amount);
+        assertNull(bag.at(4));
+        assertSame(window, player.getOpenInventory());
+        assertNotEquals(initial, revision);
+        assertNotEquals(first, revision);
+        int second = revision;
+        right(first, bottom() + 2);
+        right(second, bottom() + 1);
+        tick();
+        assertNotEquals(second, revision);
+        assertEquals(1, bag.at(4).amount);
+        assertEquals(1, box.search().getFirst().amount);
+        assertEquals(1, finds.stream().distinct().count());
+        send(revision, 0, false);
+        right(revision, bottom() + 2);
+        tick();
+        right(revision, bottom() + 2);
+        tick();
+        assertNull(bag.at(5));
+        assertEquals(List.of(true, true), results);
+        assertFalse(sawCursor);
+    }
+
+    @Test void closeDuringDistributionKeepsTheCommittedPieceAndDropsThePendingClick() {
+        open();
+        send(revision, 0, true);
+        tick();
+        right(revision, bottom());
+        tick();
+        right(revision, bottom() + 1);
+        MENU.close(player);
+        open();
+        tick();
+        right(revision, bottom() + 1);
+        tick();
+        assertEquals(List.of(true), results);
+        assertEquals(1, bag.at(3).amount);
+        assertNull(bag.at(4));
+        assertEquals(2, box.search().getFirst().amount);
+        assertFalse(sawCursor);
+    }
 
     @Test void selectingAndCancellingInvalidateQueuedClicksAndNeverPopulateTheCursor() {
         open();

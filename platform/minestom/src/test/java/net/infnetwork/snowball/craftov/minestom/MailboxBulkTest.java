@@ -102,6 +102,61 @@ final class MailboxBulkTest {
         assertSame(conflict, p.mailbox.getFirst());
     }
 
+    @Test void aSecondClaimCannotFollowAnItemFromStashToPocketOrSecureStorage() {
+        var original = screws(1);
+        original.uid = "same-instance";
+        p.mailbox.addAll(List.of(original, original.copy()));
+        var cargo = new Cargo(CATALOG, p, false);
+        assertTrue(cargo.claim(0));
+        assertFalse(cargo.claim(0));
+        assertTrue(cargo.withdraw(0, false));
+        assertTrue(cargo.move(3, 5));
+        assertEquals(original.uid, cargo.at(5).uid);
+        assertFalse(cargo.claim(0));
+        assertTrue(cargo.protect(5));
+        assertFalse(cargo.claim(0));
+        assertTrue(cargo.stash().isEmpty());
+        assertEquals(original.uid, cargo.secure().getFirst().uid);
+        assertEquals(original.uid, cargo.mailbox().getFirst().uid);
+    }
+
+    @Test void draftChecksWornGearAndNestedOwnershipBeforeMovingTheWholeParcel() {
+        // The profile, not an older menu's cargo, owns the transaction's current inventory.
+        var cargo = new Cargo(CATALOG, p, false);
+        var pack = new ItemRecord("pack_1", 1);
+        pack.uid = "worn";
+        p.loadout.put(Cargo.PACK, pack);
+        var pocket = screws(1);
+        pocket.uid = "pocket";
+        p.loadout.put(3, pocket);
+        var child = screws(1);
+        child.uid = "packed";
+        var inner = new ItemRecord("rig_1", 1);
+        inner.contents = List.of(child);
+        var outer = new ItemRecord("pack_1", 1);
+        outer.contents = List.of(inner);
+        p.loadout.put(18, outer);
+        var secure = new ItemRecord("legacy_case", 1);
+        secure.uid = "secure";
+        var kept = screws(1);
+        kept.uid = "protected-child";
+        secure.contents = List.of(kept);
+        p.secure.add(secure);
+        for (var owned : List.of(pack, pocket, child, secure, kept)) {
+            var parcel = new ItemRecord("legacy_parcel", 1);
+            parcel.contents = List.of(owned.copy());
+            p.mailbox.clear();
+            p.mailbox.addAll(List.of(parcel, screws(1)));
+            assertFalse(order(cargo, p).result().changed(), owned.uid);
+            assertEquals(new Cargo.MailClaim(0, 2, Cargo.MailStop.INVALID), cargo.claimMailbox(p, 0));
+            assertSame(parcel, p.mailbox.getFirst());
+            assertTrue(p.stash.isEmpty());
+        }
+        assertEquals(1, cargo.claimMailbox(p, 1).claimed());
+        assertEquals(1, p.stash.size());
+        assertEquals(1, p.mailbox.size());
+    }
+
     @Test void cannotSplitUniqueRecordsOrAllocateAnUnboundedNumberOfStacks() {
         var unique = screws(6);
         unique.uid = "unique";

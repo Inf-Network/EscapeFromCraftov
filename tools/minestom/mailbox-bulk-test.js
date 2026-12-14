@@ -232,6 +232,52 @@ async function exercise () {
   console.log('PASS an oversized UID record cannot split, merge or consume its neighbour')
 }
 
+async function movedIdentities () {
+  const child = { ...screws(1), uid: 'delivered-child' }
+  const worn = { id: 'pack_1', amount: 1, uid: 'delivered-pack' }
+  const parcel = { ...worn, contents: [child] }
+  seed({ loadout: {}, secure: [], stash: [], mailbox: [parcel, child, worn, screws(2)] })
+  await start()
+  await open('mailbox', '暂存箱')
+  await twice(48, '已领取 1 件物品 · 暂存箱剩余 3 件 · 物品记录异常', '暂存箱')
+  assert.deepEqual(profile().stash, [parcel])
+  await reject(9, '无法移动')
+  const page = await open('stash', '仓库')
+  assert.equal(model(page.slots[9]), 'craftov:pack_1')
+  tap(page, 9)
+  await pageAfter(page, '仓库')
+  await wait(() => profile().loadout[18]?.uid === child.uid, 'unpack into carry cells')
+  assert.deepEqual(profile().loadout, { 18: child, 36: worn })
+  assert.deepEqual(profile().stash, [])
+  await open('mailbox', '暂存箱')
+  await reject(48, '无法移动')
+  await reject(10, '无法移动')
+  const safe = await open('secure', '安全箱')
+  const slot = safe.inventoryStart + 9 // The bottom row group starts at carry slot 9.
+  assert.equal(model(safe.slots[slot]), 'craftov:screws')
+  tap(safe, slot)
+  await pageAfter(safe, '安全箱')
+  await wait(() => profile().secure[0]?.uid === child.uid, 'move into secure storage')
+  await open('mailbox', '暂存箱')
+  await reject(9, '无法移动')
+  await twice(11, '已领取 1 件物品 · 暂存箱剩余 2 件', '暂存箱')
+  const saved = profile()
+  assert.deepEqual(saved.stash, [screws(2)])
+  assert.deepEqual(saved.loadout, { 36: worn })
+  assert.deepEqual(saved.secure, [child])
+  assert.deepEqual(saved.mailbox, [child, worn])
+  await stop()
+  await start()
+  assert.deepEqual(profile(), saved)
+  await open('mailbox', '暂存箱')
+  await reject(48, '无法移动')
+  await reject(9, '无法移动')
+  await reject(10, '无法移动')
+  await stop()
+  assert.deepEqual(profile(), saved)
+  console.log('PASS duplicate UIDs blocked across unpacking, wearing, secure storage, later claims and restart')
+}
+
 async function failedSave () {
   seed({ stash: [screws(4)], mailbox: [screws(3), legacy] })
   await start()
@@ -266,6 +312,7 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(root, 'build/mailbox-bulk-'))
   await start()
   await exercise()
+  await movedIdentities()
   await failedSave()
   assert.deepEqual(listener(), [])
   console.log('PASS clean shutdown on loopback', port)

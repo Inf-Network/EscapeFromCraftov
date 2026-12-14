@@ -413,7 +413,7 @@ public final class Cargo {
     public record MailClaim(int claimed, int remaining, MailStop stop) {}
 
     public boolean claim(int index) {
-        return moveMail(stash, mailbox, index).claimed() == 1;
+        return moveMail(stash, mailbox, slots.values(), secure, index).claimed() == 1;
     }
 
     /** A null index requests the oldest possible prefix. Only the two draft lists are changed. */
@@ -421,10 +421,11 @@ public final class Cargo {
         if (draft.activeRaid != null || draft.deployment != null || draft.stashCapacity != stashLimit) {
             return new MailClaim(0, draft.mailbox.size(), MailStop.INVALID);
         }
-        return moveMail(draft.stash, draft.mailbox, index);
+        return moveMail(draft.stash, draft.mailbox, draft.loadout.values(), draft.secure, index);
     }
 
-    private MailClaim moveMail(List<ItemRecord> target, List<ItemRecord> source, @Nullable Integer index) {
+    private MailClaim moveMail(List<ItemRecord> target, List<ItemRecord> source, Iterable<ItemRecord> loadout,
+                               List<ItemRecord> secured, @Nullable Integer index) {
         if (raid || index != null && (index < 0 || index >= source.size())) {
             return new MailClaim(0, source.size(), MailStop.INVALID);
         }
@@ -432,8 +433,12 @@ public final class Cargo {
         int end = index == null ? source.size() : first + 1;
         int moved = 0;
         MailStop stop = MailStop.NONE;
+        // An earlier delivery can leave the stash between claims. Rebuild ownership
+        // from the same snapshot as the mailbox, including worn gear and packed items.
         var uids = new HashSet<String>();
         for (var stored : target) rememberIds(stored, uids);
+        for (var carried : loadout) rememberIds(carried, uids);
+        for (var kept : secured) rememberIds(kept, uids);
         for (int i = first; i < end; i++) {
             ItemRecord item = source.get(i);
             if (!claimable(item, uids)) {

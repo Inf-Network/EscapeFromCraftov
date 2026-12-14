@@ -25,6 +25,19 @@ test('probe combinations cannot silently skip requested clients or modes', () =>
   }
 })
 
+test('unverified and conflicting plugin versions never start a run', () => {
+  for (const args of [
+    ['--packetevents=2.15.0'], ['--scoreboard=latest'],
+    ['--packetevents', '--packetevents=2.14.0'],
+    ['--scoreboard=2.1.1', '--scoreboard=2.1.2']
+  ]) {
+    const result = spawnSync(process.execPath, ['social.js', ...args], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, args.length === 1 ? /Unknown argument/ : /Choose a single/)
+    assert.equal(result.stdout, '')
+  }
+})
+
 test('only the exact expected identity is accepted', () => {
   const code = `from mixed import verify_identity
 verify_identity('群组身份 · default · 普通玩家')

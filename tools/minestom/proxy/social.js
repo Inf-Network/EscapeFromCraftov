@@ -11,19 +11,40 @@ const input = path.join(build, 'input')
 const common = path.join(root, 'build/proxy/input')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const adapter = path.join(root, 'platform/velocity/build/libs/craftov-velocity.jar')
-const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture', '--packetevents', '--scoreboard']
-for (const arg of process.argv.slice(2)) {
+// Keep the original inputs as controls. Different releases use different JAR naming conventions.
+const packetJars = {
+  '2.14.0': ['packetevents-velocity-2.14.0.jar', '0772f64b51aaf79132c76bb1503707ea0d35433713d5312e67401eaa599d271b'],
+  '2.15.1': ['packetevents-velocity-2.15.1.jar', 'c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073']
+}
+const scoreboardJars = {
+  '2.1.1': ['VelocityScoreboardAPIv.2.1.1.jar', '1235ec12f52796ea14520c4d7781c32532ddf9e8ee2ef0e39333b162eda560ce'],
+  '2.1.2': ['VelocityScoreboardAPI.v2.1.2.jar', '8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a']
+}
+const args = process.argv.slice(2)
+const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
+const mixed = args.includes('--mixed')
+const metaProbe = args.includes('--meta-probe')
+const tabProfile = args.includes('--craftov-tab')
+function version (flag, jars, fallback) {
+  const options = [flag, ...Object.keys(jars).map(v => `${flag}=${v}`)]
+  supported.push(...options)
+  const selections = args.filter(arg => options.includes(arg))
+  if (selections.length > 1) {
+    console.error(`Choose a single ${flag} version`)
+    process.exit(2)
+  }
+  if (!metaProbe && !selections.length) return null
+  return selections[0]?.split('=')[1] ?? fallback
+}
+const packets = version('--packetevents', packetJars, '2.15.1')
+const scoreboard = version('--scoreboard', scoreboardJars, '2.1.1')
+for (const arg of args) {
   if (!supported.includes(arg)) {
     console.error(`Unknown argument ${arg}. Supported: ${supported.join(' ')}`)
     process.exit(2)
   }
 }
-const mixed = process.argv.includes('--mixed')
-const metaProbe = process.argv.includes('--meta-probe')
-const tabProfile = process.argv.includes('--craftov-tab')
-const packets = metaProbe || process.argv.includes('--packetevents')
-const scoreboard = metaProbe || process.argv.includes('--scoreboard')
-const combined = mixed || packets || scoreboard || tabProfile || process.argv.includes('--proxy44')
+const combined = mixed || !!packets || !!scoreboard || tabProfile || args.includes('--proxy44')
 const velocity = path.join(common, combined ? 'velocity-4.4.0-1.jar' : 'velocity-4.2.1-SNAPSHOT-36.jar')
 const via = path.join(common, 'ViaVersion-5.13.0.jar')
 const packBridge = path.join(common, 'PackBridge-0.1.0.jar')
@@ -31,15 +52,15 @@ const pack = path.join(common, 'craftov.zip')
 const digest = (file, hash = 'sha256') => createHash(hash).update(fs.readFileSync(local(file))).digest('hex')
 const host = '127.0.0.1'
 const port = { proxy: 26230, game: 26231, peer: 26232, ...(combined ? { origin: 26175, bridge: 26176 } : {}), ...(metaProbe ? { pg: 26177 } : {}) }
-const withMeta = !process.argv.includes('--no-fixture')
-const probe = metaProbe || process.argv.includes('--probe')
-if (probe && (mixed || !withMeta || (metaProbe && process.argv.includes('--probe')))) {
+const withMeta = !args.includes('--no-fixture')
+const probe = metaProbe || args.includes('--probe')
+if (probe && (mixed || !withMeta || (metaProbe && args.includes('--probe')))) {
   console.error('Choose one of --probe or --meta-probe, without --mixed or --no-fixture')
   process.exit(2)
 }
 console.log(`Velocity ${combined ? '4.4.0-1 + ViaVersion 5.13.0 + PackBridge' : '4.2.1-SNAPSHOT-36'} | ` +
   `LuckPerms + TAB + TrChat${!probe || combined ? ' + Craftov Bridge' : ''}` +
-  `${packets ? ' + PacketEvents' : ''}${scoreboard ? ' + VelocityScoreboardAPI' : ''} | ` +
+  `${packets ? ` + PacketEvents ${packets}` : ''}${scoreboard ? ` + VelocityScoreboardAPI ${scoreboard}` : ''} | ` +
   (metaProbe ? 'Meta + UniversalAuth + temporary PostgreSQL | startup only, no logins' : probe ? 'startup only' :
     `${withMeta ? 'nickname fixture' : 'no Meta responder'} | six bots${mixed ? ' + vanilla 1.21.11 & 26.4' : ''}`) +
   ` | TAB ${tabProfile ? 'per-server' : 'default'}`)
@@ -83,8 +104,13 @@ function configure (proxy) {
   const trchat = path.join(input, 'TrChat-2.5.4.jar')
   const jars = [tab, trchat, path.join(common, 'LuckPerms-Velocity-5.5.71.jar')]
   if (!probe || combined) jars.push(adapter)
-  if (packets) jars.push(path.join(input, 'packetevents-velocity-2.14.0.jar'))
-  if (scoreboard) jars.push(path.join(input, 'VelocityScoreboardAPIv.2.1.1.jar'))
+  for (const [versions, selected] of [[packetJars, packets], [scoreboardJars, scoreboard]]) {
+    if (!selected) continue
+    const [name, sha256] = versions[selected]
+    const jar = path.join(input, name)
+    assert.equal(digest(jar), sha256, `Unexpected SHA-256 for ${name}`)
+    jars.push(jar)
+  }
   if (metaProbe) {
     jars.push(path.join(input, 'UniversalAuth-1.0-SNAPSHOT-all.jar'), path.join(input, 'Meta-5.0.0-SNAPSHOT-all.jar'))
     write(plugins, 'universalauth/config.yml', `config-version: 1
@@ -229,7 +255,7 @@ async function stop ({ name, child }) {
 function checkErrors (service) {
   const errors = service.read().split('\n').filter(line => / ERROR(?: |\])/.test(line))
   // Match only the known five-line banner. Any other plugin error still fails the run.
-  if (service.name === 'proxy' && scoreboard && errors.length === 5) {
+  if (service.name === 'proxy' && scoreboard === '2.1.1' && errors.length === 5) {
     const banner = errors.map(line => line.split(' ERROR] [VelocityScoreboardAPI]: ')[1])
     if (/^-+$/.test(banner[0]) && banner[4] === banner[0] &&
         banner[1] === 'Your Velocity build supports MC version 26.4, but this plugin version only supports up to 26.3.' &&
@@ -283,11 +309,17 @@ async function main () {
       assert.match(gateway.read(), /PackBridge active/)
       console.log('PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge')
     }
-    if (packets) assert.match(gateway.read(), /Loaded packetevents v2\.14\.0/i)
+    if (packets) {
+      const loaded = [...gateway.read().matchAll(/Loaded packetevents v(\S+)/ig)].map(match => match[1])
+      assert.deepEqual(loaded, [packets], `Expected exactly one active PacketEvents ${packets}`)
+      console.log(`PASS PacketEvents ${packets} loaded`)
+    }
     if (scoreboard) {
-      assert.match(gateway.read(), /Loaded plugin velocity-scoreboard-api 2\.1\.1/i)
+      const loaded = [...gateway.read().matchAll(/Loaded plugin velocity-scoreboard-api (\S+)/ig)].map(match => match[1])
+      assert.deepEqual(loaded, [scoreboard], `Expected exactly one VelocityScoreboardAPI ${scoreboard}`)
       assert.match(gateway.read(), /Successfully injected Scoreboard API/)
-      if (gateway.read().includes('only supports up to 26.3')) {
+      console.log(`PASS VelocityScoreboardAPI ${scoreboard} injected`)
+      if (scoreboard === '2.1.1' && gateway.read().includes('only supports up to 26.3')) {
         console.warn('LIMIT VelocityScoreboardAPI 2.1.1 only supports up to 26.3. Expect no scoreboard API for 26.4.')
       }
     }

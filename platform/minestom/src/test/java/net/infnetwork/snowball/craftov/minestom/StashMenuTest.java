@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.storage.ProfileStore;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
@@ -20,14 +21,21 @@ import net.minestom.server.network.player.PlayerConnection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
 
 import static net.minestom.server.network.packet.client.play.ClientClickWindowPacket.ClickType.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -165,6 +173,93 @@ final class StashMenuTest {
         bags.put(player, new Cargo(CATALOG, profile, false));
         tick();
         assertTrue(submitted.isEmpty());
+    }
+
+    private Cargo partial(Profile owner) {
+        owner.loadout.clear();
+        owner.loadout.put(3, new ItemRecord("screws", 4));
+        for (int slot = 4; slot <= 7; slot++) owner.loadout.put(slot, new ItemRecord("tape", 5));
+        owner.stash.clear();
+        owner.stash.add(new ItemRecord("screws", 5));
+        owner.stash.add(new ItemRecord("screws", 5));
+        var shown = new Cargo(CATALOG, owner, false);
+        owners.put(player, owner);
+        bags.put(player, shown);
+        menu.open(player, CargoMenu.View.STASH);
+        return shown;
+    }
+
+    @Test void delayedStackClickMustStillMatchTheSourceAndTheLoadout() {
+        for (int i = 0; i < 7; i++) {
+            var shown = partial(profile);
+            send(window(), 9, false, false);
+            switch (i) {
+                case 0 -> profile.stash.set(0, profile.stash.getFirst().copy());
+                case 1 -> profile.stash.getFirst().amount--;
+                case 2 -> shown.stash().getFirst().extraJson = "{\"bound\":true}";
+                case 3 -> profile.loadout.put(3, profile.loadout.get(3).copy());
+                case 4 -> shown.at(3).amount--;
+                case 5 -> menu.open(player, CargoMenu.View.STASH);
+                case 6 -> menu.close(player);
+            }
+            tick();
+            assertTrue(submitted.isEmpty());
+            assertEquals(4, profile.loadout.get(3).amount);
+            assertEquals(5, shown.stash().getFirst().amount);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void partialTopUpPublishesBothSidesOnceOrRestoresTheOriginals(boolean fail, @TempDir Path root) throws Exception {
+        var id = player.getUuid();
+        var file = root.resolve("minestom-data/players/" + id + ".json");
+        var blocked = file.resolveSibling(file.getFileName() + ".unsaved");
+        try (var store = ProfileStore.open(root, 5000)) {
+            var owner = store.load(id, "StashTest").join();
+            var shown = partial(owner);
+            store.save(owner).join();
+            var before = Files.readAllBytes(file);
+            var stash = owner.stash;
+            var loadout = owner.loadout;
+            var other = stash.getLast();
+            int page = window();
+            send(page, 9, false, false);
+            send(page, 10, false, false);
+            tick();
+            send(page, 9, false, true);
+            tick();
+            assertEquals(1, submitted.size());
+            Trade order = submitted.getFirst();
+            assertTrue(order.result().message().contains("已取出 1 件，原叠剩余 4 件"));
+            assertEquals(4, owner.loadout.get(3).amount);
+            assertEquals(5, owner.stash.getFirst().amount);
+            if (fail) {
+                Files.createFile(blocked);
+                assertThrows(CompletionException.class, () -> order.commit(owner, store, this).join());
+                assertArrayEquals(before, Files.readAllBytes(file));
+                assertSame(stash, owner.stash);
+                assertSame(loadout, owner.loadout);
+            } else {
+                order.commit(owner, store, this).join();
+                assertEquals(5, owner.loadout.get(3).amount);
+                assertEquals(4, owner.stash.getFirst().amount);
+            }
+            assertThrows(CompletionException.class, () -> order.commit(owner, store, this).join());
+            assertSame(other, owner.stash.getLast());
+            assertEquals(4, shown.at(3).amount);
+            assertEquals(5, shown.stash().getFirst().amount);
+            if (fail) {
+                assertThrows(CompletionException.class, () -> store.load(id, "StashTest").join());
+                assertTrue(assertThrows(IOException.class, store::close).getMessage().contains(id.toString()));
+            }
+        }
+        if (fail) Files.delete(blocked);
+        try (var reopened = ProfileStore.open(root, 5000)) {
+            var saved = reopened.load(id, "StashTest").join();
+            assertEquals(fail ? 4 : 5, saved.loadout.get(3).amount);
+            assertEquals(fail ? 5 : 4, saved.stash.getFirst().amount);
+            assertEquals(5, saved.stash.getLast().amount);
+        }
     }
 
     private Cargo packed() {

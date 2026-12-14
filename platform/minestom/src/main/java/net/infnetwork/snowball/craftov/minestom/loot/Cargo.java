@@ -357,13 +357,18 @@ public final class Cargo {
 
     /** Stage merges before committing. A partial source keeps its own unaccepted units. */
     private int carry(ItemRecord source, int held, Remainder remainder) {
+        return carry(source, held, remainder, slots);
+    }
+
+    // A stash trade has the same checked slot layout but its own copy-on-write map.
+    private int carry(ItemRecord source, int held, Remainder remainder, Map<Integer, ItemRecord> destination) {
         if (!catalog.known(source.id) || source.amount < 1 || source.amount > catalog.stack(source.id)
                 || (!raid && source.isTest()) || source.hasContents()) return 0;
         List<Integer> route = route(source, held);
         var changes = new TreeMap<Integer, ItemRecord>();
         ItemRecord rest = source.copy();
         for (int target : route) {
-            ItemRecord old = slots.get(target);
+            ItemRecord old = destination.get(target);
             if (old == null || !canMerge(old, rest)) continue;
             int amount = Math.min(catalog.stack(rest.id) - old.amount, rest.amount);
             if (amount <= 0) continue;
@@ -375,13 +380,13 @@ public final class Cargo {
         }
         int moved = source.amount;
         if (rest.amount > 0) {
-            int target = route.stream().filter(slot -> !slots.containsKey(slot)).findFirst().orElse(-1);
+            int target = route.stream().filter(slot -> !destination.containsKey(slot)).findFirst().orElse(-1);
             if (target >= 0) changes.put(target, rest);
             else if (remainder == Remainder.STASH && stashUsed() < stashLimit) stash.add(rest);
             else if (remainder == Remainder.PARTIAL) moved -= rest.amount;
             else return 0;
         }
-        slots.putAll(changes);
+        destination.putAll(changes);
         return moved;
     }
 
@@ -643,6 +648,36 @@ public final class Cargo {
         return true;
     }
 
+    /** A stash click may split only an ordinary, unbound stack. Keep legacy oversized
+     * records eligible, but never move more than one legal stack per click. */
+    public boolean canSplitStash(ItemRecord item) {
+        return !raid && item.amount > 1 && item.id != null && catalog.known(item.id) && catalog.stack(item.id) > 1
+                && wear(item) < 0 && !item.isKit() && !item.isTest() && divisible(item);
+    }
+
+    /** Apply only the selected stash debit and the matching carry credits to a private
+     * lobby trade draft. All unselected records stay untouched, even on legacy profiles. */
+    public int withdrawStack(Profile draft, int index) {
+        if (raid || draft.activeRaid != null || draft.deployment != null || index < 0 || index >= draft.stash.size()) return 0;
+        if (!canSplitStash(draft.stash.get(index))) return 0;
+        return withdrawUnits(draft.stash, draft.loadout, index);
+    }
+
+    private int withdrawUnits(List<ItemRecord> stock, Map<Integer, ItemRecord> destination, int index) {
+        var item = stock.get(index);
+        ItemRecord part = item.copy();
+        part.amount = Math.min(part.amount, catalog.stack(item.id));
+        int moved = carry(part, -1, canSplitStash(item) ? Remainder.PARTIAL : Remainder.REJECT, destination);
+        if (moved == 0) return 0;
+        if (moved == item.amount) stock.remove(index);
+        else {
+            ItemRecord left = item.copy();
+            left.amount -= moved;
+            stock.set(index, left);
+        }
+        return moved;
+    }
+
     public boolean withdraw(int index, boolean equip) {
         if (raid || index < 0 || index >= stash.size()) return false;
         ItemRecord item = stash.get(index);
@@ -660,16 +695,7 @@ public final class Cargo {
             if (old == null) stash.remove(index);
             return true;
         }
-        ItemRecord part = item.copy();
-        part.amount = Math.min(part.amount, catalog.stack(item.id));
-        if (!accept(part, -1)) return slot >= 0 && !equip && withdraw(index, true);
-        if (part.amount == item.amount) stash.remove(index);
-        else {
-            ItemRecord left = item.copy();
-            left.amount -= part.amount;
-            stash.set(index, left);
-        }
-        return true;
+        return withdrawUnits(stash, slots, index) > 0 || slot >= 0 && !equip && withdraw(index, true);
     }
 
     public enum MailStop { NONE, FULL, INVALID }

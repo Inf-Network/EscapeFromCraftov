@@ -1,0 +1,1064 @@
+{
+ "backdrop": "",
+ "spaces": {
+  "1": "",
+  "2": "",
+  "4": "",
+  "8": "",
+  "16": "",
+  "32": "",
+  "64": "",
+  "128": "",
+  "256": "",
+  "512": ""
+ },
+ "tiles": {
+  "item0": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item1": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item2": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item3": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item4": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item5": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item6": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item7": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item8": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item9": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item10": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item11": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "item12": {
+   "normal": "",
+   "pocket_watch": "",
+   "found_pocket_watch": "",
+   "gilded_teaset": "",
+   "found_gilded_teaset": "",
+   "star_crystal": "",
+   "found_star_crystal": "",
+   "gold_crown": "",
+   "found_gold_crown": "",
+   "quantum_cpu": "",
+   "found_quantum_cpu": "",
+   "meteor_knife": "",
+   "found_meteor_knife": "",
+   "lion_statue": "",
+   "found_lion_statue": "",
+   "gramophone": "",
+   "found_gramophone": "",
+   "pearl_necklace": "",
+   "found_pearl_necklace": "",
+   "master_chip": "",
+   "found_master_chip": "",
+   "seawater_filter": "",
+   "found_seawater_filter": "",
+   "urine_purifier": "",
+   "found_urine_purifier": "",
+   "eel_generator": "",
+   "found_eel_generator": "",
+   "ok": ""
+  },
+  "info": {
+   "normal": ""
+  },
+  "goal0": {
+   "normal": "",
+   "ok": ""
+  },
+  "goal1": {
+   "normal": "",
+   "ok": ""
+  },
+  "goal2": {
+   "normal": "",
+   "ok": ""
+  },
+  "goal3": {
+   "normal": "",
+   "ok": ""
+  }
+ },
+ "lines": [
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item0",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item1",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item2",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item0",
+    "w": 30
+   },
+   {
+    "tile": "item0",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item0",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item1",
+    "w": 30
+   },
+   {
+    "tile": "item1",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item1",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item2",
+    "w": 30
+   },
+   {
+    "tile": "item2",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item2",
+    "w": 3
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item0",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item1",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item2",
+    "w": 88
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item3",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item4",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item5",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item3",
+    "w": 30
+   },
+   {
+    "tile": "item3",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item3",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item4",
+    "w": 30
+   },
+   {
+    "tile": "item4",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item4",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item5",
+    "w": 30
+   },
+   {
+    "tile": "item5",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item5",
+    "w": 3
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item3",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item4",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item5",
+    "w": 88
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item6",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item7",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item8",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item6",
+    "w": 30
+   },
+   {
+    "tile": "item6",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item6",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item7",
+    "w": 30
+   },
+   {
+    "tile": "item7",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item7",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item8",
+    "w": 30
+   },
+   {
+    "tile": "item8",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item8",
+    "w": 3
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item6",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item7",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item8",
+    "w": 88
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item9",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item10",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item11",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item9",
+    "w": 30
+   },
+   {
+    "tile": "item9",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item9",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item10",
+    "w": 30
+   },
+   {
+    "tile": "item10",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item10",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item11",
+    "w": 30
+   },
+   {
+    "tile": "item11",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item11",
+    "w": 3
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item9",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item10",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "item11",
+    "w": 88
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item12",
+    "glyph": true
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "info",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item12",
+    "w": 30
+   },
+   {
+    "tile": "item12",
+    "slot": 0,
+    "w": 55
+   },
+   {
+    "tile": "item12",
+    "w": 3
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "info",
+    "w": 8
+   },
+   {
+    "tile": "info",
+    "slot": 0,
+    "w": 169
+   },
+   {
+    "tile": "info",
+    "w": 3
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "item12",
+    "w": 88
+   },
+   {
+    "pad": 4
+   },
+   {
+    "tile": "info",
+    "w": 180
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "goal0",
+    "glyph": true
+   },
+   {
+    "pad": 1
+   },
+   {
+    "tile": "goal1",
+    "glyph": true
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "goal2",
+    "glyph": true
+   },
+   {
+    "pad": 1
+   },
+   {
+    "tile": "goal3",
+    "glyph": true
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "goal0",
+    "w": 8
+   },
+   {
+    "tile": "goal0",
+    "slot": 0,
+    "w": 56
+   },
+   {
+    "tile": "goal0",
+    "w": 3
+   },
+   {
+    "pad": 1
+   },
+   {
+    "tile": "goal1",
+    "w": 8
+   },
+   {
+    "tile": "goal1",
+    "slot": 0,
+    "w": 56
+   },
+   {
+    "tile": "goal1",
+    "w": 3
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "goal2",
+    "w": 8
+   },
+   {
+    "tile": "goal2",
+    "slot": 0,
+    "w": 56
+   },
+   {
+    "tile": "goal2",
+    "w": 3
+   },
+   {
+    "pad": 1
+   },
+   {
+    "tile": "goal3",
+    "w": 8
+   },
+   {
+    "tile": "goal3",
+    "slot": 0,
+    "w": 56
+   },
+   {
+    "tile": "goal3",
+    "w": 3
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 6
+   },
+   {
+    "tile": "goal0",
+    "w": 67
+   },
+   {
+    "pad": 1
+   },
+   {
+    "tile": "goal1",
+    "w": 67
+   },
+   {
+    "pad": 2
+   },
+   {
+    "tile": "goal2",
+    "w": 67
+   },
+   {
+    "pad": 1
+   },
+   {
+    "tile": "goal3",
+    "w": 67
+   },
+   {
+    "pad": 7
+   }
+  ],
+  [
+   {
+    "pad": 285
+   }
+  ]
+ ],
+ "width": 285
+}

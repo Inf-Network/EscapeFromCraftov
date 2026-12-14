@@ -42,6 +42,7 @@ public final class Trader {
     private final LootCatalog catalog;
     private final double buyRate;
     private final double sellRate;
+    private final double repairRate;
     public final long maxGear;
     public final long maxAssets;
     private final long cooldown;
@@ -61,6 +62,7 @@ public final class Trader {
             var kit = (Map<?, ?>) config.get("free-kit");
             buyRate = number(shop, "buy-multiplier", 1.15).doubleValue();
             sellRate = number(shop, "sell-multiplier", 0.55).doubleValue();
+            repairRate = number(shop, "repair-rate", 0.75).doubleValue();
             maxGear = number(kit, "max-value", 15_000).longValue();
             maxAssets = number(kit, "max-assets", 200_000).longValue();
             cooldown = Math.multiplyExact(number(kit, "cooldown-minutes", 20).longValue(), 60_000L);
@@ -74,6 +76,54 @@ public final class Trader {
     }
 
     public static String money(long amount) { return String.format(Locale.ROOT, "◈%,d", amount); }
+
+    public record RepairQuote(int count, long cost) {
+        public String description() {
+            return count == 0 ? "没有需要维修的护甲。" : "维修 " + count + " 件护甲需要 " + money(cost);
+        }
+    }
+
+    // Paper rounds each worn or carried piece before adding the invoice. A missing durability
+    // represents a full bar. Storage, secure cells and the contents of other items are separate.
+    private long repairCost(ItemRecord item) {
+        if (item.isTest() || item.dura == null) return 0;
+        Category category = catalog.category(item.id);
+        if (category != Category.ARMOR && category != Category.HELMET) return 0;
+        double full = catalog.durability(item.id);
+        if (item.amount != 1 || !Double.isFinite(full) || full <= 0 || !Double.isFinite(item.dura)
+                || item.dura < 0 || item.dura > full) throw new ArithmeticException("Invalid armor durability");
+        double price = (full - item.dura) / full * catalog.value(item.id) * repairRate;
+        if (!Double.isFinite(price) || price < 0 || price >= 0x1p63) throw new ArithmeticException("Invalid repair price");
+        return Math.round(price);
+    }
+
+    public RepairQuote repairQuote(Profile profile) {
+        int count = 0;
+        long cost = 0;
+        for (var item : profile.loadout.values()) {
+            long fee = repairCost(item);
+            if (fee == 0) continue;
+            count++;
+            cost = Math.addExact(cost, fee);
+        }
+        return new RepairQuote(count, cost);
+    }
+
+    /** Only run on a Trade draft. The original records must survive a failed save unchanged. */
+    public Result repair(Profile draft, RepairQuote expected) {
+        var quote = repairQuote(draft);
+        if (!quote.equals(expected)) return Result.reject("维修报价已变化，请重新查看。");
+        if (quote.count() == 0) return Result.reject(quote.description());
+        if (draft.money < quote.cost()) return Result.reject("块币不足，" + quote.description());
+        for (var entry : draft.loadout.entrySet()) {
+            if (repairCost(entry.getValue()) == 0) continue;
+            ItemRecord repaired = entry.getValue().copy();
+            repaired.dura = catalog.durability(repaired.id);
+            entry.setValue(repaired);
+        }
+        draft.money = Math.subtractExact(draft.money, quote.cost());
+        return Result.ok("已维修 " + quote.count() + " 件护甲，花费 " + money(quote.cost()) + "。");
+    }
 
     public List<String> stock(Tab tab) {
         return catalog.shop().stream().filter(id -> tab.categories.contains(catalog.category(id))).toList();

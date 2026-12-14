@@ -29,7 +29,7 @@ final class PackOriginTest {
         try (var paths = Files.list(root.resolve(PANEL))) {
             for (Path path : paths.toList()) {
                 String name = path.getFileName().toString();
-                if (name.matches("(tasks|season|collection)_.*\\.png")) {
+                if (name.matches("(tasks|season|collection|compact)_.*\\.png")) {
                     entries.put(PANEL + name, Files.readAllBytes(path));
                 }
             }

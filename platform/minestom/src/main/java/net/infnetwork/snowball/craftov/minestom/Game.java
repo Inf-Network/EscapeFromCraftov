@@ -187,6 +187,7 @@ final class Game {
             }
             match.hit(victim, source, points, cause);
             if (downed(victim.getUuid())) {
+                terminal.close(victim);
                 menu.close(victim);
                 equipment.close(victim);
                 seats.get(victim.getUuid()).hold.reset();
@@ -296,7 +297,7 @@ final class Game {
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
         parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave);
         this.packs = packs;
-        terminal = new TerminalMenu(this, worlds, packs::loaded);
+        terminal = new TerminalMenu(this, worlds, packs::rewardPanels, trades);
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);

@@ -23,9 +23,12 @@ const scoreboardJars = {
 const args = process.argv.slice(2)
 const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
 const clients = ['26.3', '26.4', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
-const limbo = args.find(arg => arg === '--limbo' || arg.startsWith('--limbo='))
-if (limbo && (args.length !== 1 || (limbo !== '--limbo' && !clients.some(v => limbo === `--limbo=${v}`)))) {
-  console.error(`Use --limbo alone or specify one cached version: ${clients.join(', ')}`)
+const limbo = args.find(arg => /^--limbo(?:-778)?(?:=|$)/.test(arg))
+const candidate = !!limbo && limbo.split('=')[0] === '--limbo-778'
+const limboVersion = limbo?.split('=')[1]
+if (limbo && (args.length !== 1 || limbo.split('=').length > 2 ||
+    (limboVersion !== undefined && !clients.includes(limboVersion)))) {
+  console.error(`Use --limbo alone or --limbo-778 alone, optionally with one cached version: ${clients.join(', ')}`)
   process.exit(2)
 }
 if (limbo) supported.push(limbo)
@@ -120,7 +123,16 @@ function configure (proxy) {
     jars.push(jar)
   }
   if (metaProbe) {
-    jars.push(path.join(input, 'UniversalAuth-1.0-SNAPSHOT-all.jar'), path.join(input, 'Meta-5.0.0-SNAPSHOT-all.jar'))
+    // A candidate must never silently replace the old comparison input.
+    const auth = candidate ? 'UniversalAuth-778.jar' : 'UniversalAuth-1.0-SNAPSHOT-all.jar'
+    const jar = path.join(input, auth)
+    if (limbo) {
+      const expected = candidate
+        ? '7489f9eab80861f6b066d75542b94743e0d87dd5a93464c8ae11a12558d8748d'
+        : '2b0f4f861c2a21490ee8e9d6691cdb4a52cf2981975854a9b889537370eba970'
+      assert.equal(digest(jar), expected, `Unexpected SHA-256 for ${auth}`)
+    }
+    jars.push(jar, path.join(input, 'Meta-5.0.0-SNAPSHOT-all.jar'))
     write(plugins, 'universalauth/config.yml', `config-version: 1
 lobbies: [craftov-test]
 database:
@@ -352,11 +364,12 @@ async function main () {
     checkErrors(gateway)
     console.log('PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded')
     if (limbo) {
-      assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.3,/)
+      assert.match(gateway.read(), candidate ? /Limbo protocols=1\.20\.\.26\.4,/ : /Limbo protocols=1\.20\.\.26\.3,/)
       assert.match(gateway.read(), /Highest supported version by the proxy: 26\.4 \(778\)/)
-      const versions = limbo === '--limbo' ? clients : [limbo.split('=')[1]]
+      const versions = limboVersion ? [limboVersion] : clients
       for (const v of versions) {
         const script = ['-B', path.join(__dirname, 'limbo.py'), run, String(gateway.child.pid), v]
+        if (candidate) script.push('--candidate-778')
         await require('./mixed-process')(process.env.SHOTS_PYTHON || 'python3', script, { cwd: root, stdio: 'inherit', env: {
           PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
         } }, wait, { timeout: 90000 })

@@ -1,0 +1,260 @@
+package net.infnetwork.snowball.craftov.minestom;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.Player;
+import net.minestom.server.event.inventory.InventoryPreClickEvent;
+import net.minestom.server.event.player.PlayerPacketEvent;
+import net.minestom.server.instance.Instance;
+import net.minestom.server.inventory.Inventory;
+import net.minestom.server.inventory.InventoryType;
+import net.minestom.server.inventory.click.Click;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
+import org.jspecify.annotations.Nullable;
+
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.function.BooleanSupplier;
+
+import static net.kyori.adventure.text.format.NamedTextColor.*;
+
+/** Chest rendering of the same terminal actions, with Paper's multi-cell buttons and slot numbers. */
+final class ChestTerminal {
+    // Minestom cycles inventory IDs from 1 through 127 across all inventories. Count
+    // terminal generations per ID, keeping zero for ordinary, unversioned inventories.
+    private static final AtomicIntegerArray GENERATIONS = new AtomicIntegerArray(128);
+    private static final int MAPS_PER_PAGE = 7;
+    private static final Map<String, Integer> MAIN = Map.ofEntries(
+            Map.entry("stash", 11), Map.entry("trader", 12), Map.entry("market", 13), Map.entry("operator", 14),
+            Map.entry("hideout", 15), Map.entry("escort", 16), Map.entry("party", 17), Map.entry("secure", 20),
+            Map.entry("preset", 21), Map.entry("mail", 22), Map.entry("collection", 23), Map.entry("season", 24),
+            Map.entry("bounty", 25), Map.entry("skins", 26), Map.entry("repair", 29), Map.entry("freekit", 30),
+            Map.entry("report", 31), Map.entry("rank", 32), Map.entry("tasks", 33), Map.entry("mailbox", 36),
+            Map.entry("range", 37), Map.entry("help", 45), Map.entry("briefing", 46));
+    private static final Map<String, Integer> DEPLOY = Map.of("NORMAL", 20, "CONFIDENTIAL", 22, "SECRET", 24,
+            "solo", 29, "trio", 30, "ranked", 32, "fill", 33, "insure", 34, "info", 42);
+    private static final JsonObject SCREENS = screens();
+    private record Control(String id, String label, String variant, String hint, @Nullable Runnable action) {}
+    private final Map<Integer, Control> controls = new HashMap<>();
+    private final List<Control> maps = new ArrayList<>();
+    private final String screen;
+    private final boolean painted;
+
+    ChestTerminal(String screen, boolean painted) {
+        this.screen = screen;
+        this.painted = painted;
+    }
+
+    static void install() {
+        var events = MinecraftServer.getGlobalEventHandler();
+        // The pre-click event no longer carries the client state ID. Reject an old
+        // generation before routing the slot and undo any client-side prediction.
+        events.addListener(PlayerPacketEvent.class, event -> {
+            if (!(event.getPacket() instanceof ClientClickWindowPacket packet)) return;
+            Player player = event.getPlayer();
+            if (!(player.getOpenInventory() instanceof Window page) || packet.windowId() != page.getWindowId()
+                    || packet.stateId() == page.revision) return;
+            event.setCancelled(true);
+            Server.next(() -> {
+                if (player.isOnline() && player.getOpenInventory() == page) page.update(player);
+            });
+        });
+        events.addListener(InventoryPreClickEvent.class, event -> {
+            Player player = event.getPlayer();
+            if (!(player.getOpenInventory() instanceof Window page)) return;
+            // CargoMenu checks the wire window ID. Cancel predictions for both halves here.
+            event.setCancelled(true);
+            if (event.getInventory() != page || !(event.getClick() instanceof Click.Left || event.getClick() instanceof Click.Right)
+                    || !player.getInventory().getCursorItem().isAir()) return;
+            int slot = event.getClick().slot();
+            Server.next(() -> page.select(player, slot));
+        });
+    }
+
+    static void close(Player player) {
+        if (player.getOpenInventory() instanceof Window) player.closeInventory();
+    }
+
+    void tile(String id, String label, String variant, String hint, @Nullable Runnable action) {
+        var control = new Control(id, label, variant, hint, action);
+        if (id.equals("training")) {
+            if (action != null) maps.add(control);
+        } else if (id.startsWith("map/")) maps.add(control);
+        else if (id.equals("deploy")) {
+            for (int slot : new int[]{9, 10, 18, 19, 27, 28}) controls.put(slot, control);
+        } else if (id.equals("start")) {
+            for (int slot = 39; slot <= 41; slot++) controls.put(slot, control);
+        } else {
+            var slot = (screen.equals("main") ? MAIN : DEPLOY).get(id);
+            controls.put(Objects.requireNonNull(slot, "Unmapped terminal tile " + id), control);
+        }
+    }
+
+    void open(Player player, TerminalDialog page, String exit, Runnable back, BooleanSupplier valid) {
+        int first = 0;
+        for (int i = 0; i < maps.size(); i++) {
+            if (maps.get(i).variant.equals("next")) first = i / MAPS_PER_PAGE * MAPS_PER_PAGE;
+        }
+        open(player, page, exit, back, valid, first);
+    }
+
+    private void open(Player player, TerminalDialog page, String exit, Runnable back, BooleanSupplier valid, int first) {
+        boolean main = screen.equals("main");
+        var window = new Window(player, main ? InventoryType.CHEST_6_ROW : InventoryType.CHEST_5_ROW,
+                painted ? title(screen, page.title()) : page.title(), valid);
+        controls.forEach((slot, control) -> window.put(slot, control, control.id.equals("info") ? page.quote() : List.of()));
+        if (main) {
+            window.put(49, new Control("profile", "个人档案", "normal", "", null),
+                    page.roster() == null ? List.of(page.title()) : List.of(page.title(), page.roster()));
+        } else {
+            window.put(38, new Control("party", "小队成员", "normal", "", null),
+                    page.roster() == null ? List.of(Component.text("当前仅你一人")) : List.of(page.roster()));
+            // Keep extra maps out of the tier and mode rows. A page turn gets a fresh window ID too.
+            for (int i = first; i < Math.min(first + MAPS_PER_PAGE, maps.size()); i++) {
+                window.put(10 + i - first, maps.get(i), List.of());
+            }
+            if (first > 0) window.put(9, new Control("back", "上一页地图", "normal", "",
+                    () -> open(player, page, exit, back, valid, first - MAPS_PER_PAGE)), List.of());
+            if (first + MAPS_PER_PAGE < maps.size()) window.put(17, new Control("next", "下一页地图", "normal", "",
+                    () -> open(player, page, exit, back, valid, first + MAPS_PER_PAGE)), List.of());
+        }
+        window.put(main ? 53 : 36, new Control(exit.equals("关闭") ? "cancel" : "back", exit, "normal", "", back), List.of());
+        player.openInventory(window);
+    }
+
+    private final class Window extends Inventory {
+        // A menu only changes by opening a new Window. All resyncs of this one use the same revision.
+        private final int revision = GENERATIONS.updateAndGet(getWindowId(), old -> old == 32767 ? 1 : old + 1);
+        private final Player owner;
+        private final Instance source;
+        private final BooleanSupplier valid;
+        private final Map<Integer, Runnable> actions = new HashMap<>();
+        private boolean used;
+
+        Window(Player player, InventoryType type, Component title, BooleanSupplier valid) {
+            super(type, title);
+            owner = player;
+            source = player.getInstance();
+            this.valid = valid;
+        }
+
+        void put(int slot, Control control, List<Component> lines) {
+            var lore = new ArrayList<>(lines);
+            if (!control.hint.isEmpty() && lines.isEmpty()) lore.add(Component.text(control.hint, GRAY));
+            boolean selected = control.variant.equals("next");
+            boolean cancel = control.variant.equals("cancel") || control.id.equals("cancel");
+            boolean dim = control.variant.equals("dim");
+            var label = Component.text((selected ? "✔ " : "") + control.label,
+                    cancel ? RED : dim ? DARK_GRAY : selected ? GREEN : GOLD).decoration(TextDecoration.ITALIC, false);
+            var item = ItemStack.builder(material(control.id, dim, cancel)).customName(label).lore(lore);
+            if (painted) item.set(DataComponents.ITEM_MODEL, "craftov:ui/" + model(control.id));
+            if (selected && (!painted || !control.id.equals("deploy"))) item.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+            setItemStack(slot, item.build());
+            if (control.action != null) actions.put(slot, control.action);
+        }
+
+        void select(Player player, int slot) {
+            if (used || player != owner || !player.isOnline() || player.getOpenInventory() != this
+                    || !player.getInventory().getCursorItem().isAir()) return;
+            Runnable action = actions.get(slot);
+            if (action == null) return;
+            used = true;
+            player.closeInventory();
+            if (player.getInstance() == source && valid.getAsBoolean()) action.run();
+        }
+
+        @Override public void update(Player player) { CargoMenu.syncWindow(this, player, revision); }
+
+        @Override public void sendSlotRefresh(int slot, ItemStack item) {
+            sendPacketToViewers(new SetSlotPacket(getWindowId(), revision, (short) slot, item));
+        }
+    }
+
+    private static Material material(String id, boolean dim, boolean cancel) {
+        if (dim) return Material.GRAY_DYE;
+        if (cancel) return Material.BARRIER;
+        if (id.startsWith("map/")) return Material.MAP;
+        return switch (id) {
+            case "deploy", "start", "training" -> Material.EMERALD;
+            case "NORMAL" -> Material.IRON_INGOT;
+            case "CONFIDENTIAL" -> Material.GOLD_INGOT;
+            case "SECRET" -> Material.DIAMOND;
+            case "back", "next" -> Material.ARROW;
+            case "party", "trio", "solo", "profile" -> Material.PLAYER_HEAD;
+            case "stash", "mailbox", "secure" -> Material.CHEST;
+            case "rank", "ranked", "season" -> Material.GOLDEN_HELMET;
+            case "market", "trader", "info" -> Material.GOLD_NUGGET;
+            case "repair" -> Material.ANVIL;
+            case "guide", "briefing", "tasks", "help", "report" -> Material.BOOK;
+            case "insure" -> Material.SHIELD;
+            default -> Material.PAPER;
+        };
+    }
+
+    private static String model(String id) {
+        return switch (id) {
+            case "deploy", "start" -> "blank";
+            case "map/rustport", "map/proving", "map/chiyuan" -> "map_" + id.substring(4);
+            case "NORMAL", "CONFIDENTIAL", "SECRET" -> "tier_" + id.toLowerCase(java.util.Locale.ROOT);
+            case "training" -> "map_training";
+            case "back" -> "arrow_left";
+            case "next" -> "arrow_right";
+            case "info" -> "icon_value";
+            case "range" -> "icon_target";
+            case "briefing" -> "icon_tasks";
+            case "mailbox" -> "icon_mail";
+            case "trio" -> "icon_party";
+            case "insure" -> "icon_secure";
+            case "ranked", "report" -> "icon_rank";
+            default -> id.startsWith("map/") ? "icon_map" : "icon_" + id;
+        };
+    }
+
+    private static JsonObject screens() {
+        try (var input = Objects.requireNonNull(ChestTerminal.class.getResourceAsStream("/content/ui/screens.json"))) {
+            return JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (IOException error) { throw new UncheckedIOException(error); }
+    }
+
+    // The background and its translated labels share the title's pen, eight pixels from the left edge.
+    static Component title(String screen, Component title) {
+        var glyph = SCREENS.getAsJsonObject(screen);
+        int left = glyph.get("left").getAsInt();
+        int pen = glyph.get("advance").getAsInt() - left;
+        var out = Component.text().font(Key.key("craftov:ui"))
+                .append(Component.text(shift(-8 - left) + glyph.get("char").getAsString(), WHITE));
+        for (var element : glyph.getAsJsonArray("labels")) {
+            var label = element.getAsJsonObject();
+            int x = label.get("x").getAsInt();
+            out.append(Component.text(shift(x - pen))).append(Component.text(label.get("text").getAsString(),
+                    TextColor.fromHexString(label.get("color").getAsString())).font(Key.key(label.get("font").getAsString())));
+            pen = x + label.get("width").getAsInt();
+        }
+        return out.append(Component.text(shift(10 - pen))).append(title).build();
+    }
+
+    private static String shift(int pixels) {
+        var text = new StringBuilder();
+        for (int bit = 9; bit >= 0; bit--) {
+            if ((Math.abs(pixels) & (1 << bit)) != 0) text.append((char) ((pixels < 0 ? 0xf800 : 0xf810) + bit));
+        }
+        return text.toString();
+    }
+}

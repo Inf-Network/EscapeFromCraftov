@@ -76,9 +76,14 @@ final class RaidInfoTest {
         var first = view.list(0, index::set, index::set);
         var rows = body(first);
         assertTrue(rows.contains("行动剩余 60 秒"));
-        assertTrue(rows.contains("1. 常驻") && rows.contains("6. 末班车"));
-        assertFalse(rows.contains("7. 名字"));
+        assertTrue(rows.contains("1. 常驻") && rows.contains("3. 收费"));
+        assertFalse(rows.contains("4. 巴士"));
         press(first, "下一页");
+        assertEquals(3, index.get());
+        var middle = view.list(index.get(), index::set, index::set);
+        assertTrue(body(middle).contains("4. 巴士") && body(middle).contains("6. 末班车"));
+        assertFalse(body(middle).contains("7. 名字"));
+        press(middle, "下一页");
         assertEquals(6, index.get());
         var next = view.list(index.get(), index::set, index::set);
         assertTrue(body(next).contains("本局未开放"));
@@ -86,7 +91,38 @@ final class RaidInfoTest {
         assertEquals(7, index.get());
         assertTrue(detail(7, 100).contains("未绑定有效电闸"));
         press(next, "上一页");
+        assertEquals(3, index.get());
+        press(middle, "上一页");
         assertEquals(0, index.get());
+    }
+
+    @Test void liveChangesKeepTheSameHeightAndLeaveTheButtonsAboveTheFold() {
+        var gate = exits.gates.get(5);
+        for (long tick : new long[]{100, 199, 200, 210, 399, 400, 401}) {
+            if (tick == 200) {
+                assertTrue(exits.pull(LEVER, tick, 10));
+                gate.reserve();
+            }
+            if (tick == 210) exits.blackout(500);
+            if (tick == 401) gate.release();
+            var viewer = new RaidInfo(exits, FEET, tick < 200 ? FREE : new RaidExits.Access(0, true),
+                    tick, 1300, 10, tick >= 399);
+            for (int first : new int[]{0, 3, 6}) {
+                var page = viewer.list(first, n -> fail(), n -> fail());
+                var dialog = (Dialog.MultiAction) page.build("返回", () -> fail());
+                int rows = Math.ceilDiv(dialog.actions().size(), dialog.columns());
+                assertTrue(rows <= 2);
+                assertEquals(first == 6 ? 5 : 7, viewer.listText(first).lines().count());
+                assertTrue(dialog.actions().stream().anyMatch(button ->
+                        ((TextComponent) button.label()).content().equals("刷新列表")));
+            }
+            assertEquals(7, viewer.detailText(1).lines().count()); // Timed
+            assertEquals(7, viewer.detailText(2).lines().count()); // Paid
+            assertEquals(9, viewer.detailText(3).lines().count()); // Switch
+            assertEquals(8, viewer.detailText(4).lines().count()); // No backpack
+            assertEquals(6, viewer.detailText(5).lines().count()); // Limited
+            exits.endTick(tick);
+        }
     }
 
     @Test void queriesDoNotResetHoldsConsumeAnnouncementsOrReservePlaces() {
@@ -126,7 +162,7 @@ final class RaidInfoTest {
         assertTrue(exits.pull(LEVER, 200, 37)); // Departure tick 940.
         for (long end : new long[]{941, 940, 939}) {
             var info = new RaidInfo(exits, FEET, FREE, 921, end, 37, false);
-            var list = body(info.list(0, n -> fail(), n -> fail()));
+            var list = body(info.list(3, n -> fail(), n -> fail()));
             String bus = list.substring(list.indexOf("4. 巴士"), list.indexOf("5. 小路"));
             String detail = body(info.detail(3, () -> {}));
             String status = end > 940 ? "可用" : "发车前行动将结束";
@@ -134,7 +170,7 @@ final class RaidInfoTest {
             assertTrue(detail.contains("当前状态 · " + status), detail);
             assertEquals(end > 940, bus.contains("1 秒后统一发车"));
             assertEquals(end > 940, detail.contains("1 秒后统一发车"));
-            assertTrue(list.contains("当前位置 · 0 米 · 可用"));
+            assertTrue(body(info.list(0, n -> fail(), n -> fail())).contains("当前位置 · 0 米 · 可用"));
             assertNull(exits.option(exits.gates.get(3), 921, FREE).blocked());
             assertEquals(940L, exits.departure(LEVER));
         }

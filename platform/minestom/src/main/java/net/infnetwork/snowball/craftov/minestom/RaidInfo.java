@@ -9,7 +9,9 @@ import java.util.function.IntConsumer;
 
 /** Read-only exit queries for one terminal display. Never advance a hold or reserve a seat here. */
 record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, long end, int switchSeconds, boolean downed) {
-    static final int PAGE = 6;
+    // A live vanilla dialog resets its scroll offset on every body update. Three exits leave
+    // room for two button rows (including navigation) at 320 x 240 without scrolling.
+    static final int PAGE = 3;
 
     TerminalDialog list(int start, IntConsumer turn, IntConsumer inspect) {
         int count = exits.gates.size();
@@ -26,30 +28,28 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
         }
         if (first > 0) page.button("上一页", "", () -> turn.accept(first - PAGE));
         if (first + PAGE < count) page.button("下一页", "", () -> turn.accept(first + PAGE));
-        page.button("刷新列表", "更新方向、时间与可用状态", () -> turn.accept(first));
+        page.button("刷新列表", "箭头相对当前朝向 · 自动更新，也可手动刷新", () -> turn.accept(first));
         return page;
     }
 
     String listText(int first) {
         int count = exits.gates.size();
         var lines = new ArrayList<String>();
-        lines.add("行动剩余 " + seconds(end) + " 秒 · 余额 ◈" + access.balance());
-        lines.add("箭头相对当前朝向 · 状态自动更新");
-        if (downed) lines.add("倒地中，暂不能撤离。");
+        lines.add("行动剩余 " + seconds(end) + " 秒 · 余额 ◈" + access.balance() + (downed ? " · 倒地中" : ""));
         for (int i = first; i < Math.min(first + PAGE, count); i++) {
             var gate = exits.gates.get(i);
             var exit = gate.exit;
             var option = exits.option(gate, now, access);
-            String name = exit.name();
-            lines.add((i + 1) + ". " + name + " · " + exit.type().label);
-            lines.add(ExitView.guidance(feet, exit.center()) + " · " + status(option));
-            var hints = new ArrayList<String>();
-            if (exit.fee() > 0) hints.add("费用 ◈" + exit.fee());
-            if (exit.capacity() > 0) hints.add(places(gate));
-            if (gate.available && option.window().closesIn() > 0) hints.add(option.window().closesIn() + " 秒后关闭");
+            // Keep the number of lines stable as the clock, power and personal eligibility change.
+            String heading = (i + 1) + ". " + exit.name() + " · " + exit.type().label;
+            if (exit.fee() > 0) heading += " · 费用 ◈" + exit.fee();
+            if (exit.capacity() > 0) heading += " · " + places(gate);
             Long until = option.window().departure();
-            if (gate.available && until != null && until < end) hints.add(departure(until));
-            if (!hints.isEmpty()) lines.add(String.join(" · ", hints));
+            if (gate.available && until != null && until < end) heading += " · " + departure(until);
+            lines.add(heading);
+            String state = ExitView.guidance(feet, exit.center()) + " · " + status(option);
+            if (gate.available && option.window().closesIn() > 0) state += " · " + option.window().closesIn() + " 秒后关闭";
+            lines.add(state);
         }
         return String.join("\n", lines);
     }
@@ -66,29 +66,28 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
         var exit = gate.exit;
         var option = exits.option(gate, now, access);
         var lines = new ArrayList<String>();
-        lines.add(exit.name() + " · " + exit.type().label);
-        lines.add("当前状态 · " + status(option));
-        if (downed && option.blocked() != null) lines.add("倒地中，暂不能撤离。");
+        lines.add(exit.name() + " · " + exit.type().label + " · 行动剩余 " + seconds(end) + " 秒");
+        String state = "当前状态 · " + status(option);
+        if (downed && option.blocked() != null) state += " · 倒地中";
+        if (gate.available && option.window().closesIn() > 0) state += " · 距关闭还有 " + option.window().closesIn() + " 秒";
+        lines.add(state);
         lines.add(ExitView.guidance(feet, exit.center()) + ExitView.coords(exit.center()));
         lines.add((exit.contains(feet) ? "已在圈内" : "尚未进圈") + " · 半径 " + exit.radius() + " 格 · 高度差小于 4 格");
-        lines.add("行动剩余 " + seconds(end) + " 秒");
         if (exit.opens() > 0 || exit.closes() > 0) {
             String opens = exit.opens() == 0 ? "开局即开放" : "开局后 " + exit.opens() + " 秒开放";
             String closes = exit.closes() == 0 ? "至行动结束" : "开局后 " + exit.closes() + " 秒关闭";
             lines.add("开放时段 · " + opens + " · " + closes);
-            if (gate.available && option.window().closesIn() > 0) lines.add("距关闭还有 " + option.window().closesIn() + " 秒");
         }
-        lines.add(places(gate));
         if (exit.fee() > 0) {
             lines.add("费用 ◈" + exit.fee() + " · 当前余额 ◈" + access.balance());
-            lines.add("撤离成功时扣费，查看情报免费。");
-        } else lines.add("免费撤离");
+            lines.add(places(gate) + " · 成功撤离时扣费，查看免费");
+        } else lines.add(places(gate) + " · 免费撤离");
         if (exit.type() == Type.NO_BACKPACK) {
             lines.add("禁止装备背包或用光标携带装有物品的背包。");
             lines.add(access.backpack() ? "当前携带背包，不符合条件。" : "当前符合背包限制。");
         }
         if (exit.type() == Type.SWITCH) lever(lines, option);
-        else lines.add("需连续在圈内停留 " + exit.seconds() + " 秒，离圈后重新计时。");
+        else lines.add("连续在圈内停留 " + exit.seconds() + " 秒 · 离圈重新计时");
         return String.join("\n", lines);
     }
 
@@ -124,13 +123,12 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
         if (until != null) {
             if (until >= end) {
                 lines.add("电闸已开启，请改选其他撤离点。");
-                return;
+            } else {
+                lines.add("电闸已开启 · " + departure(until) + (exits.outage(now) > 0 ? " · 不受停电影响" : ""));
             }
-            lines.add("电闸已开启 · " + departure(until));
-            if (exits.outage(now) > 0) lines.add("电网故障不影响已启动的发车。");
         } else {
-            lines.add("需在地图上开启电闸，拉闸后 " + switchSeconds + " 秒统一发车。");
+            lines.add("拉闸后 " + switchSeconds + " 秒统一发车。");
         }
-        lines.add("发车时需在圈内并满足撤离条件，无需个人读秒。");
+        lines.add("发车时须在圈内且符合条件 · 无需个人读秒");
     }
 }

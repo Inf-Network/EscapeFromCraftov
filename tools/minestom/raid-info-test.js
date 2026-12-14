@@ -1,4 +1,4 @@
-// Run after :platform:minestom:installDist. Use --live for the private refresh regression on 26444.
+// Run after :platform:minestom:installDist. Use --live or --narrow on 26444.
 const assert = require('node:assert/strict')
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -12,9 +12,9 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-assert(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--live'), 'Use raid-info-test.js [--live]')
-const live = process.argv.includes('--live')
-const port = live ? 26444 : 26297
+const mode = process.argv[2]
+assert(process.argv.length <= 3 && [undefined, '--live', '--narrow'].includes(mode), 'Use raid-info-test.js [--live|--narrow]')
+const port = mode ? 26444 : 26297
 const prefix = 'info' + randomBytes(4).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -114,6 +114,7 @@ async function page (bot, command, title) {
   const dialog = await wait(() => bot.dialogs.slice(index).find(d => !d.title.text.startsWith('新手指引') &&
     d.exit_action?.action.command !== previous), `${command} opens ${title}`)
   assert(dialog.title.text.includes(title), JSON.stringify(dialog.title))
+  if (dialog.title.text.startsWith('撤离点')) body(dialog)
   return dialog
 }
 
@@ -121,6 +122,13 @@ function button (dialog, label) {
   const click = dialog.actions?.find(a => a.label === label)?.action.command
   assert(click, `Missing ${label}: ${JSON.stringify(dialog.actions)}`)
   return click
+}
+
+const font = require('../../src/main/resources/ui/fontwidth.json')
+const metrics = { maxRowWidth: 0, maxListHeight: 0, maxDetailHeight: 0 }
+const textRows = page => {
+  const block = Array.isArray(page.body) ? page.body[0] : page.body
+  return (block.contents.text ?? block.contents).split('\n')
 }
 
 function body (page) {
@@ -131,6 +139,25 @@ function body (page) {
     const columns = page.columns ?? 2
     const width = Math.max(...page.actions.map(a => a.width ?? 150))
     assert(columns * width + (columns - 1) * 10 <= 300, JSON.stringify(page.actions))
+  }
+  if (page.title.text.startsWith('撤离点')) {
+    const list = page.title.text.startsWith('撤离点情报')
+    assert.equal(lines.length, 1)
+    const rows = textRows(page)
+    assert(rows.length <= (list ? 7 : 9), rows.join('\n'))
+    for (const row of rows) {
+      const width = [...row].reduce((sum, c) => sum + (font.widths[c] ?? font.default), 0)
+      metrics.maxRowWidth = Math.max(metrics.maxRowWidth, width)
+      assert(width <= lines[0].width - 8, `wrapped ${width}px: ${row}`)
+    }
+    const buttons = Math.ceil(page.actions.length / (page.columns ?? 2))
+    assert(buttons <= (list ? 2 : 1))
+    // Allow 4px on each text edge. Vanilla puts the return button in the 33px footer.
+    const height = rows.length * 9 + 8 + 10 + buttons * 20 + (buttons - 1) * 2
+    assert(height <= 240 - 2 * 33, `scroll required: ${height}px`)
+    const key = list ? 'maxListHeight' : 'maxDetailHeight'
+    metrics[key] = Math.max(metrics[key], height)
+    button(page, list ? '刷新列表' : '刷新详情')
   }
   return JSON.stringify(lines)
 }
@@ -148,17 +175,26 @@ out = Path('content')
 (out / 'maps').mkdir(parents=True)
 for name in ('craftov_tpl_proving', 'craftov_lobby'):
     shutil.copytree(src/'templates'/name, out/'templates'/name)
+if sys.argv[2] == '--narrow':
+    for key in ('proving', 'rustport', 'chiyuan'):
+        raid = yaml.safe_load((src/'maps'/(key+'.yml')).read_text())
+        raid.update(ai=[],bosses=[])
+        template = raid['template']
+        if not (out/'templates'/template).exists():
+            shutil.copytree(src/'templates'/template, out/'templates'/template)
+        (out/'maps'/(key+'.yml')).write_text(yaml.safe_dump(raid,allow_unicode=True))
+    sys.exit(0)
 raid = yaml.safe_load((src/'maps/proving.yml').read_text())
 raid.update(id='info', ai=[], bosses=[], containers=[], spawns=[dict(group=1,x=99.5,y=65,z=35.5,yaw=180)])
 raid['extracts'].append(dict(raid['extracts'][2],id='expensive',name='高价撤离点',cost=900000))
 raid['extracts'].append(dict(raid['extracts'][0],id='unavailable',name='未开放点',chance=0))
 (out/'maps/info.yml').write_text(yaml.safe_dump(raid,allow_unicode=True))
-if sys.argv[2] == 'live':
+if sys.argv[2] == '--live':
     raid.update(id='live',containers=[dict(type='test_meds',x=99.5,y=65,z=33.5)])
     raid['extracts'][6].update(cost=5000,name='东侧收费站',x=105.5,z=35.5,radius=1.5,seconds=3)
     raid['extracts'].append(dict(raid['extracts'][1],id='short',name='短时窗口',opens=4,closes=9))
     (out/'maps/live.yml').write_text(yaml.safe_dump(raid,allow_unicode=True))
-`, path.join(root, 'build/world-content'), live ? 'live' : 'basic'], { cwd })
+`, path.join(root, 'build/world-content'), mode ?? 'basic'], { cwd })
 }
 
 async function list (bot) {
@@ -171,6 +207,7 @@ function sameControls (actual, original) {
   assert.deepEqual(actual.exit_action, original.exit_action)
   assert.deepEqual(actual.actions, original.actions)
   assert.equal(actual.columns, original.columns)
+  assert.equal(textRows(actual).length, textRows(original).length, 'live update moved the controls')
 }
 
 async function update (bot, original, check, what) {
@@ -181,12 +218,51 @@ async function update (bot, original, check, what) {
   }, what, 12000)
 }
 
+function turn (bot, current, number) {
+  const [, from, total] = current.title.text.match(/(\d+)\/(\d+)$/)
+  assert.equal(Math.abs(number - Number(from)), 1)
+  return page(bot, button(current, number > Number(from) ? '下一页' : '上一页'), `${number}/${total}`)
+}
+
+// Exercise every original point and every return button with the exported map geometry.
+async function narrowPages () {
+  const maps = [['proving', 'NORMAL', 6], ['rustport', 'NORMAL', 6], ['chiyuan', 'CONFIDENTIAL', 7]]
+  for (const [map] of maps) require('./eligible')(cwd, prefix + map[0])
+  await start()
+  for (const [map, tier, count] of maps) {
+    const bot = await login(map[0])
+    await bot.ask(`queue ${map} ${tier}`, `· ${map} · 小队`)
+    const pages = Math.ceil(count / 3)
+    let current = await list(bot)
+    for (let n = 1; n <= count; ++n) {
+      const number = Math.ceil(n / 3)
+      if (n > 1 && n % 3 === 1) current = await turn(bot, current, number)
+      assert(current.title.text.endsWith(`${number}/${pages}`))
+      const entry = current.actions.find(a => a.label.startsWith(n + '. '))
+      assert(entry, `${map} missing exit ${n}`)
+      const detail = await page(bot, entry.action.command, `撤离点详情 · ${n}`)
+      assert(body(detail).includes(entry.label.split('. ')[1]))
+      current = await page(bot, detail.exit_action.action.command, `${number}/${pages}`)
+    }
+    const fresh = await page(bot, button(current, '刷新列表'), `${pages}/${pages}`)
+    assert.notEqual(button(current, '刷新列表'), button(fresh, '刷新列表'))
+    await page(bot, fresh.exit_action.action.command, '行动终端')
+    await bot.ask('leave confirm', '已放弃')
+    console.log('PASS narrow list and detail navigation', map, pages, count)
+  }
+  console.log('PASS 320x240 projected bounds', metrics)
+  await stop()
+}
+
 async function livePages () {
   fs.mkdirSync(path.dirname(file('P')), { recursive: true })
   for (const suffix of ['P', 'Q', 'R']) {
     const name = prefix + suffix
     const record = { name, uuid: nameToMcOfflineUUID(name), money: suffix === 'P' ? 4900 : 10000, level: 8,
       receivedStarter: true, briefed: true, tutorialDone: true,
+      // The child runs in UTC. Keep this withdrawal free of task and level payouts.
+      xp: 0, taskDay: Math.floor((Date.now() - 4 * 3600000) / 86400000),
+      tasks: ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 20 })),
       loadout: suffix === 'Q' ? { 36: { id: 'pack_1', amount: 1 } } : {},
       stash: suffix === 'P' ? [{ id: 'screws', amount: 2 }] : [] }
     fs.writeFileSync(file(suffix), JSON.stringify(record), { flag: 'wx' })
@@ -203,37 +279,42 @@ async function livePages () {
   await b.expect('· live · 小队')
   const before = a.profile()
   assert(before.activeRaid && before.activeRaid === b.profile().activeRaid)
-  const [first, other] = await Promise.all([list(a), list(b)])
-  assert(body(first).includes('余额不足') && !body(first).includes('无法携带背包'))
-  assert(!body(other).includes('余额不足') && body(other).includes('无法携带背包'))
-  const second = await page(a, button(first, '下一页'), '2/2')
-  assert(body(second).includes('秒后开放'))
+  assert.equal(before.money, 4890)
+  const [first, teammate] = await Promise.all([list(a), list(b)])
+  assert(first.title.text.endsWith('1/3'))
+  assert(body(first).includes('余额不足') && !body(teammate).includes('余额不足'))
+  const [middle, other] = await Promise.all([turn(a, first, 2), turn(b, teammate, 2)])
+  assert(body(middle).includes('5. 禁背包撤离点') && !body(middle).includes('无法携带背包'))
+  assert(body(other).includes('此撤离点无法携带背包通过'))
+  const lastPage = await turn(a, middle, 3)
+  assert(body(lastPage).includes('秒后开放'))
   const clears = a.clears
   const sequence = a.dialogs.length
-  await update(a, second, s => s.includes('9. 短时窗口') && !s.includes('秒后开放') && s.includes('秒后关闭'), 'opens on second page')
-  await update(a, second, s => s.includes('已关闭'), 'closes on second page')
+  await update(a, lastPage, s => s.includes('9. 短时窗口') && !s.includes('秒后开放') && s.includes('秒后关闭'), 'opens on third page')
+  await update(a, lastPage, s => s.includes('已关闭'), 'closes on third page')
   assert.equal(a.clears, clears)
-  let previous = second
+  let previous = lastPage
   for (const next of a.dialogs.slice(sequence)) {
-    sameControls(next, second)
+    sameControls(next, lastPage)
     assert.notEqual(body(next), body(previous), 'duplicate refresh')
     previous = next
   }
   assert.deepEqual(a.profile(), before)
-  const paid = await page(a, button(second, '7. 东侧收费站'), '撤离点详情 · 7')
+  const paid = await page(a, button(lastPage, '7. 东侧收费站'), '撤离点详情 · 7')
   assert(body(paid).includes('余额不足') && body(paid).includes('当前余额 ◈' + before.money))
   await buyer.ask('market buy ' + order, '已存入仓库')
   const credited = before.money + 475
+  assert.equal(credited, 5365)
   await update(a, paid, s => s.includes('当前余额 ◈' + credited) && s.includes('当前状态 · 可用'), 'sale changes eligibility')
   assert.equal(a.profile().money, credited)
   sameControls(b.dialogs.at(-1), other)
   assert(body(b.dialogs.at(-1)).includes('余额 ◈10000'))
   assert(body(b.dialogs.at(-1)).includes('无法携带背包'))
-  const returned = await page(a, paid.exit_action.action.command, '2/2')
+  const returned = await page(a, paid.exit_action.action.command, '3/3')
   assert(!body(returned).includes('余额不足'))
-  console.log('PASS second page opening and closing, live sale and personal fee/backpack eligibility', before.money, credited)
+  console.log('PASS third page opening and closing, live sale and personal fee/backpack eligibility', before.money, credited)
 
-  const main = await page(a, button(returned, '上一页'), '1/2')
+  const main = await turn(a, returned, 2)
   const heading = s => s.match(/([↑↗→↘↓↙←↖]) 7 米 · 东/)?.[1]
   const original = heading(body(main))
   assert(original)
@@ -303,7 +384,7 @@ async function livePages () {
   back.chat(button(old, '下一页'))
   await sleep(1200)
   sameControls(back.dialogs.at(-1), newList)
-  const last = await page(back, button(newList, '下一页'), '2/2')
+  const last = await turn(back, await turn(back, newList, 2), 3)
   const hold = await page(back, button(last, '7. 东侧收费站'), '撤离点详情 · 7')
   assert(body(hold).includes('尚未进圈') && body(hold).includes('当前状态 · 可用'))
   await back.look(-Math.PI / 2, 0, true)
@@ -313,10 +394,16 @@ async function livePages () {
   assert.equal(back.profile().money, credited)
   await back.expect('已支付 ◈5000')
   const receipt = await wait(() => back.dialogs.find(d => d.title.text === '行动结算'), 'settled without closing details')
-  assert(!back.profile().activeRaid)
-  assert.equal(back.profile().stats.extracts, 1)
-  assert.equal(back.profile().reports.length, 1)
-  assert(back.profile().reports[0].outcome.includes('东侧收费站'))
+  const paidOut = back.profile()
+  assert(!paidOut.activeRaid)
+  assert.equal(paidOut.stats.extracts, 1)
+  assert.equal(paidOut.reports.length, 1)
+  assert(paidOut.reports[0].outcome.includes('东侧收费站'))
+  assert.equal(paidOut.level, before.level)
+  assert.equal(paidOut.reports[0].levelReward ?? 0, 0)
+  assert.deepEqual(paidOut.tasks, before.tasks)
+  assert.equal(paidOut.stats.market_income, 475)
+  assert.equal(paidOut.money, credited - 5000, 'paid exit debited exactly once')
   back.chat(button(hold, '刷新详情'))
   await sleep(1100)
   assert.equal(back.dialogs.at(-1), receipt)
@@ -325,14 +412,18 @@ async function livePages () {
   back.chat(button(newList, '刷新列表'))
   await sleep(1100)
   assert.equal(back.dialogs.length, end)
+  assert.deepEqual(back.profile(), paidOut, 'late commands changed the settled profile')
   await b.ask('leave confirm', '已放弃')
   console.log('PASS reconnect replaces controls, paid extraction through live detail, no reopening over receipt or lobby')
   await stop()
+  assert.equal(back.profile().money, 365, 'durable balance after shutdown')
+  console.log('PASS paid exit profile before, after and on disk', credited, paidOut.money, back.profile().money)
 }
 
 async function run () {
   fixtures()
-  if (live) return livePages()
+  if (mode === '--live') return livePages()
+  if (mode === '--narrow') return narrowPages()
   await start()
   const a = await login('A'), b = await login('B')
   await a.ask('queue info NORMAL', '· info · 小队')
@@ -341,8 +432,7 @@ async function run () {
   assert(original.activeRaid && b.profile().activeRaid && original.activeRaid !== b.profile().activeRaid)
   const [first, other] = await Promise.all([list(a), list(b)])
   const rows = body(first)
-  for (const text of ['常驻撤离点', '秒后开放', '费用 ◈5000', '需要先开启试验场电闸',
-    '此撤离点无法携带背包通过', '剩余名额 2/2 人', '7 米 · 东']) assert(rows.includes(text), rows)
+  for (const text of ['常驻撤离点', '秒后开放', '费用 ◈5000']) assert(rows.includes(text), rows)
   const link = button(first, '3. 付费撤离点')
   const paid = await page(a, link, '撤离点详情')
   for (const text of ['当前状态 · 可用', '费用 ◈5000', '当前余额 ◈150000', '尚未进圈', '(106 65 26)', '停留 6 秒']) {
@@ -355,30 +445,35 @@ async function run () {
   sameControls(b.dialogs.at(-1), other)
   const updated = await page(a, button(paid, '刷新详情'), '撤离点详情')
   const back = await page(a, updated.exit_action.action.command, '撤离点情报')
-  const last = await page(a, button(back, '下一页'), '2/2')
+  const middle = await turn(a, back, 2)
+  const restrictions = body(middle)
+  for (const text of ['需要先开启试验场电闸', '此撤离点无法携带背包通过', '剩余名额 2/2 人', '7 米 · 东']) {
+    assert(restrictions.includes(text), restrictions)
+  }
+  const last = await turn(a, middle, 3)
   assert(body(last).includes('余额不足') && body(last).includes('本局未开放'))
   const costly = await page(a, button(last, '7. 高价撤离点'), '撤离点详情')
   assert(body(costly).includes('余额不足') && body(costly).includes('费用 ◈900000'))
-  const same = await page(a, costly.exit_action.action.command, '2/2')
-  const previous = await page(a, button(same, '上一页'), '1/2')
+  const same = await page(a, costly.exit_action.action.command, '3/3')
+  const previous = await turn(a, await turn(a, same, 2), 1)
   await page(a, previous.exit_action.action.command, '行动终端')
   assert.deepEqual(a.profile(), original)
   const index = a.dialogs.length
   await a.ask('exits', '撤离点情报 · 余额 ◈150000')
   await a.ask('extracts', '需要先开启试验场电闸')
   assert.equal(a.dialogs.length, index)
-  console.log('PASS both list pages, live personal restrictions, old and foreign tokens, no profile writes and both chat aliases')
+  console.log('PASS all three list pages, live personal restrictions, old and foreign tokens, no profile writes and both chat aliases')
 
   const position = a.entity.position.floored().offset(-2, 1, 0)
   const lever = await wait(() => a.blockAt(position)?.name === 'lever' && a.blockAt(position), 'real switch')
-  const otherSwitch = await page(b, button(other, '4. 电闸撤离点'), '撤离点详情')
-  const waiting = await page(a, button(await list(a), '4. 电闸撤离点'), '撤离点详情')
+  const otherSwitch = await page(b, button(await turn(b, other, 2), '4. 电闸撤离点'), '撤离点详情')
+  const waiting = await page(a, button(await turn(a, await list(a), 2), '4. 电闸撤离点'), '撤离点详情')
   assert(body(waiting).includes('试验场电闸 (97 66 35)') && body(waiting).includes('拉闸后 8 秒'))
   assert(!a.blockAt(position).getProperties().powered)
   await a.ask('status', '常驻撤离点')
   await a.activateBlock(lever)
   await a.expect('已拉下')
-  const started = await page(a, button(await list(a), '4. 电闸撤离点'), '撤离点详情')
+  const started = await page(a, button(await turn(a, await list(a), 2), '4. 电闸撤离点'), '撤离点详情')
   const remaining = dialog => Number(body(dialog).match(/(\d+) 秒后统一发车/)?.[1])
   assert(body(started).includes('电闸已开启') && remaining(started) > 0)
   await sleep(1300)
@@ -411,7 +506,7 @@ async function run () {
   const switchBlock = await wait(() => late.blockAt(position)?.name === 'lever' && late.blockAt(position), 'late switch')
   await late.activateBlock(switchBlock)
   await late.expect('已拉下')
-  const overview = await list(late)
+  const overview = await turn(late, await list(late), 2)
   assert(body(overview).includes('发车前行动将结束'))
   const detail = body(await page(late, button(overview, '4. 电闸撤离点'), '撤离点详情'))
   assert(detail.includes('当前状态 · 发车前行动将结束'))

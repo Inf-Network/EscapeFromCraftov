@@ -134,6 +134,9 @@ final class LiveRaidInfoTest {
         access = new RaidExits.Access(5000, false);
         poll();
         assertFalse(text().contains("余额不足") || text().contains("无法携带背包"));
+        assertEquals(4, pages.size());
+        open(3, -1);
+        assertTrue(text().contains("4. 限员"));
         var gate = exits.gates.get(3);
         gate.reserve();
         poll();
@@ -141,7 +144,7 @@ final class LiveRaidInfoTest {
         gate.release();
         poll();
         assertTrue(text().contains("剩余名额 1/1 人"));
-        assertEquals(6, pages.size());
+        assertEquals(7, pages.size());
     }
 
     @Test void obsoleteTaskAndButtonsCannotReplaceTheNewDetailOrReadAnExpiredSeat() {

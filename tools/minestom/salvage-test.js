@@ -13,6 +13,7 @@ const port = 26243
 const tag = 'Lost' + randomBytes(4).toString('hex')
 const online = new Set()
 const opened = new WeakSet()
+const squadTest = process.argv.includes('--squad')
 let cwd, run, interrupted
 
 function fixtures () {
@@ -46,8 +47,23 @@ config = yaml.safe_load((root/'src/main/resources/config.yml').read_text())
 config['tiers']['NORMAL']['ai-count']=1
 config['ai']['count-multiplier']=1
 config['insurance'].update({'loss-chance':0, 'return-minutes':0})
+if sys.argv[2] == 'squad':
+    config['luck']['qualify']={'min-seconds':0,'min-searches':1}
+    config['luck']['quota'].update({'per-minute':0,'per-search':1000})
+    config['luck']['behaviour'].update({'profit-weight':0.4,'profit-base':50000,'profit-scale':2,
+        'red-weight':0,'kd-weight':0,'coop-weight':0})
+    data=root/'src/main/resources'
+    items=yaml.safe_load((data/'items.yml').read_text())
+    for key,item in items['items'].items():
+        if key!='gold_bar' and item.get('category','VALUABLE')=='VALUABLE' and item.get('rarity')=='GOLD':
+            item['lootable']=False
+    (fast/'items.yml').write_text(yaml.safe_dump(items, allow_unicode=True))
+    loot=yaml.safe_load((data/'loot.yml').read_text())
+    loot['containers']['vault'].update(items=[1,1],categories={'VALUABLE':1},rarity={'GOLD':1})
+    loot['jackpots']={}
+    (fast/'loot.yml').write_text(yaml.safe_dump(loot, allow_unicode=True))
 (fast/'config.yml').write_text(yaml.safe_dump(config,allow_unicode=True))
-`, root], { cwd })
+`, root, squadTest ? 'squad' : 'default'], { cwd })
 }
 
 async function wait (check, description, timeout = 18000) {
@@ -417,11 +433,79 @@ async function foreignGear (donor, receiver) {
   console.log('PASS recovered singles + merged stack: profit 0, ranked 0, base XP 150, task unchanged, A net -323200 and 3 boosts')
 }
 
+async function squadSettlement (donor, receiver, together) {
+  prepare(donor, receiver)
+  seed(donor, p => {
+    p.money = 150000
+    p.loadout = { 39: { id: 'helmet_6', amount: 1, uid: 'original', dura: 60 }, 3: { id: 'gold_bar', amount: 1 } }
+    p.luck = {}
+  })
+  seed(receiver, p => { p.luck = {} })
+  await start()
+  const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(connect))
+  if (together) {
+    a.chat('/party invite ' + b.username)
+    await message(a, '已发出邀请')
+    b.chat('/party accept')
+    await message(b, '已加入小队')
+    await Promise.all([deploy(a, 'jackpot'), message(b, '· jackpot · 小队'), deploy(c, 'jackpot')])
+  } else {
+    await Promise.all([a, b, c].map(bot => deploy(bot, 'jackpot')))
+  }
+  assert.equal(new Set([a, b, c].map(bot => profile(bot).activeRaid)).size, 1)
+  const vault = e => Math.abs(e.position.x - 104.5) < 0.1
+  const page = await openBody(a, vault)
+  assert.equal(page.items[0].componentMap.get('item_model').data, 'craftov:gold_bar')
+  const fresh = page.items[0].count
+  await leave(a)
+  const first = profile(a).luck
+  assert.equal(first.raids[0].net, -103200)
+  assert(first.raids[0].pending.wageDue)
+  assert.equal(first.quota, 0)
+  a.quit()
+  await wait(() => !online.has(a), 'owner offline')
+  await openBody(b, e => !vault(e))
+  await takeSlot(b, 0)
+  await takeSlot(b, 0)
+  await extract(b)
+  const net = together ? -35200 : -323200
+  const owner = profile(a)
+  assert.equal(owner.claims.length, 0)
+  assert.equal(owner.luck.raids[0].net, net)
+  assert.equal(owner.luck.quota, 0, 'the final raid member has not exited yet')
+  assert.equal(profile(b).luck.raids[0].net, together ? 0 : 288000)
+  assert.equal(profile(b).reports[0].profit, 0)
+  assert.equal(profile(b).loadout[39].uid, 'original')
+  await openBody(c, vault)
+  await takeSlot(c, 0)
+  await extract(c)
+  assert.equal(profile(c).reports[0].profit, 68000 * fresh, 'second extraction must not reuse the spent unit')
+  await wait(() => !profile(a).luck.raids[0].pending, 'final net and wages')
+  const wage = Math.round(1000 * (1 + 0.4 * Math.min(1, Math.log2((50000 - net) / 50000) / 2)))
+  assert.equal(profile(a).luck.quota, wage)
+  assert.equal(profile(a).luck.boostRaids, together ? 0 : 3)
+  await stop(true)
+  for (let i = 0; i < 2; i++) {
+    await start()
+    const saved = profile(await connect('A'))
+    assert.equal(saved.luck.quota, wage)
+    assert.equal(saved.luck.raids[0].net, net)
+    assert.equal(saved.luck.boostRaids, together ? 0 : 3)
+    await stop()
+  }
+  console.log('PASS', together ? 'squad' : 'enemy', 'offline owner, second stack and two restarts', { net, wage, fresh })
+}
+
 async function exercise () {
   fixtures()
   await start()
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
   await stop()
+  if (squadTest) {
+    await squadSettlement(a, b, true)
+    await squadSettlement(a, b, false)
+    return
+  }
   await foreignGear(a, b)
   await retainedPayout(a, b, false)
   await retainedPayout(a, b, true)

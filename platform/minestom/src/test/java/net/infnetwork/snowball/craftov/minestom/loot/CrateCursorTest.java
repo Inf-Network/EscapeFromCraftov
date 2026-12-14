@@ -72,6 +72,99 @@ final class CrateCursorTest {
         assertEquals(3, bag.at(18).amount);
     }
 
+    @Test void halfStackSpendsOnlyTheSelectedUnitsAcrossSeveralCells() {
+        owner.loadout.put(3, new ItemRecord("tape", 5));
+        var bag = new Cargo(CATALOG, owner, true);
+        var first = cursor(bag);
+        var half = first.select(true, 3, true);
+        var selection = half;
+        for (int slot = 4; slot <= 6; slot++) {
+            var current = cursor(bag);
+            assertEquals(7 - slot, selection.amount());
+            var result = current.commit(selection, true, slot, true);
+            assertTrue(result.moved());
+            assertEquals(1, bag.at(slot).amount);
+            assertFalse(bag.shareable(slot, bag.at(slot)));
+            assertFalse(first.commit(half, true, 7, true).moved());
+            selection = result.remaining();
+        }
+        assertNull(selection);
+        assertNull(bag.at(7));
+        assertEquals(2, bag.at(3).amount);
+        assertFalse(bag.shareable(3, bag.at(3)));
+        assertEquals(0, box.revision());
+        assertTrue(finds.isEmpty());
+    }
+
+    @Test void finalUnitCannotSwapWithAnUnrelatedStackOrMoveBackUp() {
+        var bag = new Cargo(CATALOG, owner, true);
+        assertTrue(bag.accept(new ItemRecord("tape", 2), -1));
+        assertTrue(bag.accept(new ItemRecord("battery", 1), -1));
+        var first = cursor(bag);
+        var rest = first.commit(first.select(true, 3, false), true, 5, true).remaining();
+        assertEquals(1, rest.amount());
+        assertTrue(bag.shareable(3, bag.at(3)));
+        var next = cursor(bag);
+        for (boolean one : List.of(true, false)) {
+            assertFalse(next.commit(rest, true, 4, one).moved());
+            assertFalse(next.commit(rest, false, 0, one).moved());
+            assertFalse(next.commit(rest, false, 2, one).moved());
+        }
+        assertEquals(0, box.revision());
+        assertEquals("battery", bag.at(4).id);
+        assertTrue(next.commit(rest, true, 5, true).moved());
+        assertEquals(2, bag.at(5).amount);
+        assertNull(bag.at(3));
+    }
+
+    @Test void repeatedPickupsPreserveTheRollAndOnlyAcceptTheRenderedDestination() {
+        var bag = new Cargo(CATALOG, owner, true);
+        assertTrue(bag.accept(new ItemRecord("tape", 1), -1));
+        var c = cursor(bag);
+        var first = c.select(false, 0, false);
+        var next = c.commit(first, true, 4, true).remaining();
+        assertFalse(c.commit(first, true, 5, true).moved());
+        c = cursor(bag);
+        assertTrue(bag.move(3, 5));
+        assertFalse(c.commit(next, true, 5, true).moved());
+        assertFalse(c.commit(next, true, Cargo.TERMINAL, true).moved());
+        assertFalse(c.commit(next, true, 9, true).moved());
+        var rest = c.commit(next, true, 4, true).remaining();
+        assertEquals(3, rest.amount());
+        var done = cursor(bag).commit(rest, true, 6, false);
+        assertTrue(done.moved());
+        assertNull(done.remaining());
+        assertEquals(2, bag.at(4).amount);
+        assertEquals(3, bag.at(6).amount);
+        assertTrue(box.search().isEmpty());
+        assertEquals(3, finds.size());
+        assertEquals(1, finds.stream().distinct().count());
+    }
+
+    @Test void competingPickupAndIdenticalCarryReplacementInvalidateTheRemainder() {
+        var a = new Cargo(CATALOG, owner, true);
+        var b = new Cargo(CATALOG, new Profile(UUID.randomUUID(), "Other"), true);
+        var first = cursor(a);
+        var selection = first.commit(first.select(false, 0, false), true, 3, true).remaining();
+        var stale = cursor(a);
+        var rival = cursor(b);
+        assertTrue(rival.commit(rival.select(false, 0, false), true, 4, false).moved());
+        assertFalse(stale.commit(selection, true, 4, true).moved());
+        assertNull(a.at(4));
+        assertEquals(1, a.at(3).amount);
+        assertEquals(4, b.at(4).amount);
+        var next = cursor(b);
+        var source = next.select(true, 4, false);
+        var rest = next.commit(source, true, 3, true).remaining();
+        assertTrue(b.consume(4, b.at(4), 3));
+        assertTrue(b.consume(3, b.at(3), 1));
+        assertTrue(b.accept(new ItemRecord("screws", 3), -1));
+        assertTrue(b.move(3, 4));
+        assertFalse(cursor(b).commit(rest, true, 5, true).moved());
+        assertNull(b.at(5));
+        assertEquals(3, b.at(4).amount);
+    }
+
     @Test void aReturnedStackKeepsItsOriginEvenWhenToppedUpAndTakenInParts() {
         var bag = new Cargo(CATALOG, owner, true);
         assertTrue(bag.accept(new ItemRecord("tape", 5), -1));
@@ -159,7 +252,9 @@ final class CrateCursorTest {
         record.extraJson = "{\"future\":7}";
         var c = cursor(bag);
         var choice = c.select(false, 0, false);
-        assertFalse(c.place(choice, true, 3, true));
+        var single = c.commit(choice, true, 3, true);
+        assertFalse(single.moved());
+        assertNull(single.remaining());
         assertTrue(c.place(choice, true, 3, false));
         assertEquals(record.extraJson, bag.at(3).extraJson);
         c = cursor(bag);

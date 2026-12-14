@@ -313,7 +313,8 @@ final class TerminalMenu {
     }
 
     private void deploy(Player p, Choice requested, boolean changed) {
-        List<UUID> roster = game.terminalRoster(p);
+        var party = game.terminalParty(p);
+        List<UUID> roster = party.members();
         int members = roster.size();
         // A party can force a trio for display and signup. Unrelated edits keep the personal mode.
         Choice choice = members > 1 && !requested.options.trio() ? requested.mode(true, false) : requested;
@@ -382,8 +383,8 @@ final class TerminalMenu {
         page.tile("start", queued ? "取消匹配" : "开始匹配", queued ? "cancel" : "normal", start, () -> {
             if (queued) {
                 game.command(p, new String[]{"cancel"});
-            } else if (!roster.equals(game.terminalRoster(p))) {
-                // Membership and leadership can both change while this page is on screen.
+            } else if (!party.equals(game.terminalParty(p))) {
+                // A departure and rejoin can restore the same ordered UUIDs.
                 deploy(p, requested, true);
             } else {
                 game.command(p, new String[]{"queue", choice.map, choice.tier.name(), options.trio() ? "trio" : "solo",

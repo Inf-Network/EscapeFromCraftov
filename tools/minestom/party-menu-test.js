@@ -1,6 +1,6 @@
 // Run with the installed distribution and local map templates. No external server is used.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -12,7 +12,8 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26293
+const port = Number(process.env.PORT || 26293)
+assert([26293, 26464].includes(port), 'Use an isolated party test port')
 const prefix = 'p' + randomBytes(6).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -31,8 +32,15 @@ async function wait (check, what, timeout = 16000) {
   }
 }
 
+function listener () {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  return result.stdout.split('\n').filter(line => /^[pn]/.test(line))
+}
+
 async function start () {
   assert(!server || server.closed)
+  assert.deepEqual(listener(), [])
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: '5',
@@ -50,6 +58,7 @@ async function start () {
     })
   }
   await wait(() => run.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
+  assert.deepEqual(listener(), [`p${child.pid}`, `n127.0.0.1:${port}`])
 }
 
 async function stop () {
@@ -58,6 +67,7 @@ async function stop () {
   child.stdin.write('stop\n')
   await wait(() => server.closed && !clients.size, 'shutdown', 30000)
   assert.equal(child.exitCode, 0)
+  assert.deepEqual(listener(), [])
 }
 
 function file (suffix) {
@@ -79,6 +89,9 @@ async function login (suffix) {
     }
   })
   bot._client.on('show_dialog', packet => bot.dialogs.push(nbt.simplify(packet.dialog.data)))
+  bot._client.on('window_items', packet => {
+    if (packet.windowId === bot.currentWindow?.id) bot.currentWindow.revision = packet.stateId
+  })
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.once('end', () => clients.delete(bot))
   bot.on('error', error => { bot.failure = error })
@@ -212,6 +225,205 @@ async function exercise (a, b, c, d) {
   console.log('PASS plain commands, menu leave, leader succession, squad alias and back to terminal')
 }
 
+async function reconnect (bot) {
+  bot.quit()
+  await wait(() => !clients.has(bot), 'previous connection closed')
+  const next = await login(bot.username.slice(prefix.length))
+  assert.equal(next._client.uuid, bot._client.uuid)
+  return next
+}
+
+async function roster (viewer, ...players) {
+  const menu = await page(viewer, '/party', `${players.length}/3`)
+  players.forEach((player, i) => {
+    const label = (i ? `队员 ${i}` : '队长') + ' · ' + player.username
+    assert(body(menu).includes(label), `missing ${label} in ${body(menu)}`)
+  })
+  return menu
+}
+
+async function recheck (a, b, c, d) {
+  const send = (from, to) => invite(from, to, `/party invite ${to.username}`)
+  const preview = () => page(a, '/cv deploy', '部署行动')
+  const reconfirm = async (previous, ...players) => {
+    const next = await page(a, button(previous, '开始匹配'), '部署行动')
+    assert(body(next).includes('小队已变化'), body(next))
+    for (const player of players) assert(body(next).includes(player.username))
+    assert.notEqual(button(previous, '开始匹配'), button(next, '开始匹配'))
+    return next
+  }
+
+  const solo = await preview()
+  const incoming = await send(d, a)
+  const first = await send(a, b)
+  const staleMenu = await page(b, '/party')
+  const other = await send(c, b)
+  const latest = await send(a, b)
+  const refreshed = await page(b, button(staleMenu, '接受邀请'), '1/3')
+  assert(body(refreshed).includes(a.username + ' 邀请你加入小队'))
+  await b.ask(first, '没有有效邀请')
+  await b.ask(other, '没有有效邀请')
+  await b.ask(latest, '已加入小队')
+  const stale = await send(a, c)
+  await b.ask('/party leave', '已离开小队')
+  await c.ask(stale, '小队已变化')
+  await reconfirm(solo, a)
+  await a.ask(incoming, '没有有效邀请')
+  await a.ask('/cv status', '大厅')
+  console.log('PASS alternating leaders, replacement token survives stale clicks, solo roster restored but preview expired')
+
+  await b.ask(await send(a, b), '已加入小队')
+  const duo = await preview()
+  const pending = await send(a, c)
+  const oldPage = await page(c, '/party')
+  await b.ask('/party leave', '已离开小队')
+  await b.ask(await send(a, b), '已加入小队')
+  const noInvite = await page(c, button(oldPage, '接受邀请'), '1/3')
+  assert(!noInvite.actions.some(action => action.label === '接受邀请'))
+  await c.ask(pending, '没有有效邀请')
+  await reconfirm(duo, a, b)
+  await a.ask('/cv status', '大厅')
+  await roster(b, a, b)
+  console.log('PASS identical ordered roster after leave and rejoin invalidates invite and deploy actions')
+
+  const attempts = []
+  for (const player of [c, d]) attempts.push({ player, link: await send(a, player), mark: player.lines.length })
+  for (const { player, link } of attempts) player.chat(link)
+  const joined = ({ player, mark }) => player.lines.slice(mark).some(line => line.includes('已加入小队'))
+  await wait(() => attempts.every(attempt => joined(attempt) || attempt.player.lines.slice(attempt.mark)
+    .some(line => line.includes('无法加入该小队'))), 'last seat replies')
+  assert.equal(attempts.filter(joined).length, 1)
+  const winner = attempts.find(joined).player
+  const loser = attempts.find(x => !joined(x))
+  await roster(b, a, b, winner)
+  await winner.ask('/party leave', '已离开小队')
+  await loser.player.ask(loser.link, '没有有效邀请')
+  await loser.player.ask('/party accept', '没有有效邀请')
+  await roster(a, a, b)
+  await loser.player.ask(await send(a, loser.player), '已加入小队')
+  await roster(a, a, b, loser.player)
+  await loser.player.ask('/party leave', '已离开小队')
+  console.log('PASS two simultaneous accepts, exactly one winner, vacated seat requires a new invite')
+
+  await b.ask('/party leave', '已离开小队')
+  const abandoned = await send(a, b)
+  await a.ask(await send(d, a), '已加入小队')
+  await d.ask('/party leave', '已离开小队')
+  await b.ask(abandoned, '没有有效邀请')
+  await roster(a, a)
+  const beforeTarget = await send(a, b)
+  const oldCandidate = button(await roster(a, a), '邀请 1')
+  b = await reconnect(b)
+  await b.ask(beforeTarget, '没有有效邀请')
+  const refresh = await page(a, oldCandidate, '1/3')
+  assert(body(refresh).includes('请选择其他在线玩家'))
+  assert.equal(b.links.length, 0)
+  const beforeLeader = await send(a, b)
+  a = await reconnect(a)
+  await b.ask(beforeLeader, '没有有效邀请')
+  await b.ask(await send(a, b), '已加入小队')
+  const previous = await preview()
+  const mark = a.lines.length
+  b = await reconnect(b)
+  await a.expect('当前小队人数 1/3', mark)
+  await b.ask(await send(a, b), '已加入小队')
+  const confirmed = await reconfirm(previous, a, b)
+  await a.ask(button(confirmed, '开始匹配'), '已加入匹配')
+  await b.ask('/cv cancel', '已取消匹配')
+  await roster(a, a, b)
+  console.log('PASS leader changes team, reconnect on either end, old candidate, fresh roster confirmation and queue cancellation')
+
+  const chest = previous => wait(() => {
+    const w = a.currentWindow
+    return w && w !== previous && Number.isInteger(w.revision) && w
+  }, 'deployment chest')
+  const submit = w => a._client.write('window_click', { windowId: w.id, stateId: w.revision,
+    slot: 40, mouseButton: 0, mode: 0, changedSlots: [], cursorItem: null })
+  a.chat('/cv deploy chest')
+  const original = await chest()
+  await b.ask('/party leave', '已离开小队')
+  await c.ask(await send(a, c), '已加入小队')
+  submit(original)
+  const replacement = await chest(original)
+  const names = JSON.stringify(replacement.slots[38].components)
+  assert(names.includes('小队已变化') && names.includes(c.username) && !names.includes(b.username), names)
+  await c.ask('/party leave', '已离开小队')
+  await c.ask(await send(a, c), '已加入小队')
+  submit(replacement)
+  const rebuilt = await chest(replacement)
+  assert(JSON.stringify(rebuilt.slots[38].components).includes('小队已变化'))
+  await c.ask('/cv status', '大厅')
+  const signupMark = a.lines.length
+  submit(rebuilt)
+  await a.expect('已加入匹配', signupMark)
+  await c.ask('/cv cancel', '已取消匹配')
+  await b.ask('/cv status', '大厅')
+  console.log('PASS chest same-size substitution and identical rejoin both require a fresh confirmation')
+  await c.ask('/party leave', '已离开小队')
+  await escortChecks(a, b, c, d, send)
+  await parallelInvites(a, b, c, d, send)
+}
+
+async function escortChecks (a, b, c, d, send) {
+  const hall = bot => page(bot, '/cv escort', '护航大厅')
+  const before = a.profile().money
+  const posted = await page(a, '/cv escort create 20000', '护航大厅')
+  const id = posted.actions.find(x => x.label.startsWith('取消 #')).label.split('#')[1]
+  const accept = async bot => button(await hall(bot), '接取 #' + id)
+  const old = await accept(c)
+  await a.ask(await send(b, a), '已加入小队')
+  const mark = c.lines.length
+  c.chat(old)
+  await wait(() => c.lines.slice(mark).some(line => /已接取|小队已变化/.test(line)), 'stale escort result')
+  assert(!c.lines.slice(mark).some(line => line.includes('已接取')), 'old escort button added C to B/A')
+  await roster(c, c)
+  await roster(b, b, a)
+  await c.ask('/cv escort accept ' + id, '委托人不是队长')
+  assert(!(await hall(c)).actions.some(x => x.label === '接取 #' + id))
+  assert.equal(a.profile().escortEscrow, 20000)
+  await a.ask('/party leave', '已离开小队')
+
+  const clientRestored = await accept(c)
+  await b.ask(await send(a, b), '已加入小队')
+  await b.ask('/party leave', '已离开小队')
+  await c.ask(clientRestored, '小队已变化')
+  await roster(c, c)
+  const guardChanged = await accept(c)
+  await d.ask(await send(c, d), '已加入小队')
+  await c.ask(guardChanged, '小队已变化')
+  await roster(c, c, d)
+  await d.ask('/party leave', '已离开小队')
+  const second = await accept(d)
+  await c.ask(await accept(c), '已接取')
+  await d.ask(second, '小队已变化')
+  await d.ask(await accept(d), '已接取')
+  await roster(a, a, c, d)
+  await a.ask('/cv escort cancel', '委托已取消')
+  assert.equal(a.profile().money, before)
+  assert.equal(a.profile().escortEscrow, 0)
+  await c.ask('/party leave', '已离开小队')
+  await d.ask('/party leave', '已离开小队')
+  console.log('PASS stale client and guard rosters, non-leader command refused, fresh two-guard acceptance and refund')
+}
+
+async function parallelInvites (a, b, c, d, send) {
+  const first = await send(a, b)
+  await send(a, c)
+  const remaining = button(await page(c, '/party'), '接受邀请')
+  const spare = await send(a, d)
+  await b.ask(first, '已加入小队')
+  await page(c, remaining, '3/3')
+  await roster(a, a, b, c)
+  await b.ask('/party leave', '已离开小队')
+  await d.ask(spare, '小队已变化')
+  await c.ask('/party leave', '已离开小队')
+  const early = await send(a, b)
+  await c.ask(await send(a, c), '已加入小队')
+  await b.ask(early, '已加入小队')
+  await roster(a, a, c, b)
+  console.log('PASS parallel invites in both acceptance orders, original menu and chat links, no revival after full')
+}
+
 async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/party-menu-'))
@@ -223,7 +435,9 @@ async function run () {
       briefed: true, tutorialDone: true, level: 8, money: 150000, loadout: {}, stash: [] }), { flag: 'wx' })
   }
   await start()
-  await exercise(...await Promise.all(suffixes.map(login)))
+  const players = await Promise.all(suffixes.map(login))
+  await exercise(...players)
+  await recheck(...players)
   await stop()
 }
 

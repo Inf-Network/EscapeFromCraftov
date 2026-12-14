@@ -49,6 +49,7 @@ final class EscortMenu {
     private void show(Player p, int pageIndex) {
         var profile = game.lobbyEditor(p);
         if (profile == null) return;
+        var guardRoster = parties.snapshot(p.getUuid());
         var jobs = contracts.listings();
         int index = Math.min(pageIndex, Math.max(0, jobs.size() - 1) / PAGE);
         var page = new TerminalDialog(null, "护航大厅 · 第 " + (index + 1) + " 页");
@@ -65,8 +66,20 @@ final class EscortMenu {
             if (job.client().equals(p.getUuid())) {
                 page.button("取消 #" + job.id(), "退回全部赏金", () -> edit(p,
                         new Contracts.Edit(p.getUuid(), job.name(), job.reward(), job.id())));
-            } else if (job.guards().size() < 2) {
-                page.button("接取 #" + job.id(), "加入 " + job.name() + " 的小队", () -> accept(p, job.id()));
+            } else if (job.guards().size() < 2 && parties.member(job.client()) != null) {
+                var clientRoster = parties.snapshot(job.client());
+                boolean sameParty = clientRoster.members().contains(p.getUuid());
+                if (!sameParty && !clientRoster.members().getFirst().equals(job.client())) continue;
+                page.button("接取 #" + job.id(), "加入 " + job.name() + " 的小队", () -> {
+                    // Joining can also remove the guard from a previous squad. Check both before either changes.
+                    if (!guardRoster.equals(parties.snapshot(p.getUuid())) || parties.member(job.client()) == null
+                            || !clientRoster.equals(parties.snapshot(job.client()))) {
+                        p.sendMessage("小队已变化，请重新确认护航委托。");
+                        show(p, index);
+                        return;
+                    }
+                    accept(p, job.id());
+                });
             }
         }
         page.rows("jobs", lines);

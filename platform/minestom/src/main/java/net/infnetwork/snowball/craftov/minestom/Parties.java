@@ -25,10 +25,19 @@ final class Parties {
     private static final int INVITE_TICKS = 60 * 20;
     private static final String USAGE = "/party invite <玩家> | accept | leave | kick <玩家>";
 
-    record Invitation(UUID leader, long expiry, UUID token) {
+    // Returning to the same ordered UUIDs (even a solo roster) must not revive old actions.
+    record Roster(List<UUID> members, long generation, long invitationGeneration) {
+        Roster { members = List.copyOf(members); }
+        Roster(List<UUID> members, long generation) { this(members, generation, generation); }
+    }
+    record Invitation(UUID leader, long generation, int senderEntity, int recipientEntity, long expiry, UUID token) {
+        boolean current(@Nullable Roster roster) {
+            return roster != null && leader.equals(roster.members().getFirst()) && generation == roster.invitationGeneration();
+        }
         String command() { return "/cv party accept " + token; }
     }
-    private final Map<UUID, List<UUID>> parties = new HashMap<>();
+    private long generation;
+    private final Map<UUID, Roster> parties = new HashMap<>();
     private final Map<UUID, Invitation> invites = new HashMap<>();
     private final Map<UUID, Player> online;
     private final Predicate<UUID> busy;
@@ -46,7 +55,12 @@ final class Parties {
     }
 
     List<UUID> group(UUID member) {
-        return parties.getOrDefault(member, List.of(member));
+        Roster roster = parties.get(member);
+        return roster == null ? List.of(member) : roster.members();
+    }
+
+    Roster snapshot(UUID member) {
+        return parties.computeIfAbsent(member, id -> new Roster(List.of(id), ++generation));
     }
 
     @Nullable Player member(UUID id) {
@@ -65,14 +79,28 @@ final class Parties {
 
     List<Player> candidates(Player viewer) {
         return online.values().stream().filter(other -> other != viewer && member(other.getUuid()) == other)
-                .filter(other -> !busy.test(other.getUuid()) && !parties.containsKey(other.getUuid()))
+                .filter(other -> !busy.test(other.getUuid()) && group(other.getUuid()).size() == 1)
                 .sorted(Comparator.comparing(display, String.CASE_INSENSITIVE_ORDER).thenComparing(Player::getUuid))
                 .toList();
     }
 
-    @Nullable Invitation pending(UUID id, long tick) {
+    private @Nullable Invitation liveLink(UUID id, long tick) {
         var invite = invites.get(id);
-        if (invite != null && (tick >= invite.expiry() || member(invite.leader()) == null)) {
+        if (invite == null) return null;
+        var sender = member(invite.leader());
+        var recipient = member(id);
+        // Do not retain Player objects or let a fresh connection inherit a link for the same UUID.
+        if (tick >= invite.expiry() || sender == null || sender.getEntityId() != invite.senderEntity()
+                || recipient == null || recipient.getEntityId() != invite.recipientEntity()) {
+            invites.remove(id);
+            return null;
+        }
+        return invite;
+    }
+
+    @Nullable Invitation pending(UUID id, long tick) {
+        var invite = liveLink(id, tick);
+        if (invite != null && !invite.current(parties.get(invite.leader()))) {
             invites.remove(id);
             return null;
         }
@@ -91,11 +119,14 @@ final class Parties {
         if (locked(group)) return "排队或行动中不能改动小队。";
         if ((args.length == 1 || args.length == 2) && args[0].equalsIgnoreCase("accept")) {
             // An old message must never accept a replacement invitation, even from the same leader.
-            var invite = pending(self, tick);
+            var invite = liveLink(self, tick);
             if (invite == null || args.length == 2 && !invite.token().toString().equals(args[1])) return "没有有效邀请。";
             List<UUID> team = group(invite.leader());
-            if (group.size() > 1 || team.size() >= LIMIT || !team.getFirst().equals(invite.leader())
-                    || locked(team)) return "现在无法加入该小队。";
+            if (!invite.current(parties.get(invite.leader()))) {
+                invites.remove(self);
+                return team.size() >= LIMIT ? "现在无法加入该小队。" : "小队已变化，请队长重新邀请。";
+            }
+            if (group.size() > 1 || team.size() >= LIMIT || locked(team)) return "现在无法加入该小队。";
             clearInvitations(self);
             assign(Stream.concat(team.stream(), Stream.of(self)).toList());
             return "已加入小队。";
@@ -121,8 +152,9 @@ final class Parties {
         if (!self.equals(roster.getFirst())) return "只有队长可以邀请或移除队员。";
         switch (action.toLowerCase(Locale.ROOT)) {
             case "invite" -> {
-                if (roster.size() >= LIMIT || busy.test(id) || parties.containsKey(id)) return "现在无法邀请该玩家。";
-                var invite = new Invitation(self, tick + INVITE_TICKS, UUID.randomUUID());
+                if (roster.size() >= LIMIT || busy.test(id) || group(id).size() > 1) return "现在无法邀请该玩家。";
+                var invite = new Invitation(self, snapshot(self).invitationGeneration(), player.getEntityId(), target.getEntityId(),
+                        tick + INVITE_TICKS, UUID.randomUUID());
                 invites.put(id, invite);
                 target.sendMessage(Component.text(display.apply(player) + " 邀请你加入小队 ")
                         .append(Component.text("[接受]", NamedTextColor.GREEN).clickEvent(ClickEvent.runCommand(invite.command())))
@@ -142,11 +174,13 @@ final class Parties {
 
     @Nullable String escort(UUID client, UUID guard) {
         var party = group(client);
-        if (!online.containsKey(client)) return "委托人不在线。";
-        if (party.stream().anyMatch(id -> !online.containsKey(id) || busy.test(id)) || group(guard).stream().anyMatch(busy)) {
+        // A closed connection stays in the online index until the next game tick.
+        if (member(client) == null) return "委托人不在线。";
+        if (locked(party) || locked(group(guard))) {
             return "请等双方小队回到大厅并取消匹配后再接取。";
         }
         if (party.contains(guard)) return null;
+        if (!party.getFirst().equals(client)) return "委托人不是队长，无法加入其小队。";
         if (party.size() >= LIMIT) return "委托人的小队已满。";
         leave(guard);
         assign(Stream.concat(party.stream(), Stream.of(guard)).toList());
@@ -160,19 +194,34 @@ final class Parties {
 
     void leave(UUID member) {
         clearInvitations(member);
-        List<UUID> group = parties.remove(member);
-        if (group != null) {
+        Roster previous = parties.remove(member);
+        if (previous != null && previous.members().size() > 1) {
             departed.accept(member);
-            assign(group.stream().filter(id -> !id.equals(member)).toList());
+            assign(previous.members().stream().filter(id -> !id.equals(member)).toList());
         }
     }
 
-    private void assign(List<UUID> roster) {
-        for (UUID id : roster) {
-            if (roster.size() > 1) parties.put(id, roster);
-            else parties.remove(id);
-            Player member = online.get(id);
-            if (member != null && !privateSession.test(member)) member.sendMessage("当前小队人数 " + roster.size() + "/" + LIMIT);
+    private void assign(List<UUID> members) {
+        // Every menu requires the exact roster. Only an uninterrupted solo-to-duo expansion
+        // preserves the leader's other invitations, with their original tokens and deadlines.
+        var previous = parties.get(members.getFirst());
+        long next = ++generation;
+        boolean growing = previous != null && previous.members().size() == 1 && members.size() == 2;
+        var roster = new Roster(members, next, growing ? previous.invitationGeneration() : next);
+        for (UUID id : members) {
+            parties.put(id, roster);
+            // A solo inviter may also have an incoming invitation from another leader.
+            invites.remove(id);
+        }
+        String notice = "当前小队人数 " + members.size() + "/" + LIMIT;
+        // An offline settlement can also change the party during an anonymous raid.
+        if (!locked(members)) {
+            notice += " · 队长 " + name(members.getFirst());
+            if (members.size() > 1) notice += " · 队员 " + String.join("、", members.stream().skip(1).map(this::name).toList());
+        }
+        for (UUID id : members) {
+            Player player = member(id);
+            if (player != null) player.sendMessage(notice);
         }
     }
 }

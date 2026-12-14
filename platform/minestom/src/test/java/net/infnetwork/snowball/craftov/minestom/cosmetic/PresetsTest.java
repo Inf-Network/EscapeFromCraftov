@@ -77,6 +77,36 @@ final class PresetsTest {
         assertEquals("screws", p.secure.getFirst().id);
     }
 
+    @Test void presetQuotesAndPurchasesOnlyUseTheRetailTabs() {
+        var plan = new Profile.Preset("采购");
+        p.presets.add(plan);
+        p.money = 100_000;
+        assertTrue(catalog.shop().contains("screws"));
+        assertFalse(trader.buy(p, "screws", false).changed());
+        plan.slots.put(3, "screws");
+        plan.slots.put(4, "bandage");
+        plan.amounts.put(4, 2);
+        long price = trader.cost("bandage", 2);
+        assertEquals(price, presets.estimate(plan));
+        assertTrue(presets.apply(p, 0).changed());
+        assertEquals(100_000 - price, p.money);
+        assertNull(p.loadout.get(3));
+        assertEquals(2, p.loadout.get(4).amount);
+        assertTrue(p.stash.isEmpty());
+    }
+
+    @Test void anOwnedNonRetailItemCanStillBeEquippedWithoutAPurchase() {
+        var plan = new Profile.Preset("自备");
+        plan.slots.put(3, "screws");
+        p.presets.add(plan);
+        p.stash.add(new ItemRecord("screws", 1));
+        assertEquals(0, presets.estimate(plan));
+        assertTrue(presets.apply(p, 0).changed());
+        assertEquals("screws", p.loadout.get(3).id);
+        assertTrue(p.stash.isEmpty());
+        assertEquals(0, p.money);
+    }
+
     @Test void missingContainerCannotSpendMoneyOrUnpackStorage() {
         var packed = new ItemRecord("rig_1", 1);
         packed.contents = List.of(new ItemRecord("screws", 1));

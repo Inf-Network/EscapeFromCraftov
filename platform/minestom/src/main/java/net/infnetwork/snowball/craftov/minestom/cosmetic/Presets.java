@@ -61,7 +61,7 @@ public final class Presets {
         long total = 0;
         for (var entry : preset.slots.entrySet()) {
             String id = entry.getValue();
-            if (valid(entry.getKey()) && id != null && catalog.shop().contains(id)) {
+            if (valid(entry.getKey()) && id != null && trader.sells(id)) {
                 total = Math.addExact(total, trader.cost(id, count(preset, entry.getKey(), id)));
             }
         }
@@ -109,7 +109,7 @@ public final class Presets {
                 }
             } else {
                 long cost = trader.cost(id, want);
-                if (!catalog.shop().contains(id) || cost <= 0 || p.money < spent || p.money - spent < cost
+                if (!trader.sells(id) || cost <= 0 || p.money < spent || p.money - spent < cost
                         || !bag.placePreset(slot, catalog.create(id, want))) missing.add(catalog.name(id));
                 else spent = Math.addExact(spent, cost);
             }

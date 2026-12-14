@@ -134,10 +134,13 @@ public final class Trader {
         return escrow == Long.MAX_VALUE ? Long.MAX_VALUE : Math.addExact(total, escrow);
     }
 
+    /** The catalog also contains tradeable items with no retail tab, such as valuables. */
+    public boolean sells(String id) {
+        return catalog.shop().contains(id) && Arrays.stream(Tab.values()).anyMatch(t -> t.categories.contains(catalog.category(id)));
+    }
+
     public Result buy(Profile p, String id, boolean right) {
-        if (!catalog.shop().contains(id) || Arrays.stream(Tab.values()).noneMatch(t -> t.categories.contains(catalog.category(id)))) {
-            return Result.reject("该物品不在商店出售");
-        }
+        if (!sells(id)) return Result.reject("该物品不在商店出售");
         long cost = price(id, right);
         if (cost <= 0 || p.money < cost) return Result.reject("块币不足，需要 " + money(cost));
         Cargo cargo = new Cargo(catalog, p, false);

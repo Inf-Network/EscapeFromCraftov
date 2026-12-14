@@ -11,7 +11,8 @@ const root = path.resolve(__dirname, '../..')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26447
+const cinematic = process.argv.includes('--camera')
+const port = cinematic ? 26491 : 26447
 const pack = require('./model-pack')(port)
 const prefix = 'ad' + randomBytes(4).toString('hex')
 const clients = new Set()
@@ -44,16 +45,16 @@ async function start () {
   child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     JAVA_OPTS: '-Djava.awt.headless=true', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), ...pack.env,
-    CRAFTOV_CONTENT: 'content', CRAFTOV_GAME_CONFIG: 'game.yml', CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '2'
+    CRAFTOV_CONTENT: cinematic ? path.join(root, 'build/world-content') : 'content', CRAFTOV_ENTRY_CAMERA: String(cinematic), CRAFTOV_GAME_CONFIG: 'game.yml', CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: cinematic ? '3' : '120'
   } })
   child.once('close', () => { closed = true })
   child.on('error', error => { failure = error })
   child.stdin.on('error', error => { failure = error })
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', chunk => { log += chunk })
-  await wait(() => log.includes(`127.0.0.1:${port} maps=[proving]`), 'isolated proving ground', 45000)
+  await wait(() => log.includes(`127.0.0.1:${port} maps=`) && log.includes('proving'), 'isolated proving ground', 45000)
 }
 
-async function join (suffix) {
+async function join (suffix, inFlight = false) {
   assert.deepEqual(listener(), [`p${child.pid}`, `n127.0.0.1:${port}`])
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny' })
@@ -63,6 +64,19 @@ async function join (suffix) {
     bot._client.write('resource_pack_receive', { uuid: packet.uuid, result: 1 })
   })
   const lines = bot.chatLog = []
+  bot.views = []
+  bot.hudMessages = []
+  if (inFlight) bot._client.on('custom_payload', ({ channel, data }) => {
+    const send = (channel, version) => bot._client.write('custom_payload', { channel, data: Buffer.from([version]) })
+    if (channel === 'craftov:hello') send(channel, 1)
+    if (channel === 'craftov:state') bot.hudMessages.push('state-' + data[0])
+    if (channel === 'craftov:hud_offer') {
+      bot.hudMessages.push('offer-' + data[0])
+      if (bot.hudMessages.at(-2) === 'state-2') send('craftov:hud_ack', 1)
+    }
+    if (channel === 'craftov:hud') bot.hudMessages.push('frame')
+  })
+  bot._client.on('camera', packet => bot.views.push(packet.cameraId))
   bot.titles = []
   bot.subtitles = []
   bot.durations = []
@@ -84,7 +98,9 @@ async function join (suffix) {
     return bot.expect(text, start)
   }
   await bot.expect('独立测试档案')
-  await wait(ready, 'inventory projection')
+  bot.packReady = ready
+  // In flight the client has no inventory projection. Check the icon again on landing.
+  if (!inFlight) await wait(ready, 'inventory projection')
   assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
   const file = path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')
   bot.profile = () => JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -96,7 +112,47 @@ async function run () {
   let a = await join('a')
   const b = await join('b')
   await a.ask('insurance on', '自动投保已开启')
-  await Promise.all([a, b].map(p => p.ask('queue proving NORMAL', '行动 #')))
+  await Promise.all([a, b].map(p => p.ask('queue proving NORMAL', '已加入匹配')))
+  if (cinematic) {
+    await wait(() => a.views.length && b.views.length, 'two private cameras')
+    assert.notEqual(a.views[0], b.views[0])
+    assert.notEqual(a.views[0], a.entity.id)
+    assert(!a.entities[b.views[0]] && !b.entities[a.views[0]])
+    await wait(() => !a.inventory.slots[36] && !b.inventory.slots[36], 'empty projection during flight')
+    const fee = a.profile().money
+    await b.ask('leave confirm', '正在部署')
+    b.chat('/cv skip')
+    await wait(() => b.views.at(-1) === b.entity.id, 'skip restores player view')
+    await sleep(650)
+    assert(!b.titles.length && !a.titles.length)
+    assert.equal(a.profile().money, fee)
+    assert.equal(a.views[0], a.views.at(-1))
+    console.log('PASS private cameras, skip does not deploy early, action blocked during entry')
+    const original = a.profile()
+    const camera = a.views[0]
+    a.quit()
+    await wait(() => !clients.has(a), 'mid-flight connection closed')
+    a = await join('a', true)
+    await wait(() => a.views.length, 'camera resumes during the original deployment window')
+    assert.notEqual(a.views[0], camera)
+    assert.notEqual(a.views[0], a.entity.id)
+    assert.deepEqual(a.profile(), original)
+    assert(!a.titles.length && !b.titles.length)
+    a.setControlState('sneak', true)
+    await wait(() => a.views.at(-1) === a.entity.id, 'Shift releases the new camera')
+    a.setControlState('sneak', false)
+    console.log('PASS mid-flight reconnect retains original fees and Shift restores the player view')
+  }
+  await Promise.all([a, b].map(p => p.expect('行动 #')))
+  if (cinematic) for (const p of [a, b]) {
+    assert.equal(p.views.at(-1), p.entity.id)
+    await wait(() => p.packReady() && p.inventory.slots[36] && p.inventory.slots[44], 'equipment and terminal restored')
+  }
+  if (cinematic) {
+    await wait(() => a.hudMessages.includes('frame'), 'INF offer and HUD after a short reconnect window')
+    assert.deepEqual(a.hudMessages.slice(0, 4), ['state-4', 'state-2', 'offer-1', 'frame'])
+    console.log('PASS three-second reconnect window, INF receives raid state before the renewed HUD offer')
+  }
   const before = a.profile()
   assert(before.activeRaid && before.activeRaid === b.profile().activeRaid)
   assert.equal(before.deployment.entryFee, 1000)
@@ -110,7 +166,8 @@ async function run () {
     assert.deepEqual(player.durations, [{ fadeIn: 2, stay: 22, fadeOut: 6 }])
     const summary = player.chatLog.filter(line => line.includes('行动简报'))
     assert.equal(summary.length, 1)
-    assert.match(summary[0], /试验场 · 常规 · 1人小队 · 剩余 .*秒 · 本局抽中 1 个撤离点/)
+    assert.match(summary[0], /试验场 · 常规 · 1人小队 · 剩余 .*秒 · 本局抽中 [1-9]\d* 个撤离点/)
+    if (!cinematic) assert(summary[0].endsWith('本局抽中 1 个撤离点'))
     const packed = player.sounds.filter(s => s.data?.soundName === 'craftov:ui.deploy')
     assert.equal(packed.length, player === a ? 1 : 0)
     // The protocol registry is zero-based. minecraft-data sound IDs are one-based.
@@ -128,6 +185,7 @@ async function run () {
   a = await join('a')
   await a.expect('行动 #')
   await sleep(400)
+  assert.deepEqual(a.views, [])
   assert.deepEqual(a.titles, [])
   assert.deepEqual(a.subtitles, [])
   assert(!a.sounds.some(s => s.data?.soundName === 'craftov:ui.deploy'))

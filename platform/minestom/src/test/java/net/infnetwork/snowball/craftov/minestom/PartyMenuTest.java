@@ -167,11 +167,47 @@ final class PartyMenuTest {
         var kick = action("移除队员 1");
         busy.add(b.getUuid());
         kick.run();
+        assertEquals(List.of("离开小队", "刷新"), labels());
+        var oldLeave = action("离开小队");
+        busy.add(a.getUuid());
+        oldLeave.run();
         assertEquals(List.of("刷新"), labels());
         assertTrue(command(a, "leave").contains("匹配"));
         assertTrue(command(c, other).contains("无法加入"));
         assertEquals(List.of(a.getUuid(), b.getUuid()), parties.group(a.getUuid()));
         assertTrue(departures.isEmpty());
+    }
+
+    @Test void aReturnedMemberCanLeaveWithoutEditingTheSignedRoster() {
+        command(b, invite(a, b));
+        command(c, invite(a, c));
+        var signed = parties.snapshot(a.getUuid());
+        busy.add(a.getUuid());
+        busy.add(c.getUuid());
+        open(b);
+        assertEquals(List.of("离开小队", "刷新"), labels());
+        var exit = action("离开小队");
+        exit.run();
+        exit.run();
+        assertEquals(List.of(b.getUuid()), departures);
+        assertEquals(List.of(b.getUuid()), parties.group(b.getUuid()));
+        assertEquals(List.of(a.getUuid(), c.getUuid()), parties.group(c.getUuid()));
+        assertEquals(List.of(a.getUuid(), b.getUuid(), c.getUuid()), signed.members());
+        assertTrue(command(c, "leave").contains("匹配"));
+    }
+
+    @Test void aReturnedLeaderCanOnlyLeaveWhileATeammateIsDisconnected() {
+        command(b, invite(a, b));
+        command(c, invite(a, c));
+        online.remove(c.getUuid());
+        busy.add(c.getUuid());
+        open(a);
+        assertEquals(List.of("离开小队", "刷新"), labels());
+        assertTrue(command(a, "kick Bob").contains("不能改动"));
+        assertEquals("你已离开小队。", command(a, "leave"));
+        assertEquals(List.of(b.getUuid(), c.getUuid()), parties.group(b.getUuid()));
+        assertEquals(List.of(a.getUuid()), departures);
+        assertFalse(parties.canLeave(c));
     }
 
     @Test void inviteButtonDoesNotResolveTheNameAgainAfterReconnect() {

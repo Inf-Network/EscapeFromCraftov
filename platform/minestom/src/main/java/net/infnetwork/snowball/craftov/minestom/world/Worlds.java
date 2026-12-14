@@ -30,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.random.RandomGenerator;
 
 /** One immutable terrain cache per template, with separate players, entities and time for each raid. */
 public final class Worlds {
@@ -38,6 +39,7 @@ public final class Worlds {
     private static final Pos HOME = new Pos(0.5, 65, 18.5, 180, 0);
     private final InstanceManager manager = MinecraftServer.getInstanceManager();
     private final Map<String, RaidMap> maps;
+    private final Map<String, List<SpawnGroup>> landings = new HashMap<>();
     private final Map<String, Template> templates = new HashMap<>();
     private final Instance lobby;
 
@@ -57,14 +59,16 @@ public final class Worlds {
         try {
             // Load the few landing chunks up front, so bad exports fail before players connect.
             loadLanding(lobby, HOME);
-            for (RaidMap map : maps.values()) {
+            for (var entry : maps.entrySet()) {
+                RaidMap map = entry.getValue();
                 Template base = templates.computeIfAbsent(map.template(), name -> {
                     Template terrain = new Template(name, name.isEmpty() ? Terrain.platform(map.exit())
                             : Terrain.regions(worlds.resolve(name).resolve("region")));
                     manager.registerInstance(terrain);
                     return terrain;
                 });
-                for (Pos spawn : map.spawns()) loadLanding(base, spawn);
+                landings.put(entry.getKey(), map.groups().stream().map(group -> new SpawnGroup(group.id(),
+                        group.points().stream().map(point -> loadSpawn(base, point)).toList())).toList());
                 loadLanding(base, map.exit());
                 // An entity entering a cold chunk is registered asynchronously. Warm each distinct
                 // container chunk once to prevent a late spawn after the last player has left.
@@ -88,6 +92,23 @@ public final class Worlds {
         checkLanding(instance, point);
     }
 
+    private static Pos loadSpawn(Instance instance, Pos point) {
+        instance.loadChunk(point).join();
+        // A published marker can sit in a stair block. Start above its highest step and let
+        // physics settle the player, without changing X/Z, yaw or the order of the squad.
+        if (instance.getBlock(point).name().endsWith("_stairs")) point = point.add(0, 1, 0);
+        checkSpawn(instance, point);
+        return point;
+    }
+
+    private static void checkSpawn(Instance instance, Pos point) {
+        checkLanding(instance, point);
+        if (point.y() >= 319 || !instance.getBlock(point.sub(0, 1, 0)).isSolid() || instance.getBlock(point).isSolid()
+                || instance.getBlock(point.add(0, 1, 0)).isSolid()) {
+            throw new IllegalArgumentException("Unsafe spawn at " + point);
+        }
+    }
+
     private static void checkLanding(Instance instance, Pos point) {
         var chunk = instance.getChunkAt(point);
         if (chunk == null || chunk.getSections().stream().allMatch(section -> section.blockPalette().isEmpty())) {
@@ -103,8 +124,15 @@ public final class Worlds {
     public Pos home() { return HOME; }
     public Set<String> maps() { return maps.keySet(); }
     public @Nullable Pos camera(String map) { return require(map).camera(); }
-    public int groups(String map) { return spawns(map).size(); }
-    public List<Pos> spawns(String map) { return require(map).spawns(); }
+    public int groups(String map) { return require(map).groups().size(); }
+    public List<SpawnGroup> assignSpawns(String map, int squads, RandomGenerator random) {
+        require(map);
+        return SpawnGroup.deal(landings.get(map), squads, random);
+    }
+    public List<Pos> spawns(String map) {
+        require(map);
+        return landings.get(map).stream().flatMap(group -> group.points().stream()).toList();
+    }
     public boolean test(String map) { return require(map).test(); }
     public String name(String map) { return require(map).name(); }
     public ExitLayout exits(String map) { return require(map).exits(); }
@@ -214,9 +242,10 @@ public final class Worlds {
         private void warmReplacement(Template next) {
             CompletableFuture.allOf(warm.stream().map(next::loadChunk).toArray(CompletableFuture[]::new))
                     .thenRun(() -> {
-                        for (RaidMap map : maps.values()) {
+                        for (var entry : maps.entrySet()) {
+                            RaidMap map = entry.getValue();
                             if (!map.template().equals(name)) continue;
-                            for (Pos spawn : map.spawns()) checkLanding(next, spawn);
+                            for (Pos spawn : spawns(entry.getKey())) checkSpawn(next, spawn);
                             checkLanding(next, map.exit());
                         }
                     })

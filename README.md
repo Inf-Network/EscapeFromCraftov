@@ -6,6 +6,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 ## Minestom 迁移测试
 
+[当前迁移验收记录](docs/migration/acceptance.md)列出独立测试服入口、已部署功能、不同客户端的验证范围、旧版差异与性能对照。
+
 独立服使用 1.21.11 协议。隔离的 Velocity 4.4.0 与 ViaVersion 5.13.0 已验证原版 1.21.11、26.1、26.1.1、26.1.2、26.2、26.3、26.4 的部署与结算。详见[跨版本配置与实机回归](docs/migration/versions.md)。共享代理仍保持原配置。INF 增强客户端当前对应 1.21.11。
 
 独立服默认保留最近七份每日备份和五份关服备份，内容包括已提交的玩家档案与交易行。原有市场文件意外丢失时会阻止开服写入，请按[备份与恢复说明](docs/migration/profile-backup.md)从同一份快照恢复。地图和配置需单独备份。

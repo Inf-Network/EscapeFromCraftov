@@ -13,7 +13,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26182
+const port = Number(process.env.PORT || 26182)
+assert([26182, 26952].includes(port))
 const roll = process.argv[2] || 'random'
 assert(process.argv.length <= 3 && ['random', 'bandage', 'other', 'empty'].includes(roll), 'Expected random, bandage, other or empty')
 const fixed = roll !== 'random'
@@ -73,7 +74,7 @@ async function start () {
     env: {
       PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
       ...modelPack.env,
-      CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5'
+      ...require('./spawn-fixture'), CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5'
     }
   })
   const current = { child, stdout: '', log: '' }
@@ -88,7 +89,7 @@ async function start () {
     })
   }
   // A port collision must fail before the bot attempts to connect.
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26182 maps=/m.test(current.stdout), 'own server', 45000)
+  await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
   await connect()
 }
 

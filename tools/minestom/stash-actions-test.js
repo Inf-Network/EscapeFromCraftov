@@ -12,7 +12,8 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const carriers = process.argv.includes('--carrier')
-const port = carriers ? 26861 : 26291
+const partial = process.argv.includes('--partial')
+const port = partial ? 26867 : carriers ? 26861 : 26291
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
 const username = 'Stash' + randomBytes(4).toString('hex')
@@ -62,7 +63,12 @@ async function start () {
   }
   // A port collision must fail before the bot attempts to connect.
   await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
-  assert.deepEqual(listener(), [`p${child.pid}`, `n127.0.0.1:${port}`])
+  await connect()
+}
+
+async function connect () {
+  const current = server
+  assert.deepEqual(listener(), [`p${current.child.pid}`, `n127.0.0.1:${port}`])
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   const modelsReady = modelPack.attach(session)
   bot = session
@@ -237,11 +243,11 @@ async function failedSave (kind = 'sale') {
   const mark = bot.lines.length
   const openedAfterFailure = []
   bot.on('windowOpen', window => openedAfterFailure.push(window.id))
-  tap(page, mail ? 42 : kind === 'swap' ? 9 : 48)
+  tap(page, mail ? 42 : kind === 'sale' ? 48 : 9)
   await wait(() => bot.ended, 'failed save disconnect')
   assert(bot.failure?.message.includes('档案读写失败'), bot.failure?.message)
-  assert(!bot.lines.slice(mark).some(line => /已取出容器|容器和内容已入库|已出售/.test(line)))
-  if (kind !== 'sale') assert.deepEqual(openedAfterFailure, [], 'uncommitted wardrobe redraw')
+  assert(!bot.lines.slice(mark).some(line => /已取出|容器和内容已入库|已出售/.test(line)))
+  if (kind !== 'sale') assert.deepEqual(openedAfterFailure, [], 'uncommitted inventory redraw')
   server.child.stdin.write('stop\n')
   await wait(() => server.closed, 'writer shutdown', 30000)
   assert.equal(server.child.exitCode, 0)
@@ -397,14 +403,82 @@ async function carrierSwaps () {
   console.log('PASS mailbox gear deposited once, unchanged mailbox and exact restart')
 }
 
+async function partialWithdrawal () {
+  await stop()
+  const screws = amount => ({ id: 'screws', amount })
+  const tape = { id: 'tape', amount: 5 }
+  const other = { id: 'battery', amount: 1, uid: 'other' }
+  const fixed = { money: 42900, secure: [{ id: 'battery', amount: 2 }],
+    mailbox: [{ id: 'copper_coil', amount: 1, uid: 'mail', legacy: { slot: 2 } }] }
+  const loadout = { 3: screws(4), 4: tape, 5: tape, 6: tape, 7: tape }
+  const setup = { ...fixed, loadout, stash: [screws(5), screws(5), other] }
+  seed(setup)
+  await start()
+  const original = profile()
+  const total = p => [...Object.values(p.loadout), ...p.stash]
+    .filter(item => item.id === 'screws').reduce((sum, item) => sum + item.amount, 0)
+  await open('stash', '仓库')
+  await click(9, 1)
+  await click(11, 1)
+  const quoted = await click(48)
+  assert.equal(model(quoted.slots[48]), 'craftov:ui/info_sell_confirm')
+  const changed = await twice(9, '已取出 1 件，原叠剩余 4 件', '仓库')
+  assert.equal(model(changed.slots[48]), 'craftov:ui/icon_sell')
+  assert(!changed.slots[9].componentMap.get('enchantment_glint_override')?.data)
+  assert(changed.slots[11].componentMap.get('enchantment_glint_override')?.data)
+  const saved = profile()
+  assert.deepEqual(saved, { ...original, loadout: { ...loadout, 3: screws(5) }, stash: [screws(4), screws(5), other] })
+  assert.equal(total(saved), 14)
+  const mark = bot.lines.length
+  tap(changed, 9)
+  await message('携行空间不足', mark)
+  assert.deepEqual(profile(), saved)
+  const previous = bot
+  bot = null
+  previous.quit()
+  await wait(() => previous.ended, 'logout after partial withdrawal')
+  await connect()
+  assert.deepEqual(profile(), saved)
+  await open('stash', '仓库')
+  const room = await click(54 + 27 + 4)
+  await wait(() => !profile().loadout[4], 'free pocket')
+  const before = profile()
+  tap(quoted, 9)
+  tap(changed, 9)
+  tap({ id: room.id, revision: (room.revision ?? 0) + 1 }, 9)
+  await sleep(250)
+  assert.equal(bot.currentWindow, room)
+  assert.deepEqual(profile(), before)
+  const next = await twice(9, '已取出 4 件', '仓库', 0, 1)
+  assert.equal(model(next.slots[9]), 'craftov:screws')
+  tap(room, 9) // Same icon in the same screen position, now a different stash record.
+  await sleep(240)
+  const done = profile()
+  assert.deepEqual(done.loadout, { ...loadout, 3: screws(5), 4: screws(4) })
+  assert.deepEqual(done.stash, [screws(5), other, tape])
+  for (const [key, value] of Object.entries(fixed)) assert.deepEqual(done[key], value)
+  assert.equal(total(done), 14)
+  await stop()
+  await start()
+  assert.deepEqual(profile(), done)
+  await stop()
+  console.log('PASS partial and whole withdrawal, quote invalidation, stale clicks, reconnect and restart, 14 units conserved')
+  seed(setup)
+  await start()
+  await failedSave('partial')
+}
+
 async function run () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use an independent worktree')
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/stash-actions-'))
   await start()
-  await exercise()
-  if (carriers) await carrierSwaps()
-  else await failedSave()
+  if (partial) await partialWithdrawal()
+  else {
+    await exercise()
+    if (carriers) await carrierSwaps()
+    else await failedSave()
+  }
   assert.deepEqual(listener(), [])
   console.log('PASS clean shutdown on loopback', port)
 }

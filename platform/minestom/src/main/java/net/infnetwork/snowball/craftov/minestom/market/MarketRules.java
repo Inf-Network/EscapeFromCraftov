@@ -83,18 +83,24 @@ public final class MarketRules {
         return Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDateTime().minusHours(4).toLocalDate().toEpochDay();
     }
 
-    public double virtualChance(MarketBook book, Listing l, long now) {
-        if (Boolean.FALSE.equals(settings.get("virtual-buyers")) || now >= l.expires
-                || now - l.created < number("virtual-min-age-seconds", 45).longValue() * 1000L) return 0;
+    boolean virtualEnabled() { return !Boolean.FALSE.equals(settings.get("virtual-buyers")); }
+    long virtualDelay() { return number("virtual-min-age-seconds", 45).longValue(); }
+
+    boolean virtualCapped(MarketBook book, UUID seller, String id, long now) {
         int limit = number("virtual-daily-cap", 10).intValue();
-        if (limit > 0 && day(now) == book.virtualDay && book.virtualSales.getOrDefault(key(l), 0) >= limit) return 0;
+        return limit > 0 && day(now) == book.virtualDay && book.virtualSales.getOrDefault(key(seller, id), 0) >= limit;
+    }
+
+    public double virtualChance(MarketBook book, Listing l, long now) {
+        if (!virtualEnabled() || now >= l.expires || now - l.created < virtualDelay() * 1000L
+                || virtualCapped(book, l.seller, l.item.id, now)) return 0;
         long price = virtualPrice(l.item);
         if (price <= 0 || l.price > price) return 0;
         double ratio = l.price / (double) price;
         return ratio <= 0.85 ? 0.30 : ratio <= 0.93 ? 0.12 : 0.04;
     }
 
-    private static String key(Listing l) { return l.seller + ":" + l.item.id; }
+    private static String key(UUID seller, String id) { return seller + ":" + id; }
 
     public @Nullable String list(MarketBook book, Profile seller, int index, ItemRecord expected, long price, long now) {
         if (seller.activeRaid != null || seller.deployment != null) return "请先回到大厅";
@@ -172,7 +178,7 @@ public final class MarketRules {
             book.virtualSales.clear();
             book.virtualDay = today;
         }
-        if (number("virtual-daily-cap", 10).intValue() > 0) book.virtualSales.merge(key(l), 1, Math::addExact);
+        if (number("virtual-daily-cap", 10).intValue() > 0) book.virtualSales.merge(key(l.seller, l.item.id), 1, Math::addExact);
         sold(book, seller, l, false, today);
         return null;
     }

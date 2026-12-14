@@ -129,7 +129,7 @@ final class WorldsTest {
         var all = RaidMap.load(root);
         assertEquals(Set.of("sample"), all.keySet());
         var map = all.get("sample");
-        assertEquals(List.of(new Pos(-12.5, 66, 3, 90, 0), new Pos(9, 66, 1)), map.spawns());
+        assertEquals(List.of(new Pos(-12.5, 66, 3, 90, 0), new Pos(5, 66, 3), new Pos(9, 66, 1)), map.spawns());
         assertEquals(Set.of("SECRET", "CONFIDENTIAL"), map.tiers());
         assertEquals(720, map.duration());
         assertEquals("样例地图", map.name());
@@ -156,6 +156,7 @@ final class WorldsTest {
         for (String id : worlds.maps()) {
             boolean proving = id.equals("proving");
             assertEquals(proving ? 4 : 6, worlds.groups(id));
+            assertEquals(worlds.groups(id) * 3, worlds.spawns(id).size());
             assertEquals(proving ? 1800 : 1500, worlds.duration(id));
             assertEquals(proving ? 2.5 : 4, worlds.radius(id));
             assertEquals(proving ? 6 : 8, worlds.holdSeconds(id));

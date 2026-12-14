@@ -11,9 +11,12 @@ const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/cr
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const simplify = fromBot('prismarine-nbt').simplify
-assert(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--search'), 'Use market-test.js [--search]')
+assert(process.argv.length === 2 || (process.argv.length === 3 && ['--search', '--condition'].includes(process.argv[2])),
+  'Use market-test.js [--search | --condition]')
 const search = process.argv.includes('--search')
-const port = search ? 26294 : 26221
+const condition = process.argv.includes('--condition')
+const port = Number(process.env.PORT ?? (condition ? 26669 : search ? 26294 : 26221))
+assert(Number.isInteger(port) && ([26221, 26294].includes(port) || (port >= 26666 && port <= 26679)))
 const modelPack = require('./model-pack')(port)
 const tag = 'Mx' + randomBytes(4).toString('hex')
 const bots = new Set()
@@ -66,6 +69,13 @@ async function login (suffix) {
   bot.pages = new WeakSet()
   bot.dialogs = []
   bot.on('windowOpen', page => bot.pages.add(page))
+  bot._client.on('window_items', packet => {
+    const window = bot.currentWindow
+    if (window && window.id === packet.windowId) {
+      window.revision = packet.stateId
+      window.syncs = (window.syncs || 0) + 1
+    }
+  })
   bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.once('end', () => bots.delete(bot))
@@ -97,15 +107,16 @@ async function page (bot, act, label) {
   return current
 }
 function click (bot, window, slot) {
-  bot._client.write('window_click', { windowId: window.id, stateId: 0, slot, mouseButton: 0, mode: 0,
+  assert(Number.isInteger(window.revision))
+  bot._client.write('window_click', { windowId: window.id, stateId: window.revision, slot, mouseButton: 0, mode: 0,
     changedSlots: [], cursorItem: null })
 }
 async function panel (bot, command, title) { return page(bot, () => bot.chat('/cv market ' + command), title) }
 async function pick (bot, slot, title) { return page(bot, () => click(bot, bot.currentWindow, slot), title) }
 
-function seed (bot, stash) {
+function seed (bot, stash, level = 5) {
   assert(server.closed)
-  const fixture = { ...profile(bot), level: 5, money: 10000, stash, extra: { retained: true } }
+  const fixture = { ...profile(bot), level, money: 10000, stash, extra: { retained: true } }
   fs.writeFileSync(bot.file, JSON.stringify(fixture))
 }
 
@@ -273,12 +284,125 @@ async function searchWindows () {
   console.log('PASS replacement, queue exclusion, reconnect and unchanged market')
 }
 
+function tooltip (window, slot, ...expected) {
+  const item = window.slots[slot]
+  const lines = [item.componentMap.get('custom_name').data, ...item.componentMap.get('lore').data].map(modelPack.text)
+  for (const line of expected) assert(lines.includes(line), `slot ${slot} missing ${line} in ${JSON.stringify(lines)}`)
+  return lines
+}
+
+async function helmetWindows () {
+  const worn = { id: 'helmet_2', amount: 1, dura: 10.5 }
+  const full = { ...worn, dura: 30 }
+  const rare = { id: 'helmet_5', amount: 1, dura: 50 }
+  await start()
+  const first = await login('S'), second = await login('B'), third = await login('L')
+  await stop()
+  seed(first, [worn, full])
+  seed(second, [])
+  seed(third, [full, rare], 2)
+  await start()
+  const seller = await login('S'), buyer = await login('B'), low = await login('L')
+  const stash = await panel(low, 'list', '从仓库上架')
+  tooltip(stash, 0, '1 · 轻型战术头盔 ×1', '耐久 30/30')
+  const denied = await pick(low, 1, '整组定价')
+  for (const slot of [13, 26]) tooltip(denied, slot, '系统不收此物品', '未满 3 级，无法上架')
+  click(low, denied, 20) // The unavailable system quote must not change the page or consume confirmation.
+  const mark = low.lines.length
+  await pick(low, 26, '我的上架')
+  await message(low, '此物品仅能卖给玩家', mark)
+  assert.equal(profile(low).money, 10000)
+  assert.deepEqual(profile(low).stash, [full, rare])
+  await pick(low, 40, '从仓库上架')
+  const initial = await pick(low, 0, '整组定价')
+  const lowRules = ['未满 3 级，仅系统可买', '系统最高收购价 ◈4,200']
+  for (const slot of [13, 26]) tooltip(initial, slot, ...lowRules, '上架满 45 秒后随机收购')
+  const raised = await pick(low, 16, '整组定价')
+  const warning = '超出系统价，升级前无法成交'
+  for (const slot of [13, 26]) tooltip(raised, slot, ...lowRules, warning)
+  tooltip(raised, 26, '确认上架', '耐久 30/30', '整组 ◈4,620', '上架手续费 ◈92', '税后入账 ◈4,389')
+  const input = await prompt(low)
+  const restored = await page(low, () => respond(low, input), '整组定价')
+  respond(low, input, '金条')
+  assert.deepEqual(tooltip(restored, 26), tooltip(raised, 26))
+  const reset = await pick(low, 20, '整组定价')
+  assert(!tooltip(reset, 26, ...lowRules, '整组 ◈4,200').includes(warning))
+  const price = await pick(low, 16, '整组定价')
+  const mine = await page(low, () => { click(low, initial, 26); click(low, price, 26); click(low, price, 26) }, '我的上架')
+  assert.equal(listing().price, 4620)
+  assert.equal(profile(low).money, 9908)
+  await ask(buyer, 'buy ' + listing().id, '双方账号等级')
+  await page(low, () => { click(low, mine, 0); click(low, mine, 0) }, '我的上架')
+  assert.deepEqual(profile(low).mailbox, [full])
+  assert.equal(profile(low).money, 9908)
+  console.log('PASS level 2 warnings, no system offer, adjusted price, old prompt, listing fee and player exclusion')
+
+  const stock = await panel(seller, 'list', '从仓库上架')
+  tooltip(stock, 0, '耐久 10.5/30')
+  tooltip(stock, 1, '耐久 30/30')
+  const quote = await pick(seller, 0, '整组定价')
+  tooltip(quote, 4, '轻型战术头盔 ×1', '耐久 10.5/30')
+  tooltip(quote, 26, '耐久 10.5/30', '系统最高收购价 ◈2,153', '超出系统价，只能卖给玩家', '整组 ◈2,614')
+  // Keep both offers at exactly the same price, above both system ceilings.
+  await ask(seller, 'list 2 5000', '已上架')
+  await ask(seller, 'list 1 5000', '已上架')
+  const orders = Object.values(book().listings)
+  assert.deepEqual(orders.map(l => l.item), [full, worn])
+  assert.equal(profile(seller).money, 9800)
+  const own = await panel(seller, 'mine', '我的上架')
+  const group = await panel(buyer, 'search helmet_2', 'helmet_2')
+  tooltip(group, 0, '在售 2 组', '最低单价 ◈5,000')
+  const offers = await pick(buyer, 0, '轻型战术头盔')
+  for (const [i, order] of orders.entries()) {
+    const wear = `耐久 ${order.item.dura}/30`
+    tooltip(own, i, wear, '点击撤单 · 手续费不退')
+    const lines = tooltip(offers, i, wear, '轻型战术头盔 ×1', '整组 ◈5,000', '单价 ◈5,000', '点击购买 · 双方等级需达到 3')
+    assert.equal(model(offers.slots[i]), 'craftov:helmet_2')
+    assert.equal(lines.slice(-2).join('').replace(/挂单|\s/g, ''), order.id)
+  }
+  const used = await page(buyer, () => { click(buyer, offers, 0); click(buyer, offers, 0) }, '全部')
+  assert.deepEqual(profile(buyer).stash, [full])
+  assert.equal(profile(buyer).money, 5000)
+  assert.equal(profile(seller).money, 14550)
+  assert.equal(profile(seller).stats.market_sales, 1)
+  assert.equal(listing().id, orders[1].id)
+  assert.deepEqual(listing().item, worn)
+  console.log('PASS same-price 10.5/30 and 30/30 helmets, correct purchase, duplicate click, fee and tax')
+
+  // Reuse the exact window number with the worn helmet now in the first slot.
+  let current = used
+  for (let i = 0; i < 125; i++) current = await pick(buyer, 49, '头盔')
+  current = await pick(buyer, 0, '轻型战术头盔')
+  assert.equal(current.id, offers.id)
+  tooltip(current, 0, '耐久 10.5/30')
+  const revision = current.revision
+  for (const stale of [offers, { id: current.id, revision: 0 }]) {
+    const syncs = current.syncs
+    click(buyer, stale, 0)
+    await wait(() => current.syncs > syncs || buyer.currentWindow !== current, 'old window resync')
+    await sleep(300) // The inventory resync can precede the deferred purchase.
+    assert.equal(profile(buyer).money, 5000, 'replayed click bought the remaining helmet')
+    assert(buyer.currentWindow === current)
+    assert.equal(current.revision, revision)
+    assert(revision > 0 && revision !== offers.revision)
+  }
+  await pick(buyer, 42, '头盔')
+  await ask(seller, 'cancel ' + orders[1].id, '已下架')
+  await stop()
+  assert.deepEqual(profile(seller).mailbox, [worn])
+  assert.deepEqual(profile(buyer).stash, [full])
+  assert.equal(profile(seller).money, 14550)
+  assert.equal(listing(), undefined)
+  console.log(`PASS reused window ${offers.id} states ${offers.revision}/${current.revision}, current return and single cancellation`)
+}
+
 async function exercise () {
   assert(fs.statSync(path.join(root, '.git')).isFile())
   fs.accessSync(launcher, fs.constants.X_OK)
   fs.accessSync(path.join(root, 'build/world-content/maps/proving.yml'))
   cwd = fs.mkdtempSync(path.join(root, 'build/market-'))
   console.log('Isolated Minestom', port, cwd, tag)
+  if (condition) return helmetWindows()
   if (search) await searchWindows()
   await start()
   const first = await login('S'), second = await login('B'), third = await login('C')

@@ -41,3 +41,30 @@ node tools/minestom/proxy/social.js --limbo=26.4
 ```
 
 `--limbo` 单独使用，自动选择真实 Meta、PacketEvents 2.15.1 和 VelocityScoreboardAPI 2.1.2。只在本次代理日志中匹配该测试名，且客户端出现注册提示时记录 `REGISTRATION_PROMPT`。26.4 需同时出现代理的 UniversalAuth 版本拒绝和客户端断开页才记录 `UNSUPPORTED`。普通断线、超时、输入不符或意外进入后端都会使测试失败。**退出码 0 表示复现了当前版本边界，包括预期的 26.4 拒绝。** 新构建若改变该边界，需要重新核对启动声明和预期结果。
+
+## 26.4 候选构建复验（#453）
+
+在同一套隔离代理上，旧构建仍拒绝 26.4。候选构建的启动日志声明支持至 26.4，七个实测客户端均到达注册提示。两组均用临时空库，每个客户端退出后都核对账号数为零，且代理未连接后端。详见[输入指纹、落地和退出记录](evidence/limbo-453.txt)。
+
+| 客户端 | 协议 | 候选构建实测 |
+| --- | --- | --- |
+| 1.21.11 | 774 | 注册提示 |
+| 26.1、26.1.1、26.1.2 | 775 | 分别启动，均显示注册提示 |
+| 26.2 | 776 | 注册提示 |
+| 26.3 | 777 | 注册提示，世界时间从 79 增至 245 tick，两次均站在石台上 |
+| 26.4 | 778 | 注册提示，世界时间从 75 增至 241 tick，两次均站在石台上 |
+
+早期候选版在 26.4 能显示注册文字，但客户端把脚下的石台读成空气，角色持续下坠。修正该协议的生物群系编码后，26.3 和 26.4 都能正常落地。测试在首屏和约 8 秒后各读取一次客户端世界，核对出生区块已加载、脚下 Y=63 为石块、玩家在 (0, 64, 0) 站稳，且时间向前推进。其余五版只检查首屏和连接状态。
+
+按上面的本地复跑说明备好环境。将有权使用的候选构建另存为 `build/social/input/UniversalAuth-778.jar`，保留旧文件 `UniversalAuth-1.0-SNAPSHOT-all.jar`。首屏模式对两份 JAR 分别校验 SHA-256，拒绝同名替换。依次执行以下命令。
+
+```sh
+export SHOTS_PYTHON=/opt/homebrew/bin/python3
+node --test tools/minestom/proxy/social-harness-test.js
+node tools/minestom/proxy/social.js --limbo=26.4
+node tools/minestom/proxy/social.js --limbo-778
+# 只复查候选的一个版本时使用
+node tools/minestom/proxy/social.js --limbo-778=26.4
+```
+
+`--limbo-778` 与 `--limbo` 互斥。前者要求七版均出现注册提示，后者保留 #345 的预期。候选只在 Velocity 4.4.0-1 上测试，未随公开发行包分发，未切换共享代理。本轮没有提交注册或登录命令，尚不能证明认证后进服、转服或原局重连可用。

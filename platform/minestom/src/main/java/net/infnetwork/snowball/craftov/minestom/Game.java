@@ -1113,7 +1113,7 @@ final class Game {
                     lobby.remove(id);
                     seats.put(id, seat);
                     var quote = accounts.quote(id, raid.pool().tier());
-                    accounts.begin(id, key, raid.pool(), seat.bag).whenComplete((ignored, error) -> Server.next(() -> {
+                    accounts.begin(id, key, raid.pool(), seat.bag, seat.squad).whenComplete((ignored, error) -> Server.next(() -> {
                         if (stopping || settling.contains(id) || seats.get(id) != seat) return;
                         if (error != null) {
                             LOG.error("Deployment snapshot failed for {}", id, error);

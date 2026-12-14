@@ -269,6 +269,77 @@ final class SalvageTest {
         assertEquals(0, owner.reports.getFirst().profit);
     }
 
+    private Cargo join(Profile p, int squad) {
+        var bag = accounts.cargo(p.uuid, true);
+        accounts.begin(p.uuid, "r", POOL, bag, squad).join();
+        return bag;
+    }
+
+    @Test void teammateRecoversUninsuredUidThroughAnEnemyWithoutCreatingALoss() throws IOException {
+        owner.autoInsure = false;
+        owner.loadout.clear();
+        owner.loadout.put(3, ITEMS.create("lion_statue", 1));
+        var middle = player();
+        var a = join(owner, 1);
+        var b = join(middle, 2);
+        var c = join(carrier, 1);
+        var receipt = new Accounts.Receipt();
+        accounts.settle(owner.uuid, "r", null, false, false, a, null,
+                accounts.personal(owner.uuid, "r", POOL, false, 0), 0, 10, receipt).join();
+        assertEquals(0, owner.luck.boostRaids);
+        assertTrue(b.accept(receipt.remains.getFirst(), -1));
+        var item = lose(middle, b).getFirst();
+        assertTrue(c.accept(item, -1));
+        accounts.settle(carrier.uuid, "r", HOME, false, false, c, null,
+                accounts.personal(carrier.uuid, "r", POOL, false, 0), 0, 10).join();
+        assertEquals(0, carrier.luck.raids.getFirst().net);
+        assertEquals(0, carrier.reports.getFirst().profit);
+        assertEquals(0, owner.luck.raids.getFirst().net);
+        close(); open();
+        var saved = accounts.load(owner.uuid, "Owner").join();
+        assertEquals(0, saved.luck.boostRaids);
+        assertFalse(saved.luck.raids.getFirst().compensated);
+        assertNull(saved.luck.raids.getFirst().pending);
+    }
+
+    @Test void twoConcurrentExtractionsCannotSpendTheSameMissingUnit() {
+        owner.loadout.clear();
+        owner.loadout.put(3, ITEMS.create("gold_bar", 1));
+        var other = player();
+        var a = join(owner, 1);
+        var b = join(carrier, 2);
+        var c = join(other, 3);
+        assertTrue(b.accept(lose(owner, a).getFirst(), -1));
+        assertTrue(c.accept(ITEMS.create("gold_bar", 1), -1));
+        var first = accounts.settle(carrier.uuid, "r", HOME, false, false, b);
+        var next = accounts.settle(other.uuid, "r", HOME, false, false, c);
+        first.join(); next.join();
+        assertEquals(0, carrier.reports.getFirst().profit);
+        assertEquals(68000, other.reports.getFirst().profit);
+    }
+
+    @Test void failedSquadCreditReleasesTheQuantityAndDoesNotChangeTheOwnersLoss() throws IOException {
+        owner.loadout.clear();
+        owner.loadout.put(3, ITEMS.create("gold_bar", 1));
+        var other = player();
+        var a = join(owner, 1);
+        var b = join(carrier, 1);
+        var c = join(other, 1);
+        var receipt = new Accounts.Receipt();
+        accounts.settle(owner.uuid, "r", null, false, false, a, null,
+                accounts.personal(owner.uuid, "r", POOL, false, 0), 0, 10, receipt).join();
+        assertTrue(b.accept(receipt.remains.getFirst(), -1));
+        Path marker = Files.createFile(root.resolve("minestom-data/players/" + owner.uuid + ".json.unsaved"));
+        assertThrows(CompletionException.class, () -> accounts.settle(carrier.uuid, "r", HOME, false, false, b).join());
+        assertEquals(-68000, owner.luck.raids.getFirst().net);
+        Files.delete(marker);
+        assertTrue(c.accept(ITEMS.create("gold_bar", 1), -1));
+        accounts.settle(other.uuid, "r", HOME, false, false, c, null,
+                accounts.personal(other.uuid, "r", POOL, false, 0), 0, 10).join();
+        assertEquals(0, other.reports.getFirst().profit);
+        assertEquals(0, owner.luck.raids.getFirst().net);
+    }
+
     @Test void failedDeathCannotExposeASearchableCopy() throws IOException {
         var bag = deploy(owner);
         var receipt = new Accounts.Receipt();

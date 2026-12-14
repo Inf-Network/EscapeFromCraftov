@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -106,6 +107,42 @@ final class SalvageJournalTest {
             assertTrue(restored.luck.raids.getFirst().compensated);
             assertNull(restored.luck.raids.getFirst().pending);
             assertEquals("payout", store.load(player, "Buyer").join().secure.getFirst().uid);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(ints = {0, 1, 2, 3})
+    void squadWithdrawalAndFinalWageAreRecoveredTogether(int stop) throws IOException {
+        var broken = new ProfileStore(root, 0, step -> {
+            if (step == stop) throw new IllegalStateException("interrupted");
+        });
+        var receiver = prepare(broken);
+        var owner = broken.load(a, "Owner").join();
+        var rules = new LuckRules(Map.of());
+        var line = new Profile.LuckRaid();
+        line.raid = "raid";
+        line.time = System.currentTimeMillis();
+        line.tier = "NORMAL";
+        line.net = -35200;
+        line.open = true;
+        line.pending = new Profile.PendingLuck();
+        line.pending.squadOpen = true;
+        line.pending.beforeInsurance = -255200;
+        line.pending.returns.put("one", 220000L);
+        rules.finish(owner.luck, line, 0, 240, 3, false, List.of(), Set.of());
+        assertEquals(0, owner.luck.quota);
+        broken.save(owner).join();
+        assertThrows(CompletionException.class, () -> broken.settle(receiver, "raid", taken,
+                Map.of(), Map.of(a, 220000L), rules, this).join());
+        assertThrows(IOException.class, broken::close);
+        for (int i = 0; i < 2; i++) try (var store = ProfileStore.open(root, 0)) {
+            var restored = store.load(a, "Owner").join();
+            var history = restored.luck.raids.getFirst();
+            assertEquals(-35200, history.net);
+            assertEquals(0, restored.luck.boostRaids);
+            assertFalse(history.compensated);
+            assertNull(history.pending);
+            assertEquals(rules.income("NORMAL", 0, 240, 3, rules.multiplier(restored.luck)), restored.luck.quota);
+            assertEquals(1, restored.claims.size());
         }
     }
 

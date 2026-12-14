@@ -47,13 +47,14 @@ public final class ProfileStore implements AutoCloseable {
     private final Map<UUID, IOException> failed = new HashMap<>();
     // A queued save may still contain a claim cancelled by an earlier extraction. Keep the
     // fence only for the lifetime of that session, including a load awaiting tick attachment.
-    private record Revision(String raid, Set<String> claims, Set<String> kept, long now, LuckRules rules, boolean close) {
+    private record Revision(String raid, Set<String> claims, Set<String> kept, String carrier, long credit,
+                            long now, LuckRules rules, boolean close) {
         void apply(Profile p) {
             if (!claims.isEmpty()) p.claims.removeIf(c -> raid.equals(c.waitingFor) && c.item.uid != null && claims.contains(c.item.uid));
             for (var line : p.luck.raids) {
                 if (!raid.equals(line.raid) || line.pending == null) continue;
                 if (close) rules.close(p.luck, line, now);
-                else rules.recovered(p.luck, line, claims, kept, now);
+                else rules.recovered(p.luck, line, claims, kept, now, carrier, credit);
             }
         }
     }
@@ -153,15 +154,22 @@ public final class ProfileStore implements AutoCloseable {
 
     public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered,
                                           Map<UUID, Set<String>> kept, LuckRules rules, Object monitor) {
+        return settle(player, raid, recovered, kept, Map.of(), rules, monitor);
+    }
+
+    public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered,
+                                          Map<UUID, Set<String>> kept, Map<UUID, Long> squadCredits,
+                                          LuckRules rules, Object monitor) {
         UUID id = player.uuid;
         var generation = loaded.get(id);
         String json = ProfileJson.write(player);
         var changes = new LinkedHashMap<UUID, Revision>();
         var owners = new HashSet<>(recovered.keySet());
         owners.addAll(kept.keySet());
+        owners.addAll(squadCredits.keySet());
         long now = System.currentTimeMillis();
         for (var owner : owners) changes.put(owner, new Revision(raid, Set.copyOf(recovered.getOrDefault(owner, Set.of())),
-                Set.copyOf(kept.getOrDefault(owner, Set.of())), now, rules, false));
+                Set.copyOf(kept.getOrDefault(owner, Set.of())), id.toString(), squadCredits.getOrDefault(owner, 0L), now, rules, false));
         return submit(() -> {
             if (generation == null || generation != loaded.get(id) || !generation.refersTo(player)) {
                 throw new IOException("Superseded raid session: " + id);
@@ -196,6 +204,11 @@ public final class ProfileStore implements AutoCloseable {
                     if (!change.kept.isEmpty() && draft.luck.raids.stream().noneMatch(line -> raid.equals(line.raid)
                             && line.pending != null && line.pending.refunds.keySet().containsAll(change.kept))) {
                         throw new IOException("Missing payout origin: " + owner);
+                    }
+                    if (change.credit > 0 && draft.luck.raids.stream().noneMatch(line -> raid.equals(line.raid)
+                            && line.pending != null && line.pending.squadOpen
+                            && !line.pending.squadCredits.containsKey(change.carrier))) {
+                        throw new IOException("Missing or settled squad loss: " + owner);
                     }
                     change.apply(draft);
                     before.put(owner, original);
@@ -240,7 +253,7 @@ public final class ProfileStore implements AutoCloseable {
             for (var line : committed.luck.raids) if (raid.equals(line.raid)) luck |= rules.close(committed.luck, line, now);
             if (changed || luck) files.write(uuid, ProfileJson.write(committed));
             if (luck) synchronized (monitor) {
-                merge(uuid, new Revision(raid, Set.of(), Set.of(), now, rules, true));
+                merge(uuid, new Revision(raid, Set.of(), Set.of(), "", 0, now, rules, true));
             }
             return null;
         });

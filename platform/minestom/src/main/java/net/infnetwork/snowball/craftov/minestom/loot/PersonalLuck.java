@@ -156,12 +156,12 @@ public final class PersonalLuck {
      * Historical claims and their delivery times do not belong to the current raid's result. */
     public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
                                long exitFee, int alongside, long tick, long now, Collection<Profile.Claim> activeClaims) {
-        return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, activeClaims, List.of(), Set.of());
+        return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, activeClaims, List.of(), Set.of(), 0, false);
     }
 
     public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
                                long exitFee, int alongside, long tick, long now, Collection<Profile.Claim> activeClaims,
-                               List<ItemRecord> remains, Set<String> startingIds) {
+                               List<ItemRecord> remains, Set<String> startingIds, long fromSquad, boolean squadOpen) {
         if (!player.equals(profile.uuid) || !raid.equals(deployed.raid) || !tier.equals(deployed.tier)) {
             throw new IllegalStateException("Wrong luck session for " + profile.uuid);
         }
@@ -177,7 +177,7 @@ public final class PersonalLuck {
         line.raid = raid;
         line.tier = tier;
         line.time = now;
-        long net = inventory.net - deployed.entryFee - deployed.premium - exitFee;
+        long net = Math.subtractExact(inventory.net, fromSquad) - deployed.entryFee - deployed.premium - exitFee;
         line.net = inventory.afterInsurance(net, activeClaims);
         line.red = extracted && inventory.red;
         line.kills = deployed.stats.getOrDefault("kills", 0L).intValue();
@@ -189,6 +189,7 @@ public final class PersonalLuck {
         rules.credit(next, profile.luck.quota - openingQuota);
         var pending = new Profile.PendingLuck();
         pending.beforeInsurance = net;
+        pending.squadOpen = squadOpen;
         for (var claim : activeClaims) {
             if (claim.item.uid != null && raid.equals(claim.waitingFor)) {
                 pending.returns.put(claim.item.uid, Math.max(0, catalog.gearValue(claim.item)));
@@ -207,7 +208,7 @@ public final class PersonalLuck {
             rules.credit(next, refund);
             LOG.info("[luck] player={} raid={} unkept={} source={} refund={}", player, raid, payout.uid, payout.source, refund);
         }
-        if (!pending.returns.isEmpty() || !pending.refunds.isEmpty()) {
+        if (squadOpen || !pending.returns.isEmpty() || !pending.refunds.isEmpty()) {
             line.pending = pending;
             line.open = true;
         }

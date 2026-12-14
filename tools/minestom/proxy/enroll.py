@@ -11,10 +11,10 @@ from auth_play import connect, sign_in, snapshot
 from mixed import Client, ROOT, client_wrapper
 
 
-def check_admission(log):
+def check_admission(log, *, resume=False):
     records = re.findall(r'^\d{2}:\d{2}:\d{2}\.\d{3} \[Render thread/(INFO|DEBUG)\] (.*)$', log, re.M)
     marks = (('DEBUG', 'Sent craftov:proof (64 bytes)'), ('INFO', '[System] [CHAT] 比赛设备验证通过。'),
-             ('DEBUG', 'Replied to craftov:hello 1'), ('DEBUG', 'Received craftov:state 0 -> LOBBY'))
+             ('DEBUG', 'Replied to craftov:hello 1'), ('DEBUG', 'Received craftov:state 2 -> RAID' if resume else 'Received craftov:state 0 -> LOBBY'))
     if any(records.count(mark) != 1 for mark in marks):
         raise RuntimeError('Expected a single admission before the lobby handshake')
     positions = [records.index(mark) for mark in marks]

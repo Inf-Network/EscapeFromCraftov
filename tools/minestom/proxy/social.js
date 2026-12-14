@@ -30,7 +30,7 @@ if (solo && (args.length !== 1 || !clients.some(v => solo === `--auth-solo=${v}`
   process.exit(2)
 }
 if (solo) supported.push(solo)
-const infPlay = args.find(arg => arg === '--inf-play' || arg === '--inf-import-play' || arg === '--inf-enroll')
+const infPlay = args.find(arg => arg === '--inf-play' || arg === '--inf-import-play' || arg === '--inf-enroll' || arg === '--inf-match')
 if (infPlay && args.length !== 1) {
   console.error(`Use ${infPlay} alone with the built client and local Fabric cache`)
   process.exit(2)
@@ -412,44 +412,48 @@ async function main () {
     }
     if (authPlay) {
       assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.4,/)
-      const enrollment = infPlay === '--inf-enroll'
-      const script = ['-B', path.join(__dirname, enrollment ? 'enroll.py' : 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
+      const match = infPlay === '--inf-match'
+      const enrollment = infPlay === '--inf-enroll' || match
+      const players = match ? 2 : solo || enrollment ? 1 : 2
+      const script = ['-B', path.join(__dirname, match ? 'competition_raid.py' : enrollment ? 'enroll.py' : 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
       if (solo) script.push(solo.split('=')[1])
       if (infPlay && !enrollment) script.push(infPlay)
-      let switched = false
+      let switches = 0
       const roster = path.join(run, 'game', 'enrolled.txt')
       // Keep the same isolated proxy, database and address for both sign-ins.
       const enrollmentWait = (check, label, timeout) => wait(async () => {
         if (check()) return true
-        if (!switched && fs.existsSync(roster)) {
-          assert.equal(pg.accounts(), '1')
-          assert.equal(fs.readFileSync(local(roster), 'utf8').trim().split('\n').length, 1)
+        const restart = match && switches === 1 && fs.existsSync(path.join(run, 'game', 'restart'))
+        if ((switches === 0 && fs.existsSync(roster)) || restart) {
+          assert.equal(pg.accounts(), String(players))
+          assert.equal(fs.readFileSync(local(roster), 'utf8').trim().split('\n').length, players)
           checkErrors(game)
           await stop(game)
           assert.equal(game.child.exitCode, 0)
           services.splice(services.indexOf(game), 1)
-          fs.renameSync(game.log, path.join(run, 'game', 'ordinary.log'))
-          game = await startGame({ CRAFTOV_TOURNAMENT_ROSTER: roster })
-          switched = true
+          fs.renameSync(game.log, path.join(run, 'game', restart ? 'first-match.log' : 'ordinary.log'))
+          game = await startGame({ CRAFTOV_TOURNAMENT_ROSTER: roster,
+            ...(match ? { CRAFTOV_CONTENT: local(path.join(run, 'game', 'event-content')),
+              CRAFTOV_GAME_CONFIG: local(path.join(run, 'game', 'event.yml')) } : {}) })
+          switches++
           write(run, 'game/ready.tmp', String(game.child.pid))
-          fs.renameSync(path.join(run, 'game/ready.tmp'), path.join(run, 'game/ready'))
+          fs.renameSync(path.join(run, 'game/ready.tmp'), path.join(run, restart ? 'game/restarted' : 'game/ready'))
         }
         return false
       }, label, timeout)
       await require('./mixed-process')(process.env.SHOTS_PYTHON || 'python3', script, { cwd: root, stdio: 'inherit', env: {
         PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
-      } }, enrollment ? enrollmentWait : wait)
-      if (enrollment) assert(switched, 'Competition host was not started')
-      const players = solo || enrollment ? 1 : 2
+      } }, enrollment ? enrollmentWait : wait, match ? { timeout: 540000 } : {})
+      if (enrollment) assert.equal(switches, match ? 2 : 1, 'Competition host transition missing')
       assert.equal(pg.accounts(), String(players), 'Unexpected number of temporary accounts after reconnect')
       for (const service of services) checkErrors(service)
       const connections = gateway.read().split('\n').filter(line => line.includes('[server connection]'))
       for (const status of ['connected', 'disconnected']) {
         const total = connections.filter(line => line.trimEnd().endsWith(` -> craftov-test has ${status}`)).length
-        assert.equal(total, enrollment ? 4 : 2 * players, `Unexpected backend ${status} count`)
+        assert.equal(total, match ? 7 : enrollment ? 4 : 2 * players, `Unexpected backend ${status} count`)
         console.log(`Proxy backend ${status} count ${total}`)
       }
-      console.log(solo || enrollment ? 'PASS single temporary account after authenticated play' : 'PASS two temporary accounts after authenticated play')
+      console.log(players === 1 ? 'PASS single temporary account after authenticated play' : 'PASS two temporary accounts after authenticated play')
     }
     if (!probe) {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)

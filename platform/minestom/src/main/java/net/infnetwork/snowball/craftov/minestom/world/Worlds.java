@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.world;
 
 import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
+import net.kyori.adventure.key.Key;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
@@ -44,8 +45,11 @@ public final class Worlds {
         maps = RaidMap.load(root);
         Path worlds = root.resolve("templates");
         Path hangar = worlds.resolve("craftov_lobby/region");
-        lobby = manager.createInstanceContainer(Files.isDirectory(hangar)
-                ? Terrain.regions(hangar) : Terrain.platform(HOME));
+        // Recent vanilla clients can discard replacement chunks when the lobby and raid share
+        // a dimension key. A distinct lobby forces a clean respawn on each transition.
+        lobby = new InstanceContainer(UUID.randomUUID(), DimensionType.OVERWORLD,
+                Files.isDirectory(hangar) ? Terrain.regions(hangar) : Terrain.platform(HOME), Key.key("craftov:lobby"));
+        manager.registerInstance(lobby);
         lobby.eventNode().addListener(PlayerMoveEvent.class, MapBounds::checkTerrain);
         lobby.setTimeRate(0);
         lobby.setTime(6000);

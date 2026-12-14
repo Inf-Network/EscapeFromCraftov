@@ -43,6 +43,8 @@ final class WorldsTest {
         assertFalse(worlds.allows("unknown", "NORMAL"));
         checkFloor(worlds.lobby(), worlds.home());
         Instance raid = worlds.open("proving");
+        assertNotEquals(worlds.lobby().getDimensionName(), raid.getDimensionName());
+        assertEquals(worlds.lobby().getDimensionType(), raid.getDimensionType());
         Pos exit = worlds.exit("proving");
         for (Pos start : worlds.spawns("proving")) {
             double distance = start.distance(exit);

@@ -10,7 +10,6 @@ const { regression } = require('./clients')
 const root = path.resolve(__dirname, '../../..')
 const build = path.join(root, 'build/proxy')
 const input = path.join(build, 'input')
-const velocity = path.join(input, 'velocity-4.2.1-SNAPSHOT-36.jar')
 const bridge = path.join(input, 'PackBridge-0.1.0.jar')
 const pack = path.join(input, 'craftov.zip')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
@@ -19,6 +18,9 @@ const port = { proxy: 26170, game: 26172, origin: 26173, bridge: 26174 }
 const identity = process.argv.includes('--identity')
 const permissions = path.join(input, 'LuckPerms-Velocity-5.5.71.jar')
 const adapter = path.join(root, 'platform/velocity/build/libs/craftov-velocity.jar')
+const versions = process.argv.filter(arg => arg.startsWith('--vanilla=')).map(arg => arg.slice(10))
+const velocity = path.join(input, versions.length ? 'velocity-4.4.0-1.jar' : 'velocity-4.2.1-SNAPSHOT-36.jar')
+const via = path.join(input, 'ViaVersion-5.13.0.jar')
 const services = []
 let interrupted = false
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = true })
@@ -35,6 +37,17 @@ function listeners (pid) {
 function configure (dir, secret) {
   const plugins = path.join(dir, 'plugins')
   fs.mkdirSync(path.join(plugins, 'packbridge'), { recursive: true })
+  if (versions.length) {
+    const config = path.join(plugins, 'viaversion')
+    fs.mkdirSync(config)
+    fs.copyFileSync(via, path.join(plugins, path.basename(via)))
+    fs.writeFileSync(path.join(config, 'config.yml'), `checkforupdates: false
+velocity-ping-interval: -1
+velocity-ping-save: false
+velocity-servers:
+  craftov-test: 774
+`)
+  }
   fs.mkdirSync(path.join(plugins, 'bStats'))
   fs.writeFileSync(path.join(plugins, 'bStats/config.txt'), 'enabled=false\n')
   fs.copyFileSync(bridge, path.join(plugins, path.basename(bridge)))
@@ -144,10 +157,52 @@ function createEvent (dir) {
   return { prefix, devices, roster }
 }
 
+async function vanilla (version, run, backend, gateway) {
+  const name = 'vc' + randomBytes(5).toString('hex')
+  const args = ['-B', path.join(__dirname, 'version_client.py'), version, name, run, String(gateway.child.pid)]
+  const child = spawn(process.env.SHOTS_PYTHON || 'python3', args, { stdio: 'inherit', cwd: root })
+  let closed = false
+  let error
+  child.once('error', e => { error = e })
+  const done = new Promise(resolve => child.once('close', () => { closed = true; resolve() }))
+  try {
+    await wait(() => closed, `vanilla ${version}`, 300000)
+    if (error) throw error
+    assert.equal(child.exitCode, 0, `Minecraft ${version} client`)
+    const status = backend.read().split('\n').filter(line => line.includes(`player=${name} status=`))
+    assert(status.at(-1)?.endsWith('status=SUCCESSFULLY_LOADED'), `Last pack result: ${status.at(-1)}`)
+    for (const view of ['deploy', 'raid']) {
+      assert(fs.statSync(path.join(run, 'shots', `${view}-${version}.png`)).size > 0)
+    }
+    console.log(`PASS ${version} vanilla pack, deployment, raid settlement and lobby. Inspect ${run}/shots`)
+  } finally {
+    if (!closed) {
+      child.kill('SIGTERM')
+      const force = setTimeout(() => { if (!closed) child.kill('SIGKILL') }, 25000)
+      await done
+      clearTimeout(force)
+    }
+  }
+}
+
 async function main () {
+  for (const option of process.argv.slice(2)) {
+    assert(['--identity', '--competition'].includes(option) || option.startsWith('--vanilla='),
+      `Unknown argument ${option}. Specify each client as --vanilla=26.2`)
+  }
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
   for (const file of [velocity, bridge, pack, path.join(lib, 'minestom.jar')]) {
     assert(fs.realpathSync(file) === file, `Expected local input: ${file}`)
+  }
+  if (versions.length) {
+    assert(!process.argv.includes('--competition'))
+    assert.equal(process.platform, 'darwin')
+    assert(versions.every(v => /^(1\.21\.11|26\.(?:1(?:\.[12])?|2|3|4))$/.test(v)))
+    assert.equal(new Set(versions).size, versions.length)
+    assert.equal(createHash('sha256').update(fs.readFileSync(velocity)).digest('hex'), '4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea')
+    assert.equal(fs.realpathSync(via), via)
+    assert.equal(createHash('sha256').update(fs.readFileSync(via)).digest('hex'), 'ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f')
+    assert.equal(process.env.SHOTS_JOIN, undefined)
   }
   assert.deepEqual(listeners(), [], 'Test port already in use')
   execFileSync('unzip', ['-tq', pack])
@@ -176,6 +231,11 @@ async function main () {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge|Loaded plugin Craftov Bridge|craftov-bridge 1\.0\.0/i)
       gateway.child.stdin.write('lpv group default meta setprefix 10 [Local]\n')
       await wait(() => gateway.read().includes('[Local]'), 'temporary LuckPerms prefix')
+    }
+    if (versions.length) {
+      assert.match(gateway.read(), /Loaded plugin viaversion 5\.13\.0/i)
+      console.log('Vanilla versions:', versions.join(', '))
+      for (const version of versions) await vanilla(version, run, backend, gateway)
     }
     await regression({ host, port, sha1, wait, backend, identity, gateway, event })
     if (event) assert(!fs.existsSync(path.join(game, 'minestom-data')))

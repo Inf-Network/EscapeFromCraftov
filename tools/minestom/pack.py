@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the final CraftEngine + BetterHud ZIP unchanged for a static HTTP(S) host."""
+"""Export the final CraftEngine + BetterHud ZIP with a versioned line shader for a static HTTP(S) host."""
 import argparse
 import hashlib
 import io
@@ -90,11 +90,36 @@ def has_reward_panels(pack):
     return seen == expected.keys()
 
 
+def compatible(data):
+    """Keep the original line effect through 26.2. Newer renderers use their built-in shader."""
+    shader = 'assets/minecraft/shaders/core/rendertype_lines.fsh'
+    layer = 'craftov_lines_75_96'
+    result = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        if shader not in source.namelist():
+            return data
+        metadata = json.loads(source.read('pack.mcmeta'))
+        entries = metadata['overlays']['entries']
+        if any(e['directory'] == layer for e in entries) or any(n.startswith(layer + '/') for n in source.namelist()):
+            raise ValueError('线条着色器兼容层已存在且基础包仍包含旧文件')
+        entries.append(dict(directory=layer, min_format=[75, 0], max_format=[96, 0], formats=[75, 96]))
+        metadata['pack']['max_format'] = max(metadata['pack']['max_format'], [104, 0])
+        with zipfile.ZipFile(result, 'w') as out:
+            for info in source.infolist():
+                content = source.read(info)
+                if info.filename == shader:
+                    info.filename = layer + '/' + shader
+                elif info.filename == 'pack.mcmeta':
+                    content = json.dumps(metadata, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+                out.writestr(info, content)
+    return result.getvalue()
+
+
 def export(source, output):
     if source.resolve() == output.resolve():
         raise ValueError('请将资源包导出到独立位置')
     # Take a single snapshot. A rebuild replacing the source must not change the bytes after validation.
-    data = source.read_bytes()
+    data = compatible(source.read_bytes())
     with zipfile.ZipFile(io.BytesIO(data)) as pack:
         counts = validate(pack)
         rewards = has_reward_panels(pack)

@@ -37,6 +37,39 @@ final class ProfileBackupsTest {
         try (var paths = Files.list(folder())) { return paths.map(p -> p.getFileName().toString()).sorted().toList(); }
     }
 
+    @Test void futureCopiesCannotSuppressDailyChecksOrDisplaceRecentHistory() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            store.load(id, "p", p -> p.money = 100).join();
+            service(store, 876000).daily();
+            service(store, 876000).shutdown();
+        }
+        try (var store = ProfileStore.open(root, 0)) {
+            service(store, 0).daily();
+            assertTrue(files().contains("craftov-19700101-000000-000-auto.zip"));
+            service(store, 0).shutdown();
+            assertTrue(files().contains("craftov-19700101-000000-000-shutdown.zip"));
+            var afterRollback = files();
+            service(store, 23).daily();
+            assertEquals(afterRollback, files());
+            service(store, 24).daily();
+            assertEquals(List.of("craftov-19700101-000000-000-auto.zip", "craftov-19700101-000000-000-shutdown.zip",
+                    "craftov-19700102-000000-000-auto.zip"), files());
+        }
+    }
+
+    @Test void aFutureCopyCannotHidePopulatedHistoryOrBePrunedBeforePublication() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            store.load(id, "p", p -> p.money = 100).join();
+            service(store, 876000).daily();
+            var old = folder().resolve(files().getFirst());
+            var bytes = Files.readAllBytes(old);
+            Files.delete(data().resolve("players/" + id + ".json"));
+            assertThrows(IOException.class, () -> service(store, 0).daily());
+            assertEquals(List.of(old.getFileName().toString()), files());
+            assertArrayEquals(bytes, Files.readAllBytes(old));
+        }
+    }
+
     @Test void intervalUsesNameAcrossRestartsAndRotationSeparatesReasons() throws IOException {
         try (var store = ProfileStore.open(root, 0)) {
             store.load(id, "p", p -> p.money = 100).join();

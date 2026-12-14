@@ -82,12 +82,12 @@ final class ProfileBackups {
                 }
             }
         }
-        Instant stamp = clock.instant();
-        if (!history.isEmpty()) {
-            var latest = history.lastKey();
-            if (daily && stamp.isBefore(latest.plus(Duration.ofHours(policy.intervalHours())))) return;
-            if (stamp.toEpochMilli() <= latest.toEpochMilli()) stamp = latest.plusMillis(1);
-        }
+        // A clock correction must neither defer the next daily copy nor date new files in the future.
+        Instant now = Instant.ofEpochMilli(clock.millis());
+        Instant latest = history.floorKey(now);
+        if (daily && latest != null && now.isBefore(latest.plus(Duration.ofHours(policy.intervalHours())))) return;
+        Instant stamp = now;
+        while (history.containsKey(stamp)) stamp = stamp.plusMillis(1);
         Path target = folder.resolve("craftov-" + STAMP.format(stamp) + suffix);
         if (!Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Backup exists: " + target);
         Path temp = folder.resolve(".writing-" + UUID.randomUUID() + ".tmp");
@@ -109,6 +109,10 @@ final class ProfileBackups {
             Files.deleteIfExists(temp);
         }
         // Prune only after verification and publication of a replacement.
-        while (history.size() >= keep) Files.delete(history.pollFirstEntry().getValue());
+        while (history.size() >= keep) {
+            // Future timestamps cannot permanently reserve retention slots after a rollback.
+            var expired = history.lastKey().isAfter(stamp) ? history.pollLastEntry() : history.pollFirstEntry();
+            Files.delete(expired.getValue());
+        }
     }
 }

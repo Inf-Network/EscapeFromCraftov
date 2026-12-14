@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { randomBytes, createHash } = require('node:crypto')
 const { createRequire } = require('node:module')
-const { spawn } = require('node:child_process')
+const { spawn, execFileSync } = require('node:child_process')
 const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
@@ -13,7 +13,7 @@ const port = 26260
 let interrupted = false
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = true })
 const servers = []
-let bot
+let bot, directory
 async function wait (check, step, ms = 18000) {
   const until = Date.now() + ms
   while (!check()) {
@@ -23,6 +23,10 @@ async function wait (check, step, ms = 18000) {
     if (interrupted || Date.now() >= until) throw Error(`Timeout at ${step}`)
     await sleep(65)
   }
+}
+function verifyListener (server, port) {
+  const lines = execFileSync('lsof', ['-nP', '-a', '-p', String(server.child.pid), `-iTCP:${port}`, '-sTCP:LISTEN', '-Fn'], { encoding: 'utf8' })
+  assert.deepEqual(lines.split('\n').filter(s => s.startsWith('n')), [`n127.0.0.1:${port}`])
 }
 function launch (cwd, args, dir) {
   const log = path.join(cwd, 'console.log')
@@ -70,6 +74,7 @@ async function run () {
   const plugin = 'PlaceholderAPI-2.12.3.jar'
   assert.equal(createHash('sha256').update(fs.readFileSync(path.join(input, plugin))).digest('hex'), 'fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437')
   const dir = fs.mkdtempSync(path.join(root, 'build/papi-run-'))
+  directory = dir
   console.log(dir)
   const paper = path.join(dir, 'paper')
   const game = path.join(dir, 'game')
@@ -94,6 +99,7 @@ level-type=minecraft:flat
   const startPaper = async () => {
     const proxy = launch(paper, ['-jar', 'paper.jar', 'nogui'], dir)
     await wait(() => /Done \(.*\)!/.test(proxy.read()), 'Paper', 100000)
+    verifyListener(proxy, 26261)
     return proxy
   }
   let lobby = await startPaper()
@@ -107,6 +113,7 @@ level-type=minecraft:flat
   await sleep(1100)
   await check(lobby, 'true/0/0/0/0/0/0')
   const username = 'pp' + randomBytes(4).toString('hex')
+  verifyListener(minestom, port)
   bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline' })
   const lines = []
   bot.on('messagestr', line => lines.push(line))
@@ -134,4 +141,5 @@ run().catch(error => {
 }).finally(async () => {
   if (bot) bot.quit()
   for (const server of servers.reverse()) await stop(server).catch(error => { process.exitCode = 1; console.error(error) })
+  if (directory && !process.exitCode) fs.rmSync(directory, { recursive: true, force: true })
 })

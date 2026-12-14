@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.InjuryRecap;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
@@ -13,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import static net.infnetwork.snowball.craftov.minestom.trader.Trader.money;
@@ -39,6 +41,12 @@ final class SettlementScreen {
 
     static @Nullable SettlementScreen capture(Profile profile, boolean extracted, long broughtIn, Cargo bag,
                                                Accounts.Receipt receipt, LootCatalog catalog, @Nullable String defeatedBy) {
+        return capture(profile, extracted, broughtIn, bag, receipt, catalog, defeatedBy, 0, null);
+    }
+
+    static @Nullable SettlementScreen capture(Profile profile, boolean extracted, long broughtIn, Cargo bag,
+                                               Accounts.Receipt receipt, LootCatalog catalog, @Nullable String defeatedBy,
+                                               long started, @Nullable InjuryRecap recap) {
         if (profile.activeRaid != null || profile.deployment != null || profile.reports.isEmpty()) return null;
         var report = profile.reports.getFirst();
         if (report == null || (report.profit != null) != extracted) return null;
@@ -73,8 +81,47 @@ final class SettlementScreen {
         for (var stack : stacks.subList(0, Math.min(stacks.size(), 10))) {
             rows.add(stack.name + " ×" + stack.count + "    " + money(stack.value));
         }
+        if (recap != null) rows.add(history(started, recap));
         return new SettlementScreen(profile.uuid, report, extracted, (extracted ? "撤离成功" : "行动失败") + " · " + net,
                 String.join("\n", lines), String.join("\n", rows));
+    }
+
+    // Keep all text in the existing three scrollable blocks. Use the raid clock, never replay or save time.
+    private static String history(long started, InjuryRecap recap) {
+        var entries = recap.entries();
+        if (entries.isEmpty()) return "本局受伤记录 · 无";
+        var text = new StringBuilder("本局受伤记录");
+        if (recap.total() > entries.size()) text.append(" · 仅列最近 ").append(entries.size()).append(" 条");
+        for (int i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+            long seconds = Math.max(0, entry.tick() - started) / 20;
+            text.append(String.format(Locale.ROOT, "\n%02d:%02d  ", seconds / 60, seconds % 60));
+            if (i == entries.size() - 1) text.append("末次 · ");
+            if (entry.offline()) text.append("离线 · ");
+            text.append(entry.source().equals("交战") ? "干员交战" : entry.source()).append(" · ");
+            if (entry.result() == InjuryRecap.Result.DOWN_HIT) {
+                text.append("倒地时间缩短");
+                continue;
+            }
+            text.append("生命 ").append(points(entry.before())).append(" → ");
+            if (entry.after() == null) {
+                text.append("阵亡");
+                continue;
+            }
+            text.append(points(entry.after()));
+            text.append(switch (entry.result()) {
+                case DOWNED -> " · 倒地";
+                case REVIVED -> " · 起身";
+                default -> "";
+            });
+        }
+        return text.toString();
+    }
+
+    private static String points(double hp) {
+        if (hp > 0 && hp < 0.1) return "不足0.1";
+        long tenths = Math.round(hp * 10);
+        return tenths % 10 == 0 ? Long.toString(tenths / 10) : Double.toString(tenths / 10.0);
     }
 
     private static String signed(long value) {

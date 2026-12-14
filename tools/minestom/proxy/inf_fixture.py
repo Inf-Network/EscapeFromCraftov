@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 import zipfile
 
 from mixed import ROOT, GAME
@@ -19,6 +20,36 @@ PINNED = {
     'net.fabricmc:intermediary:1.21.11': '886da9b21bf26b24a18960ec868612630821f161d7e8b23cd64bbaa51298cabc',
     'net.fabricmc:fabric-loader:0.20.1': 'd0c5a082e07410aaff9de7ab196aa6b4236002870f9ba3ad5c1260fcce5110ad',
 }
+
+
+def import_instance(game, jar, api, loader, version, first_digest=None):
+    from inf_prepare import instance_files
+    from inf_update import inspect_inf
+    from offline_import import install
+
+    # The importer only sees our own exact, deterministic archive. Never let a
+    # custom pack choose output paths or trigger dependency downloads.
+    jar_bytes, api_bytes = jar.read_bytes(), api.read_bytes()
+    mod = inspect_inf(jar.name, jar_bytes)
+    filename = f'Craftov-INF-{version}-local.mrpack'
+    source = api.parent / filename
+    expected = instance_files(mod, jar_bytes, api_bytes)[filename]
+    if source.resolve() != source or source.stat().st_size != len(expected) or source.read_bytes() != expected:
+        raise RuntimeError('Local import pack differs from the verified release')
+    digest = hashlib.sha256(expected).hexdigest()
+    if first_digest is not None and digest != first_digest:
+        raise RuntimeError('Local import pack changed across connections')
+    with tempfile.TemporaryDirectory(dir=game, prefix='import-') as folder:
+        root = Path(folder)
+        verified = root / 'source' / filename
+        verified.parent.mkdir()
+        verified.write_bytes(expected)
+        imported = root / 'instance'
+        originals = {'mods/' + jar.name: jar_bytes, 'mods/' + api.name: api_bytes}
+        install(root, verified, imported, '1.21.11', loader, version, originals)
+        (imported / 'mods').rename(game / 'mods')
+    print('PASS imported INF package SHA-256', digest, flush=True)
+    return digest
 
 
 def prepare(shots, command):
@@ -58,10 +89,13 @@ def prepare(shots, command):
     api = ROOT / 'build/clients/fabric' / Path(dependency['path']).name
     if api.resolve() != api or hashlib.sha512(api.read_bytes()).hexdigest() != dependency['hashes']['sha512']:
         raise RuntimeError('Fabric API does not match the built modpack')
-    mods = game / 'mods'
-    mods.mkdir()
-    for source in (api, jar):
-        shutil.copyfile(source, mods / source.name)
+    if getattr(shots, 'INF_IMPORT', False):
+        shots.INF_DIGEST = import_instance(game, jar, api, loader, version, shots.INF_DIGEST)
+    else:
+        mods = game / 'mods'
+        mods.mkdir()
+        for source in (api, jar):
+            shutil.copyfile(source, mods / source.name)
     prepare_agent(shots, game)
     trace = game / 'inf-probe.xml'
     trace.write_text('<Configuration><Appenders><Console name="Out"><PatternLayout '

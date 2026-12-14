@@ -3,15 +3,12 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
-from unittest.mock import patch
 import zipfile
 
 sys.dont_write_bytecode = True
@@ -37,29 +34,9 @@ def prepare(root, args, *extra, code=0, message):
 
 
 def consume(root, source, release, mc, loader, version, originals):
-    # Use the same importer as event_client, with no downloads or real launcher profile.
-    def offline(*args, **kwargs):
-        raise AssertionError('Unexpected network or dependency request')
-
+    from offline_import import install
     imported = root / '导入副本'
-    imported.mkdir()
-    copy = root / source.name
-    shutil.copyfile(source, copy)
-    with patch.dict(os.environ, {'HOME': str(root)}), patch.object(socket, 'getaddrinfo', offline), \
-            patch.object(socket.socket, 'connect', offline), patch.object(socket.socket, 'connect_ex', offline):
-        import minecraft_launcher_lib as launcher
-        mrpack = launcher.mrpack
-        info = mrpack.get_mrpack_information(copy)
-        require(info['versionId'] == version and info['minecraftVersion'] == mc and not info['optionalFiles'], info)
-        expected = launcher.mod_loader.get_mod_loader('fabric').get_installed_version(mc, loader)
-        selected = mrpack.get_mrpack_launch_version(copy)
-        require(selected == expected == f'fabric-loader-{loader}-{mc}', selected)
-        with patch.object(mrpack, 'download_file', offline), patch.object(mrpack, 'install_minecraft_version', offline):
-            mrpack.install_mrpack(copy, root / 'empty-runtime', imported,
-                                  mrpack_install_options={'skipDependenciesInstall': True})
-    got = {f.relative_to(imported).as_posix(): f.read_bytes() for f in imported.rglob('*') if f.is_file()}
-    require(got == originals, 'Importer did not install the exact local mods')
-    print('PASS minecraft-launcher-lib import ·', selected, '· two original JARs')
+    install(root, source, imported, mc, loader, version, originals)
     diagnose(imported, '--release', release, '--minecraft', mc, '--loader', loader, '--java', '21', message='SHA-512')
 
 

@@ -315,3 +315,61 @@ for invalid in [raid + hello + hud, hello + lobby + hud, hello + raid, hello + h
   const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
   assert.equal(result.status, 0, result.stderr)
 })
+
+test('an imported INF scenario needs a dedicated run with no path overrides', () => {
+  for (const arg of ['--inf-play', '--limbo', '--mixed', '--inf-import-play', '--auth-solo=26.2', '--meta-probe']) {
+    const result = spawnSync(process.execPath, ['social.js', '--inf-import-play', arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Use --(?:auth-solo=VERSION|inf-import-play) alone/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('local import refuses changed archives and always starts from a new instance', () => {
+  const code = String.raw`from inf_fixture import import_instance
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from inf_prepare import instance_files
+from inf_update import inspect_inf
+from test_inf_check import API, MC, LOADER, api, client
+import offline_import
+with TemporaryDirectory() as directory:
+    root = Path(directory).resolve()
+    jar = root / f'inf-client-{MC}-1.5.0.jar'
+    jar.write_bytes(client())
+    fabric = root / f'fabric-api-{API}.jar'
+    fabric.write_bytes(api())
+    mod = inspect_inf(jar.name, jar.read_bytes())
+    source = root / 'Craftov-INF-1.5.0-local.mrpack'
+    data = instance_files(mod, jar.read_bytes(), fabric.read_bytes())[source.name]
+    with patch.object(offline_import, 'install') as install:
+        for invalid in (data[:-1], data + b'1', bytes([data[0] ^ 1]) + data[1:]):
+            source.write_bytes(invalid)
+            try:
+                import_instance(root, jar, fabric, LOADER, mod.version)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError('Accepted a different archive')
+            install.assert_not_called()
+    source.write_bytes(data)
+    with patch.object(offline_import, 'install') as install:
+        try:
+            import_instance(root, jar, fabric, LOADER, mod.version, '0' * 64)
+        except RuntimeError as error:
+            assert 'changed across connections' in str(error)
+        else:
+            raise AssertionError('An unexpected second pack was accepted')
+        install.assert_not_called()
+    with patch.object(offline_import, 'install', side_effect=RuntimeError('import failed')):
+        try:
+            import_instance(root, jar, fabric, LOADER, mod.version)
+        except RuntimeError as error:
+            assert str(error) == 'import failed'
+        else:
+            raise AssertionError('Unexpected fallback to loose JARs')
+        assert not (root / 'mods').exists() and not list(root.glob('import-*'))`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})

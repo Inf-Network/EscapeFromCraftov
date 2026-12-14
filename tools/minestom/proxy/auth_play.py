@@ -93,7 +93,8 @@ def step_aside(client):
 
 def main():
     directory, proxy, game, *solo = sys.argv[1:]
-    enhanced = solo == ['--inf-play']
+    imported = solo == ['--inf-import-play']
+    enhanced = imported or solo == ['--inf-play']
     if enhanced:
         solo = []
     if solo and (len(solo) != 1 or solo[0] not in VERSIONS):
@@ -108,6 +109,8 @@ def main():
         def player(version, name):
             client = Client(run, version, name, False, int(proxy), int(game))
             client.fabric = enhanced and version == '1.21.11'
+            client.shots.INF_IMPORT = imported and client.fabric
+            client.shots.INF_DIGEST = None
             stack.callback(client.stop)
             return client
 
@@ -147,6 +150,10 @@ def main():
         for current, password in clients:
             current.disconnect()
             again = player(current.version, current.name)
+            if current.shots.INF_IMPORT:
+                if not current.shots.INF_DIGEST:
+                    raise RuntimeError('Missing first INF import receipt')
+                again.shots.INF_DIGEST = current.shots.INF_DIGEST
             again.shots.GAME_DIR = run / ('rejoin-' + current.version)
             again.log = again.shots.GAME_DIR / 'client-console.log'
             connect(again, password, returning=True)

@@ -1,0 +1,337 @@
+// Isolated 1.21.11 chest terminal test. Simulate pack acknowledgements without another listener.
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { randomBytes, createHash } = require('node:crypto')
+const fs = require('node:fs')
+const { createRequire } = require('node:module')
+const path = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
+
+const root = path.resolve(__dirname, '../..')
+const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
+const mineflayer = fromBot('mineflayer')
+const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
+const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
+const port = 26392
+const { simplify } = fromBot('prismarine-nbt')
+const pack = path.join(root, 'build/minestom/pack/craftov.zip')
+const hash = createHash('sha1').update(fs.readFileSync(pack)).digest('hex')
+const prefix = 'p' + randomBytes(6).toString('hex')
+const clients = new Set()
+let sequence = 0
+let cwd, server, interrupted
+
+async function wait (check, what, timeout = 16000) {
+  const until = Date.now() + timeout
+  while (true) {
+    if (interrupted) throw interrupted
+    if (server.error) throw server.error
+    if (!server.stopping && server.closed) throw Error('unexpected server exit')
+    const value = check()
+    if (value) return value
+    if (Date.now() > until) throw Error(`timeout: ${what}`)
+    await sleep(35)
+  }
+}
+
+async function start (content = path.join(root, 'build/world-content')) {
+  assert(!server || server.closed)
+  const child = spawn(launcher, [], { cwd, env: {
+    PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
+    CRAFTOV_PACK_URL: `http://127.0.0.1:${port}/fixture.zip`, CRAFTOV_PACK_SHA1: hash, CRAFTOV_PACK_COMPACT_V1_SHA1: hash,
+    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: '5',
+    TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: content
+  } })
+  const run = { child, log: '', stdout: '' }
+  server = run
+  child.once('close', () => { run.closed = true })
+  child.on('error', error => { run.error = error })
+  child.stdin.on('error', error => { run.error = error })
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', data => {
+      run.log = (run.log + data).slice(-5000)
+      if (stream === child.stdout) run.stdout += data
+    })
+  }
+  await wait(() => run.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
+}
+
+async function stop () {
+  server.stopping = true
+  const child = server.child
+  child.stdin.write('stop\n')
+  await wait(() => server.closed && !clients.size, 'shutdown', 30000)
+  assert.equal(child.exitCode, 0)
+}
+
+function file (suffix) {
+  return path.join(cwd, 'minestom-data/players', nameToMcOfflineUUID(prefix + suffix) + '.json')
+}
+
+async function login (suffix) {
+  const username = prefix + suffix
+  const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
+  clients.add(bot)
+  bot.lines = []
+  bot.responses = new Map()
+  bot.dialogs = []
+  bot.windows = []
+  bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
+  bot.on('windowOpen', window => bot.windows.push(window))
+  bot._client.on('add_resource_pack', packet => {
+    bot._client.write('resource_pack_receive', { uuid: packet.uuid, result: suffix === 'a' ? 0 : 1 })
+  })
+  bot._client.on('tab_complete', result => {
+    if (bot.responses.has(result.transactionId)) bot.failure = Error('duplicate answer ' + result.transactionId)
+    bot.responses.set(result.transactionId, result)
+  })
+  bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
+  bot.once('end', () => clients.delete(bot))
+  bot.on('error', error => { bot.failure = error })
+  bot.on('kicked', reason => { bot.failure = Error(JSON.stringify(reason)) })
+  bot.expect = (text, from = 0) => wait(() => {
+    if (bot.failure) throw bot.failure
+    assert(clients.has(bot), `disconnected: ${username}`)
+    return bot.lines.slice(from).find(line => line.includes(text))
+  }, `${username} ${text}`)
+  bot.ask = (cmd, text) => {
+    const from = bot.lines.length
+    bot.chat(cmd)
+    return bot.expect(text, from)
+  }
+  bot.profile = () => JSON.parse(fs.readFileSync(file(suffix), 'utf8'))
+  await bot.expect('独立测试档案')
+  await wait(() => server.log.includes(`player=${username} status=`), 'pack status')
+  assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
+  return bot
+}
+
+async function complete (bot, text) {
+  const transactionId = ++sequence
+  bot._client.write('tab_complete', { transactionId, text })
+  const reply = await wait(() => {
+    if (bot.failure) throw bot.failure
+    return bot.responses.get(transactionId)
+  }, 'completion ' + text, 3000)
+  const start = text.lastIndexOf(' ') + 1
+  assert.equal(reply.start, start, text)
+  assert.equal(reply.length, text.length - start, text)
+  const names = reply.matches.map(m => m.match)
+  assert.equal(names.length, new Set(names).size, text)
+  return names
+}
+
+async function expect (bot, text, names) {
+  assert.deepEqual((await complete(bot, text)).sort(), [...names].sort(), text)
+}
+
+const title = window => JSON.stringify(window.title)
+const label = (window, slot) => JSON.stringify(window.slots[slot]?.components || [])
+const model = (window, slot) => window.slots[slot]?.componentMap.get('item_model')?.data
+const find = (window, text) => {
+  const slot = window.slots.slice(0, window.inventoryStart).findIndex((item, i) => label(window, i).includes(text))
+  assert(slot >= 0, `missing ${text} on ${title(window)}`)
+  return slot
+}
+function click (bot, window, slot, mode = 0, mouseButton = 0) {
+  bot._client.write('window_click', { windowId: window.id, stateId: 0, slot, mouseButton, mode, changedSlots: [], cursorItem: null })
+}
+async function chest (bot, action, text) {
+  const index = bot.windows.length
+  if (typeof action === 'string') bot.chat(action)
+  else action()
+  const window = await wait(() => {
+    if (bot.failure) throw bot.failure
+    return bot.windows[index]
+  }, `open ${text}`)
+  assert(title(window).includes(text), title(window))
+  return window
+}
+const pick = (bot, slot, text) => chest(bot, () => click(bot, bot.currentWindow, slot), text)
+async function dialog (bot, command, text) {
+  const index = bot.dialogs.length
+  bot.chat(command)
+  const page = await wait(() => bot.dialogs[index], `dialog ${text}`)
+  assert(page.title.text.includes(text), page.title.text)
+  return page
+}
+async function unchanged (bot, window, action) {
+  const index = bot.windows.length
+  action()
+  await complete(bot, '/cv menu ')
+  assert.equal(bot.windows.length, index)
+  assert(bot.currentWindow === window, 'stale or inactive button replaced the current window')
+}
+async function exercise (a, b, c) {
+  const old = await dialog(a, '/cv', '战术终端')
+  assert(JSON.stringify(old).includes('craftov:panel'))
+  const plain = await dialog(b, '/cv deploy', '部署行动')
+  const oldToken = plain.actions.find(x => x.label === '开始匹配').action.command
+  await expect(a, '/cv menu ', ['chest'])
+  await expect(a, '/cv deploy ', ['chest', 'chiyuan', 'proving', 'rustport'])
+  await expect(a, '/cv queue ch', ['chiyuan'])
+  const main = await chest(a, '/cv menu chest', '战术终端')
+  assert.equal(main.inventoryStart, 54)
+  assert(title(main).includes('craftov:ui') && title(main).includes('craftov:label_22'))
+  assert.equal(model(main, 9), 'craftov:ui/blank')
+  assert.equal(model(main, 11), 'craftov:ui/icon_stash')
+  assert.equal(model(main, 17), 'craftov:ui/icon_party')
+  for (const slot of [9, 10, 18, 19, 27, 28]) assert(label(main, slot).includes('开始行动'))
+  await unchanged(a, main, () => {
+    click(a, main, 11, 1)
+    click(a, main, 9, 2)
+    click(a, main, main.inventoryStart + 27, 1)
+  })
+  let first = await chest(a, () => { click(a, main, 9); click(a, main, 10) }, '部署行动')
+  assert.equal(first.inventoryStart, 45)
+  assert.equal(model(first, 20), 'craftov:ui/tier_normal')
+  assert(label(first, 42).includes('入场') && label(first, 42).includes('战备'))
+  await unchanged(a, first, () => click(a, main, 11))
+  await pick(a, 36, '战术终端')
+  await pick(a, 11, '仓库')
+  a.closeWindow(a.currentWindow)
+  await dialog(c, '/cv', '战术终端')
+  const novice = await chest(c, '/cv deploy chest', '部署行动')
+  assert.equal(find(novice, '训练行动'), 10)
+  click(c, novice, 10)
+  await c.expect('已进入训练行动')
+  await c.ask('/cv leave', '原配装已恢复')
+  const fallback = await chest(b, '/cv deploy CHEST', '部署行动')
+  assert(!title(fallback).includes('craftov:ui'))
+  assert.equal(model(fallback, 40), undefined)
+  await unchanged(b, fallback, () => b.chat(oldToken))
+  await pick(b, 36, '战术终端')
+  click(b, b.currentWindow, 53)
+  await wait(() => !b.currentWindow, 'close terminal')
+  console.log('PASS default dialogs, opt-in, pack and plain slots, shortcuts, stale dialog, repeated and unsupported clicks')
+
+  first = await chest(a, '/cv deploy', '部署行动')
+  const hot = await pick(a, find(first, '赤渊'), '机密')
+  await unchanged(a, hot, () => click(a, hot, 20))
+  const secret = await pick(a, 24, '绝密')
+  assert(label(secret, 42).includes('250,000'))
+  const mark = a.lines.length
+  click(a, secret, 40)
+  await a.expect('入场至少需要', mark)
+  await a.ask('/cv status', '大厅')
+  const reopen = await chest(a, '/cv deploy chest', '绝密')
+  await pick(a, find(reopen, '试验场'), '试验场')
+  await pick(a, 20, '常规')
+  const solo = await pick(a, 29, '试验场')
+  await unchanged(a, solo, () => click(a, solo, 33))
+  await pick(a, 30, '试验场')
+  const fill = await pick(a, 33, '试验场')
+  assert(!label(fill, 33).includes('✔'))
+  const ranked = await pick(a, 32, '排位')
+  const insured = await chest(a, () => { click(a, ranked, 34); click(a, ranked, 34) }, '试验场')
+  assert(label(insured, 34).includes('关闭自动投保'))
+  await unchanged(a, insured, () => click(a, ranked, 34))
+  assert.equal(a.lines.filter(line => line.includes('自动投保已开启')).length, 1)
+  console.log('PASS map tiers, entry rejection, solo, trio, fill, rank and insurance')
+
+  await a.ask('/party invite ' + b.username, '已发出邀请')
+  await b.ask('/party accept', '已加入小队')
+  const changed = await chest(a, () => { click(a, insured, 40); click(a, insured, 41) }, '试验场')
+  assert(label(changed, 38).includes('小队已变化') && label(changed, 38).includes(b.username))
+  await unchanged(a, changed, () => click(a, insured, 40))
+  assert(!a.lines.some(line => line.includes('已加入匹配')))
+  const nonLeader = await chest(b, '/cv deploy chest', '部署行动')
+  click(b, nonLeader, 40)
+  await b.expect('只有队长可以排队')
+  const joined = a.lines.length
+  click(a, changed, 39); click(a, changed, 40)
+  const line = await a.expect('已加入匹配 proving · NORMAL · 排位', joined)
+  assert(!line.includes('自动补位'))
+  await b.expect('已加入匹配 proving')
+  await expect(a, '/cv deploy ', ['chest'])
+  const queued = await chest(a, '/cv', '匹配中')
+  assert(title(queued).includes('取消匹配'))
+  const mate = await chest(b, '/cv deploy', '匹配中')
+  assert(label(mate, 40).includes('取消匹配'))
+  await unchanged(a, queued, () => { click(a, queued, 32); click(a, queued, 34); click(a, changed, 40) })
+  assert.equal(a.lines.slice(joined).filter(s => s.includes('已加入匹配')).length, 1)
+  click(a, queued, 40); click(a, queued, 41)
+  await Promise.all([a.expect('已取消匹配', joined), b.expect('已取消匹配')])
+  await wait(() => !a.currentWindow && !b.currentWindow, 'close both queue windows')
+  await a.ask('/cv status', '大厅')
+  assert.equal(a.lines.slice(joined).filter(s => s.includes('已取消匹配')).length, 1)
+  console.log('PASS roster reconfirmation, leader check, duplicate queue and cancel, locked queued windows')
+
+  const fresh = await chest(a, '/cv menu', '战术终端')
+  await unchanged(a, fresh, () => { click(a, queued, 40); click(a, changed, 40) })
+  const confirm = await pick(a, 28, '试验场')
+  const start = a.lines.length
+  click(a, confirm, 40)
+  await a.expect('· proving · 小队', start)
+  await b.expect('· proving · 小队')
+  assert(a.profile().activeRaid && a.profile().activeRaid === b.profile().activeRaid)
+  await expect(a, '/cv deploy ', [])
+  await a.ask('/cv deploy chest', '请先回到大厅')
+  await dialog(b, '/cv', '行动终端')
+  for (const bot of [a, b]) await bot.ask('/cv leave', '已放弃本次行动')
+  await wait(() => !a.profile().activeRaid && !b.profile().activeRaid, 'return to lobby')
+  await sleep(350)
+  const after = await chest(a, '/cv', '战术终端')
+  await unchanged(a, after, () => click(a, confirm, 40))
+  a.quit()
+  await wait(() => !clients.has(a), 'quit')
+  await sleep(450)
+  const again = await login('a')
+  const home = await chest(again, '/cv', '战术终端')
+  await unchanged(again, home, () => click(again, after, 9))
+  assert.equal(again.profile().reports.length, 1)
+  console.log('PASS deployment, raid isolation, return, per-player opt-in across reconnect, one report')
+}
+
+async function run () {
+  fs.accessSync(launcher, fs.constants.X_OK)
+  cwd = fs.mkdtempSync(path.join(root, 'build/chest-terminal-'))
+  fs.mkdirSync(path.dirname(file('a')), { recursive: true })
+  const suffixes = ['a', 'b', 'c']
+  for (const suffix of suffixes) {
+    const name = prefix + suffix
+    fs.writeFileSync(file(suffix), JSON.stringify({ name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
+      briefed: true, tutorialDone: suffix !== 'c', level: 8, money: 150000, loadout: {}, stash: [] }), { flag: 'wx' })
+  }
+  await start()
+  await exercise(...await Promise.all(suffixes.map(login)))
+  await stop()
+  // Extra map definitions use the same template, never write to the exported maps.
+  const original = path.join(root, 'build/world-content')
+  const content = path.join(cwd, 'extra-content')
+  fs.mkdirSync(path.join(content, 'maps'), { recursive: true })
+  fs.symlinkSync(path.join(original, 'templates'), path.join(content, 'templates'))
+  const proving = fs.readFileSync(path.join(original, 'maps/proving.yml'), 'utf8')
+  fs.writeFileSync(path.join(content, 'maps/proving.yml'), proving)
+  for (let i = 0; i < 9; i++) {
+    fs.writeFileSync(path.join(content, 'maps', `extra${i}.yml`),
+      proving.replace(/^id: proving$/m, `id: zone${i}`).replace(/^name: .*$/m, `name: 额外地图${i}`))
+  }
+  await start(content)
+  const b = await login('b')
+  await dialog(b, '/cv', '战术终端')
+  const initial = await chest(b, '/cv deploy chest', '部署行动')
+  const last = await pick(b, 17, '部署行动')
+  assert(label(last, 20).includes('常规') && label(last, 40).includes('开始匹配'))
+  await unchanged(b, last, () => click(b, initial, 10))
+  const selected = await pick(b, find(last, '额外地图8'), '额外地图8')
+  assert(label(selected, find(selected, '额外地图8')).includes('✔'))
+  await pick(b, 9, '额外地图8')
+  await pick(b, 10, '试验场')
+  await stop()
+  console.log('PASS restart restores the dialog default, extra map navigation retains controls and rejects stale pages')
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })
+run().catch(error => {
+  process.exitCode = 1
+  console.error(error, [...clients].map(bot => bot.lines.slice(-6)), server?.log)
+}).finally(async () => {
+  for (const bot of clients) bot.quit()
+  if (server && !server.closed) {
+    const child = server.child
+    if (child.pid && child.exitCode == null && child.signalCode == null) child.kill('SIGKILL')
+    await new Promise(resolve => child.once('close', resolve))
+  }
+  if (cwd) fs.rmSync(cwd, { recursive: true, force: true })
+})

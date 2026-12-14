@@ -21,7 +21,7 @@ public record GuardLayout(List<Post> posts, List<Boss> bosses, List<Pos> spawns,
     record Post(Pos pos, String kind, int count, double radius) {}
     record Boss(Pos pos, String name, int guards, double chance, long delay) {}
     record Rules(double density, int tierGear, double accuracy, boolean bosses, int grace, int reaction,
-                 double damage, double wake, double sight, double lookoutSight, double operatorChance, long delay) {}
+                 double damage, double wake, double sight, double lookoutSight, double operatorChance, long delay, long chase) {}
 
     public static final GuardLayout EMPTY = new GuardLayout(List.of(), List.of(), List.of(), 0, 0, 0, 0, 0);
     private static final Map<Path, Map<String, GuardLayout>> CACHE = new WeakHashMap<>();
@@ -72,13 +72,13 @@ public record GuardLayout(List<Post> posts, List<Boss> bosses, List<Pos> spawns,
         var difficulty = section(section(ContentTables.CONFIG, "tiers"), tier);
         int gear = (int) number(difficulty, "ai-gear", 0);
         var chances = (List<?>) ai.getOrDefault("operator-chance", List.of());
-        double chance = chances.isEmpty() ? 0 : ((Number) chances.get(Math.clamp(gear, 0, chances.size() - 1))).doubleValue();
+        double chance = chances.isEmpty() ? .3 : ((Number) chances.get(Math.clamp(gear, 0, chances.size() - 1))).doubleValue();
         return new Rules(number(ai, "count-multiplier", 1) * number(difficulty, "ai-count", 1),
                 gear, number(difficulty, "ai-accuracy", 0.55), Boolean.TRUE.equals(difficulty.get("boss")),
                 (int) number(ai, "insertion-grace-ticks", 240), (int) number(ai, "reaction-ticks", 28),
                 number(ai, "damage-multiplier", 0.55), number(ai, "boss-wake-radius", 12),
                 number(awareness, "sight", 40), number(awareness, "sniper-sight", 75), chance,
-                (long) number(ai, "operator-delay-seconds", 60) * 20);
+                (long) number(ai, "operator-delay-seconds", 60) * 20, (long) number(ai, "chase-seconds", 6) * 20);
     }
 
     private static Yaml yaml() {

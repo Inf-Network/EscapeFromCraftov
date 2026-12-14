@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.ai;
 
+import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
@@ -16,11 +18,14 @@ import net.minestom.server.item.Material;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiPredicate;
@@ -32,6 +37,7 @@ public final class Guards {
     static final int SPAWNS_PER_TICK = 2;
     private static final int CHECKS_PER_TICK = 12;
     private static final int DETOUR_STEPS = 6;
+    private static final String[] CALLSIGNS = {"夜鸮", "灰狼", "蝮蛇", "渡鸦", "铁砧", "猎隼", "幽灵", "黑曜"};
     private final RaidAccess access;
     private final Instance world;
     private final GuardLayout layout;
@@ -49,6 +55,8 @@ public final class Guards {
     private int cursor;
     private boolean closed;
     private boolean night;
+    private boolean planned;
+    private boolean scanned;
     private BiPredicate<Player, Pos> hearing = (player, ear) -> false;
     private @Nullable Scout scout;
 
@@ -90,6 +98,26 @@ public final class Guards {
         Group(long wake) { this.wake = wake; }
     }
 
+    // Carried stacks belong to the resident, not its short-lived visible entity.
+    private static final class Rival {
+        private final List<ItemRecord> carried = new ArrayList<>();
+        private final Set<Crates.Drop> visited = new HashSet<>();
+        private @Nullable Resident leader;
+        private @Nullable Crates.Drop target;
+        private ArrayDeque<Pos> path = new ArrayDeque<>();
+        private long searchUntil;
+        private long resume;
+        private @Nullable Pos blocked;
+
+        void reset(long resume) {
+            target = null;
+            path.clear();
+            searchUntil = 0;
+            blocked = null;
+            this.resume = resume;
+        }
+    }
+
     private static final class Resident {
         private Pos home;
         private @Nullable Pos destination;
@@ -100,6 +128,7 @@ public final class Guards {
         private final Group group;
         private final boolean lookout;
         private final boolean boss;
+        private final @Nullable Rival rival;
         private final int grade;
         private double health;
         private @Nullable Entity body;
@@ -118,6 +147,7 @@ public final class Guards {
             this.group = group;
             this.lookout = kind.equals("sniper");
             this.boss = kind.equals("boss");
+            this.rival = kind.equals("operator") ? new Rival() : null;
             this.type = switch (kind) {
                 case "patrol" -> EntityType.ZOMBIE;
                 case "operator" -> EntityType.DROWNED;
@@ -204,6 +234,7 @@ public final class Guards {
         if (nearby.isEmpty() && living.isEmpty()) return;
         if (attempts > 0 && now - start >= operatorAt && !nearby.isEmpty()) addVisitors(now - start);
         int budget = SPAWNS_PER_TICK;
+        planned = scanned = false;
         int checks = Math.min(CHECKS_PER_TICK, roster.size());
         for (int i = 0; !closed && i < checks; i++) {
             if (cursor >= roster.size()) cursor = 0;
@@ -221,6 +252,7 @@ public final class Guards {
             }
             if (!within(npc.home, range + (npc.body == null ? 0 : 10))) {
                 detach(npc);
+                if (npc.rival != null) operate(npc, npc.rival, now);
                 continue;
             }
             if (npc.body == null) {
@@ -250,13 +282,27 @@ public final class Guards {
         Pos chosen = null;
         int count = 0;
         for (Pos spawn : layout.spawns()) {
-            if (!within(spawn, 50) && random.nextInt(++count) == 0) chosen = spawn;
+            if (nearby.stream().noneMatch(p -> spawn.distanceSquared(p.getPosition()) < 50 * 50)
+                    && random.nextInt(++count) == 0) chosen = spawn;
         }
         if (chosen == null) return;
         attempts = 0;
-        int grade = Math.clamp(rules.tierGear() + layout.gear() + 1, 0, 3);
+        operators(chosen);
+    }
+
+    public void operators(Pos chosen) {
+        if (closed) return;
+        var team = CALLSIGNS[random.nextInt(CALLSIGNS.length)];
+        int grade = Math.min(3, Math.max(0, rules.tierGear() + layout.gear()) + 1);
+        Resident leader = null;
         for (int i = 1; i <= 3; i++) {
-            roster.add(new Resident(chosen, 6, "operator", "敌对干员 · 夜鸮-" + i, grade, new Group(0)));
+            var offset = chosen.add(random.nextDouble(-2, 2), 0, random.nextDouble(-2, 2));
+            var spot = walkable(offset) ? offset : chosen;
+            var npc = new Resident(new Pos(spot.blockX() + .5, spot.blockY(), spot.blockZ() + .5), 6,
+                    "operator", "敌对干员 · " + team + "-" + i, grade, new Group(0));
+            npc.rival.leader = leader;
+            if (leader == null) leader = npc;
+            roster.add(npc);
         }
     }
 
@@ -276,6 +322,11 @@ public final class Guards {
             added.getNow(null);
             if (entity.isRemoved() || entity.getInstance() != world) return false;
             npc.body = entity;
+            if (npc.rival != null && !p.sameBlock(npc.home)) {
+                npc.home = p;
+                npc.rival.path.clear();
+                npc.rival.searchUntil = 0;
+            }
             npc.heading = random.nextDouble(2 * Math.PI);
             npc.detourSteps = 0;
             living.put(entity, npc);
@@ -291,13 +342,106 @@ public final class Guards {
     }
 
     private boolean walkable(Pos p) {
+        return walkable(p, false);
+    }
+
+    private boolean walkable(Pos p, boolean doors) {
         if (p.x() < layout.minX() || p.z() < layout.minZ() || p.x() > layout.maxX() || p.z() > layout.maxZ()
                 || !world.isChunkLoaded(p)) return false;
         int x = p.blockX(), y = p.blockY(), z = p.blockZ();
         var blocks = access.blocks();
         Block.Getter terrain = blocks == null ? world : blocks;
-        return terrain.getBlock(x, y - 1, z).isSolid() && terrain.getBlock(x, y, z).isAir()
-                && terrain.getBlock(x, y + 1, z).isAir();
+        return terrain.getBlock(x, y - 1, z).isSolid() && passable(terrain.getBlock(x, y, z), doors)
+                && passable(terrain.getBlock(x, y + 1, z), doors);
+    }
+
+    private static boolean passable(Block block, boolean doors) {
+        return block.isAir() || doors && block.compare(Block.IRON_DOOR) && "true".equals(block.getProperty("open"));
+    }
+
+    private boolean step(Pos from, Pos to) {
+        if (!walkable(to, true)) return false;
+        if (from.blockY() == to.blockY()) return true;
+        // Leave room for the head above the lower end of a one-block step.
+        Pos lower = from.y() < to.y() ? from : to;
+        var blocks = access.blocks();
+        Block.Getter terrain = blocks == null ? world : blocks;
+        return terrain.getBlock(lower.add(0, 2, 0)).isAir();
+    }
+
+    private boolean reaches(Pos from, Pos goal, boolean following) {
+        if (following) return from.distanceSquared(goal) <= 9;
+        if (from.distanceSquared(goal) > 2.8 * 2.8) return false;
+        var blocks = access.blocks();
+        return blocks == null || blocks.reachable(from.add(0, 1.6, 0), goal.add(0, .4, 0));
+    }
+
+    /** Both visible and distant operators walk the same local terrain and use the same clock. */
+    private void operate(Resident npc, Rival rival, long now) {
+        if (now < rival.resume || !walkable(npc.home, true)) return;
+        if (rival.leader != null && rival.leader.health <= 0) {
+            rival.leader = null;
+            rival.reset(now);
+        }
+        boolean following = rival.leader != null;
+        Pos goal;
+        if (following) {
+            goal = rival.leader.home;
+        } else {
+            if (rival.target == null) {
+                var crates = access.crates();
+                if (crates == null || scanned) return;
+                scanned = true;
+                rival.target = crates.nearest(world, npc.home, rival.visited);
+                if (rival.target == null) {
+                    rival.resume = now + 20;
+                    return;
+                }
+            }
+            if (!rival.target.available(world)) {
+                rival.reset(now);
+                return;
+            }
+            goal = rival.target.position();
+        }
+        if (reaches(npc.home, goal, following)) {
+            rival.path.clear();
+            if (following) return;
+            if (rival.searchUntil == 0) {
+                rival.searchUntil = now + 80;
+                if (npc.body != null) npc.body.refreshPosition(npc.home.withLookAt(goal));
+            } else if (now >= rival.searchUntil) {
+                rival.carried.addAll(rival.target.collect(world, npc.home));
+                rival.visited.add(rival.target);
+                rival.reset(now);
+            }
+            return;
+        }
+        rival.searchUntil = 0;
+        if (rival.path.isEmpty()) {
+            if (planned) return;
+            planned = true;
+            // A stationary squadmate may occupy the first step indefinitely. Try a detour
+            // before giving up, without testing every path node against every entity.
+            rival.path = RivalPath.find(npc.home, goal, (from, to) -> !to.equals(rival.blocked) && step(from, to),
+                    p -> reaches(p, goal, following));
+            if (rival.path.isEmpty()) {
+                if (!following) rival.visited.add(rival.target);
+                rival.reset(now + (following ? 20 : 4));
+                return;
+            }
+        }
+        Pos next = rival.path.removeFirst();
+        if (!step(npc.home, next) || npc.body != null && occupiedByOther(next, npc.body)) {
+            rival.path.clear();
+            rival.blocked = next;
+            rival.resume = now + 12;
+            return;
+        }
+        rival.blocked = null;
+        if (npc.body != null) npc.body.refreshPosition(next.withView(npc.home.withLookAt(next)));
+        npc.home = next;
+        rival.resume = now + 8;
     }
 
     private void think(Resident npc, Entity body, long now, double range) {
@@ -314,7 +458,8 @@ public final class Guards {
         }
         if (target == null) {
             npc.focus = null;
-            if (!asleep && !npc.lookout && !eligible.isEmpty()) {
+            if (npc.rival != null) operate(npc, npc.rival, now);
+            else if (!asleep && !npc.lookout && !eligible.isEmpty()) {
                 if (npc.destination != null) {
                     if (pos.distanceSquared(npc.destination) < 4) npc.destination = null;
                     else if (npc.detourSteps == 0) {
@@ -345,6 +490,7 @@ public final class Guards {
             return;
         }
         npc.group.wake = 0;
+        if (npc.rival != null) npc.rival.reset(now + rules.chase());
         npc.detourSteps = 0;
         body.refreshPosition(pos.withLookAt(target.getPosition()));
         if (!target.getUuid().equals(npc.focus)) {
@@ -480,11 +626,13 @@ public final class Guards {
             npc.body = null;
             try {
                 access.defeated(source, target, npc.boss);
-                access.remains(target, npc.name, npc.kind, npc.grade, Math.clamp(rules.tierGear() + layout.gear(), 0, 3));
+                var carried = npc.rival == null ? List.<ItemRecord>of() : List.copyOf(npc.rival.carried);
+                access.remains(target, npc.name, npc.kind, npc.grade, Math.clamp(rules.tierGear() + layout.gear(), 0, 3), carried);
             } finally {
+                if (npc.rival != null) npc.rival.carried.clear();
                 target.remove();
             }
-        }
+        } else if (npc.rival != null) npc.rival.reset(last + rules.chase());
         return true;
     }
 

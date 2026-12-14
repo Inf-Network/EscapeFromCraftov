@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
@@ -207,11 +208,13 @@ final class Game {
             if (boss) credit(user.getUuid(), DailyTasks.Kind.BOSS_KILL);
             user.sendMessage("已击败敌方守卫。");
         }
-        @Override public void remains(Entity npc, String name, String kind, int grade, int baseGrade) {
-            Crates containers = crates.get(world());
-            if (containers == null || npc.getInstance() != world()) return;
-            containers.leave(npc.getPosition(), name + " 的遗物",
-                    catalog.guardLoot(kind, grade, baseGrade, tier(), ThreadLocalRandom.current()));
+        @Override public @Nullable Crates crates() { return crates.get(world()); }
+        @Override public void remains(Entity npc, String name, String kind, int grade, int baseGrade, List<ItemRecord> carried) {
+            Crates containers = crates();
+            if (containers == null || npc.isRemoved() || npc.getInstance() != world()) return;
+            var items = new ArrayList<>(catalog.guardLoot(kind, grade, baseGrade, tier(), ThreadLocalRandom.current()));
+            items.addAll(carried);
+            containers.leave(npc.getPosition(), name + " 的遗物", items);
         }
         @Override public void eliminated(UUID id, @Nullable UUID source, String cause) {
             Seat seat = seats.get(id);

@@ -1,5 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
@@ -11,6 +13,7 @@ import net.minestom.server.instance.Instance;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 /** Tick-thread view over a single match. UUIDs keep the same seat across reconnects. */
@@ -45,6 +48,7 @@ public interface RaidAccess {
     default void rescued(Player helper) {}
     void defeated(Player user, Entity npc);
     default void defeated(Player user, Entity npc, boolean boss) { defeated(user, npc); }
-    default void remains(Entity npc, String name, String kind, int grade, int baseGrade) {}
+    default @Nullable Crates crates() { return null; }
+    default void remains(Entity npc, String name, String kind, int grade, int baseGrade, List<ItemRecord> carried) {}
     void eliminated(UUID id, @Nullable UUID source, String cause);
 }

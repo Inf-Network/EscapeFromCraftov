@@ -13,9 +13,12 @@ async function cleanup ({ run, services, stop, pg, authPlay, listeners }) {
   for (const key of ['bridge-key', 'proxy/forwarding.secret', 'pg-password']) await remove(key)
   if (authPlay) {
     // Slash commands, pending SDL requests, synthetic player files and their backups are all temporary.
-    for (const dir of ['client-1.21.11', 'client-26.4', 'rejoin-1.21.11', 'rejoin-26.4', 'glfw', 'local-java']) {
-      await remove(dir)
-    }
+    for (const dir of ['glfw', 'local-java']) await remove(dir)
+    await attempt('client directories', async () => {
+      for (const dir of fs.readdirSync(run)) {
+        if (/^(client|rejoin)-[0-9.]+$/.test(dir)) await remove(dir)
+      }
+    })
     for (const dir of ['game', 'proxy']) {
       const child = services.find(s => s.name === dir)?.child
       if (child?.pid && child.exitCode === null && !child.signalCode) failed.push(`${dir} still running`)

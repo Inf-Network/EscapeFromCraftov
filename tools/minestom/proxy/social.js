@@ -24,7 +24,13 @@ const args = process.argv.slice(2)
 const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
 const clients = ['26.3', '26.4', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
 const limbo = args.find(arg => /^--limbo(?:-778)?(?:=|$)/.test(arg))
-const authPlay = args.includes('--auth-play')
+const solo = args.find(arg => /^--auth-solo(?:=|$)/.test(arg))
+if (solo && (args.length !== 1 || !clients.some(v => solo === `--auth-solo=${v}`))) {
+  console.error('Use --auth-solo=VERSION alone with a known vanilla client')
+  process.exit(2)
+}
+if (solo) supported.push(solo)
+const authPlay = !!solo || args.includes('--auth-play')
 if (authPlay && args.length !== 1) {
   console.error('Use --auth-play alone with the isolated protocol 778 build')
   process.exit(2)
@@ -400,18 +406,20 @@ async function main () {
     if (authPlay) {
       assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.4,/)
       const script = ['-B', path.join(__dirname, 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
+      if (solo) script.push(solo.split('=')[1])
       await require('./mixed-process')(process.env.SHOTS_PYTHON || 'python3', script, { cwd: root, stdio: 'inherit', env: {
         PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
       } }, wait)
-      assert.equal(pg.accounts(), '2', 'Expected exactly two temporary accounts after reconnect')
+      const players = solo ? 1 : 2
+      assert.equal(pg.accounts(), String(players), 'Unexpected number of temporary accounts after reconnect')
       for (const service of services) checkErrors(service)
       const connections = gateway.read().split('\n').filter(line => line.includes('[server connection]'))
       for (const status of ['connected', 'disconnected']) {
         const total = connections.filter(line => line.trimEnd().endsWith(` -> craftov-test has ${status}`)).length
-        assert.equal(total, 4, `Unexpected backend ${status} count`)
+        assert.equal(total, 2 * players, `Unexpected backend ${status} count`)
         console.log(`Proxy backend ${status} count ${total}`)
       }
-      console.log('PASS two temporary accounts after authenticated play')
+      console.log(solo ? 'PASS single temporary account after authenticated play' : 'PASS two temporary accounts after authenticated play')
     }
     if (!probe) {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)

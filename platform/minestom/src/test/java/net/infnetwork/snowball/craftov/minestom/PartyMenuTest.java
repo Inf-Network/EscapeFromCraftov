@@ -228,6 +228,47 @@ final class PartyMenuTest {
         assertEquals("已加入小队。", command(c, current));
     }
 
+    @Test void theSecondInviteSurvivesGrowthWithoutExtendingItsDeadlineOrReusingTheMenuRoster() {
+        String first = invite(a, b);
+        String second = invite(a, c);
+        var solo = parties.snapshot(a.getUuid());
+        open(c);
+        var accept = action("接受邀请");
+        tick = 1199;
+        assertEquals("已加入小队。", command(b, first));
+        assertNotEquals(solo, parties.snapshot(a.getUuid()));
+        var remaining = parties.pending(c.getUuid(), tick);
+        assertNotNull(remaining);
+        assertEquals(1200, remaining.expiry());
+        assertEquals("/cv party " + second, remaining.command());
+        accept.run();
+        assertEquals(List.of(a.getUuid(), b.getUuid(), c.getUuid()), parties.group(a.getUuid()));
+    }
+
+    @Test void aSoloInviteCannotFollowALeaverIntoAnotherDuo() {
+        String original = invite(a, b);
+        command(c, invite(a, c));
+        command(c, "leave");
+        command(c, invite(a, c));
+        command(b, original);
+        assertEquals(List.of(b.getUuid()), parties.group(b.getUuid()));
+        assertNull(parties.pending(b.getUuid(), tick));
+    }
+
+    @Test void aClientMustLeadToAddAGuardButCanKeepAnExistingTeammate() {
+        var d = add("David");
+        command(a, invite(b, a));
+        command(c, invite(d, c));
+        assertTrue(parties.escort(a.getUuid(), c.getUuid()).contains("委托人不是队长"));
+        assertEquals(List.of(b.getUuid(), a.getUuid()), parties.group(a.getUuid()));
+        assertEquals(List.of(d.getUuid(), c.getUuid()), parties.group(c.getUuid()));
+        assertTrue(departures.isEmpty());
+        assertNull(parties.escort(a.getUuid(), b.getUuid()));
+        assertNull(parties.escort(b.getUuid(), c.getUuid()));
+        assertEquals(List.of(c.getUuid()), departures);
+        assertEquals(List.of(b.getUuid(), a.getUuid(), c.getUuid()), parties.group(a.getUuid()));
+    }
+
     @Test void aLostLastSeatNeverReopensForAnOldLinkOrBareAccept() {
         command(b, invite(a, b));
         var fourth = add("David");

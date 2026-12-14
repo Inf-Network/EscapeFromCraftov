@@ -26,11 +26,14 @@ final class Parties {
     private static final String USAGE = "/party invite <玩家> | accept | leave | kick <玩家>";
 
     // Returning to the same ordered UUIDs (even a solo roster) must not revive old actions.
-    record Roster(List<UUID> members, long generation) {
+    record Roster(List<UUID> members, long generation, long invitationGeneration) {
         Roster { members = List.copyOf(members); }
+        Roster(List<UUID> members, long generation) { this(members, generation, generation); }
     }
-    record Invitation(Roster roster, int senderEntity, int recipientEntity, long expiry, UUID token) {
-        UUID leader() { return roster.members().getFirst(); }
+    record Invitation(UUID leader, long generation, int senderEntity, int recipientEntity, long expiry, UUID token) {
+        boolean current(@Nullable Roster roster) {
+            return roster != null && leader.equals(roster.members().getFirst()) && generation == roster.invitationGeneration();
+        }
         String command() { return "/cv party accept " + token; }
     }
     private long generation;
@@ -97,7 +100,7 @@ final class Parties {
 
     @Nullable Invitation pending(UUID id, long tick) {
         var invite = liveLink(id, tick);
-        if (invite != null && !invite.roster().equals(parties.get(invite.leader()))) {
+        if (invite != null && !invite.current(parties.get(invite.leader()))) {
             invites.remove(id);
             return null;
         }
@@ -119,7 +122,7 @@ final class Parties {
             var invite = liveLink(self, tick);
             if (invite == null || args.length == 2 && !invite.token().toString().equals(args[1])) return "没有有效邀请。";
             List<UUID> team = group(invite.leader());
-            if (!invite.roster().equals(parties.get(invite.leader()))) {
+            if (!invite.current(parties.get(invite.leader()))) {
                 invites.remove(self);
                 return team.size() >= LIMIT ? "现在无法加入该小队。" : "小队已变化，请队长重新邀请。";
             }
@@ -150,7 +153,7 @@ final class Parties {
         switch (action.toLowerCase(Locale.ROOT)) {
             case "invite" -> {
                 if (roster.size() >= LIMIT || busy.test(id) || group(id).size() > 1) return "现在无法邀请该玩家。";
-                var invite = new Invitation(snapshot(self), player.getEntityId(), target.getEntityId(),
+                var invite = new Invitation(self, snapshot(self).invitationGeneration(), player.getEntityId(), target.getEntityId(),
                         tick + INVITE_TICKS, UUID.randomUUID());
                 invites.put(id, invite);
                 target.sendMessage(Component.text(display.apply(player) + " 邀请你加入小队 ")
@@ -176,6 +179,7 @@ final class Parties {
             return "请等双方小队回到大厅并取消匹配后再接取。";
         }
         if (party.contains(guard)) return null;
+        if (!party.getFirst().equals(client)) return "委托人不是队长，无法加入其小队。";
         if (party.size() >= LIMIT) return "委托人的小队已满。";
         leave(guard);
         assign(Stream.concat(party.stream(), Stream.of(guard)).toList());
@@ -197,7 +201,12 @@ final class Parties {
     }
 
     private void assign(List<UUID> members) {
-        var roster = new Roster(members, ++generation);
+        // Every menu requires the exact roster. Only an uninterrupted solo-to-duo expansion
+        // preserves the leader's other invitations, with their original tokens and deadlines.
+        var previous = parties.get(members.getFirst());
+        long next = ++generation;
+        boolean growing = previous != null && previous.members().size() == 1 && members.size() == 2;
+        var roster = new Roster(members, next, growing ? previous.invitationGeneration() : next);
         for (UUID id : members) {
             parties.put(id, roster);
             // A solo inviter may also have an incoming invitation from another leader.

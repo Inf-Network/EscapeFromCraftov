@@ -16,7 +16,7 @@ const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('min
 const port = Number(process.env.PORT || 26182)
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
-assert([26182, 26214, 26223].includes(port))
+assert([26182, 26214, 26223, 26953].includes(port))
 const username = 'loot' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -45,7 +45,7 @@ async function start () {
     env: {
       PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
       ...modelPack.env,
-      CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5'
+      ...require('./spawn-fixture'), CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5'
     }
   })
   const current = { child, stdout: '', log: '' }

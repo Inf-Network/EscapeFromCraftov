@@ -43,7 +43,7 @@ async function start () {
   child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
     ...modelPack.env,
-    LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
+    LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, ...require('./spawn-fixture'), CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
     CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '5', CRAFTOV_CONTENT: path.join(cwd, 'content')
   } })
   child.once('error', error => { failure = error })

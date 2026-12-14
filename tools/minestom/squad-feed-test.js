@@ -13,7 +13,8 @@ const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
-const port = 26405
+const port = Number(process.env.PORT || 26405)
+assert([26405, 26956].includes(port))
 const modelPack = require('./model-pack')(port)
 const tag = 'Feed' + randomBytes(4).toString('hex')
 const online = new Set()
@@ -51,8 +52,9 @@ for key,count,rarity in [('vault',1,'RED'),('safe',3,'GOLD'),('crate',1,'GOLD')]
     loot['containers'][key].update(items=[count,count],categories={'COLLECTIBLE':1},rarity={rarity:1})
 items = yaml.safe_load((resources/'items.yml').read_text())['items']
 if sys.argv[3]=='relay':
-    # One flat lane, one landing far enough from the group for the roaming squad.
-    base['spawns'] = [dict(group=1,x=109.5,y=65,z=z) for z in (84.5,30.5)]
+    # The first three positions are player landings. Keep the last one for the roaming squad.
+    base['spawns'] = [dict(group=1,x=x,y=65,z=84.5) for x in (109.5,108.5,110.5)]
+    base['spawns'].append(dict(group=1,x=109.5,y=65,z=30.5))
     base['extracts'][0].update(x=109.5,z=89.5,radius=1.5)
     base['containers'] = [dict(type=t,x=109.5,y=65,z=z) for t,z in [('safe',86.5),('crate',82.5)]]
     config['ai'].update({'operator-chance':[1,1,1],'operator-delay-seconds':1,'insertion-grace-ticks':2400})

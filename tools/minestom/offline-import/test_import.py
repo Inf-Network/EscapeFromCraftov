@@ -109,6 +109,18 @@ class OfflineImportTest(unittest.TestCase):
         self.assertEqual((2, 0), (report['uniqueItems'], report['listings']))
         self.assertFalse(self.target.exists())
 
+    def test_each_claim_requires_an_explicit_deadline(self):
+        claim = dict(item=dict(id='gold_bar', amount=1))
+        due = dict(claim, readyAt=123)
+        pending = dict(claim, readyAt=4102444800000)
+        for fields in ({}, {'readyAt': None}, {'readyAt': -1}, {'readyAt': 123, 'waitingFor': 'open'}):
+            with self.subTest(fields=fields):
+                write(self.buyer, dict(self.other, claims=[due, dict(claim, **fields)]))
+                self.rejected(reason='readyAt' if not fields else None)
+        write(self.buyer, dict(self.other, claims=[due, pending]))
+        self.migrate('--publish')
+        self.assertEqual(contents(self.players), contents(self.target / 'minestom-data/players'))
+
     def test_identity_shape_and_unsettled_state(self):
         for change in [dict(uuid=BUYER), dict(uuid=None), dict(uuid=SELLER.upper()), dict(name=''), dict(money='1'),
                        dict(money=-1), dict(money=2**63), dict(level=0), dict(version=1), dict(schemaVersion=2),

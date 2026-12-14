@@ -78,6 +78,8 @@ final class PaperImport {
                 shape(child, field.getGenericType(), path + "." + field.getName());
             }
             if (kind == ItemRecord.class) check(obj.has("amount"), path + " 缺少物品数量");
+            // A missing long would default to zero and make the claim payable on first login.
+            if (kind == Profile.Claim.class) check(obj.has("readyAt"), path + " 缺少理赔期限 readyAt");
             return;
         }
         check(node.isJsonPrimitive(), path + " 类型错误");

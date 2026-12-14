@@ -36,6 +36,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -52,6 +53,9 @@ final class CargoMenu {
     private final Function<Player, @Nullable Cargo> current;
     private final BiConsumer<Player, Cargo> save;
     private final Predicate<Player> hasPack;
+    private Consumer<Player> appearance = ignored -> {};
+
+    void appearance(Consumer<Player> open) { appearance = open; }
     private final Map<Player, Integer> selected = new HashMap<>();
     private final Map<String, String> backgrounds = new HashMap<>();
     private @Nullable TradeMenu trades;
@@ -153,6 +157,11 @@ final class CargoMenu {
 
     private void inventory(Player p, Cargo cargo, Click click) {
         int slot = paper(click.slot());
+        if (slot == Cargo.KNIFE && !cargo.inRaid() && (click instanceof Click.Left || click instanceof Click.Right)) {
+            selected.remove(p);
+            appearance.accept(p);
+            return;
+        }
         if (slot == Cargo.TERMINAL) {
             open(p, View.STASH);
             return;
@@ -194,7 +203,9 @@ final class CargoMenu {
     }
 
     private ItemStack cell(Cargo c, int slot) {
-        if (slot == Cargo.KNIFE) return icon(new ItemRecord(c.knife(), 1), "档案外观 · 固定格位");
+        if (slot == Cargo.KNIFE) return ItemStack.of(Material.PAPER)
+                .with(DataComponents.ITEM_MODEL, c.look().model()).withCustomName(text(c.look().title()))
+                .withLore(List.of(text("档案外观 · 固定格位")));
         if (slot == Cargo.TERMINAL) return button("terminal", "战术终端 · 右键打开");
         if (!c.unlocked(slot)) return slot < 18 ? button("locked_rig", "胸挂未解锁") : button("locked_pack", "背包未解锁");
         ItemRecord item = c.at(slot);

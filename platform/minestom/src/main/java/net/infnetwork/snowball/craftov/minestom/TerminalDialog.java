@@ -3,6 +3,9 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
 import net.minestom.server.dialog.Dialog;
 import net.minestom.server.dialog.DialogAction;
 import net.minestom.server.dialog.DialogActionButton;
@@ -22,6 +25,7 @@ final class TerminalDialog {
     private final @Nullable PanelLayout panel;
     private final Component title;
     private final Map<String, PanelLayout.Tile> tiles = new HashMap<>();
+    private final List<DialogBody> previews = new ArrayList<>();
     private final List<DialogActionButton> buttons = new ArrayList<>();
     private final Map<String, Runnable> actions = new HashMap<>();
     private final Map<String, List<Component>> rows = new java.util.LinkedHashMap<>();
@@ -64,6 +68,13 @@ final class TerminalDialog {
                 hint.isEmpty() ? null : Component.text(hint)));
     }
 
+    /** A client-only model in the dialog cannot enter the player's inventory. */
+    void preview(String model, String title, String lore) {
+        var icon = ItemStack.of(Material.PAPER).with(DataComponents.ITEM_MODEL, model).withCustomName(Component.text(title));
+        var label = new DialogBody.PlainMessage(Component.text(title + "\n" + lore), 220);
+        previews.add(new DialogBody.Item(icon, label, false, false, 38, 38));
+    }
+
     void button(String label, String hint, Runnable action) {
         buttons.add(new DialogActionButton(Component.text(label), hint.isEmpty() ? null : Component.text(hint),
                 100, new DialogAction.RunCommand(bind(action))));
@@ -86,6 +97,7 @@ final class TerminalDialog {
                 for (Component line : lines) body.add(new DialogBody.PlainMessage(line, 300));
             }
         }
+        body.addAll(previews);
         if (roster != null) body.add(new DialogBody.PlainMessage(roster, 360));
         var metadata = new DialogMetadata(title, null, true, false, DialogAfterAction.NONE, body, List.of());
         var back = new DialogActionButton(Component.text(exitLabel), null, 150, new DialogAction.RunCommand(bind(exit)));

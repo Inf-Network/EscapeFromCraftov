@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom.world;
 
 import net.kyori.adventure.nbt.BinaryTagIO;
 import net.kyori.adventure.nbt.CompoundBinaryTag;
+import net.kyori.adventure.nbt.ListBinaryTag;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -30,6 +31,10 @@ final class RegionTagsTest {
             out.writeByte(8); out.writeUTF("Status"); out.writeUTF("minecraft:full");
             out.writeByte(0);
             out.writeByte(8); out.writeUTF("Status"); out.writeUTF(status);
+            out.writeByte(9); out.writeUTF("block_entities"); out.writeByte(10); out.writeInt(1);
+            out.writeByte(3); out.writeUTF("x"); out.writeInt(x);
+            out.writeByte(3); out.writeUTF("z"); out.writeInt(-x);
+            out.writeByte(0);
             out.writeByte(0);
         }
         return bytes.toByteArray();
@@ -42,10 +47,35 @@ final class RegionTagsTest {
         for (int x : new int[]{-1, 2, 99}) {
             var full = tags.read(chunk(x, "minecraft:full"), ZLIB);
             assertNotNull(full);
-            assertEquals(x, full.getInt("xPos"));
-            assertEquals(-x, full.getInt("zPos"));
-            assertEquals("minecraft:full", full.getString("Status"));
+            assertEquals(x, full.entities().getCompound(0).getInt("x"));
+            assertEquals(-x, full.entities().getCompound(0).getInt("z"));
+            assertSame(full, tags.read(chunk(x, "minecraft:full"), ZLIB));
         }
+    }
+
+    @Test void coordinatesMayDifferButTerrainMustMatchExactly() throws IOException {
+        var data = CompoundBinaryTag.builder().putInt("xPos", 12).putInt("zPos", -7)
+                .putString("Status", "minecraft:full").put("sections", ListBinaryTag.from(java.util.List.of(
+                        CompoundBinaryTag.builder().putInt("Y", 2).build()))).build();
+        var first = readFull(12, 2);
+        assertEquals(RegionTags.Data.project(data), first);
+        assertSame(first, readFull(-300, 2));
+        assertEquals(3, readFull(-300, 3).sections().getCompound(0).getInt("Y"));
+        assertEquals(2, first.sections().getCompound(0).getInt("Y"));
+    }
+
+    private RegionTags.Data readFull(int x, int section) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(new DeflaterOutputStream(bytes))) {
+            out.writeByte(10); out.writeUTF("");
+            out.writeByte(3); out.writeUTF("xPos"); out.writeInt(x);
+            out.writeByte(3); out.writeUTF("zPos"); out.writeInt(-7);
+            out.writeByte(8); out.writeUTF("Status"); out.writeUTF("minecraft:full");
+            out.writeByte(9); out.writeUTF("sections"); out.writeByte(10); out.writeInt(1);
+            out.writeByte(3); out.writeUTF("Y"); out.writeInt(section);
+            out.writeByte(0); out.writeByte(0);
+        }
+        return tags.read(bytes.toByteArray(), ZLIB);
     }
 
     @Test void concurrentReadersNeverDiscardCompleteChunks() throws Exception {
@@ -60,7 +90,7 @@ final class RegionTagsTest {
                         default -> "minecraft:skip";
                     };
                     var result = tags.read(chunk(x, status), ZLIB);
-                    if (x % 3 == 0) assertEquals(x, result.getInt("xPos"));
+                    if (x % 3 == 0) assertEquals(x, result.entities().getCompound(0).getInt("x"));
                     else assertNull(result);
                     return null;
                 }));
@@ -71,11 +101,11 @@ final class RegionTagsTest {
 
     @Test void largerAndAlternateEncodingsKeepOriginalPayloadsAndErrors() throws IOException {
         var sample = CompoundBinaryTag.builder().putString("Status", "minecraft:full")
-                .putByteArray("payload", new byte[16384]).build();
+                .put("Heightmaps", CompoundBinaryTag.builder().putByteArray("payload", new byte[16384]).build()).build();
         for (var format : new BinaryTagIO.Compression[]{ZLIB, BinaryTagIO.Compression.NONE, BinaryTagIO.Compression.GZIP}) {
             var out = new ByteArrayOutputStream();
             BinaryTagIO.writer().write(sample, out, format);
-            assertEquals(sample, tags.read(out.toByteArray(), format));
+            assertEquals(RegionTags.Data.project(sample), tags.read(out.toByteArray(), format));
         }
         var valid = chunk(0, "minecraft:void");
         assertNull(tags.read(valid, ZLIB));

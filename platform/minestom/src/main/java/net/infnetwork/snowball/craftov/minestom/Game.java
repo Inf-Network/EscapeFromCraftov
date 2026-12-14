@@ -851,9 +851,18 @@ final class Game {
                 if (!cancel(id)) player.sendMessage("你没有在排队。");
             }
             case "leave" -> {
-                if (seats.containsKey(id) && editable(player) == null) player.sendMessage("请等待部署或结算完成。");
-                else if (seats.containsKey(id)) finish(id, "已放弃本次行动，未保护的配装已丢失。");
-                else if (!cancel(id)) player.sendMessage("你已在大厅。");
+                // A player cancelling a queue can cross the deployment boundary before the command arrives.
+                if (!seats.containsKey(id)) {
+                    if (args.length != 1 || !cancel(id)) player.sendMessage(queued(player) ? "请用 /cv cancel 取消匹配。" : "你已在大厅。");
+                } else if (editable(player) == null || !canUseRaidTerminal(player)) {
+                    player.sendMessage("请等待部署或结算完成。");
+                } else if (args.length == 1) {
+                    terminal.confirmSurrender(player);
+                } else if (args.length == 2 && args[1].equalsIgnoreCase("confirm")) {
+                    finish(id, "已放弃本次行动，未保护的配装已丢失。");
+                } else {
+                    player.sendMessage("输入 /cv leave 查看放弃行动的后果并确认。");
+                }
             }
             case "party" -> party(player, Arrays.copyOfRange(args, 1, args.length));
             case "preset", "presets", "skins" -> cosmetics.open(player, !sub.equals("skins"));
@@ -924,7 +933,7 @@ final class Game {
                     + "\n/cv trader 商人 · /cv market 交易行 · /cv escort 护航大厅 · /cv bounty 悬赏榜 · /cv kit 免费补给 · /cv mail 系统邮件"
                     + "\n/cv presets 配装方案 · /cv skins 外观与点券"
                     + "\n/cv stash 仓库与配装 · /cv bag 行动背包 · /cv secure 安全箱 · /cv mailbox 暂存箱"
-                    + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv queue <地图> <难度> <solo|trio> [casual|ranked] [fill|nofill]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 放弃行动 · /party 组队"
+                    + "\n/cv queue <地图> [NORMAL|CONFIDENTIAL|SECRET] [ranked]\n/cv queue <地图> <难度> <solo|trio> [casual|ranked] [fill|nofill]\n/cv cancel 取消匹配 · /cv status 行动状态 · /cv exits 撤离点情报 · /cv leave 确认是否放弃行动 · /party 组队"
                     + "\n/cv rank 查看等级与段位 · /cv report [序号] 查看个人战报");
         }
     }

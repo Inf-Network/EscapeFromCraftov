@@ -289,7 +289,7 @@ async function run () {
   const protectedPage = await click(safe.inventoryStart + 27 + 4, '安全箱 1/3')
   assert.equal(model(protectedPage.slots[0]), 'craftov:medkit_s')
   await close()
-  await command('leave', '已放弃本次行动')
+  await command('leave confirm', '已放弃本次行动')
   const lost = profile()
   assert.deepEqual(lost.loadout, {})
   assert.deepEqual(lost.stash, packed.stash)

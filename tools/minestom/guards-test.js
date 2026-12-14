@@ -216,7 +216,7 @@ async function exercise () {
   assert.deepEqual([...a.seen], [first.id])
   assert.deepEqual([...b.seen], [other.id])
   console.log('PASS extracted with one AI credit, second raid still intact')
-  await b.ask('leave', /已放弃本次行动/)
+  await b.ask('leave confirm', /已放弃本次行动/)
   await wait(() => log.includes(`Closed raid ${b.raid}`) && !b.entities[other.id], 'live guard removed at close')
   await counts(0)
   assert.equal(b.profile().stats.ai_kills ?? 0, 0)

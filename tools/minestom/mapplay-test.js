@@ -146,7 +146,7 @@ async function doors (a, b) {
   try { await wait(() => a.entity.position.z < 46, 'walk through door') } finally { a.clearControlStates() }
   await wait(() => a.lines.some(l => l.includes('撤离成功')), 'extraction')
   assert.equal(a.read().loadout['3'].dura, 2)
-  await b.ask('leave', '已放弃')
+  await b.ask('leave confirm', '已放弃')
   console.log('PASS upper and lower door, one durable use, unlocked toggle, same-map isolation, reconnect and extraction')
   return a
 }
@@ -168,7 +168,7 @@ async function glass (a, b) {
   assert.equal(pane(a), 'air')
   assert.equal(pane(b), 'glass_pane')
   assert.equal(b.block(45, 66, 37).name, 'air')
-  await Promise.all([a.ask('leave', '已放弃'), b.ask('leave', '已放弃')])
+  await Promise.all([a.ask('leave confirm', '已放弃'), b.ask('leave confirm', '已放弃')])
   console.log('PASS broken pane persists privately across reconnect and operator cover')
   return a
 }
@@ -179,7 +179,7 @@ async function grid (a, b) {
   await wait(() => power(a), 'power on')
   assert.equal(power(b), false)
   await wait(() => power(a) === false, 'power off')
-  await Promise.all([a.ask('leave', '已放弃'), b.ask('leave', '已放弃')])
+  await Promise.all([a.ask('leave confirm', '已放弃'), b.ask('leave confirm', '已放弃')])
   console.log('PASS independent lever and reset')
 }
 async function run () {
@@ -197,7 +197,7 @@ async function run () {
     const from = b.lines.length
     const event = await wait(() => a.lines.find(s => s.includes('【局内事件】') && !s.includes('夜间行动')), 'scheduled event', 35000)
     assert(!b.lines.slice(from).some(s => s.includes('【局内事件】')))
-    await a.ask('leave', '已放弃')
+    await a.ask('leave confirm', '已放弃')
     await wait(() => (log.match(/Closed raid /g) || []).length === 7, 'closed with an event pending')
     console.log('PASS scheduled event isolated from lobby and cleanup:', event)
   } finally {

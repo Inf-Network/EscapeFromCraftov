@@ -218,13 +218,13 @@ async function run () {
   assert(body(ended).includes('需要先开启试验场电闸'))
   assert.deepEqual(a.profile(), original)
   const old = button(ended, '刷新详情')
-  await a.ask('leave', '已放弃本次行动')
+  await a.ask('leave confirm', '已放弃本次行动')
   await a.ask('status', '大厅')
   const count = a.dialogs.length
   a.chat(old)
   await sleep(180)
   assert.equal(a.dialogs.length, count)
-  await b.ask('leave', '已放弃本次行动')
+  await b.ask('leave confirm', '已放弃本次行动')
   console.log('PASS read-only real switch detail, decreasing shared clock, isolated instances, expiry and stale lobby action')
   await stop()
 
@@ -242,7 +242,7 @@ async function run () {
   assert(!detail.includes('当前状态 · 可用') && !detail.includes('秒后统一发车'))
   await late.ask('exits', '秒后出发')
   assert(late.blockAt(position).getProperties().powered)
-  await late.ask('leave', '已放弃本次行动')
+  await late.ask('leave confirm', '已放弃本次行动')
   await stop()
   console.log('PASS late departure warning on both pages with shared clock and exits chat intact')
 }

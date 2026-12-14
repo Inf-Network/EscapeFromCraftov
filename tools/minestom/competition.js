@@ -67,7 +67,7 @@ async function run () {
   await wait(() => participant.lines.some(line => line.includes('独立测试档案')), 'approved device')
   participant.chat('/cv queue proving NORMAL')
   await wait(() => participant.lines.some(line => line.includes('行动 #')), 'event raid')
-  participant.chat('/cv leave')
+  participant.chat('/cv leave confirm')
   await wait(() => participant.lines.some(line => line.includes('已放弃')), 'lobby')
   assert(!fs.existsSync(path.join(temp, 'minestom-data')), 'event wrote to the ordinary account directory')
   console.log('PASS enrolled device, account loading, event raid and settlement')

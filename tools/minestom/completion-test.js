@@ -206,11 +206,11 @@ async function exercise (a, b, c, d, e) {
   }
   await expect(d, '/party invite ', [e.username])
   await expect(d, '/party invite ' + c.username, [])
-  await c.ask('/cv leave', '已放弃本次行动')
+  await c.ask('/cv leave confirm', '已放弃本次行动')
   await wait(() => !c.profile().activeRaid, 'settlement')
   await sleep(350)
   await expect(d, '/party invite ', [c.username, e.username])
-  for (const bot of [a, b]) await bot.ask('/cv leave', '已放弃本次行动')
+  for (const bot of [a, b]) await bot.ask('/cv leave confirm', '已放弃本次行动')
   await wait(() => !a.profile().activeRaid && !b.profile().activeRaid, 'both back in lobby')
   e.quit()
   await wait(() => !clients.has(e), 'quit')

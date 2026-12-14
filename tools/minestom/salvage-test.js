@@ -161,7 +161,7 @@ async function closeMenu (bot) {
 }
 async function leave (bot) {
   await closeMenu(bot)
-  bot.chat('/cv leave')
+  bot.chat('/cv leave confirm')
   await message(bot, '已放弃本次行动')
 }
 async function walkToExit (bot) {

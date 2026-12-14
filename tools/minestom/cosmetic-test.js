@@ -226,7 +226,7 @@ async function run () {
   await a.expect('行动 #')
   await a.ask('presets', '大厅未排队')
   await model(a, 'knife_skin/starter_rustport')
-  await a.ask('leave', '已放弃本次行动')
+  await a.ask('leave confirm', '已放弃本次行动')
   await model(a, 'knife_skin/starter_rustport')
   await stop()
   execFileSync('python3', ['-B', '-c', `

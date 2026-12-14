@@ -10,6 +10,7 @@ const port = Number(process.env.PORT || 26144)
 assert([26144, 26142].includes(port), 'Use a local Minestom test port')
 const prefix = 'tab' + randomBytes(4).toString('hex')
 const clients = new Set()
+const deployed = new WeakSet()
 
 async function wait (check, description, timeout = 12000) {
   const deadline = Date.now() + timeout
@@ -45,6 +46,7 @@ async function seat (bot) {
   const line = await bot.expect('行动 #', 0, 45000)
   const match = line.match(/行动 #(\d+) .*?小队 (\d+)/)
   assert(match, line)
+  deployed.add(bot)
   return { raid: match[1], squad: match[2] }
 }
 
@@ -95,12 +97,14 @@ async function run () {
   await d.ask('/cv queue proving', '已加入匹配')
   assert.notEqual((await seat(d)).raid, leader.raid)
   await checkTabs('separate raids', [[next, b], [c], [d]])
-  await next.ask('/cv leave', '已放弃')
+  await next.ask('/cv leave confirm', '已放弃')
+  deployed.delete(next)
   await checkTabs('return to lobby', [[b], [c], [d]], [next])
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1 }).finally(async () => {
-  for (const bot of clients) if (bot.entity) bot.chat('/cv leave')
+  // A failed run may still have lobby or queued clients alongside active seats.
+  for (const bot of clients) if (bot.entity) bot.chat(deployed.has(bot) ? '/cv leave confirm' : '/cv leave')
   await sleep(500)
   for (const bot of clients) bot.quit()
 })

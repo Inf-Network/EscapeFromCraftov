@@ -151,7 +151,7 @@ async function fillTest () {
   assert(!d.lines.some(line => line.includes(marker)))
   console.log('PASS filled party reconnect, team chat isolation, solo enemy and separate late raid')
   for (const p of [a, b, c, d]) {
-    await p.ask('leave', '行动结算')
+    await p.ask('leave confirm', '行动结算')
     const saved = p.profile()
     assert.equal(saved.reports.length, 1)
     assert.equal(saved.reports[0].rankDelta, p === a || p === b ? -12 : 0)
@@ -191,8 +191,8 @@ async function rankTest () {
   await a.expect('行动 #')
   assert.equal(a.profile().activeRaid, key)
   for (const p of [b, c]) {
-    p.chat('/cv leave')
-    p.chat('/cv leave')
+    p.chat('/cv leave confirm')
+    p.chat('/cv leave confirm')
     await p.expect('行动结算')
     const saved = p.profile()
     assert.equal(saved.reports.length, 1)

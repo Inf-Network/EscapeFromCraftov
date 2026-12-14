@@ -122,7 +122,7 @@ async function run () {
   assert.deepEqual(c.phases, [])
   assert.deepEqual(b.phases, [0, 1, 2])
   console.log('PASS reconnect, independent timeouts, vanilla and 1.1 compatibility')
-  await Promise.all([a, again, c, d].map(p => p.ask('/cv leave', '已放弃')))
+  await Promise.all([a, again, c, d].map(p => p.ask('/cv leave confirm', '已放弃')))
   const end = a.samples.length
   await sleep(600)
   assert.equal(a.samples.length, end)
@@ -132,7 +132,7 @@ async function run () {
   const offers = d.offers
   await d.ask('/cv queue proving NORMAL', '行动 #')
   await wait(() => d.offers > offers && d.samples.length > count, 'HUD handshake retried on next raid')
-  await d.ask('/cv leave', '已放弃')
+  await d.ask('/cv leave confirm', '已放弃')
   console.log('PASS lease expiry does not permanently disable later HUD sessions')
 }
 run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => {

@@ -264,7 +264,7 @@ def main():
         assert not any('hidden' + tag in s for c in (a, b) for s in c.messages())
         print('PASS opposing squads', first, second, flush=True)
         for client in (a, b):
-            client.cmd('cv leave', '行动结算')
+            client.cmd('cv leave confirm', '行动结算')
             time.sleep(2)
             client.session.key('Escape')
             client.cmd('cv status', '大厅')
@@ -300,7 +300,7 @@ def main():
             chat(player, other, '[小队]')
         print('PASS mixed-version party and private squad chat', together, flush=True)
         for client in (a, b):
-            client.cmd('cv leave', '行动结算')
+            client.cmd('cv leave confirm', '行动结算')
             time.sleep(2)
             client.session.key('Escape')
             client.cmd('cv status', '大厅')

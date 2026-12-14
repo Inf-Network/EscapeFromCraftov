@@ -124,7 +124,7 @@ level-type=minecraft:flat
   await check(lobby, 'true/1/0/0/1/0/1')
   assert(!fs.readFileSync(path.join(dir, 'craftov-counts.txt'), 'utf8').includes(username))
   await stop(lobby)
-  bot.chat('/cv leave')
+  bot.chat('/cv leave confirm')
   await wait(() => lines.some(line => line.includes('行动结算')), 'game with Paper stopped')
   console.log('PASS settlement while Paper stopped')
   lobby = await startPaper()

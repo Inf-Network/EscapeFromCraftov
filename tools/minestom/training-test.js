@@ -357,7 +357,7 @@ async function exercise () {
   await wait(() => old.hudFrames > 0 && old.states.at(-1) === 2, 'negotiated raid HUD')
   const raid = await old.page('/cv', '行动终端')
   await old.ask(button(raid, '释放技能'), '技能 · 急救脉冲')
-  await old.ask('/cv leave', '已放弃')
+  await old.ask('/cv leave confirm', '已放弃')
   await wait(() => old.states.at(-1) === 0, 'returned to lobby')
   const frames = old.hudFrames
   await old.ask('/cv range', '已进入个人靶场')

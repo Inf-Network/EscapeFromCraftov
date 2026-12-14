@@ -1,6 +1,11 @@
 package net.infnetwork.snowball.craftov.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static net.infnetwork.snowball.craftov.client.InfSession.Phase.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,6 +33,38 @@ final class MenuKeysTest {
             assertNull(action.command);
             assertNull(keys.poll(phase, true, false, false, true, true, false));
         }
+    }
+
+    @Test void rebindingTheEditorNeverConsumesOrDuplicatesAVanillaAction() {
+        var editor = new KeyMapping("test.hud", GLFW.GLFW_KEY_K, KeyMapping.Category.MISC);
+        var swap = new KeyMapping("test.swap", GLFW.GLFW_KEY_F, KeyMapping.Category.INVENTORY);
+        var use = new KeyMapping("test.use", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT,
+                KeyMapping.Category.GAMEPLAY);
+        var bindings = new KeyMapping[]{editor, swap, use};
+        var opens = new AtomicInteger();
+        Runnable attempt = () -> MenuKeys.openIfUnclaimed(editor, bindings, opens::incrementAndGet);
+        attempt.run();
+        assertEquals(1, opens.get());
+        for (var vanilla : new KeyMapping[]{swap, use}) {
+            editor.setKey(vanilla.getDefaultKey());
+            KeyMapping.resetMapping();
+            KeyMapping.click(vanilla.getDefaultKey());
+            assertTrue(editor.consumeClick());
+            attempt.run();
+            assertEquals(1, opens.get());
+            assertTrue(vanilla.consumeClick());
+            assertFalse(vanilla.consumeClick());
+        }
+        editor.setKey(swap.getDefaultKey());
+        swap.setKey(editor.getDefaultKey());
+        attempt.run();
+        assertEquals(2, opens.get());
+        editor.setKey(editor.getDefaultKey());
+        attempt.run();
+        assertEquals(2, opens.get());
+        editor.setKey(InputConstants.UNKNOWN);
+        attempt.run();
+        assertEquals(2, opens.get());
     }
 
     @Test void anOldServerOrAStoppedStreamNeverOpensTheEditor() {

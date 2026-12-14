@@ -32,9 +32,16 @@ final class MenuKeys {
             var action = keys.poll(session.phase(), available, menuClick, cargoClick, settingsClick, hud.enabled(),
                     pressed(window, terminal) || pressed(window, cargo) || pressed(window, settings));
             if (action == null || connection == null) return;
-            if (action.command == null) openSettings.run();
-            else connection.sendCommand(action.command);
+            if (action.command != null) connection.sendCommand(action.command);
+            else openIfUnclaimed(settings, game.options.keyMappings, openSettings);
         });
+    }
+
+    static void openIfUnclaimed(KeyMapping settings, KeyMapping[] mappings, Runnable openSettings) {
+        // Minecraft queues a click on every matching binding. Leave the other actions untouched.
+        if (settings.isUnbound()) return;
+        for (var other : mappings) if (other != settings && settings.same(other)) return;
+        openSettings.run();
     }
 
     private static KeyMapping bind(String name, int key, KeyMapping.Category category) {

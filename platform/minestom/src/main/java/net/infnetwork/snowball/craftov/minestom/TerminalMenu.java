@@ -174,7 +174,13 @@ final class TerminalMenu {
         close(p);
         Choice choice = new Choice(map, Tier.valueOf(tier), options);
         signups.put(p, choice);
-        if (leader) choices.put(p, choice);
+        if (leader) {
+            // Even a compact command may select a new map and tier. Keep those fields, but
+            // do not turn a party-imposed trio into the leader's personal mode.
+            Choice previous = choices.get(p);
+            boolean forced = previous != null && !previous.options.trio() && game.terminalRoster(p).size() > 1;
+            choices.put(p, forced ? choice.mode(false, false) : choice);
+        }
     }
 
     private Tier allowed(String map, Tier preferred) {

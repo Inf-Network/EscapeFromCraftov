@@ -41,4 +41,4 @@
 
 ### 组队期间切换投保（#323）
 
-构建 `:platform:minestom:installDist` 后，在独立工作区执行 `PORT=26223 node tools/minestom/rank-test.js --smoke`。脚本让单人偏好的玩家入队、切换投保、跟随队长报名并取消匹配。离队后检查仍选中单人且投保状态保留，再切回未投保。
+构建 `:platform:minestom:installDist` 后，在独立工作区执行 `PORT=26223 node tools/minestom/rank-test.js --smoke`。脚本分别以队员和队长身份选择单人、组队、切换投保、报名和取消。匹配中展示实际三人报名，解散后检查两人的单人偏好与投保状态。追加 `--exported` 时还会在原地图验证简写排队命令能更新队长选择的地图和难度，同时保留个人模式。

@@ -179,6 +179,32 @@ async function checkTerminal (a, b, c) {
     if (!attempt) preview = await page(b, '/cv deploy', '排位')
   }
   console.log('PASS insurance and rank toggles, join, equal-size replacement, departure, low-level block and requeue')
+
+  // Repeat from the leader's side. Only the effective signup may inherit the forced trio.
+  const ranked = await page(b, '/cv deploy', '排位')
+  const casual = await select(b, ranked, '✔ 取消排位')
+  const solo = button(casual, '✔ 单人行动') ? casual : await select(b, casual, '单人行动')
+  assert(button(solo, '✔ 单人行动'))
+  await invite(c)
+  const party = await select(b, await page(b, '/cv deploy', '试验场'), '开启自动投保')
+  assert(button(party, '✔ 三人小队') && button(party, '✔ 关闭自动投保'))
+  await b.ask(submit(party), '已加入匹配 proving · NORMAL · 普通')
+  const actual = await page(b, '/cv deploy', '三人 · 不补位')
+  await b.ask(button(actual, '取消匹配'), '已取消匹配')
+  await b.ask('/party leave', '已离开小队')
+  const restored = await page(b, '/cv deploy', '试验场')
+  assert(button(restored, '✔ 单人行动'), 'leader signup overwrote solo preference')
+  const uninsured = await select(b, restored, '✔ 关闭自动投保')
+  if (!practice) {
+    await select(b, uninsured, '锈港', '锈港')
+    await invite(c)
+    await b.ask('/cv queue proving NORMAL', '已加入匹配 proving · NORMAL')
+    await b.ask('/cv cancel', '已取消匹配')
+    await b.ask('/party leave', '已离开小队')
+    const compact = await page(b, '/cv deploy', '试验场')
+    assert(button(compact, '✔ 单人行动'), 'compact command lost the personal mode')
+  }
+  console.log('PASS leader solo preference after insurance, signup, cancellation and party dissolution')
 }
 async function run () {
   // Both members need Lv.3. Seed only brand-new random accounts before their very first login.

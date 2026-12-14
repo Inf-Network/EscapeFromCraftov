@@ -144,7 +144,29 @@ def inspect_inf(name, data):
         return Mod(name, version, sha(data), deps['fabricloader'], deps['fabric-api'])
 
 
-def release(fd, expected=None):
+def inspect_pack(packed):
+    """Return the exact embedded release and index. Never resolve paths from an archive on disk."""
+    with zipfile.ZipFile(io.BytesIO(packed)) as z:
+        check_archive(z)
+        index = metadata(z, 'modrinth.index.json')
+        deps = index.get('dependencies') if index else None
+        require(isinstance(deps, dict) and deps.get('minecraft') == MC and index.get('game') == 'minecraft',
+                '整合包必须适用于 Minecraft 1.21.11')
+        version = index.get('versionId')
+        require(isinstance(version, str) and re.fullmatch(VERSION, version), '整合包版本不正确')
+        name = f'inf-client-{MC}-{version}.jar'
+        embedded = 'overrides/mods/' + name
+        require({i.filename for i in z.infolist() if not i.is_dir()} == {'modrinth.index.json', embedded},
+                '整合包内嵌 INF JAR 缺失、重复或含额外文件')
+        data = z.read(embedded)
+        require(len(data) <= JAR_LIMIT, '整合包内嵌 INF JAR 过大')
+        mod = inspect_inf(name, data)
+        require(version == mod.version and deps.get('fabric-loader') == mod.loader[2:],
+                '整合包版本或加载器与内嵌 INF JAR 不一致')
+        return mod, data, index
+
+
+def inspect_release(fd, expected=None):
     """Consume only INF artifacts. Other checksum entries never become paths to open."""
     sums = {}
     for line in read(fd, 'SHA256SUMS', META_LIMIT).decode('ascii').splitlines():
@@ -170,15 +192,15 @@ def release(fd, expected=None):
     if pack in declared:
         packed = read(fd, pack)
         require(sums.get(pack) == (pack, sha(packed)), 'INF 整合包与 SHA256SUMS 不符')
-        with zipfile.ZipFile(io.BytesIO(packed)) as z:
-            check_archive(z)
-            index = metadata(z, 'modrinth.index.json')
-            deps = index.get('dependencies') if index else None
-            embedded = 'overrides/mods/' + name
-            require(isinstance(deps, dict) and deps.get('minecraft') == MC and index.get('game') == 'minecraft'
-                    and index.get('versionId') == mod.version and deps.get('fabric-loader') == mod.loader[2:]
-                    and {i.filename for i in z.infolist() if not i.is_dir()} == {'modrinth.index.json', embedded}
-                    and z.read(embedded) == data, '整合包版本或内嵌 INF JAR 与独立文件不一致')
+        embedded, inner, index = inspect_pack(packed)
+        require(embedded == mod and inner == data, '整合包内嵌 INF JAR 与独立文件不一致')
+        return mod, data, index
+    return mod, data, None
+
+
+def release(fd, expected=None):
+    mod, data, index = inspect_release(fd, expected)
+    if index is not None:
         print('已核对整合包摘要、版本和内嵌 JAR。')
     return mod, data
 

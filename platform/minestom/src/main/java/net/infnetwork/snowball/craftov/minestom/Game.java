@@ -114,6 +114,7 @@ final class Game {
     private final PackService packs;
     private final RaidHud hud;
     private final MatchQueue queue;
+    private final QueueFeedback queueFeedback = new QueueFeedback();
     private final Map<UUID, Player> online = new HashMap<>();
     private final Map<Player, ClientLink> links = new HashMap<>();
     private final Map<UUID, Seat> seats = new HashMap<>();
@@ -1094,7 +1095,9 @@ final class Game {
             }
         }
         if (!eligible(squad, tier)) return;
-        if (!queue.enqueue(new Pool(map, tier), new Squad(squad, ranked, options.fill()), now)) {
+        Pool pool = new Pool(map, tier);
+        Squad signup = new Squad(squad, ranked, options.fill());
+        if (!queue.enqueue(pool, signup, now)) {
             player.sendMessage("队员离线、正在匹配或还未回到大厅。");
             return;
         }
@@ -1104,6 +1107,7 @@ final class Game {
             equipment.close(mate);
             market.close(mate);
             links.get(mate).update(mate, Phase.QUEUED);
+            queueFeedback.join(mate, pool, signup, worlds.name(map), settings.squads(), worlds.groups(map), now);
             mate.sendMessage("已加入匹配 " + map + " · " + tier + (ranked ? " · 排位" : " · 普通")
                     + (options.fill() ? " · 自动补位" : ""));
         }
@@ -1116,8 +1120,21 @@ final class Game {
 
     private boolean cancel(UUID id) {
         if (!queue.cancel(id)) return false;
-        for (UUID member : parties.group(id)) idle(member, "已取消匹配。");
+        for (UUID member : parties.group(id)) {
+            queueFeedback.cancel(member, online.get(member));
+            idle(member, "已取消匹配。");
+        }
         return true;
+    }
+
+    private QueueFeedback.Stage queueStage(Player player) {
+        UUID id = player.getUuid();
+        if (online.get(id) != player || !inLobby(id) || settling.contains(id) || practicing(player)
+                || replay.watching(player)) return QueueFeedback.Stage.DONE;
+        if (queue.queued(id)) return QueueFeedback.Stage.MATCHING;
+        Seat seat = seats.get(id);
+        return seat != null && !seat.life.waiting() && (!seat.durable || transfers.busy(player))
+                ? QueueFeedback.Stage.DEPLOYING : QueueFeedback.Stage.DONE;
     }
 
     private void idle(UUID id, String message) {
@@ -1253,6 +1270,7 @@ final class Game {
                             && p.getOpenInventory() == null) remind(p);
                 }
             }
+            if (now % 5 == 0) queueFeedback.tick(now, settings.waitSeconds(), this::queueStage);
             network.tick(now);
             if (now % 400 == 0) online.values().forEach(identity::refresh);
             if (refreshTab) {

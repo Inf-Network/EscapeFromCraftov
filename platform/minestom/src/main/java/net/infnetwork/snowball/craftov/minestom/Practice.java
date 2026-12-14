@@ -44,10 +44,10 @@ final class Practice implements RaidAccess {
     private final @Nullable Locomotion movement;
     private final ItemActions items = new ItemActions(this);
     private final Set<Target> targets = new HashSet<>();
-    private final long deadline;
+    private final long started, deadline;
     private Cargo bag;
     private boolean ready, looted, refilled, injured, bandage, splint;
-    private int hits, previous;
+    private int attempts, hits, previous;
     private long now, departure;
     private @Nullable TerminalDialog visible;
 
@@ -59,6 +59,7 @@ final class Practice implements RaidAccess {
         this.catalog = catalog;
         this.equipment = equipment;
         this.now = now;
+        started = now;
         deadline = course == null ? Long.MAX_VALUE : now + 20L * course.seconds();
         kit(false);
         world = new PracticeWorld(course);
@@ -137,8 +138,12 @@ final class Practice implements RaidAccess {
     void tick(long tick) {
         now = tick;
         if (!active(owner)) return;
-        if (now >= deadline || owner.getPosition().y() < 60) {
-            game.end(this, false, "练习结束");
+        if (now >= deadline) {
+            finish(TrainingSummary.Outcome.TIMEOUT, "练习结束 · 训练超时");
+            return;
+        }
+        if (owner.getPosition().y() < 60) {
+            game.end(this, null, "练习结束");
             return;
         }
         if (visible == null) items.tick(now);
@@ -150,7 +155,7 @@ final class Practice implements RaidAccess {
             hint();
         } else if (departure != 0 && now >= departure) {
             if (course.exit().contains(owner.getPosition())) {
-                game.end(this, true, "训练撤离成功 · 搜索、目标、补充、恢复、拉闸、撤离全部完成");
+                finish(TrainingSummary.Outcome.COMPLETED, "训练撤离成功 · 搜索、目标、补充、恢复、拉闸、撤离全部完成");
                 return;
             }
             departure = 0;
@@ -232,7 +237,7 @@ final class Practice implements RaidAccess {
 
     void command(String sub, String[] args) {
         if (sub.equals("leave") || sub.equals("lobby") || sub.equals("range") && args.length == 2 && args[1].equals("leave")) {
-            game.end(this, false, "已退出" + name());
+            finish(TrainingSummary.Outcome.LEFT, "已退出" + name());
         } else if (!active(owner)) hint();
         else if (sub.equals("ui") && args.length == 2 && visible != null) {
             Runnable action = visible.action(args[1]);
@@ -261,7 +266,7 @@ final class Practice implements RaidAccess {
             page.button("试用套装一", "更换并补充试用物资", () -> swap(false));
             page.button("试用套装二", "更换并补充试用物资", () -> swap(true));
         }
-        page.button("返回大厅", "归还全部试用物资", () -> game.end(this, false, "已退出" + name()));
+        page.button("返回大厅", "归还全部试用物资", () -> finish(TrainingSummary.Outcome.LEFT, "已退出" + name()));
         show(page);
     }
 
@@ -283,6 +288,14 @@ final class Practice implements RaidAccess {
     private void hide() {
         if (visible != null && owner.isOnline()) owner.closeDialog();
         visible = null;
+    }
+
+    private void finish(TrainingSummary.Outcome outcome, String message) {
+        var summary = course != null && active(owner)
+                ? new TrainingSummary(owner.getUuid(), outcome, (now - started) / 20, attempts, hits,
+                        looted, refilled, bandage, splint, departure > now)
+                : null;
+        game.end(this, summary, message);
     }
 
     void close() {
@@ -327,6 +340,7 @@ final class Practice implements RaidAccess {
 
     @Override public void cast(Player p, double points, double range) {
         if (!active(p)) return;
+        if (course != null) attempts++;
         if (course != null && !items.focused(p)) {
             owner.sendMessage("请先按住右键聚焦虚拟目标。");
             return;

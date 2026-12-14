@@ -6,6 +6,7 @@ import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Team;
+import net.infnetwork.snowball.craftov.core.network.PublicCounts;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.infnetwork.snowball.craftov.minestom.ClientLink.Phase;
 import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
@@ -279,6 +280,21 @@ final class Game {
     String summary() {
         return "在线 " + online.size() + " · 活动对局 " + raids.size() + " · 保留席位 " + seats.size()
                 + " · 练习实例 " + PracticeWorld.count();
+    }
+
+    PublicCounts publicCounts() {
+        int waiting = 0, playing = 0, training = 0, home = 0;
+        for (var entry : online.entrySet()) {
+            UUID id = entry.getKey();
+            if (!entry.getValue().isOnline()) continue;
+            // During a return the seat may already be gone while the old instance is still visible.
+            Instance current = entry.getValue().getInstance();
+            if (current instanceof PracticeWorld) training++;
+            else if (current != worlds.lobby()) playing++;
+            else if (queue.queued(id)) waiting++;
+            else home++;
+        }
+        return new PublicCounts(System.currentTimeMillis(), home, waiting, playing, training, raids.size());
     }
 
     private boolean busy(UUID id) {

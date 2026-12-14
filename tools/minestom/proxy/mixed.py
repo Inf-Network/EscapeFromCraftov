@@ -39,6 +39,25 @@ def stop_child(child):
         child.wait(timeout=2)
 
 
+def disconnect_client(session, name, proxy_log):
+    # Take a fresh offset for every connection, including a reconnect with the same name.
+    offset = proxy_log.stat().st_size
+    session.key('Escape')
+    time.sleep(.4)
+    # Disconnect on the 1600x900, GUI scale 3 pause screen before stopping the JVM.
+    session.mouse_to(800, 565)
+    time.sleep(.25)
+    session.xdo('click', '1')
+
+    def disconnected():
+        with proxy_log.open('rb') as log:
+            log.seek(offset)
+            return any(f'[connected player] {name} ' in line and line.endswith('has disconnected')
+                       for line in log.read().decode(errors='replace').splitlines())
+
+    session.wait_until(disconnected, 8, 'clean disconnect')
+
+
 def launch_glfw(shots, cfg, state):
     # Use the local manifest directly. Never install assets, sign in or consult a launcher profile.
     cp, index = sdl._classpath(GAME, shots.VERSION)
@@ -169,15 +188,8 @@ class Client:
             self.session.up('Tab')
 
     def disconnect(self):
-        self.session.key('Escape')
-        time.sleep(.4)
-        # Disconnect on the 1600x900, GUI scale 3 pause screen before stopping the JVM.
-        self.session.mouse_to(800, 565)
-        time.sleep(.25)
-        self.session.xdo('click', '1')
-        proxy_log = self.run / 'proxy/console.log'
-        self.session.wait_until(lambda: any(f'[connected player] {self.name} ' in ln and ln.endswith('has disconnected')
-                                           for ln in proxy_log.read_text(errors='replace').splitlines()), 8, 'clean disconnect')
+        self.check_owner()
+        disconnect_client(self.session, self.name, self.run / 'proxy/console.log')
         self.stop()
 
     def stop(self):
@@ -204,11 +216,11 @@ def chat(sender, recipient, label, *, command=None, private=False):
         assert sum(text in s for s in client.messages()) == int(not private or client is sender), client.messages()[-5:]
 
 
-def client_wrapper(run, *, allow_pack):
+def client_wrapper(run, *, allow_pack, proxy_port=PROXY, pack_port=PACK):
     # The first-screen probe needs only the proxy. Mixed play also loads a local pack.
-    allowed = f'(remote ip "localhost:{PROXY}")'
+    allowed = f'(remote ip "localhost:{proxy_port}")'
     if allow_pack:
-        allowed += f' (remote ip "localhost:{PACK}")'
+        allowed += f' (remote ip "localhost:{pack_port}")'
     policy = f'''(version 1)(allow default)(deny network-outbound (remote ip "*:*"))
 (allow network-outbound {allowed})
 (deny network-inbound (local ip "*:*"))(allow network-inbound (local ip "localhost:{CONTROL}"))'''
@@ -254,6 +266,7 @@ def main():
         for client in (a, b):
             client.cmd('cv leave', '行动结算')
             time.sleep(2)
+            client.session.key('Escape')
             client.cmd('cv status', '大厅')
             saved = json.loads(client.profile.read_text())
             assert not saved.get('activeRaid') and len(saved['reports']) == 1
@@ -273,6 +286,7 @@ def main():
         for client in (a, b):
             client.cmd('cv leave', '行动结算')
             time.sleep(2)
+            client.session.key('Escape')
             client.cmd('cv status', '大厅')
             saved = json.loads(client.profile.read_text())
             assert not saved.get('activeRaid') and len(saved['reports']) == 2

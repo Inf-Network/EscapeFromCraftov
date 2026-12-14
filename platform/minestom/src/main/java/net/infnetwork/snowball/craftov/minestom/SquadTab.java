@@ -1,7 +1,10 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.kyori.adventure.text.Component;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.network.packet.server.play.PlayerInfoUpdatePacket;
 import net.minestom.server.network.packet.server.play.PlayerInfoUpdatePacket.Action;
 import net.minestom.server.network.packet.server.play.PlayerInfoUpdatePacket.Entry;
@@ -13,13 +16,42 @@ import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
-import java.util.Objects;
+import java.util.function.ToIntFunction;
 
 /** Each viewer keeps their own tab list without losing the profiles needed to render other players. */
 final class SquadTab {
+    private static final Map<?, ?> RAID = ContentTables.CONFIG.get("raid") instanceof Map<?, ?> raid ? raid : Map.of();
+    private static final boolean GLOW = !Boolean.FALSE.equals(RAID.get("squad-glow"));
+    private static final boolean TAGS = !Boolean.FALSE.equals(RAID.get("squad-name-tags"));
+
+    void install() { MinecraftServer.getConnectionManager().setPlayerProvider(SquadPlayer::new); }
+
+    void deploy(Player player, Instance world, int squad, List<UUID> members) {
+        if (player instanceof SquadPlayer p) p.view(new SquadView(p, world, squad, members, GLOW, TAGS));
+    }
+
+    void avatars(Collection<Player> online, ToIntFunction<Entity> resolve) {
+        // The same immovable model can be in range of every participant in its instance.
+        var squads = new IdentityHashMap<Entity, Integer>();
+        for (var player : online) {
+            if (player instanceof SquadPlayer p) {
+                var view = p.squadView();
+                if (view != null && view.hasAvatars()) {
+                    view.refreshAvatars(entity -> squads.computeIfAbsent(entity, resolve::applyAsInt));
+                }
+            }
+        }
+    }
+
+    void clear(Player player) {
+        if (player instanceof SquadPlayer p) p.view(null);
+    }
+
     // Minestom sends the global listed flag on login. A reconnect resets both directions of every
     // pair involving that connection, even if the UUID and the squad have stayed the same.
     private final Map<Player, Map<Player, Component>> sent = new IdentityHashMap<>();
@@ -88,6 +120,7 @@ final class SquadTab {
     }
 
     void quit(Player player) {
+        clear(player);
         sent.remove(player);
         for (var names : sent.values()) names.remove(player);
         overrides.remove(player);

@@ -279,6 +279,22 @@ def main():
                     for c in (a, b)]
         assert together[0] == together[1] and together[0][0] != first[0], together
         time.sleep(2)
+        # Party members share the same spawn. Move apart so both clients can see the allied outline.
+        for viewer, mate in ((a, b), (b, a)):
+            viewer.check_owner()
+            viewer.session.down('s')
+            try:
+                time.sleep(.63)
+            finally:
+                viewer.session.up('s')
+            time.sleep(.6)
+            viewer.session.shot('friendly-' + viewer.version)
+            viewer.session.down('w')
+            try:
+                time.sleep(.63)
+            finally:
+                viewer.session.up('w')
+            time.sleep(.6)
         for player, other in ((a, b), (b, a)):
             player.tab('together')
             chat(player, other, '[小队]')

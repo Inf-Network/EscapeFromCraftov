@@ -84,6 +84,7 @@ final class Game {
     private final LobbyNetwork network;
     private final Accounts accounts;
     private final LootCatalog catalog;
+    private final InventoryIcons icons;
     private final CrateMenu menu;
     private final CargoMenu equipment;
     private final TerminalMenu terminal;
@@ -330,6 +331,7 @@ final class Game {
          Map<String, String> environment) throws java.io.IOException {
         identity = new NetworkIdentity(environment);
         this.catalog = catalog;
+        icons = new InventoryIcons(catalog);
         menu = new CrateMenu(catalog);
         equipment = new CargoMenu(catalog, this::editable, this::save, packs::loaded);
         this.accounts = accounts;
@@ -368,7 +370,7 @@ final class Game {
 
     // Constructors are also used by offline simulations. Install listeners only on the live host.
     void installMenus() {
-        tab.install(new InventoryIcons(catalog));
+        tab.install(icons);
         ChestTerminal.install();
         menu.install();
         equipment.install();
@@ -382,6 +384,8 @@ final class Game {
         if (online.get(player.getUuid()) != player) return;
         stations.packChanged();
         if (player instanceof SquadPlayer viewer) viewer.packLoaded(packs.loaded(player));
+        var drops = ground.get(player.getInstance());
+        if (drops != null) drops.packChanged(player);
     }
 
     void lobbyStation(Player player, Entity target) {
@@ -1439,7 +1443,7 @@ final class Game {
             raids.put(raid.world(), raid);
             var access = new Access(raid);
             var match = new Actions(access, worlds.guards(map), cooldowns);
-            ground.put(instance, new GroundHandoff(access, Server::next));
+            ground.put(instance, new GroundHandoff(access, Server::next, icons::project, packs::loaded));
             actions.put(raid.world(), match);
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
                     id -> credit(id, DailyTasks.Kind.SEARCH), squadFinds(access)));

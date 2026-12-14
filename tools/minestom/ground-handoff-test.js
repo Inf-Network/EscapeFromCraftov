@@ -152,7 +152,13 @@ async function login (suffix) {
   assert.deepEqual(listener(), [`p${server.child.pid}`, `n${host}:${port}`])
   const username = tag + suffix
   const bot = mineflayer.createBot({ username, host, port, auth: 'offline', version: '1.21.11', viewDistance: 'tiny', logErrors: false })
-  const modelsReady = modelPack.attach(bot)
+  const vanilla = suffix === 'C' || suffix === 'D'
+  const modelsReady = vanilla ? () => bot.reply && model(bot.inventory.slots[44]) === 'minecraft:compass' : modelPack.attach(bot)
+  if (vanilla) bot._client.once('add_resource_pack', packet => {
+    assert.equal(packet.url, modelPack.env.CRAFTOV_PACK_URL)
+    bot.reply = result => bot._client.write('resource_pack_receive', { uuid: packet.uuid, result })
+    bot.reply(suffix === 'C' ? 1 : 3) // Declined vs. accepted but still waiting for the pack.
+  })
   clients.add(bot)
   bot.lines = []
   bot.drops = []
@@ -160,6 +166,14 @@ async function login (suffix) {
   // Minestom sends the player inventory separately from the top-only chest packet.
   // Keep the server's last 36 cells across Mineflayer closing/replacing a chest.
   const Item = fromBot('prismarine-item')(bot.registry)
+  bot.groundIcons = []
+  bot._client.on('entity_metadata', packet => {
+    const stack = packet.metadata.find(entry => entry.key === 8 && entry.type === 'item_stack')?.value
+    if (stack?.itemId) {
+      const item = Item.fromNotch(stack)
+      bot.groundIcons.push({ id: packet.entityId, count: item.count, model: model(item) })
+    }
+  })
   bot.carry = Array(36).fill(null)
   bot._client.on('window_items', packet => {
     if (packet.windowId === 0) bot.carry = packet.items.slice(9, 45).map(item => Item.fromNotch(item))
@@ -245,7 +259,10 @@ const units = items => items.filter(i => i.id === 'screws').reduce((sum, item) =
 const inventory = p => [...Object.values(p.loadout), ...p.secure, ...p.mailbox, ...p.stash]
 
 const floor = bot => Object.values(bot.entities).filter(e => e.name === 'item')
-const heldUnits = bot => bot.carry.reduce((n, item) => n + (model(item) === screws ? item.count : 0), 0)
+const plain = 'minecraft:iron_nugget'
+const isScrews = item => [screws, plain].includes(model(item))
+const heldUnits = bot => bot.carry.reduce((n, item) => n + (isScrews(item) ? item.count : 0), 0)
+const icons = (bot, id) => bot.groundIcons.filter(entry => entry.id === id)
 const onGround = '已丢下', picked = '已拾取「'
 
 async function pausePickup (bot) {
@@ -284,12 +301,28 @@ async function transfer (price) {
   await a.expect(onGround)
   await wait(() => floor(b).length === 1 && heldUnits(a) === total - 5, 'one dropped stack')
   assert.equal(count(a, onGround), 1)
+  const id = floor(b)[0].id
   a.quit()
   await wait(() => !clients.has(a), 'donor disconnect')
   await b.expect('地面还剩 4 件')
   await b.expect('没有合适的空位')
   assert.equal(heldUnits(b), 5)
   assert.equal(floor(b).length, 1)
+  await wait(() => [b, c, d].every(bot => icons(bot, id).at(-1)?.count === 4), 'same ground remainder')
+  for (const bot of [c, d]) {
+    assert.deepEqual(icons(bot, id).map(x => [x.model, x.count]), [[plain, 5], [plain, 4]])
+  }
+  assert.deepEqual(icons(b, id).filter(x => x.model === screws).map(x => x.count), [5, 4])
+  assert.equal(icons(b, id).at(-1).model, screws)
+  const pending = d.currentWindow
+  d.reply(4)
+  d.reply(0)
+  await wait(() => icons(d, id).at(-1)?.model === screws, 'late pack success on existing ground item')
+  assert.equal(icons(d, id).at(-1).count, 4)
+  assert.equal(d.currentWindow, pending)
+  assert.equal(icons(c, id).at(-1).model, plain)
+  assert.equal(floor(d)[0].id, id)
+  console.log('PASS one entity, vanilla and custom models, partial quantity and late pack success')
   assert.equal(e.drops.length, 0)
   assert.equal(heldUnits(e), 0)
   console.log('PASS departure stock refused, stale click, partial pickup, offline donor, isolated raid')
@@ -299,7 +332,7 @@ async function transfer (price) {
   assert.equal(count(c, picked) + count(d, picked), 1)
   const [winner, other] = heldUnits(c) ? [c, d] : [d, c]
   assert.equal(heldUnits(winner), 4)
-  const slot = winner.carry.findIndex(i => model(i) === screws) - 27
+  const slot = winner.carry.findIndex(isScrews) - 27
   assert(slot >= 3 && slot < 8)
   winner.setQuickBarSlot(slot)
   await winner.look(0, -Math.PI / 2, true)
@@ -312,6 +345,7 @@ async function transfer (price) {
   await pausePickup(winner)
   await wait(() => heldUnits(other) === 4 && !floor(other).length, 'relay pickup')
   assert.equal(count(other, picked), 2)
+  assert(!c.groundIcons.some(i => i.model?.startsWith('craftov:')), 'custom ground item leaked to declined connection')
   assert.equal(e.drops.length, 0)
   console.log('PASS one winner, Q one, Ctrl+Q remainder, no merging or duplicate receipts')
 

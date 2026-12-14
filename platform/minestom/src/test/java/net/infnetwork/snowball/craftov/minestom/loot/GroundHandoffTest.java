@@ -4,17 +4,21 @@ import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.ItemEntity;
+import net.minestom.server.entity.MetadataDef;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventDispatcher;
 import net.minestom.server.event.instance.AddEntityToInstanceEvent;
 import net.minestom.server.event.item.PickupItemEvent;
+import net.minestom.server.instance.EntityTracker;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.EntityMetaDataPacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,11 +53,14 @@ final class GroundHandoffTest implements RaidAccess {
     private final Map<UUID, Player> online = new HashMap<>();
     private final Set<UUID> down = new HashSet<>();
     private final ArrayDeque<Runnable> queued = new ArrayDeque<>();
-    private final GroundHandoff ground = new GroundHandoff(this, queued::add);
+    private final GroundHandoff ground = new GroundHandoff(this, queued::add,
+            icon -> icon.with(DataComponents.ITEM_MODEL, "minecraft:iron_nugget"), p -> ((Actor) p).loaded);
     private final Actor a = new Actor("First"), b = new Actor("Second"), c = new Actor("Third");
 
     private final class Actor extends Player {
         Pos pos = HERE;
+        boolean loaded;
+        final List<ItemStack> icons = new ArrayList<>();
         Actor(String name) {
             super(new PlayerConnection() {
                 @Override public void sendPacket(SendablePacket packet) {}
@@ -64,6 +72,12 @@ final class GroundHandoffTest implements RaidAccess {
             bags.put(getUuid(), new Cargo(CATALOG, new Profile(getUuid(), name), true));
         }
         @Override public Pos getPosition() { return pos; }
+        @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof EntityMetaDataPacket data) {
+                var entry = data.entries().get(MetadataDef.ItemEntity.ITEM.index());
+                if (entry != null && entry.value() instanceof ItemStack icon) icons.add(icon);
+            }
+        }
         Cargo bag() { return bags.get(getUuid()); }
         void give(String key, int count) { assertTrue(bag().accept(new ItemRecord(key, count), -1)); }
         void touch(ItemEntity item) {
@@ -97,6 +111,9 @@ final class GroundHandoffTest implements RaidAccess {
     @AfterEach void close() {
         ground.close();
         drain();
+        for (var viewer : List.of(b, c)) {
+            world.getEntityTracker().unregister(viewer, EntityTracker.Target.ENTITIES, null);
+        }
         assertTrue(world.getEntities().isEmpty());
         MinecraftServer.getInstanceManager().unregisterInstance(world);
     }
@@ -146,6 +163,53 @@ final class GroundHandoffTest implements RaidAccess {
         assertEquals(4, c.bag().at(3).amount);
         assertNull(a.bag().at(3));
         assertTrue(item.isRemoved());
+    }
+
+    @Test void oneStackProjectsItsCurrentQuantityToEachConnectionAcrossPackChanges() {
+        a.give("screws", 5);
+        b.give("screws", 4);
+        for (int i = 0; i < 4; i++) b.give("tape", 5);
+        ground.drop(a, 3, true);
+        var drop = onlyDrop();
+        var plain = drop.getItemStack();
+        assertEquals("minecraft:iron_nugget", plain.get(DataComponents.ITEM_MODEL));
+        var packed = plain.with(DataComponents.ITEM_MODEL, "craftov:screws");
+        // Manual additions alone cannot be enumerated for quantity broadcasts. The
+        // instance tracker resolves the viewer IDs back to the two connections.
+        for (var viewer : List.of(b, c)) {
+            world.getEntityTracker().register(viewer, HERE.add(1024, 0, 0), EntityTracker.Target.ENTITIES, null);
+        }
+        b.loaded = true;
+        assertTrue(drop.addViewer(b));
+        assertTrue(drop.addViewer(c));
+        assertEquals(packed, b.icons.getLast());
+        assertEquals(List.of(plain), c.icons);
+        ground.tick(20);
+        b.touch(drop);
+        drain();
+        assertSame(drop, world.getEntityById(drop.getEntityId()));
+        assertEquals(plain.withAmount(4), drop.getItemStack());
+        assertEquals(packed.withAmount(4), b.icons.getLast());
+        assertEquals(List.of(plain, plain.withAmount(4)), c.icons);
+        int sent = b.icons.size();
+        c.loaded = true;
+        ground.packChanged(c);
+        assertEquals(packed.withAmount(4), c.icons.getLast());
+        assertEquals(sent, b.icons.size());
+        c.loaded = false;
+        ground.packChanged(c);
+        assertEquals(plain.withAmount(4), c.icons.getLast());
+        assertTrue(drop.removeViewer(b));
+        ground.packChanged(b);
+        assertEquals(sent, b.icons.size());
+        assertTrue(drop.addViewer(b));
+        assertEquals(packed.withAmount(4), b.icons.getLast());
+        c.touch(drop);
+        drain();
+        assertEquals(4, c.bag().at(3).amount);
+        sent = b.icons.size();
+        ground.packChanged(b);
+        assertEquals(sent, b.icons.size());
     }
 
     @Test void cancelledSpawnAndChangedSourceLeaveNoGroundCopy() {

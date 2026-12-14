@@ -7,12 +7,16 @@ import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.ItemEntity;
+import net.minestom.server.entity.Metadata;
+import net.minestom.server.entity.MetadataDef;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventListener;
 import net.minestom.server.event.item.PickupItemEvent;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
+import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.packet.server.play.CollectItemPacket;
+import net.minestom.server.network.packet.server.play.EntityMetaDataPacket;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
@@ -21,6 +25,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /** A raid's public ground stacks. Only the tick thread transfers ownership between records and bags. */
 public final class GroundHandoff {
@@ -29,6 +35,8 @@ public final class GroundHandoff {
     private final EventListener<PickupItemEvent> listener = EventListener.of(PickupItemEvent.class, this::pickup);
     private final RaidAccess access;
     private final Consumer<Runnable> next;
+    private final UnaryOperator<ItemStack> vanilla;
+    private final Predicate<Player> loaded;
     private final Map<Drop, Parcel> ground = new IdentityHashMap<>();
     private final Map<UUID, Long> hints = new HashMap<>();
     private long now;
@@ -38,17 +46,55 @@ public final class GroundHandoff {
 
     // Vanilla merging or collection would silently discard the server-side source of a stack.
     private static final class Drop extends ItemEntity {
-        Drop(ItemStack icon) {
-            super(icon);
+        private static final int ITEM = MetadataDef.ItemEntity.ITEM.index();
+        private final ItemStack custom;
+        private final Predicate<Player> loaded;
+
+        Drop(ItemStack plain, ItemStack custom, Predicate<Player> loaded) {
+            // All shared spawn metadata stays vanilla, including after a partial pickup.
+            super(plain);
+            this.custom = custom;
+            this.loaded = loaded;
             setPickable(false);
             setMergeable(false);
         }
+
+        @Override public void updateNewViewer(Player viewer) {
+            super.updateNewViewer(viewer);
+            if (loaded.test(viewer)) show(viewer, true);
+        }
+
+        @Override public void sendPacketToViewersAndSelf(SendablePacket packet) {
+            if (packet instanceof EntityMetaDataPacket data && data.entries().containsKey(ITEM)) {
+                // Project before Minestom can cache one shared quantity update for all viewers.
+                var entries = new HashMap<>(data.entries());
+                entries.put(ITEM, Metadata.ItemStack(custom.withAmount(getItemStack().amount())));
+                var packed = new EntityMetaDataPacket(getEntityId(), entries);
+                for (var viewer : getViewers()) viewer.sendPacket(loaded.test(viewer) ? packed : data);
+            } else super.sendPacketToViewersAndSelf(packet);
+        }
+
+        private void show(Player viewer, boolean packed) {
+            var plain = getItemStack();
+            var item = packed ? custom.withAmount(plain.amount()) : plain;
+            viewer.sendPacket(new EntityMetaDataPacket(getEntityId(), Map.of(ITEM, Metadata.ItemStack(item))));
+        }
     }
 
-    public GroundHandoff(RaidAccess access, Consumer<Runnable> next) {
+    public GroundHandoff(RaidAccess access, Consumer<Runnable> next, UnaryOperator<ItemStack> vanilla,
+                         Predicate<Player> loaded) {
         this.access = access;
         this.next = next;
+        this.vanilla = vanilla;
+        this.loaded = loaded;
         access.world().eventNode().addListener(listener);
+    }
+
+    public void packChanged(Player viewer) {
+        if (closed || viewer.getInstance() != access.world()) return;
+        for (var drop : ground.keySet()) {
+            if (!drop.isRemoved() && drop.isViewer(viewer)) drop.show(viewer, loaded.test(viewer));
+        }
     }
 
     private @Nullable Cargo inventory(Player player) {
@@ -77,7 +123,7 @@ public final class GroundHandoff {
         var catalog = access.catalog();
         var icon = ItemStack.builder(Material.PAPER).maxStackSize(catalog.stack(stock.id)).amount(stock.amount)
                 .set(DataComponents.ITEM_MODEL, catalog.model(stock.id)).customName(Component.text(catalog.name(stock.id))).build();
-        Drop drop = new Drop(icon);
+        Drop drop = new Drop(vanilla.apply(icon), icon, loaded);
         // Publish an inert entity first. A cancelled or delayed registration must leave the bag intact.
         var at = player.getPosition().add(0, player.getEyeHeight() - .3, 0);
         boolean committed = false;

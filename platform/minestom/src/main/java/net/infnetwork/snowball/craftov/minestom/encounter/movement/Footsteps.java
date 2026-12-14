@@ -77,12 +77,27 @@ final class Footsteps {
     }
 
     static double range(Kind kind, boolean sneak) {
+        return range(RULE, kind, sneak);
+    }
+
+    static double range(MovementRules.Steps rule, Kind kind, boolean sneak) {
+        if (!rule.enabled) return 0;
         return switch (kind) {
-            case WALK -> sneak ? RULE.sneak : RULE.walk;
-            case RUN -> sneak ? RULE.sneak : RULE.sprint;
-            case LAND -> RULE.land;
-            case SLIDE -> RULE.slide;
+            case WALK -> sneak ? rule.sneak : rule.walk;
+            case RUN -> sneak ? rule.sneak : rule.sprint;
+            case LAND -> rule.land;
+            case SLIDE -> rule.slide;
         };
+    }
+
+    /** Keep the emitted position and range for one four-tick guard update interval. */
+    record Cue(Pos feet, Kind kind, double range, long tick) {
+        double audibleGain(@Nullable RaidBlocks blocks, Pos ear) {
+            double distance = feet.distance(ear);
+            if (distance >= range) return 0;
+            double gain = Footsteps.gain(kind, range, distance, occluded(blocks, ear, feet));
+            return gain > .01 ? gain : 0;
+        }
     }
 
     static boolean occluded(@Nullable RaidBlocks blocks, Pos ear, Pos feet) {
@@ -105,10 +120,10 @@ final class Footsteps {
         return volume * Math.pow(1 - distance / reach, 1.4);
     }
 
-    static void play(RaidAccess access, Player player, Pos at, Kind kind) {
+    static @Nullable Cue play(RaidAccess access, Player player, Pos at, Kind kind, long tick) {
         double range = range(kind, player.isSneaking());
         boolean slide = kind == Kind.SLIDE;
-        if (!slide && (!RULE.enabled || range <= 0)) return;
+        if (!RULE.enabled || range <= 0) return null;
         Pos feet = at.add(0, .1, 0);
         float pitch = (float) ((slide || kind == Kind.WALK ? 1 : .92)
                 + (ThreadLocalRandom.current().nextDouble() - .5) * (slide ? .1 : .12));
@@ -118,22 +133,23 @@ final class Footsteps {
             player.playSound(Sound.sound(key, Sound.Source.PLAYER, .6f, pitch), feet.x(), feet.y(), feet.z());
         } else {
             var blocks = access.blocks();
-            if (blocks == null) return;
+            if (blocks == null) return null;
             Block floor = blocks.getBlock(at);
             if (!floor.compare(Block.SNOW) && !tagged(floor, "wool_carpets")) floor = blocks.getBlock(at.sub(0, .2, 0));
             key = Key.key("craftov:step." + surface(floor) + "." + kind.name().toLowerCase(java.util.Locale.ROOT));
         }
+        var cue = new Cue(feet, kind, range, tick);
         for (Player listener : access.players()) {
             if (listener == player || listener.getInstance() != access.world() || !access.active(listener)) continue;
             Pos ear = listener.getPosition().add(0, listener.getEyeHeight(), 0);
+            double gain = cue.audibleGain(access.blocks(), ear);
+            if (gain == 0) continue;
             double distance = feet.distance(ear);
-            if (distance >= range) continue;
-            double gain = gain(kind, range, distance, occluded(access.blocks(), ear, feet));
-            if (gain <= .01) continue;
             // Preserve direction but keep the source inside vanilla's attenuation radius.
             Pos source = distance <= 4 ? feet : ear.add(feet.sub(ear).asVec().mul(4 / distance));
             float volume = (float) Math.min(1, gain / (1 - Math.min(distance, 4) / 16));
             listener.playSound(Sound.sound(key, Sound.Source.PLAYER, volume, pitch), source.x(), source.y(), source.z());
         }
+        return cue;
     }
 }

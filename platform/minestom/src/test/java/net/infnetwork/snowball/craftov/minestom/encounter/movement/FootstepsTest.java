@@ -39,6 +39,16 @@ final class FootstepsTest {
         assertNull(steps.step(new Pos(20, 0, 0), true, false, true));
     }
 
+    @Test void disabledStepsAndZeroRangesDoNotProduceAudibleCues() {
+        var disabled = new MovementRules.Steps(java.util.Map.of("enabled", false));
+        for (var kind : Footsteps.Kind.values()) assertEquals(0, Footsteps.range(disabled, kind, false));
+        var muted = new MovementRules.Steps(java.util.Map.of("sprint-range", 0, "land-range", 0, "slide-range", 0));
+        for (var kind : new Footsteps.Kind[]{RUN, LAND, SLIDE}) assertEquals(0, Footsteps.range(muted, kind, false));
+        var cue = new Footsteps.Cue(Pos.ZERO, WALK, 16, 1);
+        assertTrue(cue.audibleGain(null, new Pos(5, 0, 0)) > 0);
+        assertEquals(0, cue.audibleGain(null, new Pos(15.99, 0, 0)));
+    }
+
     @Test void rangesWallAndSilentWalk() {
         assertEquals(0, Footsteps.range(WALK, true));
         assertEquals(16, Footsteps.range(WALK, false));

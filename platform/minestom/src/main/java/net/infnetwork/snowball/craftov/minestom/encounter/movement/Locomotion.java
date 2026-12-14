@@ -108,14 +108,10 @@ public final class Locomotion implements AutoCloseable {
     public boolean heardAt(Player player, Pos ear) {
         var runner = players.get(player.getUuid());
         if (runner == null || runner.player != player || !access.active(player) || access.downed(player.getUuid())) return false;
-        var input = player.inputs();
-        boolean sliding = runner.seat != null;
-        if (!sliding && (runner.silent || !input.forward() && !input.backward() && !input.left() && !input.right())) return false;
-        double range = Footsteps.range(sliding ? Footsteps.Kind.SLIDE : player.isSprinting() ? Footsteps.Kind.RUN
-                : Footsteps.Kind.WALK, player.isSneaking());
-        var feet = player.getPosition().add(0, .1, 0);
-        double distance = ear.distance(feet);
-        return distance < range && (distance < range * Footsteps.RULE.wall || !Footsteps.occluded(access.blocks(), ear, feet));
+        // Guards think less frequently than players move. Listen to the last actual
+        // footfall or slide start, never to held keys or the player's later location.
+        var cue = runner.cue;
+        return cue != null && tick - cue.tick() < 4 && cue.audibleGain(access.blocks(), ear) > 0;
     }
 
     public void interrupt(UUID id) {
@@ -123,6 +119,7 @@ public final class Locomotion implements AutoCloseable {
         if (runner != null) {
             runner.finish(SlidePath.Result.WALL, false);
             runner.quietWalk(false);
+            runner.cue = null;
             runner.track.resetInput();
         }
     }
@@ -152,7 +149,7 @@ public final class Locomotion implements AutoCloseable {
         final Footsteps walk = new Footsteps();
         final Block.Getter terrain;
         long updated;
-        boolean silent;
+        Footsteps.@Nullable Cue cue;
         @Nullable Seat seat;
         @Nullable AttributeModifier quiet;
 
@@ -178,7 +175,8 @@ public final class Locomotion implements AutoCloseable {
             boolean sprint = player.isSprinting();
             track.sample(at, sprint, sprint ? player.getAttributeValue(Attribute.MOVEMENT_SPEED) : 0, tick, nanos);
             var block = terrain.getBlock(at);
-            silent = invalid || player.getVehicle() != null || block.isLiquid() || "true".equals(block.getProperty("waterlogged"));
+            boolean silent = invalid || player.getVehicle() != null || block.isLiquid() || "true".equals(block.getProperty("waterlogged"));
+            if (silent || player.isSneaking() && Footsteps.RULE.sneak == 0) cue = null;
             boolean ground = !silent && SlidePath.grounded(terrain, at);
             if (track.requested() && ground && player.getGameMode() != GameMode.CREATIVE
                     && player.inputs().forward() && !player.inputs().backward() && track.moving()
@@ -191,7 +189,7 @@ public final class Locomotion implements AutoCloseable {
                 }
             }
             var kind = walk.step(at, ground, silent, sprint);
-            if (kind != null) Footsteps.play(access, player, at, kind);
+            if (kind != null) cue = Footsteps.play(access, player, at, kind, tick);
         }
 
         private boolean climbing(Block block) {
@@ -223,7 +221,7 @@ public final class Locomotion implements AutoCloseable {
             player.setSneaking(false);
             player.setSprinting(false);
             if (endurance != null) endurance.slide(player.getUuid(), tick, RULE.cost);
-            Footsteps.play(access, player, at, Footsteps.Kind.SLIDE);
+            cue = Footsteps.play(access, player, at, Footsteps.Kind.SLIDE, tick);
             dust(next.path.feet(), 10);
             return true;
         }

@@ -5,6 +5,8 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
+import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
+import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
@@ -27,6 +29,8 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Random;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -63,6 +67,8 @@ final class GuardsTest {
         private final Avatar player;
         private String tier = "CONFIDENTIAL";
         private boolean downed;
+        private RaidBlocks blocks;
+        @Override public RaidBlocks blocks() { return blocks; }
         private Operator operator;
         @Override public Operator operator(UUID id) { return operator; }
         private boolean active = true;
@@ -114,6 +120,55 @@ final class GuardsTest {
     private Entity onlyGuard() {
         assertEquals(1, world.getEntities().size());
         return world.getEntities().iterator().next();
+    }
+
+    @Test void holdingForwardAtAWallIsSilentButAnActualStrideTurnsTheLookout() {
+        floor(true);
+        raid.blocks = new RaidBlocks(world, Map.of(), Set.of());
+        var guards = group(1);
+        try (var movement = new Locomotion(raid, null, p -> false)) {
+            guards.hearing(movement::heardAt);
+            var runner = raid.player;
+            var wall = new Pos(8.3, 65, 5.5, 90, 0);
+            runner.move(wall);
+            runner.inputs().refresh(true, false, false, false, false, false, true);
+            runner.setSprinting(true);
+            movement.tick(0);
+            guards.tick(0);
+            var lookout = onlyGuard();
+            var facing = lookout.getPosition();
+            var ear = POST.add(0, lookout.getEyeHeight(), 0);
+            for (int tick = 1; tick <= 300; tick++) {
+                movement.tick(tick);
+                guards.tick(tick);
+            }
+            assertFalse(movement.heardAt(runner, ear));
+            assertEquals(facing, lookout.getPosition());
+            runner.setSprinting(false);
+            runner.inputs().refresh(false, false, false, false, false, false, false);
+            runner.move(wall.add(0, 0, 1));
+            movement.tick(301);
+            assertFalse(movement.heardAt(runner, ear));
+            runner.move(wall.add(0, 0, 2));
+            movement.tick(302);
+            assertTrue(movement.heardAt(runner, ear));
+            movement.tick(304);
+            guards.tick(304);
+            assertNotEquals(facing, lookout.getPosition());
+            assertEquals(0, raid.hits);
+            movement.tick(306);
+            assertFalse(movement.heardAt(runner, ear));
+            runner.setSneaking(true);
+            runner.move(wall);
+            movement.tick(307);
+            assertFalse(movement.heardAt(runner, ear));
+            runner.setSneaking(false);
+            runner.move(wall.add(0, 0, 2));
+            movement.tick(308);
+            assertTrue(movement.heardAt(runner, ear));
+            movement.disconnect(runner.getUuid());
+            assertFalse(movement.heardAt(runner, ear));
+        } finally { guards.close(); }
     }
 
     @Test void reinforcementKeepsItsDetourThenResumesApproachingTheDestination() {

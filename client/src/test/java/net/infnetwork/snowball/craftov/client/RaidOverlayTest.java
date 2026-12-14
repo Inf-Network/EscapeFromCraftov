@@ -61,6 +61,7 @@ final class RaidOverlayTest {
         final Font font;
         final Viewport view;
         final List<Box> panels = new ArrayList<>();
+        final List<Integer> panelColors = new ArrayList<>();
         final List<Box> marks = new ArrayList<>();
         final List<Label> labels = new ArrayList<>();
 
@@ -74,8 +75,10 @@ final class RaidOverlayTest {
         @Override public Font font() { return font; }
         @Override public void fill(int left, int top, int right, int bottom, int color) {
             var box = new Box(left, top, right, bottom);
-            if ((color >>> 24) < 255) panels.add(box);
-            else marks.add(box);
+            if ((color & 0xFFFFFF) == 0x111921 || color == 0xD3101923) {
+                panels.add(box);
+                panelColors.add(color);
+            } else marks.add(box);
         }
         @Override public void text(String value, int x, int y, int color) {
             labels.add(new Label(value, new Box(x, y, x + font.width(value), y + font.lineHeight)));
@@ -89,6 +92,10 @@ final class RaidOverlayTest {
                     new Box(mid - 120, h - 74, mid + 120, h - 49), // centered action and item labels
                     new Box(mid - 8, h / 2 - 8, mid + 8, h / 2 + 8)));
             if (effects != 0) excluded.add(new Box(guiWidth() - 25 * effects, 1, guiWidth(), 51));
+            checkCanvas(excluded);
+        }
+
+        void checkCanvas(List<Box> excluded) {
             for (var panel : panels) {
                 checkBounds(panel, excluded);
                 for (var other : panels) if (other != panel) assertFalse(panel.intersects(other),
@@ -128,7 +135,7 @@ final class RaidOverlayTest {
         assertTrue(motion.offer(HudFrame.VERSION, 0));
         assertEquals(-1, motion.receive(frame.encode(), 0));
         var probe = new Probe(font, view);
-        RaidOverlay.draw(probe, phase, motion, now, effects);
+        RaidOverlay.draw(probe, phase, motion, now, effects, HudSettings.DEFAULT);
         probe.check(effects);
         return probe;
     }
@@ -151,6 +158,56 @@ final class RaidOverlayTest {
     private static final HudFrame SOLO = new HudFrame(0, 1, 0, HudFrame.DOWN | HudFrame.HEAVY, 0, 0,
             0, 65, 0, 1, "试验场", "", "", "", "", List.of(),
             new HudFrame.Detail("白鸮", "急救脉冲", 1, 10, List.of()));
+
+    @Test void everyStyleFitsBothThePreviewAndTheLiveRaid() throws IOException {
+        int cases = 0;
+        for (var font : List.of(font(1), font(1.25f))) {
+            for (var screen : List.of(new Viewport(320, 240, 1), new Viewport(641, 481, 2),
+                    new Viewport(519, 240, 1), new Viewport(520, 240, 1), new Viewport(3440, 1440, 4),
+                    new Viewport(5120, 1440, 1))) {
+                var layout = HudEditor.Layout.fit(screen.width(), screen.height());
+                var preview = new Viewport(layout.preview().w(), layout.preview().h(), 1);
+                var editor = new HudEditor(HudSettings.DEFAULT);
+                for (var control : HudEditor.Control.values()) {
+                    var button = layout.button(control);
+                    assertTrue(font.width(control.label) + 16 <= button.w());
+                }
+                editor.edit(HudEditor.Control.DENSITY);
+                assertTrue(font.width(HudEditor.TITLE) + font.width(editor.status(LONG)) + 40 < layout.frame().w());
+                for (var sample : List.of(HudEditor.EXAMPLE, LEGACY, LONG, HOLD, PAIR, SOLO)) {
+                    var phase = sample.holdLeft() == 0 ? InfSession.Phase.RAID : InfSession.Phase.EXTRACTING;
+                    var hud = new HudMotion();
+                    hud.phase(phase, 0);
+                    assertTrue(hud.offer(HudFrame.VERSION, 0));
+                    hud.receive(sample.encode(), 0);
+                    for (boolean compact : List.of(false, true)) {
+                        for (boolean coordinates : List.of(false, true)) {
+                            for (int opacity : new int[]{45, 65, 84, 100}) {
+                                var style = new HudSettings(compact, opacity, coordinates);
+                                var miniature = new Probe(font, preview);
+                                RaidOverlay.preview(miniature, sample, style);
+                                miniature.checkCanvas(List.of());
+                                var real = new Probe(font, screen);
+                                RaidOverlay.draw(real, phase, hud, 180_000_000, 8, style);
+                                real.check(8);
+                                for (var rendered : List.of(miniature, real)) {
+                                    assertEquals(coordinates, rendered.labels.stream().anyMatch(l -> l.value.startsWith("X ")));
+                                    assertEquals(style.panel(), (int) rendered.panelColors.getFirst());
+                                    assertTrue(rendered.panelColors.stream().allMatch(c -> c == style.panel()));
+                                    assertEquals(compact ? 100 : 112, rendered.panels.getLast().right - rendered.panels.getLast().left);
+                                    rendered.label("生命");
+                                    if (sample == HOLD) rendered.label("倒地");
+                                    if (sample == LONG) rendered.label("断线");
+                                }
+                                cases++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(1152, cases);
+    }
 
     @Test void scaledFramebuffersKeepAllPanelsAndMetersInsideTheSafeArea() throws IOException {
         int[][] sizes = {{320, 240}, {321, 241}, {640, 480}, {641, 481}, {854, 480}, {960, 720},
@@ -240,7 +297,7 @@ final class RaidOverlayTest {
                     var motion = new HudMotion();
                     motion.phase(phase, 0);
                     var probe = new Probe(font, new Viewport(961, 721, 3));
-                    RaidOverlay.draw(probe, phase, motion, now, effects);
+                    RaidOverlay.draw(probe, phase, motion, now, effects, HudSettings.DEFAULT);
                     probe.check(effects);
                     probe.label("INF");
                     probe.label(phase.label);
@@ -262,12 +319,12 @@ final class RaidOverlayTest {
             assertTrue(motion.offer(HudFrame.VERSION, 0));
             motion.receive(LONG.encode(), 0);
             var live = new Probe(font, view);
-            RaidOverlay.draw(live, phase, motion, 1_999_999_999L, 1);
+            RaidOverlay.draw(live, phase, motion, 1_999_999_999L, 1, HudSettings.DEFAULT);
             live.check(1);
             assertEquals(4, live.panels.size());
             if (optOut) assertFalse(motion.offer(0, 1_999_999_999L));
             var fallback = new Probe(font, view);
-            RaidOverlay.draw(fallback, phase, motion, optOut ? 1_999_999_999L : 2_000_000_000L, 1);
+            RaidOverlay.draw(fallback, phase, motion, optOut ? 1_999_999_999L : 2_000_000_000L, 1, HudSettings.DEFAULT);
             fallback.check(1);
             assertEquals(List.of("INF", "局内"), fallback.labels.stream().map(Label::value).toList());
             assertEquals(1, fallback.panels.size());

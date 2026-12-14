@@ -6,7 +6,7 @@ import net.minecraft.client.gui.GuiGraphics;
 
 /** Compact first-party artwork, in scaled GUI pixels. Keep chat, the reticle and the hotbar free. */
 final class RaidOverlay {
-    private static final int PANEL = 0xD7111921, LINE = 0xFF35454E, INK = 0xFFF4F7F6, SUB = 0xFFB6C7CE;
+    private static final int LINE = 0xFF35454E, INK = 0xFFF4F7F6, SUB = 0xFFB6C7CE;
     private static final int GOLD = 0xFFFFC758, GREEN = 0xFF6FE3B7, RED = 0xFFFF786C;
 
     private static final int EDGE = 8, EFFECTS_BOTTOM = 58, VITAL_WIDTH = 112;
@@ -22,9 +22,8 @@ final class RaidOverlay {
         void text(String value, int x, int y, int color);
     }
 
-    record Screen(GuiGraphics gui, Font font) implements Canvas {
-        @Override public int guiWidth() { return gui.guiWidth(); }
-        @Override public int guiHeight() { return gui.guiHeight(); }
+    record Screen(GuiGraphics gui, Font font, int guiWidth, int guiHeight) implements Canvas {
+        Screen(GuiGraphics gui, Font font) { this(gui, font, gui.guiWidth(), gui.guiHeight()); }
         @Override public void fill(int left, int top, int right, int bottom, int color) {
             gui.fill(left, top, right, bottom, color);
         }
@@ -48,22 +47,33 @@ final class RaidOverlay {
         g.text(phase.label, divider + 7, top + 5, phase.color);
     }
 
-    static void draw(Canvas g, InfSession.Phase phase, HudMotion motion, long now, int effects) {
+    static void draw(Canvas g, InfSession.Phase phase, HudMotion motion, long now, int effects, HudSettings style) {
         HudFrame sample = motion.current(now);
         if (sample == null) {
             badge(g, phase, motion.entrance(now), effects);
             return;
         }
-        int left = EDGE - Math.round(6 * (1 - motion.entrance(now)));
-        int width = Math.min(176, g.guiWidth() / 2);
-        // Each vanilla effect takes 25 pixels. Reserve both rows when even the left panel is in range.
-        int top = g.guiWidth() - effects * 25 < EDGE + width + 4 ? EFFECTS_BOTTOM : EDGE;
-        navigation(g, sample, left, top, width, motion.progress(now));
-        squad(g, sample, effects == 0 ? EDGE : EFFECTS_BOTTOM, width);
-        vitals(g, sample, left, motion.health(now), motion.stamina(now));
+        panels(g, sample, style, EDGE - Math.round(6 * (1 - motion.entrance(now))), effects,
+                motion.progress(now), motion.health(now), motion.stamina(now), false);
     }
 
-    private static void navigation(Canvas g, HudFrame sample, int left, int top, int width, float progress) {
+    // The preview has its own bounds and no vanilla hotbar. It never feeds data into HudMotion.
+    static void preview(Canvas g, HudFrame sample, HudSettings style) {
+        float progress = sample.holdTotal() == 0 ? 0 : 1f - (float) sample.holdLeft() / sample.holdTotal();
+        panels(g, sample, style, EDGE, 0, progress, sample.health(), sample.stamina(), true);
+    }
+
+    private static void panels(Canvas g, HudFrame sample, HudSettings style, int left, int effects,
+                               float progress, float health, float stamina, boolean preview) {
+        int width = Math.min(style.compact() ? 152 : 176, g.guiWidth() / 2);
+        // Each vanilla effect takes 25 pixels. Reserve both rows when even the left panel is in range.
+        int top = g.guiWidth() - effects * 25 < EDGE + width + 4 ? EFFECTS_BOTTOM : EDGE;
+        navigation(g, sample, left, top, width, progress, style);
+        squad(g, sample, effects == 0 ? EDGE : EFFECTS_BOTTOM, width, style);
+        vitals(g, sample, left, health, stamina, style, preview);
+    }
+
+    private static void navigation(Canvas g, HudFrame sample, int left, int top, int width, float progress, HudSettings style) {
         Font font = g.font();
         boolean extracting = sample.holdTotal() > 0;
         boolean down = sample.has(HudFrame.DOWN);
@@ -71,10 +81,12 @@ final class RaidOverlay {
         int right = left + width;
         String phase = down ? "倒地" : extracting ? "撤离中" : "行动中";
         String details = !sample.hint().isEmpty() ? sample.hint() : sample.compass();
-        int height = details.isEmpty() ? 33 : 46;
-        g.fill(left, top, right, top + height, PANEL);
+        int step = style.compact() ? 11 : 13;
+        int second = style.compact() ? 17 : 21;
+        int height = second + 12 + (details.isEmpty() ? 0 : step);
+        g.fill(left, top, right, top + height, style.panel());
         g.fill(left, top, left + 2, top + height, accent);
-        g.fill(left + 6, top + 16, right - 6, top + 17, LINE);
+        g.fill(left + 6, top + (style.compact() ? 14 : 16), right - 6, top + (style.compact() ? 15 : 17), LINE);
         int seconds = Math.ceilDiv(sample.ticks(), 20);
         String clock = digits(seconds / 60) + ":" + digits(seconds % 60);
         int phaseX = right - 7 - font.width(phase);
@@ -90,34 +102,37 @@ final class RaidOverlay {
         // Leave some room for the exit even when a custom bearing exceeds the whole panel.
         bearing = withSuffix(font, bearing, width - 20 - Math.min(40, font.width(target)));
         int bearingX = right - 7 - font.width(bearing);
-        g.text(trim(font, target, bearingX - x - (bearing.isEmpty() ? 0 : 6)), x, top + 21, color);
-        if (!bearing.isEmpty()) g.text(bearing, bearingX, top + 21, INK);
+        g.text(trim(font, target, bearingX - x - (bearing.isEmpty() ? 0 : 6)), x, top + second, color);
+        if (!bearing.isEmpty()) g.text(bearing, bearingX, top + second, INK);
         if (!details.isEmpty()) {
-            g.text(trim(font, details, width - 14), x, top + 34, sample.hint().isEmpty() ? SUB : GOLD);
+            g.text(trim(font, details, width - 14), x, top + second + step, sample.hint().isEmpty() ? SUB : GOLD);
         }
         if (extracting) meter(g, left + 2, top + height, width - 2, progress, GREEN);
     }
 
-    private static void squad(Canvas g, HudFrame sample, int top, int navigationWidth) {
+    private static void squad(Canvas g, HudFrame sample, int top, int navigationWidth, HudSettings style) {
         Font font = g.font();
         int right = g.guiWidth() - EDGE;
         // Keep the squad away from the reticle even with effect icons and wrapped coordinates.
-        int left = Math.max(Math.max(EDGE + navigationWidth + 8, g.guiWidth() / 2 + 12), right - 180);
+        int left = Math.max(Math.max(EDGE + navigationWidth + 8, g.guiWidth() / 2 + 12), right - (style.compact() ? 144 : 180));
         int width = right - left - 12;
         String x = "X " + sample.x(), y = "Y " + sample.y(), z = "Z " + sample.z();
         String xy = x + "  " + y;
         String coordinates = xy + "  " + z;
-        boolean wrap = font.width(coordinates) > width;
+        boolean wrap = style.coordinates() && font.width(coordinates) > width;
         boolean split = wrap && font.width(xy) > width;
-        int extra = split ? 24 : wrap ? 12 : 0;
-        g.fill(left, top, right, top + 29 + 12 * sample.mates().size() + extra, PANEL);
+        int rowHeight = style.compact() ? 10 : 12;
+        int extra = (split ? 2 : wrap ? 1 : 0) * rowHeight;
+        int rows = sample.mates().size() + (style.coordinates() ? 1 : 0);
+        int header = style.compact() ? 15 : 17;
+        g.fill(left, top, right, top + header + rows * rowHeight + extra, style.panel());
         g.fill(right - 2, top, right, top + 14, GOLD);
         String team = "小队 " + sample.squad() + (sample.mates().isEmpty() ? " · 单人" : "");
-        String title = "INF   /   " + team;
+        String title = style.compact() ? team : "INF   /   " + team;
         if (font.width(title) > width) title = team;
         if (font.width(title) > width) title = "小队 " + sample.squad();
         g.text(trim(font, title, width), left + 6, top + 4, GOLD);
-        int row = top + 17;
+        int row = top + header;
         var detail = sample.detail();
         for (int i = 0; i < sample.mates().size(); i++) {
             String mate = sample.mates().get(i);
@@ -135,51 +150,57 @@ final class RaidOverlay {
             g.text(label, left + 6, row, INK);
             int color = hp == HudFrame.DISCONNECTED ? SUB : hp == HudFrame.DOWNED || hp <= 30 ? RED : GREEN;
             if (reserved > 0) g.text(status, right - reserved, row, color);
-            row += 12;
+            row += rowHeight;
         }
+        if (!style.coordinates()) return;
         if (!wrap) g.text(coordinates, left + 6, row, SUB);
         else {
             g.text(split ? x : xy, left + 6, row, SUB);
-            if (split) g.text(y, left + 6, row + 12, SUB);
+            if (split) g.text(y, left + 6, row + rowHeight, SUB);
             g.text(z, left + 6, row + extra, SUB);
         }
     }
 
-    private static void vitals(Canvas g, HudFrame sample, int left, float health, float stamina) {
+    private static void vitals(Canvas g, HudFrame sample, int left, float health, float stamina, HudSettings style, boolean preview) {
         Font font = g.font();
         // Hotbar half-width 91 + left offhand 29. Use the settled edge throughout the slide.
         // At narrow widths also clear armor/hearts, the item name and the centered action line.
         int hotbarLeft = g.guiWidth() / 2 - 120;
-        int bottom = g.guiHeight() - (hotbarLeft < EDGE + VITAL_WIDTH + 4 ? 78 : EDGE);
+        int width = style.compact() ? 100 : VITAL_WIDTH;
+        int inner = width - 12;
+        int bottom = g.guiHeight() - (!preview && hotbarLeft < EDGE + width + 4 ? 78 : EDGE);
+        int vitalsTop = bottom - (style.compact() ? 27 : 31);
         var detail = sample.detail();
         if (detail != null && !detail.skill().isEmpty() && !sample.has(HudFrame.DOWN)) {
-            int top = bottom - 51;
+            int top = vitalsTop - 20;
             boolean ready = detail.cooldown() == 0;
             String text = ready ? "就绪" : detail.cooldown() + " 秒";
             int w = font.width(text);
-            g.fill(left, top, left + VITAL_WIDTH, bottom - 33, PANEL);
+            g.fill(left, top, left + width, vitalsTop - 2, style.panel());
             String skill = detail.operator() + " · " + detail.skill();
-            if (detail.operator().isEmpty() || font.width(skill) > 95 - w) skill = detail.skill();
-            g.text(trim(font, skill, 95 - w), left + 6, top + 3, INK);
-            g.text(text, left + 106 - w, top + 3, ready ? GREEN : GOLD);
+            int available = inner - w - 5;
+            if (detail.operator().isEmpty() || font.width(skill) > available) skill = detail.skill();
+            g.text(trim(font, skill, available), left + 6, top + 3, INK);
+            g.text(text, left + 6 + inner - w, top + 3, ready ? GREEN : GOLD);
             float ratio = ready ? 1 : 1 - (float) detail.cooldown() / detail.duration();
-            meter(g, left + 6, top + 13, 100, ratio, ready ? GREEN : GOLD);
+            meter(g, left + 6, top + 13, inner, ratio, ready ? GREEN : GOLD);
         }
-        g.fill(left, bottom - 31, left + VITAL_WIDTH, bottom, PANEL);
-        vital(g, left + 6, bottom - 26, "生命", sample.health(), health, sample.health() < 35 ? RED : GREEN);
+        g.fill(left, vitalsTop, left + width, bottom, style.panel());
+        vital(g, left + 6, vitalsTop + (style.compact() ? 3 : 5), inner, "生命", sample.health(), health,
+                sample.health() < 35 ? RED : GREEN);
         String label = sample.has(HudFrame.HEAVY) ? "超载" : sample.has(HudFrame.TIRED) ? "力竭" : "体力";
-        vital(g, left + 6, bottom - 13, label, sample.stamina(), stamina,
+        vital(g, left + 6, bottom - 13, inner, label, sample.stamina(), stamina,
                 sample.has(HudFrame.TIRED | HudFrame.HEAVY) ? RED : GOLD);
     }
 
-    private static void vital(Canvas g, int x, int y, String label, int value, float shown, int color) {
+    private static void vital(Canvas g, int x, int y, int width, String label, int value, float shown, int color) {
         String text = Integer.toString(value);
         int start = Math.max(24, g.font().width(label) + 4);
         int valueWidth = g.font().width(text);
-        int end = 100 - Math.max(valueWidth, g.font().width("100")) - 4;
+        int end = width - Math.max(valueWidth, g.font().width("100")) - 4;
         g.text(label, x, y, SUB);
         meter(g, x + start, y + 2, end - start, shown / 100, color);
-        g.text(text, x + 100 - valueWidth, y, INK);
+        g.text(text, x + width - valueWidth, y, INK);
     }
 
     private static void meter(Canvas g, int x, int y, int width, float fraction, int color) {

@@ -9,28 +9,31 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
-/** Open existing server menus without changing the selected slot or granting local inventory access. */
+/** Choose at most one menu per physical press. The HUD editor is entirely client-side. */
 final class MenuKeys {
     private boolean held;
 
-    static void register(InfSession session) {
+    static void register(InfSession session, HudMotion hud, Runnable openSettings) {
         var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("inf_client", "menus"));
         var terminal = bind("terminal", GLFW.GLFW_KEY_M, category);
         var cargo = bind("cargo", GLFW.GLFW_KEY_B, category);
+        var settings = bind("hud", GLFW.GLFW_KEY_K, category);
         var keys = new MenuKeys();
         ClientTickEvents.END_CLIENT_TICK.register(game -> {
-            // Drain both mappings even in chat or before negotiation, never queue a command for later.
-            boolean menuClick = drain(terminal), cargoClick = drain(cargo);
-            if (!menuClick && !cargoClick && !keys.held) return;
+            // Drain all mappings even in chat or before negotiation, never queue a command for later.
+            boolean menuClick = drain(terminal), cargoClick = drain(cargo), settingsClick = drain(settings);
+            if (!menuClick && !cargoClick && !settingsClick && !keys.held) return;
             var window = game.getWindow();
             var connection = game.getConnection();
             boolean available = connection != null && game.player != null && game.screen == null
                     && game.getOverlay() == null && !game.isPaused() && !game.hasControlDown() && !game.hasAltDown()
                     && !InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_SUPER)
                     && !InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_SUPER);
-            String command = keys.poll(session.phase(), available, menuClick, cargoClick,
-                    pressed(window, terminal) || pressed(window, cargo));
-            if (command != null && connection != null) connection.sendCommand(command);
+            var action = keys.poll(session.phase(), available, menuClick, cargoClick, settingsClick, hud.enabled(),
+                    pressed(window, terminal) || pressed(window, cargo) || pressed(window, settings));
+            if (action == null || connection == null) return;
+            if (action.command == null) openSettings.run();
+            else connection.sendCommand(action.command);
         });
     }
 
@@ -51,16 +54,24 @@ final class MenuKeys {
         return pressed;
     }
 
-    @Nullable String poll(InfSession.@Nullable Phase phase, boolean available, boolean terminal,
-                          boolean cargo, boolean down) {
+    enum Action {
+        TERMINAL("cv menu"), STASH("cv stash"), BAG("cv bag"), SETTINGS(null);
+        final @Nullable String command;
+        Action(@Nullable String command) { this.command = command; }
+    }
+
+    @Nullable Action poll(InfSession.@Nullable Phase phase, boolean available, boolean terminal, boolean cargo,
+                          boolean settings, boolean hudEnabled, boolean down) {
         boolean repeat = held;
         held = down;
-        if (phase == null || !available || repeat || terminal == cargo) return null;
-        if (terminal) return "cv menu";
+        if (phase == null || !available || repeat) return null;
+        if (settings) return !terminal && !cargo && hudEnabled ? Action.SETTINGS : null;
+        if (terminal == cargo) return null;
+        if (terminal) return Action.TERMINAL;
         return switch (phase) {
-            case LOBBY -> "cv stash";
+            case LOBBY -> Action.STASH;
             case QUEUE -> null;
-            case RAID, EXTRACTING -> "cv bag";
+            case RAID, EXTRACTING -> Action.BAG;
         };
     }
 }

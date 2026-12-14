@@ -104,8 +104,8 @@ public final class Trade {
         draft.intelSince = p.intelSince;
         draft.intelRemainder = p.intelRemainder;
         draft.escortEscrow = p.escortEscrow;
-        // Sales only remove entries. Cargo copies item trees for placement, and letter claims
-        // copy their attachments. Read-only balances and limits need no extra inventory clone.
+        // Entries are shared with the live profile. Sales remove them, repairs replace them
+        // with copies, and Cargo copies item trees before changing their placement.
         draft.loadout = new HashMap<>(p.loadout);
         draft.stash = new ArrayList<>(p.stash);
         draft.secure = p.secure;

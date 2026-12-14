@@ -12,6 +12,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 需要迁移旧服档案时，使用[Paper 离线导入工具](docs/migration/offline-import.md)预检同一时点的玩家副本和交易行，再发布到新目录。工具会检查档案、物品和交易记录，拒绝覆盖现有目录。独立测试服不会自动读取正式服存档。
 
+独立服可用 `CRAFTOV_GAME_CONFIG` 指定[外部玩法配置](docs/migration/config-override.md)。只写需要覆盖的字段，启动时检查。未设置时沿用内置配置。
+
 按[本地发行说明](tools/minestom/release.md)生成带地图与资源包的服务端 ZIP、INF 整合包、Fabric 模组、两个可选的群组插件和 SHA-256 校验清单。解压服务端后进入 `craftov` 目录，在 macOS 和 Linux 运行 `sh local.sh`，Windows 运行 `local.bat`。本地试运行仅监听 `127.0.0.1:26142`，需要 JDK 25。
 
 [混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。隔离测试还检查了 [UniversalAuth 入口兼容性](docs/migration/limbo.md)。当前测试插件允许 1.21.11 至 26.3 的六个实测版本进入注册提示，26.4 在该插件处被拒绝。未验证真实账户登录。

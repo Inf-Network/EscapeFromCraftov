@@ -143,6 +143,72 @@ final class VitalsTest implements RaidAccess {
         assertFalse(downed(id));
     }
 
+    @Test void conditionReadsRealWoundsAndTimedEffectsWithoutChangingThem() {
+        var healthy = vitals.condition(id);
+        assertEquals(100, healthy.health());
+        assertTrue(healthy.injuries().isEmpty());
+        hit(runner, null, 50, "坠落");
+        give("painkiller", 1);
+        assertTrue(vitals.use(runner));
+        vitals.tick(30);
+        var snapshot = vitals.condition(id);
+        assertEquals(50, snapshot.health());
+        assertEquals(List.of(new Vitals.Injury("左腿", false, false, true),
+                new Vitals.Injury("右腿", false, false, true)), snapshot.injuries());
+        assertThrows(UnsupportedOperationException.class, snapshot.injuries()::clear);
+        assertEquals(120, snapshot.painkillerSeconds());
+        assertEquals(snapshot, vitals.condition(id));
+        assertEquals("生命 50/100 · 正常", vitals.status(runner));
+        assertTrue(healthy.injuries().isEmpty());
+        vitals.tick(2429);
+        assertEquals(1, vitals.condition(id).painkillerSeconds());
+        vitals.tick(2430);
+        assertEquals(0, vitals.condition(id).painkillerSeconds());
+        assertEquals(snapshot.injuries(), vitals.condition(id).injuries());
+        assertEquals(1, syncs);
+    }
+
+    @Test void conditionKeepsTheEarlierSnapshotWhenAnEffectChanges() {
+        var sample = new Vitals(this, new Random() {
+            int rolls;
+            @Override public double nextDouble() { return rolls++ < 2 ? .15 : 0; }
+        });
+        try {
+            sample.hit(runner, SOURCE, 30, "交战");
+            var light = sample.condition(id);
+            sample.hit(runner, SOURCE, 30, "交战");
+            assertEquals(List.of(new Vitals.Injury("胸部", true, false, false)), light.injuries());
+            assertEquals(List.of(new Vitals.Injury("胸部", false, true, false)), sample.condition(id).injuries());
+            assertEquals(70, light.health());
+            assertEquals(40, sample.condition(id).health());
+        } finally {
+            sample.close();
+        }
+    }
+
+    @Test void conditionFollowsTheActualDownAndRescueTimers() {
+        Actor helper = join(UUID.randomUUID());
+        hit(runner, SOURCE, 100, "交战");
+        var first = vitals.condition(id);
+        assertEquals(1, first.health());
+        assertEquals(1, first.downs());
+        assertEquals(60, first.downSeconds());
+        vitals.tick(21);
+        assertEquals(59, vitals.condition(id).downSeconds());
+        assertTrue(vitals.assist(helper, runner));
+        vitals.tick(120);
+        assertEquals(1, vitals.condition(id).rescueSeconds());
+        assertEquals(59, vitals.condition(id).downSeconds());
+        vitals.tick(121);
+        assertEquals(0, vitals.condition(id).rescueSeconds());
+        assertEquals(0, vitals.condition(id).downSeconds());
+        assertEquals(35, vitals.condition(id).health());
+        assertEquals(60, first.downSeconds());
+        hit(runner, SOURCE, 100, "交战");
+        assertEquals(2, vitals.condition(id).downs());
+        assertEquals(30, vitals.condition(id).downSeconds());
+    }
+
     @Test void twoRescuesThenLethalAndNoDuplicateCredit() {
         Actor helper = join(UUID.randomUUID());
         helper.feet = helper.feet.add(2, 0, 0);
@@ -357,8 +423,10 @@ final class VitalsTest implements RaidAccess {
         vitals.switched(runner);
         vitals.tick(60);
         assertTrue(vitals.boosted(id));
+        assertEquals(20, vitals.condition(id).adrenalineSeconds());
         assertEquals(1, syncs);
         vitals.tick(460);
+        assertEquals(0, vitals.condition(id).adrenalineSeconds());
         assertFalse(vitals.boosted(id));
     }
 

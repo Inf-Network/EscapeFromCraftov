@@ -161,6 +161,49 @@ final class StashMenuTest {
         assertTrue(submitted.isEmpty());
     }
 
+    private Cargo packed() {
+        var pack = new ItemRecord("pack_2", 1);
+        pack.contents = List.of(new ItemRecord("screws", 3));
+        profile.stash.set(0, pack);
+        profile.loadout.put(Cargo.PACK, new ItemRecord("pack_1", 1));
+        profile.loadout.put(18, new ItemRecord("tape", 1));
+        var shown = new Cargo(CATALOG, profile, false);
+        bags.put(player, shown);
+        menu.open(player, CargoMenu.View.STASH);
+        return shown;
+    }
+
+    @Test void deferredCarrierClickRejectsReplacedGearAndInPlaceEditsToEitherTree() {
+        for (int i = 0; i < 4; i++) {
+            var shown = packed();
+            send(window(), 9, false, true);
+            switch (i) {
+                case 0 -> shown.at(18).amount++;
+                case 1 -> shown.stash().getFirst().contents.getFirst().extraJson = "{\"old\":1}";
+                case 2 -> profile.stash.getFirst().contents.getFirst().amount++;
+                case 3 -> profile.loadout.put(18, profile.loadout.get(18).copy());
+            }
+            tick();
+            assertTrue(submitted.isEmpty());
+            assertEquals("pack_1", shown.at(Cargo.PACK).id);
+            assertEquals("pack_1", profile.loadout.get(Cargo.PACK).id);
+        }
+    }
+
+    @Test void duplicatePackedSwapsStageOnceWithoutPublishingBeforeSave() {
+        var shown = packed();
+        int id = window();
+        send(id, 9, false, false);
+        send(id, 9, false, true);
+        tick();
+        send(id, 9, false, true);
+        tick();
+        assertEquals(1, submitted.size());
+        assertEquals("pack_1", shown.at(Cargo.PACK).id);
+        assertEquals("pack_1", profile.loadout.get(Cargo.PACK).id);
+        assertEquals("pack_2", profile.stash.getFirst().id);
+    }
+
     private int window() { return player.getOpenInventory().getWindowId(); }
     private String model(int slot) { return player.getOpenInventory().getItemStack(slot).get(DataComponents.ITEM_MODEL); }
     private boolean picked(int slot) { return Boolean.TRUE.equals(player.getOpenInventory().getItemStack(slot).get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)); }

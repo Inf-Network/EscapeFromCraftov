@@ -64,6 +64,7 @@ final class CargoMenu {
     private static final Gson MAIL_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
     // Minestom retains the same ItemStack when a replacement has an identical icon.
     private record CarryView(int revision) {}
+    private static final Tag<CarrySnapshot> LOBBY_CARRIERS = Tag.Transient("craftov:lobby_carriers");
     private static final Tag<CarryView> CARRY_VIEW = Tag.Transient("craftov:carry_view");
     private static final int[] GEAR = {15, 24, 33, 42};
     private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
@@ -183,11 +184,14 @@ final class CargoMenu {
             if (!(click instanceof Click.Left || click instanceof Click.Right || click instanceof Click.LeftShift
                     || click instanceof Click.RightShift || click instanceof Click.HotbarSwap)) return;
             boolean bottom = event.getInventory() == player.getInventory();
+            var shown = player.getTag(LOBBY_CARRIERS);
             Server.next(() -> {
                 Cargo cargo = current.apply(player);
                 if (cargo == null || open != player.getOpenInventory() || !player.getInventory().getCursorItem().isAir()) return;
                 if (open instanceof Panel panel && panel.cargo == cargo) panel.click(player, click, bottom);
-                else if (open == null && bottom) inventory(player, cargo, click);
+                else if (open == null && bottom && shown == player.getTag(LOBBY_CARRIERS)) {
+                    inventory(player, cargo, click, shown);
+                }
             });
         });
     }
@@ -245,7 +249,18 @@ final class CargoMenu {
         };
     }
 
-    private void inventory(Player p, Cargo cargo, Click click) {
+    // Taking a packed item off or wearing it from window zero uses the same save barrier.
+    private void packed(Player player, Cargo cargo, @Nullable CarrySnapshot shown, int from, int to) {
+        var profile = editor.apply(player);
+        if (profile == null || !profile.uuid.equals(player.getUuid()) || submit == null || shown == null) return;
+        var exchange = new CarrierExchange(profile, catalog, List.of(), List.of());
+        if (!exchange.matches(profile, cargo, shown, -1)) return;
+        var order = to < 0 ? exchange.order(-1, from, false) : exchange.move(from, to);
+        if (order.result().changed()) submit.save(player, order, () -> {});
+        else player.sendMessage(order.result().message());
+    }
+
+    private void inventory(Player p, Cargo cargo, Click click, @Nullable CarrySnapshot shown) {
         int slot = paper(click.slot());
         if (slot == Cargo.KNIFE && !cargo.inRaid() && (click instanceof Click.Left || click instanceof Click.Right)) {
             selected.remove(p);
@@ -263,9 +278,15 @@ final class CargoMenu {
             if (key < 0 || key >= 9) return;
             changed(p, cargo, cargo.at(slot) != null ? cargo.move(slot, key) : cargo.move(key, slot));
         } else if (!cargo.inRaid() && (click instanceof Click.LeftShift || click instanceof Click.RightShift)) {
-            changed(p, cargo, cargo.deposit(slot));
+            if (cargo.packed(slot)) packed(p, cargo, shown, slot, -1);
+            else changed(p, cargo, cargo.deposit(slot));
         } else if (previous != null) {
-            if (previous != slot) changed(p, cargo, cargo.move(previous, slot));
+            if (previous == slot) return;
+            if (!cargo.inRaid() && (slot == Cargo.PACK || slot == Cargo.RIG || previous == Cargo.PACK || previous == Cargo.RIG)
+                    && (cargo.packed(slot) || cargo.packed(previous) || cargo.at(slot) != null && cargo.at(slot).hasContents()
+                    || cargo.at(previous) != null && cargo.at(previous).hasContents())) {
+                packed(p, cargo, shown, previous, slot);
+            } else changed(p, cargo, cargo.move(previous, slot));
         } else if (cargo.at(slot) != null) {
             selected.put(p, slot);
             p.sendMessage("已选中「" + catalog.name(cargo.at(slot).id) + "」，点击目标格移动，再点原格取消。");
@@ -298,6 +319,9 @@ final class CargoMenu {
             player.sendPacket(new SetSlotPacket(0, view.revision(), (short) convertMinestomSlotToWindowSlot(Cargo.TERMINAL),
                     inv.getItemStack(Cargo.TERMINAL)));
         } else player.removeTag(CARRY_VIEW);
+        if (!cargo.inRaid() && (cargo.packed(Cargo.PACK) || cargo.packed(Cargo.RIG))) {
+            player.setTag(LOBBY_CARRIERS, new CarrySnapshot(cargo));
+        } else player.removeTag(LOBBY_CARRIERS);
     }
 
     private ItemStack cell(Cargo c, int slot) {
@@ -413,6 +437,7 @@ final class CargoMenu {
         private final @Nullable StashActions stash;
         private final List<ItemRecord> displayed;
         private final @Nullable CarrySnapshot carry;
+        private final @Nullable CarrierExchange carriers;
         private boolean retired;
 
         Panel(Player p, Cargo cargo, View view, int tab, int requested) {
@@ -459,6 +484,8 @@ final class CargoMenu {
                     for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
                 } else page = drawSecure(requested);
             }
+            var profile = stash == null ? null : editor.apply(p);
+            carriers = stash == null ? null : new CarrierExchange(profile, catalog, displayed, entries.values());
             if (carry != null && page == 0 && getItemStack(TIDY).isAir()) {
                 setItemStack(TIDY, button("info_tidy", "一键整理").withLore(List.of(
                         text("合并胸挂与背包中的半叠"), text("快捷栏和穿戴位置不变"))));
@@ -663,6 +690,34 @@ final class CargoMenu {
             setItemStack(cell, CargoMenu.this.cell(cargo, slot));
         }
 
+        private boolean carrier(Player p, int index, int slot, boolean equip) {
+            if (slot != Cargo.PACK && slot != Cargo.RIG) return false;
+            var profile = editor.apply(p);
+            if (profile == null || !profile.uuid.equals(p.getUuid()) || submit == null || carriers == null
+                    || carry == null || !carriers.matches(profile, cargo, carry, index)) {
+                p.sendMessage("容器或配装已变化，请重新打开仓库。");
+                return true;
+            }
+            // Empty carriers with no replacement have no dependent cells to exchange.
+            if (index >= 0 && cargo.at(slot) == null && !displayed.get(index).hasContents()) return false;
+            if (index < 0 && !cargo.packed(slot)) return false;
+            Trade order = carriers.order(index, slot, equip);
+            if (!order.result().changed()) {
+                p.sendMessage(order.result().message());
+                return true;
+            }
+            retired = true;
+            stash.cancel();
+            submit.save(p, order, () -> {
+                if (p.getOpenInventory() != this || editor.apply(p) != profile) return;
+                var updated = current.apply(p);
+                if (updated == null || updated.inRaid()) return;
+                stash.rebind(displayed, updated.stash(), index);
+                p.openInventory(new Panel(p, updated, view, tab, page, stash));
+            });
+            return true;
+        }
+
         private void reorder(Player p, int slot, boolean matching) {
             if (carry == null) return;
             retired = true;
@@ -749,6 +804,7 @@ final class CargoMenu {
             boolean success;
             if (!bottom && entries.containsKey(slot)) {
                 int index = entries.get(slot);
+                if (stash != null && carriers != null && carrier(p, index, carriers.slot(index, displayed.get(index)), click instanceof Click.Right)) return;
                 success = switch (view) {
                     case STASH -> cargo.withdraw(index, click instanceof Click.Right);
                     case SECURE -> cargo.unprotect(index, shownSecure.get(index));
@@ -757,6 +813,7 @@ final class CargoMenu {
             } else {
                 int from = bottom ? slot : carried.getOrDefault(slot, -1);
                 if (from < 0 || cargo.at(from) == null) return;
+                if (stash != null && carrier(p, -1, from, false)) return;
                 if (stash != null && from < Cargo.PACK) {
                     reorder(p, from, shift);
                     return;

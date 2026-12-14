@@ -598,6 +598,26 @@ final class Game {
         return seat != null && new Access(seat.raid).active(player);
     }
 
+    void raidInfo(Player player) { raidInfo(player, 0, -1); }
+
+    private void raidInfo(Player player, int first, int detail) {
+        if (!canUseRaidTerminal(player)) return;
+        UUID id = player.getUuid();
+        Seat seat = seats.get(id);
+        var raid = seat.raid;
+        var match = actions.get(raid.world());
+        if (match == null) return;
+        var info = new RaidInfo(raid.exits(), player.getPosition(), accounts.access(id, seat.bag, packedCursor(player)),
+                now, raid.end(), settings.switchSeconds(), match.downed(id));
+        // Every navigation re-reads the current raid. Never retain eligibility across a click.
+        boolean list = detail < 0;
+        var page = list ? info.list(first, next -> raidInfo(player, next, -1), index -> raidInfo(player, first, index))
+                : info.detail(detail, () -> raidInfo(player, first, detail));
+        terminal.show(player, page, list ? "‹ 返回行动终端" : "‹ 返回撤离列表",
+                list ? () -> raidTerminal(player) : () -> raidInfo(player, first, -1),
+                () -> seats.get(id) == seat && canUseRaidTerminal(player));
+    }
+
     void condition(Player player) {
         if (!canUseRaidTerminal(player)) return;
         Actions match = actions.get(player.getInstance());

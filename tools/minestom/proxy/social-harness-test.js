@@ -38,6 +38,34 @@ test('unverified and conflicting plugin versions never start a run', () => {
   }
 })
 
+test('limbo accepts only a standalone probe with a known client', () => {
+  for (const args of [['--limbo', '--mixed'], ['--limbo=26.4', '--no-fixture'], ['--limbo=latest']]) {
+    const result = spawnSync(process.execPath, ['social.js', ...args], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Use --limbo alone/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('limbo requires matching proxy and client evidence for both outcomes', () => {
+  const code = `from limbo import outcome
+route = '[universalauth]: Login route: username=Entry1, protocol=26.3'
+prompt = '[System] [CHAT] 请输入 /register ...'
+refusal = '[initial connection] /127.0.0.1:12345 has disconnected: UniversalAuth 仅支持 Minecraft 1.20 及以上版本'
+screen = 'DisconnectedScreen 无法连接至服务器'
+assert outcome(route, prompt, 'Entry1', 'none') == 'REGISTRATION_PROMPT'
+assert outcome(refusal, '', 'Entry2', screen) == 'UNSUPPORTED'
+assert outcome(route, prompt, 'Entry2', '') is None
+assert outcome(route, '', 'Entry1', '') is None
+assert outcome('', '', 'Entry1', screen) is None
+assert outcome(refusal, '', 'Entry2', '') is None
+assert outcome('Connection reset', '', 'Entry2', screen) is None
+assert outcome(refusal, prompt, 'Entry1', screen) is None
+assert outcome(route, prompt, 'Entry1', screen) is None`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
 test('only the exact expected identity is accepted', () => {
   const code = `from mixed import verify_identity
 verify_identity('群组身份 · default · 普通玩家')

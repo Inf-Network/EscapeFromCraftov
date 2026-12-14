@@ -1,9 +1,12 @@
 package net.infnetwork.snowball.craftov.storage;
 
-import com.google.gson.JsonObject;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.infnetwork.snowball.craftov.economy.Capacity;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Category;
 import net.infnetwork.snowball.craftov.minestom.market.MarketRules;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.profile.ProfileRecord;
@@ -15,7 +18,6 @@ import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +29,7 @@ final class PaperImport {
     private final LootCatalog catalog = new LootCatalog();
     private final MarketRules market = new MarketRules(catalog);
     private final Set<UUID> owners = new HashSet<>();
-    private final Set<String> instances = new HashSet<>();
+    private final Set<UUID> instances = new HashSet<>();
     private int items;
     private String current = "输入";
 
@@ -100,14 +102,19 @@ final class PaperImport {
         check(record.amount > 0 && record.amount <= catalog.stack(record.id), "物品数量越界");
         check(!record.isTest() && record.insured == null && record.insuredAs == null, "试用品或未清除的局内投保标记");
         if (record.uid != null) {
-            check(!record.uid.isBlank(), "空物品 UID");
-            if (live) check(instances.add(record.uid), "多处持有同一物品 UID");
+            UUID uid = uuid(record.uid);
+            if (live) check(instances.add(uid), "多处持有同一物品 UID");
         }
         if (record.dura != null) check(record.dura >= 0 && record.dura <= catalog.durability(record.id), "物品剩余值越界");
-        if (record.ammo != null) check(record.ammo >= 0 && (record.ammo == 0 || record.ammoType != null), "物品状态无效");
-        if (record.ammoType != null) known(record.ammoType);
-        if (record.optic != null) known(record.optic);
-        if (record.attach != null) for (String id : record.attach.values()) known(id);
+        if (record.ammo != null || record.ammoType != null || record.optic != null || record.attach != null) {
+            check(catalog.category(record.id) == Category.WEAPON && record.uid != null, "物品状态与类型不符");
+            if (record.ammo != null) check(record.ammo >= 0 && (record.ammo == 0 || record.ammoType != null), "物品状态无效");
+            if (record.ammoType != null) check(catalog.category(record.ammoType) == Category.AMMO, "引用的物品类型无效");
+            if (record.optic != null) check(catalog.category(record.optic) == Category.ATTACHMENT, "引用的物品类型无效");
+            if (record.attach != null) for (String id : record.attach.values()) {
+                check(catalog.category(id) == Category.ATTACHMENT, "引用的物品类型无效");
+            }
+        }
         if (record.hasContents()) {
             check(record.contents.size() <= catalog.slots(record.id), "嵌套物品超过容器容量");
             for (var child : record.contents) item(child, live);
@@ -129,11 +136,14 @@ final class PaperImport {
         shape(root, Profile.class, "profile");
         Profile p = ProfileJson.read(id, json);
         check(!p.name.isBlank() && p.money >= 0 && p.points >= 0 && p.level >= 1 && p.xp >= 0 && p.bounty >= 0, "档案数值或名字无效");
+        check(p.marketIncome >= 0 && p.seasonXp >= 0, "交易收益或赛季经验无效");
+        check(p.stashCapacity > 0 && p.stashCapacity <= Capacity.MAX_STASH
+                && p.secureTier >= 1 && p.secureTier <= Capacity.MAX_TIER, "仓库容量或安全箱等级无效");
         check(p.activeRaid == null && p.deployment == null && p.luck.deployed == null && p.escortEscrow == 0,
                 "存在活动局或托管款，请先在原平台结清");
         for (var raid : p.luck.raids) check(!raid.open && raid.pending == null, "运气记录未结清");
         for (var entry : p.loadout.entrySet()) {
-            check(entry.getKey() >= 0 && entry.getKey() <= 39, "配装槽位越界");
+            check(entry.getKey() >= 0 && entry.getKey() <= Cargo.HEAD, "配装槽位越界");
             item(entry.getValue(), true);
         }
         for (var list : List.of(p.stash, p.secure, p.mailbox)) for (var entry : list) item(entry, true);
@@ -148,11 +158,19 @@ final class PaperImport {
             check(claim.waitingFor == null && claim.readyAt >= 0, "理赔未关账或期限无效");
             item(claim.item, true);
         }
-        for (var preset : p.presets) for (String key : preset.slots.values()) known(key);
+        for (var preset : p.presets) {
+            check(preset.slots.keySet().containsAll(preset.amounts.keySet()), "预设数量没有对应物品");
+            for (var slot : preset.slots.entrySet()) {
+                known(slot.getValue());
+                int amount = preset.amounts.getOrDefault(slot.getKey(), 1);
+                check(slot.getKey() <= Cargo.HEAD && amount > 0 && amount <= catalog.stack(slot.getValue()), "预设槽位或数量越界");
+            }
+        }
         for (String key : p.collected) known(key);
         // Members of both platforms share the profile format. Preserve the exact input bytes.
         ProfileJson.read(id, ProfileJson.write(p));
-        Files.copy(file, output.resolve(current));
+        Path copy = Files.copy(file, output.resolve(current));
+        check(Files.mismatch(file, copy) == -1, "档案内容与副本不符");
     }
 
     private void market(Path file, Path output) throws IOException {
@@ -179,6 +197,7 @@ final class PaperImport {
         current = "market.json";
         shape(root, MarketBook.class, "market");
         MarketBook book = MarketBook.decode(root.toString());
+        check(book.virtualDay >= -1, "虚拟收购日期无效");
         int expired = 0;
         long now = System.currentTimeMillis();
         for (var row : book.listings.values()) {
@@ -195,7 +214,8 @@ final class PaperImport {
         }
         for (var entry : book.history.entrySet()) {
             known(entry.getKey());
-            for (long price : entry.getValue()) check(price > 0, "成交记录价格无效");
+            // Paper rounds the per-unit history, so a cheap stack may legitimately record zero.
+            for (long price : entry.getValue()) check(price >= 0, "成交记录价格无效");
         }
         for (var entry : book.virtualSales.entrySet()) {
             String[] parts = entry.getKey().split(":", 2);
@@ -203,13 +223,15 @@ final class PaperImport {
             known(parts[1]);
         }
         MarketBook.decode(ProfileJson.write(book));
-        Files.writeString(output.resolve(current), root.toString() + "\n", StandardOpenOption.CREATE_NEW);
+        Path copy = Files.writeString(output.resolve(current), root.toString() + "\n", StandardOpenOption.CREATE_NEW);
+        MarketBook.decode(Files.readString(copy));
         JsonObject report = new JsonObject();
         report.addProperty("players", owners.size());
         report.addProperty("items", items);
         report.addProperty("uniqueItems", instances.size());
         report.addProperty("listings", indexed.size());
         report.addProperty("expired", expired);
+        report.addProperty("paperProfileFormat", "unversioned");
         report.addProperty("paperMarketVersion", 1);
         report.addProperty("revision", 1);
         System.out.println(report);
@@ -225,7 +247,7 @@ final class PaperImport {
                 for (var path : files.sorted().toList()) job.player(path, players);
             }
             job.market(source.resolve("market.json"), output);
-        } catch (IOException | RuntimeException error) {
+        } catch (IOException | RuntimeException | StackOverflowError error) {
             // Never echo raw field values or an inventory on an operator's console.
             String reason = error instanceof IOException ? error.getMessage() : "字段格式或数值无效";
             System.err.println(job.current + " 校验失败，" + reason);

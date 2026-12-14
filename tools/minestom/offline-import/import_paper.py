@@ -36,7 +36,8 @@ def checked_paths(args):
         raise ValueError('必须显式提供离线玩家目录与交易行文件')
     if not target.parent.is_dir() or os.path.lexists(target):
         raise ValueError('目标必须不存在，且其父目录必须已存在')
-    if players in target.parents or players in market.parents:
+    # samefile also catches aliases on a case-insensitive volume.
+    if players == ROOT / 'build' or any(players.samefile(parent) for parent in (*target.parents, *market.parents)):
         raise ValueError('输入、输出路径不能嵌套在玩家目录下')
     if not os.access(target.parent, os.W_OK | os.X_OK):
         raise ValueError('目标父目录不可写')
@@ -58,11 +59,10 @@ def snapshot(players, market, dest=None):
         try:
             if is_market:
                 names = [market.name]
-                for marker in ('market.pending', market.name + '.unsaved', market.name + '.tmp'):
-                    try:
-                        os.stat(marker, dir_fd=fd, follow_symlinks=False)
-                    except FileNotFoundError:
-                        continue
+                # Paper AtomicFiles uses market.json.<random>.tmp, including after a crash.
+                if any(name == 'market.pending' or name == market.name + '.unsaved' or
+                       (name.startswith(market.name + '.') and name.endswith('.tmp'))
+                       for name in os.listdir(fd)):
                     raise ValueError('交易行有未处理的写入记录')
             else:
                 names = sorted(os.listdir(fd))
@@ -78,7 +78,7 @@ def snapshot(players, market, dest=None):
                     raise ValueError(f'{key} 为空或超出大小限制')
                 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
                 with os.fdopen(os.open(name, flags, dir_fd=fd), 'rb') as stream:
-                    data = stream.read(limit + 1)
+                    data = stream.read(info.st_size + 1)
                     if fingerprint(os.fstat(stream.fileno())) != fingerprint(info) or len(data) != info.st_size:
                         raise ValueError(f'{key} 在读取过程中发生变化')
                 identities[key] = fingerprint(info)
@@ -131,12 +131,19 @@ def convert(args, classpath):
         work = Path(scratch)
         source = work / 'input'
         stage = work / 'prepared'
+        # Exercise the actual primitive in private space before copying any records.
+        probe = work / 'probe'
+        probe.mkdir()
+        exclusive_move(probe, work / 'moved')
         original = snapshot(players, market, source)
-        if args.expect_sha256 and args.expect_sha256 != original[0]:
+        if args.expect_sha256 is not None and args.expect_sha256 != original[0]:
             raise ValueError('输入副本与预检摘要不符')
         result = subprocess.run(['java', '-Djava.awt.headless=true', '-cp', classpath,
                                  'net.infnetwork.snowball.craftov.storage.PaperImport',
-                                 str(source), str(stage)], check=True, stdout=subprocess.PIPE, text=True)
+                                 str(source), str(stage)], capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(result.stderr.strip()[:400] or '校验工具返回失败')
+        stage.chmod(0o700)
         report = json.loads(result.stdout)
         report['sourceSha256'] = original[0]
         data = stage / 'minestom-data'
@@ -180,11 +187,14 @@ def main():
     args = arguments()
     try:
         checked_paths(args)
+        if not LIB.is_dir():
+            raise ValueError('请先执行 ./gradlew --offline :platform:minestom:installDist')
+        (ROOT / 'build').mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='import-code-', dir=ROOT / 'build') as classes:
             report = convert(args, compile_checker(classes))
         print(json.dumps(dict(report, published=args.publish), sort_keys=True))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
-        print('迁移失败：' + (str(error) if not isinstance(error, subprocess.CalledProcessError) else '校验工具返回失败'), file=sys.stderr)
+        print('迁移失败，' + (str(error) if not isinstance(error, subprocess.CalledProcessError) else '编译校验工具失败'), file=sys.stderr)
         return 1
     return 0
 

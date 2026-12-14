@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
@@ -19,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 /** A private chest preview. Only the raid's take callback can grant a real item. */
@@ -65,18 +67,24 @@ public final class CrateMenu {
     }
 
     public boolean show(Player p, String title, List<ItemRecord> records, IntConsumer take) {
-        return open(p, title, records, take);
+        return show(p, title, records, null, () -> true, take);
     }
 
     public void preview(Player p, String title, List<ItemRecord> records) {
-        open(p, title, records, null);
+        show(p, title, records, null, () -> true, null);
     }
 
-    private boolean open(Player p, String title, List<ItemRecord> records, @Nullable IntConsumer take) {
+    boolean show(Player p, String title, List<ItemRecord> records, @Nullable Entity source,
+                 BooleanSupplier accessible, @Nullable IntConsumer take) {
         // Render now, including the later pages. ItemRecord and the source list are mutable.
         ItemStack[] items = records.stream().map(record -> icon(record, take != null)).toArray(ItemStack[]::new);
-        var page = new Page(new Snapshot(title, items, take), 0);
+        var page = new Page(new Snapshot(title, items, source, accessible, take), 0);
         return p.openInventory(page) && p.getOpenInventory() == page;
+    }
+
+    void recheck(Player p, Entity source) {
+        if (p.getOpenInventory() instanceof Page page && page.owner == this && page.snapshot.source == source
+                && !page.snapshot.accessible.getAsBoolean()) p.closeInventory();
     }
 
     public void close(Player p) {
@@ -101,7 +109,8 @@ public final class CrateMenu {
         return Component.text(text, color).decoration(TextDecoration.ITALIC, false);
     }
 
-    private record Snapshot(String title, ItemStack[] items, @Nullable IntConsumer take) {
+    private record Snapshot(String title, ItemStack[] items, @Nullable Entity source, BooleanSupplier accessible,
+                            @Nullable IntConsumer take) {
         boolean paged() { return items.length > 54; }
     }
 
@@ -135,6 +144,10 @@ public final class CrateMenu {
         void select(Player player, int slot) {
             // A close, another page or a fresh show() invalidates all outstanding clicks.
             if (!player.isOnline() || player.getOpenInventory() != this || getItemStack(slot).isAir()) return;
+            if (!snapshot.accessible.getAsBoolean()) {
+                player.closeInventory();
+                return;
+            }
             if (navigation(slot)) {
                 player.openInventory(new Page(snapshot, offset + (slot == NEXT ? PAGE_SIZE : -PAGE_SIZE)));
                 return;

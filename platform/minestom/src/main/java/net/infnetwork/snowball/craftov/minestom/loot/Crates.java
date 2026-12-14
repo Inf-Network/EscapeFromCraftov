@@ -16,6 +16,7 @@ import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -24,10 +25,11 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.random.RandomGenerator;
 
 /** One raid's physical search points and their lazily rolled contents. Terrain is never modified. */
 public final class Crates {
-    // Both parts are fixed for the lifetime of the raid. Minestom still integrates velocity for
+    // Only explicit moves can change a marker. Minestom still integrates velocity for
     // no-gravity entities with physics disabled. Keep its viewer, scheduler and interaction paths.
     private static final class Marker extends Entity {
         Marker(EntityType type) {
@@ -59,26 +61,55 @@ public final class Crates {
         this.firstSearch = firstSearch;
         this.catalog = catalog;
         this.menu = menu;
-        for (CratePoint point : locations) add(point);
+        for (CratePoint point : locations) add(point, ThreadLocalRandom.current());
     }
 
     /** Event crates enter the same first-display, luck and transfer paths as map crates. */
-    public void drop(Pos pos) {
-        if (instance.isRegistered() && instance.isChunkLoaded(pos)) add(new CratePoint("airdrop", pos, 1));
+    public void drop(Pos pos) { drop(pos, ThreadLocalRandom.current()); }
+
+    public @Nullable Drop drop(Pos pos, RandomGenerator random) {
+        if (!instance.isRegistered() || !instance.isChunkLoaded(pos)) return null;
+        return add(new CratePoint("airdrop", pos, 1), random);
     }
 
-    private void add(CratePoint point) {
+    /** Move the original pair so pending searches, private offers and the shared revision stay intact. */
+    public final class Drop {
+        private final Entity hit;
+        private final @Nullable Entity model;
+
+        private Drop(Entity hit, @Nullable Entity model) {
+            this.hit = hit;
+            this.model = model;
+        }
+
+        public Pos position() { return hit.getPosition(); }
+
+        public void relocate(@Nullable Pos next, Collection<Player> players) {
+            if (next == null) {
+                points.remove(hit);
+                hit.remove();
+                if (model != null) model.remove();
+            } else {
+                hit.refreshPosition(next);
+                if (model != null) model.refreshPosition(next.add(0, .5, 0));
+            }
+            pending.entrySet().removeIf(e -> e.getValue().hit() == hit
+                    && (!nearby(e.getKey(), hit) || !e.getValue().active().getAsBoolean()));
+            for (Player viewer : players) menu.recheck(viewer, hit);
+        }
+    }
+
+    private @Nullable Drop add(CratePoint point, RandomGenerator random) {
         var def = catalog.container(point.type());
-        if (def == null) return;
+        if (def == null) return null;
         Entity hit = new Marker(EntityType.INTERACTION);
         var meta = (InteractionMeta) hit.getEntityMeta();
         meta.setWidth(def.width());
         meta.setHeight(def.height());
         hit.setBoundingBox(def.width(), def.height(), def.width());
         hit.setInstance(instance, point.pos());
-        points.put(hit, new Search(def.name(), point, new Crate(() -> catalog.roll(point.type(), tier, point.zone(),
-                ThreadLocalRandom.current()))));
-        if (def.model().isBlank() || def.model().equals("none")) return;
+        points.put(hit, new Search(def.name(), point, new Crate(() -> catalog.roll(point.type(), tier, point.zone(), random))));
+        if (def.model().isBlank() || def.model().equals("none")) return new Drop(hit, null);
         Entity model = new Marker(EntityType.ITEM_DISPLAY);
         var visual = (ItemDisplayMeta) model.getEntityMeta();
         visual.setItemStack(ItemStack.of(Material.CHEST).with(DataComponents.ITEM_MODEL, def.model()));
@@ -86,6 +117,7 @@ public final class Crates {
         visual.setScale(new Vec(def.scale(), def.scale(), def.scale()));
         visual.setViewRange(1.2f);
         model.setInstance(instance, point.pos().add(0, 0.5, 0));
+        return new Drop(hit, model);
     }
 
     private boolean nearby(Player p, Entity hit) {
@@ -140,11 +172,7 @@ public final class Crates {
             p.sendMessage("箱子已空。");
             return true;
         }
-        return menu.show(p, search.name(), contents, index -> {
-            if (!active.getAsBoolean() || !nearby(p, hit)) {
-                menu.close(p);
-                return;
-            }
+        return menu.show(p, search.name(), contents, hit, () -> nearby(p, hit) && active.getAsBoolean(), index -> {
             if (view.stale()) {
                 p.sendMessage("箱内物品已变化，请重新选择。");
             } else if (view.transfer(index, item -> bag.accept(item, p.getHeldSlot()))) {

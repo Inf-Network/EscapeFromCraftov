@@ -8,6 +8,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 独立服使用 1.21.11 协议。隔离的 Velocity 4.4.0 与 ViaVersion 5.13.0 已验证原版 1.21.11、26.1、26.1.1、26.1.2、26.2、26.3、26.4 的部署与结算。详见[跨版本配置与实机回归](docs/migration/versions.md)。共享代理仍保持原配置。INF 增强客户端当前对应 1.21.11。
 
+需要迁移旧服档案时，使用[Paper 离线导入工具](docs/migration/offline-import.md)预检同一时点的玩家副本和交易行，再发布到新目录。工具会检查档案、物品和交易记录，拒绝覆盖现有目录。独立测试服不会自动读取正式服存档。
+
 按[本地发行说明](tools/minestom/release.md)生成带地图与资源包的服务端 ZIP、INF 整合包、Fabric 模组、两个可选的群组插件和 SHA-256 校验清单。解压服务端后进入 `craftov` 目录，在 macOS 和 Linux 运行 `sh local.sh`，Windows 运行 `local.bat`。本地试运行仅监听 `127.0.0.1:26142`，需要 JDK 25。
 
 [混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。真实 Meta 与 UniversalAuth 已通过空库启动检查，实际账户登录和 Limbo 尚待验证。
@@ -18,7 +20,17 @@ Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定
 
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手物资和基础掉落表。大厅右键快捷栏第 9 格或输入 `/cv` 打开[战术终端](docs/migration/terminal.md)。点击「开始行动」或输入 `/cv deploy` 查看地图、难度和出发报价。部署页默认三人自动补位，可切换单人或关闭补位。`/cv queue proving NORMAL trio ranked fill` 按排位报名并接受补位，简写命令仍按当前队伍出发。排位按各自报名结算。队伍发生变化后需重新确认。输入 `/cv stash` 可直达仓库，按 `E` 选择并移动物品。局内右键搜箱，使用 `/cv bag` 查看背包，`/cv secure` 存取安全箱。撤离保留配装和携带物资，试用物资不能带出。放弃或超时只保留安全箱。大厅用 `/cv mailbox` 领取暂存物品。详见[仓库、配装与行动背包](docs/migration/cargo.md)。
 
+对局中用 `/cv` 打开行动终端，可以查看每日任务和更换任务。「放弃行动」会先说明结算后果，按 Esc 或「返回终端」继续游戏，只有点「确认放弃」才会退出。直接输入 `/cv leave` 仍会立即放弃。
+
+战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局，原版客户端无需更改 GUI 缩放。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
+
+在 `/cv secure` 中取回物品时，随身空间不足会只取能放下的数量。旧档中的未知或异常物品可以整件移到暂存箱，原有编号和附加数据保留。详见[安全箱取回与暂存](docs/migration/secure-overflow.md)。
+
+大厅 `/cv stash` 支持按价值、品质、类别和最新入库排序。Shift 点击可跨页选中物品，再点击出售查看总报价，默认 5 秒内再次点击才会成交。右键穿戴保留。详见[仓库整理与批量出售](docs/migration/stash-actions.md)。
+
 用 `/cv presets` 保存最多五套[配装方案](docs/migration/cosmetic.md)。一键配装会先用仓库库存，再按商人价格补齐缺少的物品。用 `/cv skins` 切换档案外观。测试服默认开放四种形态和十二款配色，外观不占仓库和战备值，也不消耗块币。
+
+大厅终端「一键维修」和商人服务页「维修全部护甲」共用报价，悬停可看件数和总价。只处理已穿戴和随身携带的护甲与头盔。余额不足时不会扣款。详见[护甲维修](docs/migration/armor-service.md)。
 
 在[藏身处](docs/migration/hideout.md)升级发电机、工作台、医疗站和情报中心。`/cv hideout` 查看材料、制作进度和情报收益，离线也会继续生产，领取后在 `/cv mailbox` 取出。用 `/cv expand` 查看仓库和安全箱扩容价格，点击对应项目才会扣费。
 
@@ -83,9 +95,9 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 ## INF 客户端（可选，Minecraft Java 1.21.11）
 
-原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.2.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.2.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
+原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.3.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.3.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
 
-INF 1.2.0 在局内按服务器确认的数据绘制[撤离导航、队伍、生命和体力](docs/migration/inf-ui.md)，进度条会平滑过渡。大厅和排队时右上角显示当前阶段。按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
+INF 1.3.0 在局内按服务器确认的数据绘制[撤离导航、队伍、生命和体力](docs/migration/inf-ui.md)，进度条会平滑过渡。新版本还显示队友生命、倒地和断线状态以及干员技能冷却。大厅和排队时右上角显示当前阶段。按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
 
 比赛服独立部署并使用 `competition/minestom-data` 保存档案。玩家在报名地址使用 `/inf register` 主动登记，用 `/inf key` 查看报名行。管理员把报名账号和公钥写入 `CRAFTOV_TOURNAMENT_ROSTER` 指定的名单。比赛连接需要证明持有登记密钥，验证通过后才能读档和进入游戏。此验证无法证明客户端程序未被修改。详见[比赛设备登记](docs/migration/client-event.md)。
 

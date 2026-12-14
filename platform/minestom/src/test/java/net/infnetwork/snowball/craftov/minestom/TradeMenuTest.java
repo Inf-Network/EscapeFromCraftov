@@ -4,7 +4,10 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.dialog.DialogBody;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
 import net.minestom.server.item.ItemStack;
@@ -62,6 +65,37 @@ final class TradeMenuTest {
         cargo.render(player, equipment);
         active.put(player, profile);
         pending.put(player, orders);
+    }
+
+    private Runnable paintedRepair() {
+        var page = new TerminalDialog(new PanelLayout("terminal"), "战术终端");
+        menu.repairTile(player, page, () -> fail("No redraw before the write completes"));
+        var body = page.build("关闭", () -> {}).metadata().body();
+        var content = assertInstanceOf(DialogBody.PlainMessage.class, body.getFirst()).contents();
+        var commands = content.children().stream().map(Component::clickEvent).filter(java.util.Objects::nonNull)
+                .map(click -> assertInstanceOf(ClickEvent.Payload.Text.class, click.payload()).value())
+                .distinct().toList();
+        assertEquals(1, commands.size());
+        assertTrue(commands.getFirst().startsWith("/cv ui "));
+        return page.action(commands.getFirst().substring(7));
+    }
+
+    @Test void paintedRepairChecksTheOriginalLobbyLoadoutAndDoesNotMutateIt() {
+        profile.loadout.get(Cargo.ARMOR).dura = 30.0;
+        Runnable replaced = paintedRepair();
+        profile.loadout = new HashMap<>(profile.loadout);
+        replaced.run();
+        assertTrue(orders.isEmpty());
+        Runnable unavailable = paintedRepair();
+        active.remove(player);
+        unavailable.run();
+        assertTrue(orders.isEmpty());
+        active.put(player, profile);
+        paintedRepair().run();
+        assertEquals(1, orders.size());
+        assertTrue(orders.getFirst().result().message().contains("◈3,000"));
+        assertEquals(30, profile.loadout.get(Cargo.ARMOR).dura);
+        assertEquals(150_000, profile.money);
     }
 
     @Test void oneOrderPerWindowEvenWhenTheSaveIsDelayed() {

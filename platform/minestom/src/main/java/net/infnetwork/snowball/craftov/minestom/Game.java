@@ -187,6 +187,7 @@ final class Game {
             }
             match.hit(victim, source, points, cause);
             if (downed(victim.getUuid())) {
+                terminal.close(victim);
                 menu.close(victim);
                 equipment.close(victim);
                 seats.get(victim.getUuid()).hold.reset();
@@ -296,13 +297,14 @@ final class Game {
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
         parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave);
         this.packs = packs;
-        terminal = new TerminalMenu(this, worlds, packs::loaded);
+        terminal = new TerminalMenu(this, worlds, packs::rewardPanels, trades);
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
         equipment.appearance(p -> command(p, new String[]{"skins"}));
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
         equipment.connect(trades, hideout);
+        equipment.stash(this::lobbyEditor, this::submitTrade);
         rewards = new RewardsMenu(accounts, catalog, terminal, packs::rewardPanels, this::editable, this::submitTrade);
         // A proxy may already own the sidebar. Only a standalone local trial can assume it is free.
         hud = new RaidHud(packs, Boolean.parseBoolean(environment.getOrDefault("CRAFTOV_STATUS_PANEL",
@@ -492,6 +494,11 @@ final class Game {
         if (replay.watching(p)) return;
         if (practicing(p)) p.sendMessage("练习期间无法使用跨服频道。");
         else network.select(p, channel, args);
+    }
+
+    void hudCapabilities(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null) link.capabilities(version);
     }
 
     void hudAck(Player player, int version) {
@@ -1509,6 +1516,14 @@ final class Game {
             return;
         }
         var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
+        if (links.get(player).detailed()) {
+            Operator operator = seat.operator;
+            var states = view.mates().stream().limit(2).map(mate -> mate.position() == null ? HudFrame.DISCONNECTED
+                    : mate.down() ? HudFrame.DOWNED : mate.health()).toList();
+            var cooldown = cooldowns.progress(id, now, operator);
+            frame = frame.withDetail(new HudFrame.Detail(operator == null ? "" : operator.label,
+                    operator == null ? "" : operator.skill, cooldown.remaining(), cooldown.duration(), states));
+        }
         player.sendPluginMessage("craftov:hud", frame.encode());
         hud.clear(player);
     }

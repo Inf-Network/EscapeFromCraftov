@@ -99,6 +99,9 @@ public final class Server {
                 next(() -> game.social(event.getPlayer(), event.getIdentifier(), event.getMessage()));
             } else if (event.getIdentifier().equals("craftov:hello") && ClientLink.supported(event.getMessage())) {
                 next(() -> game.hello(event.getPlayer()));
+            } else if (event.getIdentifier().equals("craftov:hud_caps") && event.getMessage().length == 1) {
+                int version = Byte.toUnsignedInt(event.getMessage()[0]);
+                next(() -> game.hudCapabilities(event.getPlayer(), version));
             } else if (event.getIdentifier().equals("craftov:hud_ack") && event.getMessage().length == 1) {
                 int version = event.getMessage()[0];
                 next(() -> game.hudAck(event.getPlayer(), version));

@@ -34,6 +34,8 @@ base['extracts'][0]['seconds'] = 1
 base['spawns'] = [dict(group=i,x=106.5,y=65,z=13.5) for i in [1,2,3]]
 base.update(id='normal',test=False,containers=[])
 (out/'maps/normal.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
+base.update(id='jackpot',containers=[dict(type='vault',x=104.5,y=65,z=13.5)])
+(out/'maps/jackpot.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
 base.update(id='trials',containers=[dict(type='test_meds',x=104.5,y=65,z=13.5)])
 (out/'maps/trials.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
 base.update(id='guardcheck',containers=[],ai=[dict(x=108.5,y=65,z=13.5,count=1,radius=3,kind='guard')])
@@ -325,11 +327,105 @@ async function failedRecovery () {
   await stop()
 }
 
+async function takeSlot (bot, slot) {
+  const start = bot.lines.length
+  const page = bot.currentWindow
+  await bot.clickWindow(slot, 0, 0)
+  await message(bot, '已放入行动背包', start)
+  await wait(() => !bot.currentWindow || (bot.currentWindow !== page && opened.has(bot.currentWindow)), 'redraw')
+}
+
+async function retainedPayout (donor, receiver, crash) {
+  prepare(donor, receiver)
+  seed(donor, p => {
+    p.loadout = {}
+    p.luck = { jackpots: { master_chip: 1000 } }
+  })
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  const [raid, other] = await Promise.all([deploy(a, 'jackpot'), deploy(b, 'jackpot')])
+  assert.equal(raid, other)
+  const vault = e => Math.abs(e.position.x - 104.5) < 0.1
+  const page = await openBody(a, vault)
+  assert.equal(page.items.at(-1).componentMap.get('item_model').data, 'craftov:master_chip')
+  await takeSlot(a, page.items.length - 1)
+  await leave(a)
+  const origin = profile(a).luck
+  assert.equal(origin.quota, 0)
+  const [[uid, held]] = Object.entries(origin.raids[0].pending.refunds)
+  assert.equal(held, 900000)
+  await openBody(b, e => !vault(e))
+  await takeSlot(b, 0)
+  if (!crash) await extract(b)
+  await stop(true)
+  for (let i = 0; i < 2; i++) {
+    await start()
+    const [owner, carrier] = await Promise.all(['A', 'B'].map(connect))
+    assert.equal(profile(owner).luck.quota, crash ? 900000 : 0)
+    assert(!profile(owner).luck.raids[0].pending)
+    assert.equal(equipment(profile(carrier)).filter(it => it.uid === uid).length, crash ? 0 : 1)
+    await stop()
+  }
+  console.log('PASS payout UID after two restarts', crash ? 'void refunded 900000 once' : 'kept by B, A refunded 0')
+}
+
+async function foreignGear (donor, receiver) {
+  prepare(donor, receiver)
+  seed(donor, p => {
+    p.money = 150000
+    p.loadout = { 39: { id: 'helmet_6', amount: 1, dura: 60 }, 3: { id: 'gold_bar', amount: 1 } }
+    p.luck = {}
+  })
+  seed(receiver, p => {
+    p.level = 4
+    p.rankPoints = 1000
+    p.autoInsure = false
+    p.loadout = { 3: { id: 'gold_bar', amount: 1 } }
+    p.tasks[0] = { kind: 'EXTRACT_VALUE', target: 30000, progress: 0, reward: 9000, xp: 525 }
+  })
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  const [raid, other] = await Promise.all([deploy(a), deploy(b, 'normal', true)])
+  assert.equal(raid, other)
+  const before = profile(b)
+  await leave(a)
+  assert.equal(profile(a).luck.raids[0].net, -103200)
+  assert.equal(profile(a).luck.boostRaids, 0)
+  await openBody(b)
+  await takeSlot(b, 0)
+  await takeSlot(b, 0)
+  await extract(b)
+  const saved = profile(b)
+  assert.equal(saved.loadout[3].amount, 2)
+  assert.equal(saved.loadout[39].id, 'helmet_6')
+  assert.equal(saved.reports[0].profit, 0)
+  assert.equal(saved.reports[0].rankDelta, 0)
+  assert.equal(saved.reports[0].xp, 150)
+  assert.equal(saved.stats.extracted_value, before.stats.extracted_value ?? 0)
+  assert.equal(saved.tasks[0].kind, 'EXTRACT_VALUE')
+  assert(!saved.tasks[0].done)
+  await stop(true)
+  for (let i = 0; i < 2; i++) {
+    await start()
+    const owner = profile(await connect('A'))
+    assert.equal(owner.claims.length, 0)
+    assert.equal(owner.luck.raids[0].net, -323200)
+    assert(owner.luck.raids[0].compensated)
+    assert.equal(owner.luck.boostRaids, 3)
+    await stop()
+  }
+  console.log('PASS recovered singles + merged stack: profit 0, ranked 0, base XP 150, task unchanged, A net -323200 and 3 boosts')
+}
+
 async function exercise () {
   fixtures()
   await start()
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
   await stop()
+  await foreignGear(a, b)
+  await retainedPayout(a, b, false)
+  await retainedPayout(a, b, true)
+  if (process.argv.includes('--ownership')) return
   await guardTest()
   prepare(a, b)
   await samplesAndDisconnect()
@@ -338,6 +434,7 @@ async function exercise () {
   prepare(a, b)
   await playerTest(false)
   prepare(a, b)
+  seed(b, p => { p.mail = [] })
   await playerTest(true)
   prepare(a, b)
   await failedRecovery()

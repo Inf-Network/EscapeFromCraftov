@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '../..')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26213)
-assert([26213, 26223].includes(port))
+assert([26213, 26223, 26243].includes(port))
 const tag = 'Luck' + randomBytes(4).toString('hex')
 const online = new Set()
 const opened = new WeakSet()
@@ -265,6 +265,13 @@ async function exercise () {
   assert.equal(settled.luck.boostRaids, net <= -200000 ? 3 : 0)
   await leave(a)
   await wait(() => profile(insured).claims.every(c => !c.waitingFor), 'claim deadlines on raid close')
+  // Closing retires the provisional insurance ledger. No loss or benefit should be applied twice.
+  if (pending.length) {
+    assert.deepEqual(settled.luck.raids[0].pending.returns, Object.fromEntries(pending.map(c => [c.item.uid, prices[c.item.id]])))
+    assert(settled.luck.raids[0].open)
+    delete settled.luck.raids[0].pending
+    settled.luck.raids[0].open = false
+  }
   assert.deepEqual(profile(insured).luck, settled.luck)
   assert.equal(insured.lines.filter(line => line.includes('行动结算')).length, 1)
   console.log('PASS duplicate ranked leave settles claims, personal luck, score, report and reward once', { premium, returned, net })

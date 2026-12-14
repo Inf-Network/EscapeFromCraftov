@@ -6,6 +6,14 @@
 
 **其他分支不计入。** #392 的可选箱式终端与部署页、#393 的名牌与队友轮廓，以及 #404–407 涉及的小队动态、排队反馈、配置覆盖和长时间对局测试，均需合入后另验。此处只认冻结基线里的实现和证据。
 
+## 基线之后的变化
+
+以下更新单独列出，方便判断下表哪些问题仍需处理。表内证据对应上面的原始版本。
+
+- #392 的[箱式终端](chest-terminal.md)和 #393 的[队友轮廓与名牌](squad-view.md)已合入并部署。原版 1.21.11、26.4 在同一代理下验证了异队隐藏、同队名牌和轮廓。隔墙画面仍需单独核对。
+- #404 的[匹配进度](queue-feedback.md)和 #407 的[外部玩法配置](config-override.md)已部署到独立测试服，默认配置保持不变。
+- #406 的[持续负载报告](../benchmarks/raid-406.md)记录了同一进程的 41 轮测试。没有同玩法 Paper 配对数据，无法推算相对性能倍数。
+
 ## 先验这几项
 
 | 优先级 | 玩家影响和现有证据 | 通过条件 |
@@ -26,7 +34,7 @@
 
 | Paper 玩家操作 | 主线入口与可核对结果 | 留存证据及限制 |
 | --- | --- | --- |
-| [简报、机库、部署](../../src/main/java/net/infnetwork/snowball/craftov/gui/DeployMenu.java) | 关闭简报，`/cv` → 开始行动 → 锈港切到试验场 → 匹配 → 查看地形、HUD 和终端 → 放弃 → 关结算页 → `/cv status` 回大厅。每份档案一条放弃战报，无活动快照。 | [七版实机](versions.md#L3)在 `8e20c8557`、`7cfdc530f` 两轮覆盖 1.21.11、26.1、26.1.1、26.1.2、26.2、26.3、26.4。26.2 另验原局原队重连。只走离线代理和放弃路径。 |
+| [简报、机库、部署](../../src/main/java/net/infnetwork/snowball/craftov/gui/DeployMenu.java) | 关闭简报，`/cv` → 开始行动 → 锈港切到试验场 → 匹配 → 查看地形、HUD 和终端 → 放弃 → 关结算页 → `/cv status` 确认已回大厅。每份档案一条放弃战报，无活动快照。 | [七版实机](versions.md#L3)在 `8e20c8557`、`7cfdc530f` 两轮覆盖 1.21.11、26.1、26.1.1、26.1.2、26.2、26.3、26.4。26.2 另验原局原队重连。只走离线代理和放弃路径。 |
 | [组队及行动名单](../../src/main/java/net/infnetwork/snowball/craftov/match/MatchService.java) | [大厅组队](../../platform/minestom/src/main/java/net/infnetwork/snowball/craftov/minestom/Parties.java#L82)前后各打一局，同局异队各列自己，小队消息隔离，同队则互列且双向可见。两次返厅各两份战报。 | [1.21.11 与 26.4 同场实机](versions.md#L43)，含大厅进退提示。世界内名牌见 P1。 |
 | [搜箱与安全箱](../../src/main/java/net/infnetwork/snowball/craftov/raid/LootMenu.java#L337) | [逐格揭示](../../platform/minestom/src/main/java/net/infnetwork/snowball/craftov/minestom/loot/Crate.java#L162)后点击拾取，满包仍可 Shift 左键[直存安全箱](../../platform/minestom/src/main/java/net/infnetwork/snowball/craftov/minestom/loot/Crates.java#L261)。一轮共享 32 件，甲只补 1 件，乙取余下 31 件。两人步行撤离，重读档案数量一致。 | [两轮假人明细](../../tools/minestom/direct-secure-test-report.md#L5)含搜索暂停、重连、未揭示格、旧窗口和同时点击。覆盖真实撤离，与七版放弃测试分开计。 |
 | [物资交接](../../src/main/java/net/infnetwork/snowball/craftov/raid/RaidManager.java#L3573) | 仅验[共享箱交接](../../platform/minestom/src/main/java/net/infnetwork/snowball/craftov/minestom/loot/SharedDeposit.java#L79)。普通箱或落地空投中，Shift 左键点击下方携行栏，放回本局新获的整叠普通物品。另一人部分取走再直存，余量 5 → 4 → 3。队友先带出，原玩家作废不复制物资。 | [假人数量及归属](shared-deposit.md#L18)。箱子也向其他队开放。出发存量、个人奖励、试用品、投保物和带唯一编号的物品、装有内容的容器等不开放交接。 |

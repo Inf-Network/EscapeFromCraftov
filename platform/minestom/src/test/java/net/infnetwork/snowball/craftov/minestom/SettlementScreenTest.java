@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.InjuryRecap;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
@@ -38,11 +39,13 @@ final class SettlementScreenTest {
     @TempDir Path root;
 
     private static String body(TerminalDialog page) {
-        var dialog = assertInstanceOf(Dialog.MultiAction.class, page.build("返回大厅", () -> {}));
-        assertEquals(3, dialog.actions().size());
-        assertTrue(dialog.columns() * dialog.actions().getFirst().width() + 10 * (dialog.columns() - 1) <= 300);
-        assertTrue(dialog.exitAction().width() <= 300);
-        assertTrue(dialog.metadata().body().size() <= 3);
+        var dialog = page.build("返回大厅", () -> {});
+        if (dialog instanceof Dialog.MultiAction menu) {
+            assertTrue(menu.columns() * menu.actions().getFirst().width() + 10 * (menu.columns() - 1) <= 300);
+            assertTrue(menu.exitAction().width() <= 300);
+            assertTrue(menu.actions().size() <= 6);
+        }
+        assertEquals(1, dialog.metadata().body().size());
         var text = new StringBuilder();
         for (var part : dialog.metadata().body()) {
             var line = assertInstanceOf(DialogBody.PlainMessage.class, part);
@@ -54,7 +57,31 @@ final class SettlementScreenTest {
     }
 
     private static String body(SettlementScreen screen) {
-        return body(screen.page(() -> fail(), () -> fail(), () -> fail()));
+        var sections = new ArrayList<SettlementScreen.Section>();
+        var summary = screen.page(() -> fail(), () -> fail(), () -> fail(), sections::add);
+        var dialog = assertInstanceOf(Dialog.MultiAction.class, summary.build("返回大厅", () -> {}));
+        var text = new StringBuilder(body(summary));
+        assertTrue(text.toString().lines().count() <= 12);
+        for (var button : dialog.actions().subList(3, dialog.actions().size())) {
+            var command = assertInstanceOf(DialogAction.RunCommand.class, button.action()).command();
+            summary.action(command.substring(7)).run();
+        }
+        for (var section : sections) {
+            var offset = new AtomicInteger();
+            do {
+                var part = section.page(offset.get(), offset::set);
+                text.append(body(part));
+                if (!(part.build("返回结算", () -> {}) instanceof Dialog.MultiAction menu)) break;
+                var next = menu.actions().stream().filter(b -> ((TextComponent) b.label()).content().equals("下一页"))
+                        .findFirst();
+                if (next.isEmpty()) break;
+                int first = offset.get();
+                var command = assertInstanceOf(DialogAction.RunCommand.class, next.get().action()).command();
+                part.action(command.substring(7)).run();
+                assertEquals(first + 5, offset.get());
+            } while (offset.get() < section.rows().size());
+        }
+        return text.toString();
     }
 
     @Test void extractionUsesCommittedReportAndOnlyCurrentLootWithoutAnotherWrite() throws IOException {
@@ -85,7 +112,7 @@ final class SettlementScreenTest {
             assertTrue(text.contains("净收益 +◈75,000"), text);
             assertTrue(text.contains("击败干员 1 · 击败守卫 1"));
             assertTrue(text.contains("1分13秒"));
-            assertTrue(text.contains("新收藏品 · 古董怀表"), text);
+            assertTrue(text.contains("新收藏品 · 共 1 件\n古董怀表"), text);
             assertTrue(text.contains("升级奖励 ◈20,000"));
             assertTrue(text.contains("排位分 +" + p.reports.getFirst().rankDelta));
             assertFalse(text.contains("螺丝钉盒 ×5"));
@@ -122,7 +149,7 @@ final class SettlementScreenTest {
         assertTrue(text.contains("安全箱带出 ◈75,000"));
         assertTrue(text.contains("排位分 -12"));
         assertTrue(text.contains("金条 ×1"));
-        assertTrue(text.indexOf("金条 ×1") < text.indexOf("螺丝钉盒"));
+        assertTrue(text.indexOf("金条 ×1") < text.indexOf("螺丝钉盒 ×1"));
         assertFalse(text.contains("金条 ×2"));
         assertFalse(text.contains("古董怀表"));
         assertEquals(10, text.lines().filter(line -> line.contains(" ×")).count());
@@ -134,6 +161,40 @@ final class SettlementScreenTest {
         p.activeRaid = null;
         p.reports.addFirst(new Profile.RaidReport());
         assertFalse(screen.matches(p));
+    }
+
+    @Test void fullReceiptKeepsAllThreeShortcutsAndFreezesEveryDetailPage() {
+        var p = new Profile(id, "tester");
+        var report = new Profile.RaidReport();
+        report.map = "海港".repeat(30);
+        report.tier = "常规 · 排位";
+        report.outcome = "撤离成功 · " + "旅客码头".repeat(12);
+        report.levelReward = 20_000L;
+        report.profit = 1234L;
+        p.reports.add(report);
+        p.secure.add(new ItemRecord("gold_bar", 1));
+        var found = new ArrayList<String>();
+        var events = new ArrayList<InjuryRecap.Entry>();
+        for (int i = 1; i <= 12; i++) {
+            found.add("收藏编号" + i);
+            events.add(new InjuryRecap.Entry(20L * i, "测试来源", 91, 90.0, InjuryRecap.Result.HURT, false));
+        }
+        receipt.found = found;
+        var screen = SettlementScreen.capture(p, true, 0, new Cargo(CATALOG, p, true), receipt, CATALOG,
+                null, 0, new InjuryRecap(13, events));
+        assertNotNull(screen);
+        found.clear();
+        var page = screen.page(() -> fail(), () -> fail(), () -> fail(), section -> fail());
+        var dialog = assertInstanceOf(Dialog.MultiAction.class, page.build("返回大厅", () -> {}));
+        assertEquals(List.of("打开仓库", "个人战报", "再来一局", "物资明细", "新收藏品", "受伤记录"),
+                dialog.actions().stream().map(b -> ((TextComponent) b.label()).content()).toList());
+        assertEquals(3, dialog.columns());
+        var text = body(screen);
+        assertTrue(text.contains("收藏编号12"));
+        assertEquals(12, text.lines().filter(line -> line.contains("测试来源")).count());
+        assertTrue(text.contains("00:12  末次 · 测试来源"));
+        assertEquals(1, text.lines().filter(line -> line.contains("末次")).count());
+        assertEquals(1, p.reports.size());
     }
 
     @Test void negativeProfitAndNavigationAreReadOnlyAndTokensArePageLocal() {
@@ -149,8 +210,8 @@ final class SettlementScreenTest {
         assertNull(SettlementScreen.capture(p, false, 500, bag, receipt, CATALOG, null));
         var screen = SettlementScreen.capture(p, true, 500, bag, receipt, CATALOG, null);
         var calls = new ArrayList<String>();
-        var page = screen.page(() -> calls.add("打开仓库"), () -> calls.add("个人战报"), () -> calls.add("再来一局"));
-        var another = screen.page(() -> fail(), () -> fail(), () -> fail());
+        var page = screen.page(() -> calls.add("打开仓库"), () -> calls.add("个人战报"), () -> calls.add("再来一局"), part -> fail());
+        var another = screen.page(() -> fail(), () -> fail(), () -> fail(), part -> fail());
         var dialog = assertInstanceOf(Dialog.MultiAction.class, page.build("返回大厅", () -> {}));
         assertTrue(body(screen).contains("净收益 -◈500"));
         for (var button : dialog.actions()) {

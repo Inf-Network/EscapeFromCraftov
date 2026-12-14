@@ -16,6 +16,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 import static net.infnetwork.snowball.craftov.minestom.trader.Trader.money;
 
@@ -27,16 +29,33 @@ final class SettlementScreen {
     private final String heading;
     private final boolean extracted;
     private final String details;
-    private final String items;
+    private final List<Section> sections;
+
+    // Only the frozen presentation travels between pages. Each click gets fresh terminal tokens.
+    record Section(String title, String label, List<String> rows) {
+        private static final int PAGE = 5;
+
+        Section { rows = List.copyOf(rows); }
+
+        TerminalDialog page(int offset, IntConsumer turn) {
+            int pages = Math.ceilDiv(rows.size(), PAGE);
+            int first = Math.clamp(offset / PAGE, 0, pages - 1) * PAGE;
+            var page = new TerminalDialog(null, title + " · " + (first / PAGE + 1) + "/" + pages);
+            page.rows("entries", List.of(label + "\n" + String.join("\n", rows.subList(first, Math.min(first + PAGE, rows.size())))));
+            if (first > 0) page.button("上一页", "", () -> turn.accept(first - PAGE));
+            if (first + PAGE < rows.size()) page.button("下一页", "", () -> turn.accept(first + PAGE));
+            return page;
+        }
+    }
 
     private SettlementScreen(UUID owner, Profile.RaidReport report, boolean extracted, String heading,
-                             String details, String items) {
+                             String details, List<Section> sections) {
         this.owner = owner;
         this.report = report;
         this.extracted = extracted;
         this.heading = heading;
         this.details = details;
-        this.items = items;
+        this.sections = List.copyOf(sections);
     }
 
     static @Nullable SettlementScreen capture(Profile profile, boolean extracted, long broughtIn, Cargo bag,
@@ -60,62 +79,66 @@ final class SettlementScreen {
         long out = kept.stream().mapToLong(catalog::gearValue).reduce(0L, Math::addExact);
         String net = report.profit != null ? "净收益 " + signed(report.profit) : "损失 " + money(report.lostValue);
         var lines = new ArrayList<String>();
-        lines.add(clean(report.outcome));
-        if (!extracted && defeatedBy != null) lines.add("击败者 · " + clean(defeatedBy));
-        lines.add(clean(report.map) + " · " + clean(report.tier) + " · " + report.seconds / 60 + "分" + report.seconds % 60 + "秒");
+        lines.add(RankPanel.plain(report.outcome, 24));
+        if (!extracted && defeatedBy != null) lines.add("击败者 · " + RankPanel.plain(defeatedBy, 16));
+        lines.add(RankPanel.plain(report.map, 12) + " · " + RankPanel.plain(report.tier, 8) + " · " + report.seconds / 60 + "分" + report.seconds % 60 + "秒");
         lines.add("击败干员 " + report.kills + " · 击败守卫 " + report.aiKills);
         lines.add("经验 +" + report.xp + " · 排位分 " + (report.rankDelta > 0 ? "+" : "") + report.rankDelta);
         lines.add("当前 Lv." + profile.level + " · " + RankRules.division(profile.rankPoints) + " · " + profile.rankPoints + " 分");
         if (report.levelReward != null) lines.add("升级奖励 " + money(report.levelReward));
         lines.add("带入价值 " + money(broughtIn) + (extracted ? " · 带出价值 " : " · 安全箱带出 ") + money(out));
-        if (extracted && !receipt.found.isEmpty()) lines.add("新收藏品 · " + clean(String.join("、", receipt.found)));
+        var sections = new ArrayList<Section>();
         var stacks = new ArrayList<Stack>();
         for (ItemRecord item : extracted ? kept : receipt.remains) {
             if (item.isTest() || !catalog.known(item.id) || catalog.category(item.id) == LootCatalog.Category.MELEE) continue;
             stacks.add(new Stack(clean(catalog.name(item.id)), item.amount, catalog.gearValue(item)));
         }
         stacks.sort(Comparator.comparingLong(Stack::value).reversed());
-        var rows = new ArrayList<String>();
         String label = extracted ? "带出物资" : "遗失物资";
-        rows.add(label + (stacks.isEmpty() ? " · 无" : " · 按价值排序" + (stacks.size() > 10 ? "，前 10 组" : "")));
-        for (var stack : stacks.subList(0, Math.min(stacks.size(), 10))) {
-            rows.add(stack.name + " ×" + stack.count + "    " + money(stack.value));
+        if (stacks.isEmpty()) lines.add(label + " · 无");
+        else {
+            var names = stacks.stream().limit(2).map(stack -> RankPanel.plain(stack.name, 7)).toList();
+            lines.add(label + " · " + String.join("、", names) + (stacks.size() > 2 ? "等 " + stacks.size() + " 组" : ""));
+            var rows = stacks.stream().limit(10).map(stack -> stack.name + " ×" + stack.count + "    " + money(stack.value)).toList();
+            sections.add(new Section("物资明细", label + " · 按价值排序" + (stacks.size() > 10 ? "，前 10 组" : ""), rows));
         }
-        if (recap != null) rows.add(history(started, recap));
+        if (extracted && !receipt.found.isEmpty()) {
+            sections.add(new Section("新收藏品", "新收藏品 · 共 " + receipt.found.size() + " 件",
+                    receipt.found.stream().map(SettlementScreen::clean).toList()));
+        }
+        if (recap != null) {
+            if (recap.entries().isEmpty()) lines.add("本局受伤记录 · 无");
+            else sections.add(history(started, recap));
+        }
         return new SettlementScreen(profile.uuid, report, extracted, (extracted ? "撤离成功" : "行动失败") + " · " + net,
-                String.join("\n", lines), String.join("\n", rows));
+                String.join("\n", lines), sections);
     }
 
-    // Keep all text in the existing three scrollable blocks. Use the raid clock, never replay or save time.
-    private static String history(long started, InjuryRecap recap) {
+    // Keep absolute entry order and the original raid clock across page boundaries.
+    private static Section history(long started, InjuryRecap recap) {
         var entries = recap.entries();
-        if (entries.isEmpty()) return "本局受伤记录 · 无";
-        var text = new StringBuilder("本局受伤记录");
-        if (recap.total() > entries.size()) text.append(" · 仅列最近 ").append(entries.size()).append(" 条");
+        String label = "本局受伤记录" + (recap.total() > entries.size() ? " · 仅列最近 " + entries.size() + " 条" : "");
+        var rows = new ArrayList<String>();
         for (int i = 0; i < entries.size(); i++) {
             var entry = entries.get(i);
             long seconds = Math.max(0, entry.tick() - started) / 20;
-            text.append(String.format(Locale.ROOT, "\n%02d:%02d  ", seconds / 60, seconds % 60));
+            var text = new StringBuilder(String.format(Locale.ROOT, "%02d:%02d  ", seconds / 60, seconds % 60));
             if (i == entries.size() - 1) text.append("末次 · ");
             if (entry.offline()) text.append("离线 · ");
             text.append(entry.source().equals("交战") ? "干员交战" : entry.source()).append(" · ");
-            if (entry.result() == InjuryRecap.Result.DOWN_HIT) {
-                text.append("倒地时间缩短");
-                continue;
+            if (entry.result() == InjuryRecap.Result.DOWN_HIT) text.append("倒地时间缩短");
+            else {
+                text.append("生命 ").append(points(entry.before())).append(" → ");
+                text.append(entry.after() == null ? "阵亡" : points(entry.after()));
+                if (entry.after() != null) text.append(switch (entry.result()) {
+                    case DOWNED -> " · 倒地";
+                    case REVIVED -> " · 起身";
+                    default -> "";
+                });
             }
-            text.append("生命 ").append(points(entry.before())).append(" → ");
-            if (entry.after() == null) {
-                text.append("阵亡");
-                continue;
-            }
-            text.append(points(entry.after()));
-            text.append(switch (entry.result()) {
-                case DOWNED -> " · 倒地";
-                case REVIVED -> " · 起身";
-                default -> "";
-            });
+            rows.add(text.toString());
         }
-        return text.toString();
+        return new Section("受伤记录", label, rows);
     }
 
     private static String points(double hp) {
@@ -135,23 +158,31 @@ final class SettlementScreen {
                 && !profile.reports.isEmpty() && profile.reports.getFirst() == report;
     }
 
-    TerminalDialog page(Runnable stash, Runnable history, Runnable again) {
+    TerminalDialog page(Runnable stash, Runnable history, Runnable again, Consumer<Section> open) {
         var page = new TerminalDialog(null, "行动结算");
-        page.card("outcome", "normal", "", Component.text(heading, extracted ? NamedTextColor.GREEN : NamedTextColor.RED));
-        page.rows("details", List.of(details));
-        page.rows("items", List.of(items));
+        // Each extra vanilla body widget costs vertical padding, even for one line.
+        page.card("outcome", "normal", "", Component.text(heading, extracted ? NamedTextColor.GREEN : NamedTextColor.RED)
+                .append(Component.text("\n\n" + details, NamedTextColor.WHITE)));
         page.button("打开仓库", "整理配装与带回的物资", stash);
         page.button("个人战报", "查看历次行动详情", history);
         page.button("再来一局", "选择地图与难度", again);
+        for (var section : sections) page.button(section.title, section.label, () -> open.accept(section));
         return page;
     }
 
     void show(Game game, TerminalMenu terminal, Player player) {
         Profile profile = game.lobbyEditor(player);
         if (!matches(profile) || player.getOpenInventory() != null) return;
-        var page = page(() -> game.command(player, new String[]{"stash"}),
-                () -> game.rankPanel().reports(player), () -> terminal.deploy(player));
-        terminal.show(player, page, "返回大厅", () -> {}, () -> player.getOpenInventory() == null
-                && game.lobbyEditor(player) == profile && matches(profile));
+        show(game, terminal, player, profile, null, 0);
+    }
+
+    private void show(Game game, TerminalMenu terminal, Player player, Profile profile, @Nullable Section section, int offset) {
+        var page = section == null ? page(() -> game.command(player, new String[]{"stash"}),
+                () -> game.rankPanel().reports(player), () -> terminal.deploy(player),
+                selected -> show(game, terminal, player, profile, selected, 0))
+                : section.page(offset, next -> show(game, terminal, player, profile, section, next));
+        terminal.show(player, page, section == null ? "返回大厅" : "‹ 返回结算",
+                () -> { if (section != null) show(game, terminal, player, profile, null, 0); },
+                () -> player.getOpenInventory() == null && game.lobbyEditor(player) == profile && matches(profile));
     }
 }

@@ -127,13 +127,44 @@ async function result (bot, count = 1) {
   return results(bot).at(-1)
 }
 
-function recap (dialog) {
-  assert.equal(dialog.actions.length, 3)
-  assert.equal(dialog.body.length, 3)
-  assert(dialog.body.every(line => line.width === 288))
-  const text = dialog.body.map(line => line.contents.text ?? line.contents).join('\n')
-  assert(text.includes('本局受伤记录'), JSON.stringify(dialog.body))
-  return text.slice(text.indexOf('本局受伤记录'))
+function summary (dialog) {
+  assert.deepEqual(dialog.actions.slice(0, 3).map(button => button.label), ['打开仓库', '个人战报', '再来一局'])
+  assert(dialog.actions.length <= 6)
+  const body = [dialog.body].flat()
+  assert.equal(body.length, 1)
+  assert.equal(body[0].width, 288)
+  const contents = body[0].contents
+  return [contents.text, ...contents.extra.map(line => line.text ?? line)].join('')
+}
+
+async function recap (bot, dialog) {
+  const lines = summary(dialog)
+  let action = dialog.actions.find(button => button.label === '受伤记录')
+  if (!action) {
+    assert(lines.endsWith('本局受伤记录 · 无'))
+    return lines.slice(lines.indexOf('本局受伤记录'))
+  }
+  const rows = []
+  for (let i = 1; action; i++) {
+    assert(i <= 3)
+    const from = bot.dialogs.length
+    bot.chat(action.action.command)
+    await wait(() => bot.dialogs.length > from, 'recap page')
+    dialog = bot.dialogs.at(-1)
+    assert(dialog.title.text.startsWith(`受伤记录 · ${i}/`))
+    const block = [dialog.body].flat()[0]
+    assert.equal(block.width, 288)
+    const [label, ...entries] = (block.contents.text ?? block.contents).split('\n')
+    assert(label.startsWith('本局受伤记录'))
+    assert(entries.length > 0 && entries.length <= 5)
+    if (i === 1) rows.push(label)
+    rows.push(...entries)
+    action = dialog.actions?.find(button => button.label === '下一页')
+  }
+  const back = dialog.exit_action ?? dialog.action
+  bot.chat(back.action.command)
+  await result(bot, 2)
+  return rows.join('\n')
 }
 
 function checkOrder (text) {
@@ -189,7 +220,7 @@ async function run () {
   assert.equal(results(rival).length, 0)
   victim.chat('/cv leave')
   const page = await result(victim)
-  const text = recap(page)
+  const text = await recap(victim, page)
   checkOrder(text)
   assert(JSON.stringify(page.body).includes('击败者 · ' + rival.username))
   assert(!text.includes(mate.username))
@@ -198,7 +229,9 @@ async function run () {
   assert(!saved.recap && !saved.reports[0].recap)
   assert.equal(saved.stats.deaths, 1)
   assert(!saved.activeRaid && !saved.deployment)
-  victim.chat(page.exit_action.action.command)
+  const returned = await result(victim, 2)
+  assert.equal(summary(returned), summary(page))
+  victim.chat(returned.exit_action.action.command)
   await victim.ask('status', '大厅')
   assert.deepEqual(victim.profile(), saved)
   console.log('PASS owner-only recap after replay and spectating, original attribution, one committed result\n' + text)
@@ -206,7 +239,7 @@ async function run () {
   for (const bot of [mate, rival]) {
     await bot.ask('leave confirm', '已放弃')
     const other = await result(bot)
-    assert.equal(recap(other), '本局受伤记录 · 无')
+    assert.equal(await recap(bot, other), '本局受伤记录 · 无')
     bot.chat(other.exit_action.action.command)
     await bot.ask('status', '大厅')
   }
@@ -215,9 +248,9 @@ async function run () {
   await victim.look(Math.PI / 2, 0, true)
   victim.setControlState('forward', true)
   try { await wait(() => Math.abs(victim.entity.position.x - 8.5) < 0.9, 'walk to exit') } finally { victim.clearControlStates() }
-  const win = await result(victim, 2)
+  const win = await result(victim, 3)
   assert(JSON.stringify(win.body).includes('撤离成功'))
-  assert.equal(recap(win), '本局受伤记录 · 无')
+  assert.equal(await recap(victim, win), '本局受伤记录 · 无')
   assert.equal(victim.profile().reports.length, 2)
   assert.equal(victim.profile().stats.deaths, 1)
   assert.equal(victim.profile().stats.extracts, 1)

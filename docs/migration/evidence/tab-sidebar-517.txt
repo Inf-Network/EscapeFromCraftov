@@ -1,5 +1,5 @@
 Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents 2.15.1 + VelocityScoreboardAPI 2.1.2 | nickname fixture | six bots | TAB per-server
-run-O54MSm --tab-sidebar
+run-qeBV8t --tab-sidebar
 velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
 TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
 TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14

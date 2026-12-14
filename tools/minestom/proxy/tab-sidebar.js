@@ -38,11 +38,11 @@ function observe (bot) {
       return
     }
     if (name === 'craftov_status') conflict = true
-    const scores = action === 0 ? new Set() : objectives.get(name)?.scores
+    const scores = action === 0 ? new Map() : objectives.get(name)?.scores
     if (scores) objectives.set(name, { title: displayText?.value?.text?.value ?? displayText?.value, scores })
   })
-  client.on('scoreboard_score', ({ scoreName, itemName }) => {
-    objectives.get(scoreName)?.scores.add(itemName)
+  client.on('scoreboard_score', ({ scoreName, itemName, display_name: display }) => {
+    objectives.get(scoreName)?.scores.set(itemName, display)
   })
   client.on('reset_score', ({ entity_name: itemName, objective_name: scoreName }) => {
     for (const [name, objective] of objectives) {
@@ -51,7 +51,11 @@ function observe (bot) {
   })
   return (peer = false) => {
     const active = objectives.get(current)
-    const lines = [...(active?.scores ?? [])].map(item => bot.teamMap[item]?.prefix.toString())
+    const lines = [...(active?.scores ?? [])].map(([item, display]) => {
+      const team = bot.teamMap[item]
+      if (display != null || !team || team.suffix.toString() !== '' || item.replace(/§[0-9a-fr]/gi, '') !== '') return null
+      return team.prefix.toString()
+    })
     if (conflict || !active || objectives.size !== 1 || active.title !== (peer ? 'Peer lobby' : 'Craftov lobby') ||
         lines.length !== 1 || lines[0] !== (peer ? 'Peer sidebar' : 'Game sidebar')) {
       return JSON.stringify({ current, conflict, objectives: [...objectives.keys()], title: active?.title, lines })
@@ -59,4 +63,12 @@ function observe (bot) {
   }
 }
 
-module.exports = { configure, observe }
+function unexpected (viewer, allowed) {
+  const visible = Object.values(viewer.players).filter(p => p.listed).map(p => p.username).sort()
+  const expected = allowed.map(p => p.username).sort()
+  if (visible.length !== expected.length || visible.some((name, index) => expected[index] !== name)) {
+    return `${viewer.username} sees ${visible.join(',')}, expected ${expected.join(',')}`
+  }
+}
+
+module.exports = { configure, observe, unexpected }

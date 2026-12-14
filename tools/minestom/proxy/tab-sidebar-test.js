@@ -26,7 +26,7 @@ test('only the top-level scoreboard is replaced and a missing block fails closed
 
 function fixture () {
   const client = new EventEmitter()
-  const teamMap = { first: { prefix: 'Game sidebar' } }
+  const teamMap = { '§0§1§r': { prefix: 'Game sidebar', suffix: '' } }
   const check = observe({ _client: client, teamMap })
   const objective = (name, action, title) => client.emit('scoreboard_objective', {
     name, action, displayText: { value: { text: { value: title } } }
@@ -35,7 +35,7 @@ function fixture () {
   const score = itemName => client.emit('scoreboard_score', { scoreName: 'TAB', itemName })
   objective('TAB', 0, 'Craftov lobby')
   select('TAB')
-  score('first')
+  score('§0§1§r')
   assert.equal(check(), undefined)
   return { client, check, objective, teamMap, select, score }
 }
@@ -44,16 +44,16 @@ test('switching backends requires a new title and the live team prefix', () => {
   const { check, objective, teamMap, select, score } = fixture()
   objective('TAB', 2, 'Peer lobby')
   assert.ok(check(true))
-  teamMap.first.prefix = 'Peer sidebar'
+  teamMap['§0§1§r'].prefix = 'Peer sidebar'
   assert.equal(check(true), undefined)
   assert.ok(check())
   objective('TAB', 1)
   objective('TAB', 0, 'Peer lobby')
-  score('first')
+  score('§0§1§r')
   assert.ok(check(true))
   select('TAB')
   assert.equal(check(true), undefined)
-  delete teamMap.first
+  delete teamMap['§0§1§r']
   assert.ok(check(true))
 })
 
@@ -75,4 +75,24 @@ test('orphaned scores, hidden objectives and any transient backend takeover fail
   objective('craftov_status', 0, 'Other')
   objective('craftov_status', 1)
   assert.ok(check())
+})
+
+test('the score cannot carry visible stale suffixes or custom display names', () => {
+  const { client, check, teamMap } = fixture()
+  teamMap['§0§1§r'].suffix = 'Peer sidebar'
+  assert.ok(check())
+  teamMap['§0§1§r'].suffix = ''
+  client.emit('scoreboard_score', { scoreName: 'TAB', itemName: '§0§1§r', display_name: { value: 'Peer' } })
+  assert.ok(check())
+})
+
+test('the visible list excludes departed players and players from the peer backend', () => {
+  const { unexpected } = require('./tab-sidebar')
+  const a = { username: 'A', listed: true }
+  const b = { username: 'B', listed: false }
+  const viewer = { username: 'A', players: { A: a, B: b } }
+  assert.equal(unexpected(viewer, [a]), undefined)
+  assert.ok(unexpected(viewer, [a, b]))
+  viewer.players.P = { username: 'P', listed: true }
+  assert.ok(unexpected(viewer, [a]))
 })

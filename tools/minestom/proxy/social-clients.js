@@ -76,6 +76,10 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
     function mismatch () {
       for (const viewer of roster) {
         const allowed = groups.find(team => team.includes(viewer)) || roster
+        if (sidebar) {
+          const mismatch = require('./tab-sidebar').unexpected(viewer, allowed)
+          if (mismatch) return mismatch
+        }
         for (const subject of roster) {
           const value = viewer.players[subject.username]?.listed
           if (value == null || !!value !== allowed.includes(subject)) {
@@ -208,11 +212,17 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
     assert.deepEqual(presence, { joins: 1, quits: 1, lateJoins: 0 }, 'lobby presence counts')
     console.log('PASS lobby-only presence')
     if (sidebar) {
+      const before = ['-', '+'].map(sign => notices(a, sign, d))
       await d.ask('/server social-peer', 'SOCIAL-PEER')
       await panel(d, true)
+      await tabs([], [a, back, c])
+      assert.equal(require('./tab-sidebar').unexpected(d, [d]), undefined)
+      await check(() => notices(a, '-', d) > before[0], 'leaving Craftov once')
       await d.ask('/server craftov-test', '独立测试档案')
       await panel(d, false)
       await tabs([], [a, back, c, d])
+      await check(() => notices(a, '+', d) > before[1], 'returning to Craftov once')
+      assert.deepEqual(['-', '+'].map(sign => notices(a, sign, d)), before.map(n => n + 1))
       console.log('PASS proxy sidebar and Craftov listed flags in raid, after reconnect, return and two transfers')
     }
   } catch (e) {

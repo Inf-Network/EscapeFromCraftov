@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
@@ -124,6 +125,7 @@ final class Game {
         Access(Raid raid) { this.raid = raid; }
         @Override public String name(Player player) { return network.name(player); }
         @Override public Instance world() { return raid.world(); }
+        @Override public boolean inside(Pos pos) { return worlds.inside(map(), pos); }
         @Override public RaidBlocks blocks() { return raid.blocks(); }
         @Override public String map() { return raid.pool().map(); }
         @Override public String tier() { return raid.pool().tier(); }
@@ -1250,6 +1252,16 @@ final class Game {
                 if (online.get(player.getUuid()) == player) failure(player, error);
             });
         });
+    }
+
+    void motion(Player player, Instance source, Locomotion.Input input) {
+        if (stopping || player.getInstance() != source || online.get(player.getUuid()) != player) return;
+        var session = practice.get(player.getUuid());
+        if (session != null && session.world == source) session.motion(input);
+        else {
+            var match = actions.get(source);
+            if (match != null) match.motion(player, input);
+        }
     }
 
     enum Input { SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH }

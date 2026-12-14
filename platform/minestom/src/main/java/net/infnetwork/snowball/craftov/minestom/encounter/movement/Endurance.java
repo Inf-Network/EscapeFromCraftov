@@ -42,23 +42,39 @@ public final class Endurance implements AutoCloseable {
             if (!access.active(player)) continue;
             UUID id = player.getUuid();
             State state = states.get(id);
-            if (state == null || state.player != player) {
-                if (state != null) state.restore();
+            if (state == null) {
                 state = new State(player, now);
                 states.put(id, state);
+            } else if (state.player != player) {
+                state.reconnect(player, now);
             }
             present++;
             state.tick(now, access, id);
         }
         // An instance transfer may remove a viewer before the caller observes the departure.
         if (present < states.size()) {
-            var it = states.values().iterator();
-            while (it.hasNext()) {
-                State state = it.next();
-                if (state.tick == now) continue;
-                it.remove();
-                state.restore();
-            }
+            for (State state : states.values()) if (state.tick != now) state.detach();
+        }
+    }
+
+    boolean canSlide(UUID id) {
+        State state = states.get(id);
+        if (state == null || state.player == null) return false;
+        // A pickup or transfer can change the load between two regular weigh-ins. Reuse
+        // this measurement for the slide cost and the HUD on the same tick.
+        Cargo cargo = access.inventory(id);
+        if (cargo == null || !cargo.inRaid()) return false;
+        state.weigh(cargo);
+        return !state.exhausted && state.kilograms <= RULES.overload && state.stamina >= RULES.slide.stamina;
+    }
+
+    void slide(UUID id, long now, double cost) {
+        State state = states.get(id);
+        if (state == null || state.player == null || state.slideTick == now) return;
+        state.slideTick = now;
+        if (cost > 0 && !access.boosted(id)) {
+            state.stamina = Math.max(0, state.stamina - cost * RULES.drainFactor(state.kilograms));
+            state.lastSpend = now;
         }
     }
 
@@ -74,23 +90,30 @@ public final class Endurance implements AutoCloseable {
 
     public boolean overloaded(UUID id) {
         State state = states.get(id);
-        return state != null && state.overloaded;
+        return state != null && state.kilograms > RULES.overload;
+    }
+
+    /** A reconnectable seat keeps its meter but must never retain the old player or HUD. */
+    public void disconnect(UUID id) {
+        State state = states.get(id);
+        if (state != null) state.detach();
     }
 
     public void remove(UUID id) {
         State state = states.remove(id);
-        if (state != null) state.restore();
+        if (state != null) state.detach();
     }
 
     @Override public void close() {
         closed = true;
-        for (State state : states.values()) state.restore();
+        for (State state : states.values()) state.detach();
         states.clear();
     }
 
     private static final class State {
-        private final Player player;
+        private @Nullable Player player;
         private long tick, nextWeigh, nextBar, lastSpend;
+        private long slideTick = Long.MIN_VALUE;
         private double stamina = MAX, kilograms, lastY;
         private boolean grounded, jumpPressed, exhausted, overloaded;
         private int previousFood = -1;
@@ -101,6 +124,18 @@ public final class Endurance implements AutoCloseable {
             this.player = player;
             tick = now - 1;
             nextWeigh = now;
+        }
+
+        void reconnect(Player next, long now) {
+            detach();
+            // Only active ticks count toward regen and its delay. Do not bill a reconnecting
+            // runner for a sprint (or grant rest) over the whole offline interval.
+            lastSpend += now - tick;
+            tick = nextWeigh = nextBar = now;
+            player = next;
+            grounded = jumpPressed = false;
+            if (exhausted) limitSprint(true);
+            overloaded = false; // load and its client-side effects are re-evaluated immediately
         }
 
         void tick(long now, RaidAccess access, UUID id) {
@@ -118,9 +153,7 @@ public final class Endurance implements AutoCloseable {
 
             if (now >= nextWeigh) {
                 nextWeigh = now + 20;
-                Cargo cargo = access.inventory(id);
-                kilograms = cargo != null && cargo.inRaid() ? RULES.kilograms(cargo) : 0;
-                applyLoad(RULES.speedPenalty(kilograms));
+                weigh(access.inventory(id));
             }
             boolean heavy = kilograms > RULES.overload;
             boolean blocked = heavy || exhausted;
@@ -128,6 +161,9 @@ public final class Endurance implements AutoCloseable {
             if (access.boosted(id)) {
                 // A temporary energy effect refills stamina, but never bypasses the weight limit.
                 stamina = MAX;
+            } else if (slideTick == now) {
+                // The seat already charged this step. It is neither a sprint nor a takeoff.
+                grounded = true;
             } else if (sprint || takeoff && !downed) {
                 double cost = (sprint ? RULES.sprintDrain * elapsed : 0) + (takeoff ? RULES.jumpCost : 0);
                 stamina = Math.max(0, stamina - cost * RULES.drainFactor(kilograms));
@@ -155,6 +191,11 @@ public final class Endurance implements AutoCloseable {
                     player.sendPacket(new SetExperiencePacket(percent / 100f, player.getLevel(), 0));
                 }
             }
+        }
+
+        private void weigh(@Nullable Cargo cargo) {
+            kilograms = cargo != null && cargo.inRaid() ? RULES.kilograms(cargo) : 0;
+            applyLoad(RULES.speedPenalty(kilograms));
         }
 
         private void applyLoad(double penalty) {
@@ -202,10 +243,13 @@ public final class Endurance implements AutoCloseable {
             player.sendPacket(new SetExperiencePacket(player.getExp(), player.getLevel(), 0));
         }
 
-        void restore() {
+        void detach() {
+            if (player == null) return;
             applyLoad(0);
             limitSprint(false);
             hideBar();
+            load = null;
+            player = null;
         }
     }
 }

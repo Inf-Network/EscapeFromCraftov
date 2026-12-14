@@ -305,6 +305,12 @@ async function exercise () {
   active(c)
   await extract(c, 9.65, 8.75)
   assert.equal(profile(c).stats.kills, 1, 'exactly one confirmed opposing elimination')
+  const protectedId = b.result.secure.at(-1).uid
+  const copies = clients.flatMap(player => {
+    const p = profile(player)
+    return [...p.secure, ...p.stash, ...p.mailbox, ...Object.values(p.loadout)]
+  }).filter(item => item.uid === protectedId)
+  assert.equal(copies.length, 1, 'protected item must remain with its owner exactly once')
   for (const player of clients) assert.deepEqual(profile(player), player.result, `${player.username} settled twice`)
   console.log('PASS three separate extractions, one elimination, protected item retained only by its owner')
 }

@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiPredicate;
 import java.util.random.RandomGenerator;
 
 /** Raid-local inhabitants. A post keeps its health, even when there are no nearby viewers. */
@@ -48,6 +49,7 @@ public final class Guards {
     private int cursor;
     private boolean closed;
     private boolean night;
+    private BiPredicate<Player, Pos> hearing = (player, ear) -> false;
     private @Nullable Scout scout;
 
     // Minestom still simulates velocity when gravity is off. Only the raid tick moves a resident.
@@ -331,6 +333,15 @@ public final class Guards {
                     body.refreshPosition(step.withLookAt(step.add(dx, 0, dz)));
                 }
             }
+            // Sound changes the facing only. Keep the normal sight and reaction checks above.
+            if (!asleep && !eligible.isEmpty()) {
+                var ear = body.getPosition().add(0, body.getEyeHeight(), 0);
+                for (var player : eligible) {
+                    if (!hearing.test(player, ear)) continue;
+                    body.refreshPosition(body.getPosition().withLookAt(player.getPosition()));
+                    break;
+                }
+            }
             return;
         }
         npc.group.wake = 0;
@@ -351,6 +362,7 @@ public final class Guards {
         }
     }
 
+    public void hearing(BiPredicate<Player, Pos> hearing) { this.hearing = hearing; }
     public void night() { night = true; }
 
     public void reinforce(Pos from, Pos destination, int count, String kind) {

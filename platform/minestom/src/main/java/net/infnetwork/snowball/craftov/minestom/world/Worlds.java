@@ -112,6 +112,11 @@ public final class Worlds {
     public int holdSeconds(String map) { return require(map).holdSeconds(); }
     public int duration(String map) { return require(map).duration(); }
 
+    public boolean inside(String map, Pos point) {
+        var bounds = require(map).bounds();
+        return bounds == null || bounds.contains(point);
+    }
+
     public boolean allows(String map, String tier) {
         RaidMap def = maps.get(map);
         return def != null && (def.tiers().isEmpty() || def.tiers().contains(tier.strip().toUpperCase(Locale.ROOT)));

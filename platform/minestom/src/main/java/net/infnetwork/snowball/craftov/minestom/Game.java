@@ -62,7 +62,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** Isolated test matches. No production inventory, currency or rank is read or awarded. */
@@ -770,7 +772,7 @@ final class Game {
     }
 
     private <T> boolean withParticipants(Set<UUID> ids, Supplier<CompletableFuture<T>> write,
-                                         java.util.function.Predicate<T> redraw, java.util.function.BiConsumer<T, Throwable> reply) {
+                                         Predicate<T> redraw, BiConsumer<T, Throwable> reply) {
         if (stopping) return false;
         for (UUID id : ids) {
             Seat seat = seats.get(id);
@@ -1309,7 +1311,10 @@ final class Game {
         seats.forEach((id, seat) -> {
             if (seat.raid != viewer.raid || settling.contains(id)) return;
             var mark = accounts.mark(id, false, seat.ranked, seat.gear);
-            if (mark != null && mark.total() > 0) targets.add(seat.name + " " + Trader.money(mark.total()));
+            if (mark == null || mark.total() == 0) return;
+            String value = Trader.money(mark.total());
+            targets.add(seat.name + " " + value);
+            if (seat == viewer) player.sendMessage("你身上有 " + value + " 的悬赏，本局玩家已收到提示。");
         });
         if (!targets.isEmpty()) player.sendMessage("本局悬赏 · " + String.join("、", targets));
     }
@@ -1322,8 +1327,13 @@ final class Game {
         String message = scorer.name + " 领取了 " + victim.name + " 的悬赏 " + Trader.money(amount);
         for (Player viewer : victim.raid.world().getPlayers()) {
             Seat member = seats.get(viewer.getUuid());
-            if (member != null && member.raid == victim.raid && (member.squad == scorer.squad || member.squad == victim.squad)
-                    || viewer.getUuid().equals(award.mark.id())) viewer.sendMessage(message);
+            // The defeated seat is already detached from the map of participants.
+            boolean involved = member != null && member.raid == victim.raid
+                    && (member.squad == scorer.squad || member.squad == victim.squad);
+            if (involved || viewer.getUuid().equals(award.mark.id())) viewer.sendMessage(message);
+            if (viewer.getUuid().equals(award.id)) {
+                viewer.playSound(Sound.sound(Key.key("craftov:ui.sell"), Sound.Source.MASTER, 1f, 1f));
+            }
         }
     }
 

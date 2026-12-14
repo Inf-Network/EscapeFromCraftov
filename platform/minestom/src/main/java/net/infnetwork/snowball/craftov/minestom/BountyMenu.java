@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.minestom.bounty.Bounties;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.minestom.server.entity.Player;
 
 import java.util.ArrayList;
@@ -66,9 +68,13 @@ final class BountyMenu {
         if (!game.placeBounty(payer.getUuid(), target, reason -> {
             if (reason == null) {
                 var mark = accounts.mark(target, true, false, 0);
-                if (mark != null) game.marketNotice(target, "有人追加了悬赏，当前共计 " + money(mark.total()) + "。");
+                Player recipient = online.get(target);
+                if (mark != null && recipient != null) {
+                    recipient.sendMessage("有人追加了悬赏，当前共计 " + money(mark.total()) + "。");
+                }
             }
             if (online.get(payer.getUuid()) != payer || !payer.isOnline()) return;
+            if (reason == null) payer.playSound(Sound.sound(Key.key("craftov:ui.buy"), Sound.Source.MASTER, .8f, 1f));
             payer.sendMessage(reason == null ? "已追加悬赏 · " + row.name + " · " + money(Bounties.STEP) : reason);
             if (game.lobbyEditor(payer) != null) open(payer, 0);
         })) payer.sendMessage("双方正在处理其他操作，请稍后重试。");

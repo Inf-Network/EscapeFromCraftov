@@ -132,6 +132,12 @@ public final class LootCatalog {
     public String name(String id) { return known(id) ? items.get(id).name : id; }
     public String model(String id) { return known(id) ? items.get(id).model : "minecraft:paper"; }
     public long value(String id) { return known(id) ? items.get(id).value : 0; }
+
+    /** Item appraisal for the carry display, including the contents of packed containers. */
+    public long carriedValue(ItemRecord record) {
+        return stackValue(record, false);
+    }
+
     /** Paper's deployment value counts worn condition and fitted parts, but no trial items or knives. */
     public long gearValue(ItemRecord record) {
         return stackValue(record, true);

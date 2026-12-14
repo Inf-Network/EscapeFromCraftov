@@ -57,7 +57,13 @@
 
 ## 独立校验
 
-`check-terrain.sh` 从基线提交读取原加载器并仅替换类名，在一个无监听的 JVM 中分别加载全部导出模板。逐块编码 `ChunkDataPacket` 并用 `Arrays.mismatch` 比较。6,739 个区块、14,688,194 字节全部一致，涵盖方块、群系、高度图、光照和方块实体。`RegionTagsTest` 检查相同长度的不同状态、嵌套同名标签、并发读取、超长解压输出、多种压缩格式和截断数据。Core 30、Storage 32、Minestom 316 项测试通过，零跳过，Paper `:jar` 编译通过。
+`check-terrain.sh` 每次先同步执行 `./gradlew --offline --rerun-tasks :platform:minestom:installDist`。基线加载器取自 `83ac7e534`，编译时仅改类名。检查器从 JVM 实际加载的 `Terrain.class` 找到候选 JAR，核对它与本次 `build/libs/minestom.jar` 的 SHA-256 一致，并检查候选 JAR、加载器类的指纹分别与基线不同。本次复核得到的候选 JAR 指纹与五轮计时中记录的 `56714d50…0758a801` 一致。后续重建其他版本时会输出实际指纹供对照。
+
+比较前按[证据文件](raid-321-evidence.json)核对模板集合、文件数及输入清单 SHA-256。本次固定输入包括 4 份地图定义和 20 个区域文件。检查器只遍历通过摘要校验的区域清单，在同一无监听 JVM 中逐块编码 `ChunkDataPacket` 并用 `Arrays.mismatch` 比较，最后按模板核对实际覆盖的区块数。大厅 2,209 个、赤渊 1,296 个、试验场 930 个、锈港 1,521 个、训练场 783 个。共 6,739 个区块、14,688,194 字节全部一致，涵盖方块、群系、高度图、光照和方块实体。
+
+复核时在隔离目录将旧基线 JAR 放入 `installDist`，入口脚本成功重建候选。另用临时副本分别测试 7 种异常，分别为直接加载基线、加载与新构建不符的旧包、重新打包的基线加载器、缺失整个锈港模板、缺失单个区域、同名替换区域以及修改地图定义。七项均以对应的错误退出，没有报告全图一致。
+
+`RegionTagsTest` 检查相同长度的不同状态、嵌套同名标签、并发读取、超长解压输出、多种压缩格式和截断数据。Core 30、Storage 32、Minestom 316 项测试通过，零跳过，Paper `:jar` 编译通过。
 
 另用 `CHECK_ADMISSION=1` 单独跑优化版一次，三阶段共 24 人次均核对报价、部署记录、扣费、零保费和最终余额。这轮和 JFR 轮均未混入计时。测试数据保存在工作区 `build/` 下。提交的证据包含分轮记录、失败阶段、JFR 栈汇总与校验值，未提交含临时账号和进程信息的原始日志、JFR 二进制或地图数据。输入指纹按相对路径排序，对 `build/world-content` 下每个 `.yml` 和 `.mca` 拼接 `路径 空格 文件SHA256 换行`，再做一次 SHA-256。
 
@@ -74,6 +80,8 @@ cp -R build/base-src/platform/minestom/build/install/craftov/lib build/baseline-
 (cd tools/bot && npm ci --offline --ignore-scripts --no-audit --no-fund)
 bash tools/minestom/perf/check-terrain.sh
 ```
+
+如需同时复测检查器的拒绝路径，准备好上述 `build/baseline-lib` 后执行 `python3 -B tools/minestom/perf/test-terrain-check.py`。脚本先重建候选并做一次完整比对，再在 `build/` 的临时目录运行反例。检查器绑定 #321 的原始输入清单，地图重新导出后若摘要改变，应先核对差异并单独记录新基准。
 
 使用本次顺序串行运行。仅当脚本明确报 `had no visible guards` 时，在同一位置重试并保留失败日志。每个成功目录只传一次给 `report.py`。脚本会拒绝使用已占用的监听端口。
 

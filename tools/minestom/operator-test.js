@@ -13,7 +13,7 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const port = Number(process.env.PORT || 26222)
-assert([26222, 26223, 26224].includes(port))
+assert([26222, 26223, 26224, 26244].includes(port))
 const lifecycle = process.argv.includes('--lifecycle')
 const prefix = 'ops' + randomBytes(4).toString('hex')
 const clients = []

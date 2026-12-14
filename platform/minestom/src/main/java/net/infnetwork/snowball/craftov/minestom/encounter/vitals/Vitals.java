@@ -247,7 +247,7 @@ public final class Vitals {
     private boolean reachable(Player user, Player target) {
         Pos from = user.getPosition(), to = target.getPosition();
         return Math.abs(from.y() - to.y()) < RULES.maxHeight() && from.distanceSquared(to) <= RULES.range() * RULES.range()
-                && user.hasLineOfSight(target) && !access.blocked(user, target);
+                && access.clear(user, target);
     }
 
     private boolean rescue(State patient) {

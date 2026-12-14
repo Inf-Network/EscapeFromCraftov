@@ -76,6 +76,7 @@ final class RaidExits {
 
     final List<Gate> gates;
     final Map<BlockVec, Lever> switches;
+    private long blackoutUntil;
     private final long start;
     private final Map<String, Long> departures = new HashMap<>();
 
@@ -89,7 +90,15 @@ final class RaidExits {
         }).toList();
     }
 
+    void blackout(long until) {
+        blackoutUntil = Math.max(blackoutUntil, until);
+        gates.forEach(gate -> gate.window = null);
+    }
+
+    long outage(long now) { return Math.max(0, blackoutUntil - now + 19) / 20; }
+
     boolean pull(Lever lever, long now, int seconds) {
+        if (outage(now) > 0) return false;
         return departures.putIfAbsent(lever.id(), now + seconds * 20L) == null;
     }
 
@@ -118,7 +127,7 @@ final class RaidExits {
             reason = (exit.opens() - elapsed) + " 秒后开放";
         } else if (gate.lever != null && until == null) {
             state = State.WAITING;
-            reason = "需要先开启" + gate.lever.name();
+            reason = outage(now) > 0 ? "电网故障 · " + outage(now) + " 秒后恢复" : "需要先开启" + gate.lever.name();
         } else {
             state = State.OPEN;
             reason = null;

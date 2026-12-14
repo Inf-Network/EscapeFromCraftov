@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26210)
-assert([26210, 26223].includes(port))
+assert([26210, 26223, 26290].includes(port))
 const username = 'shop' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -61,6 +61,9 @@ async function start () {
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   bot = session
   session.lines = []
+  session.dialogs = []
+  const nbt = createRequire(path.join(root, 'tools/bot/package.json'))('prismarine-nbt')
+  session._client.on('show_dialog', packet => session.dialogs.push(nbt.simplify(packet.dialog.data)))
   session.on('messagestr', (line, type) => { if (type !== 'game_info') session.lines.push(line) })
   session.on('windowOpen', window => opened.add(window))
   session.on('error', error => { session.failure = error })
@@ -326,12 +329,122 @@ async function failedSave () {
   console.log('PASS write failure disconnect, no acknowledgement, original save and clean restart')
 }
 
+async function armorService () {
+  await stop()
+  const kit = { id: 'helmet_2', amount: 1, dura: 0, kit: true }
+  const vest = { id: 'armor_2', amount: 1, dura: 30, uid: randomBytes(8).toString('hex'), futureField: { retain: true } }
+  const loadout = { 18: { id: 'armor_1', amount: 1, dura: 39.5 }, 36: { id: 'pack_1', amount: 1 }, 38: vest, 39: kit }
+  const price = 7523
+  const fixture = { briefed: true, guideMuted: true, loadout, money: price, stash: [vest], mailbox: [kit] }
+  async function terminal () {
+    const index = bot.dialogs.length
+    bot.chat('/cv')
+    const page = await wait(() => bot.dialogs.slice(index).find(d => text(d.title).includes('战术终端')), 'terminal')
+    const button = page.actions.find(a => text(a.label) === '一键维修')
+    assert(button?.action.command, 'missing terminal repair button')
+    return button
+  }
+  async function service () {
+    const home = await open('trader', '商人')
+    assert.equal(model(home.slots[53]), 'craftov:ui/tab_service')
+    tap(home, 53)
+    const tab = await pageAfter(home, '商人 · 服务')
+    const slot = slotOf(tab, 'ui/icon_repair')
+    assert.equal(text(tab.slots[slot].customName), '维修全部护甲')
+    assert(tab.slots[slot].customLore.some(line => text(line).includes('◈7,523')))
+    return slot
+  }
+  function repaired () {
+    const saved = profile()
+    assert.equal(saved.money, 0)
+    assert.deepEqual(saved.loadout, { ...loadout, 18: { ...loadout[18], dura: 40 },
+      38: { ...vest, dura: 60 }, 39: { ...kit, dura: 30 } })
+    assert.deepEqual(saved.stash, [vest])
+    assert.deepEqual(saved.mailbox, [kit])
+  }
+  seed(fixture)
+  await start()
+  const stale = await terminal()
+  await terminal()
+  bot.chat(stale.action.command)
+  await command('status', '大厅')
+  assert.equal(profile().money, price)
+  // /cv status closes the previous dialog, so only a newly opened page can submit.
+  const current = await terminal()
+  assert(JSON.stringify(current).includes('◈7,523'))
+  const from = bot.lines.length
+  bot.chat(current.action.command)
+  bot.chat(current.action.command)
+  await message('已维修 3 件护甲，花费 ◈7,523', from)
+  await sleep(200)
+  assert.equal(bot.lines.slice(from).filter(s => s.includes('已维修')).length, 1)
+  repaired()
+  const done = await terminal()
+  bot.chat(done.action.command)
+  await message('没有需要维修的护甲', from)
+  await stop()
+  await start()
+  repaired()
+  await stop()
+  console.log('PASS terminal quote, stale and duplicate clicks, full armor, exact charge and restart')
+
+  seed({ ...fixture, money: price - 1 })
+  await start()
+  const slot = await service()
+  const before = profile()
+  const mark = bot.lines.length
+  tap(bot.currentWindow, slot)
+  await message('块币不足', mark)
+  assert.deepEqual(profile(), before)
+  const old = bot.currentWindow
+  await command('queue proving NORMAL', '已加入匹配')
+  tap(old, slot)
+  await command('cancel', '已取消匹配')
+  assert.deepEqual(profile(), before)
+  await stop()
+  console.log('PASS service quote, insufficient funds and queue exclusion')
+
+  seed(fixture)
+  await start()
+  const renewed = await twice(await service(), '已维修 3 件护甲，花费 ◈7,523', '商人 · 服务')
+  assert(renewed.slots[slot].customLore.some(line => text(line).includes('没有需要维修的护甲')))
+  repaired()
+  await stop()
+  await start()
+  repaired()
+  await stop()
+  console.log('PASS service duplicate click, updated price, protected item flags and restart')
+
+  seed(fixture)
+  await start()
+  await service()
+  const file = path.join(cwd, 'minestom-data', 'players', uuid + '.json')
+  const bytes = fs.readFileSync(file)
+  fs.writeFileSync(file + '.unsaved', 'private test only', { flag: 'wx' })
+  server.stopping = true
+  tap(bot.currentWindow, slot)
+  await wait(() => bot.ended, 'failed repair disconnect')
+  assert(bot.failure?.message.includes('档案读写失败'))
+  assert(!bot.lines.some(line => line.includes('已维修')))
+  server.child.stdin.write('stop\n')
+  await wait(() => server.closed, 'writer shutdown', 30000)
+  assert.equal(server.child.exitCode, 0)
+  assert.deepEqual(fs.readFileSync(file), bytes)
+  fs.unlinkSync(file + '.unsaved')
+  await start()
+  assert.equal(profile().money, price)
+  assert.deepEqual(profile().loadout, loadout)
+  await stop()
+  console.log('PASS failed repair did not acknowledge, debit or restore durability across restart')
+}
+
 async function run () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use an independent worktree')
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/trader-'))
   console.log('Isolated Minestom', port, cwd, username)
   await start()
+  if (process.argv.includes('--armor')) return armorService()
   await shopping()
   await letters()
   await supplies()

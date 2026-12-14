@@ -29,6 +29,7 @@ final class TerminalMenu {
     private final Game game;
     private final Worlds worlds;
     private final Predicate<Player> loaded;
+    private final TradeMenu trades;
     private record Page(TerminalDialog dialog, Instance instance, BooleanSupplier valid) {}
     private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
@@ -46,10 +47,11 @@ final class TerminalMenu {
         }
     }
 
-    TerminalMenu(Game game, Worlds worlds, Predicate<Player> loaded) {
+    TerminalMenu(Game game, Worlds worlds, Predicate<Player> loaded, TradeMenu trades) {
         this.game = game;
         this.worlds = worlds;
         this.loaded = loaded;
+        this.trades = trades;
     }
 
     void close(Player p) {
@@ -127,6 +129,7 @@ final class TerminalMenu {
         page.tile("stash", "仓库", "normal", "整理配装", () -> game.command(p, new String[]{"stash"}));
         page.tile("secure", "安全箱", "normal", "", () -> game.command(p, new String[]{"secure"}));
         page.tile("party", "小队", "normal", "组队指令", () -> game.party(p, new String[0]));
+        trades.repairTile(p, page, () -> main(p));
         page.tile("help", "操作说明", "normal", "查看指令", () -> game.command(p, new String[]{"help"}));
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
         page.tile("hideout", "藏身处", "normal", "设施、生产、情报与扩容", () -> game.command(p, new String[]{"hideout"}));

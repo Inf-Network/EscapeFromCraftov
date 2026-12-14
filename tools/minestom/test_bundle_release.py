@@ -42,6 +42,46 @@ class BundleTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '不匹配'):
             bundle.verify(*self.args)
 
+    def test_fresh_build_ignores_checkout_outputs_and_builds_all_downloads(self):
+        (self.root / 'build').mkdir()
+        old = self.root / bundle.INSTALL / 'lib/minestom.jar'
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b'stale')
+
+        def snapshot(*args):
+            self.assertIn('commit-id', args)
+            with zipfile.ZipFile(args[2].removeprefix('--output='), 'w') as z:
+                z.writestr('gradlew', 'fixture')
+
+        with patch.object(bundle, 'git', side_effect=snapshot), patch.object(bundle.subprocess, 'run') as runner:
+            with bundle.fresh_build('commit-id') as build:
+                self.assertFalse((self.root / build / bundle.INSTALL).exists())
+                self.assertEqual(2, runner.call_count)
+                first, second = runner.call_args_list
+                for invocation in (first, second):
+                    self.assertEqual(self.root / build, invocation.kwargs['cwd'])
+                    self.assertTrue(invocation.kwargs['check'])
+                    self.assertIn('--no-build-cache', invocation.args[0])
+                for task in (':platform:minestom:installDist', ':platform:velocity:jar', ':platform:paper-bridge:jar'):
+                    self.assertIn(task, first.args[0])
+                self.assertEqual(['-p', 'client', 'assemble'], second.args[0][-3:])
+        self.assertFalse((self.root / build).exists())
+        self.assertEqual(b'stale', old.read_bytes())
+
+    def test_recomputed_sums_cannot_relabel_old_dependencies_plugins_or_client(self):
+        artifacts = {name: b'current' for name in (bundle.BRIDGE, bundle.PAPER, bundle.CLIENT + '.jar',
+                                                  bundle.CLIENT + '.mrpack')}
+        contents = {'craftov/lib/minestom.jar': b'backend', 'craftov/lib/dependency.jar': b'dependency',
+                    'craftov/REVISION': b'current'}
+        for index, name in enumerate([*artifacts, *contents]):
+            out = Path('dist') / str(index)
+            with self.subTest(name=name):
+                old_artifacts, old_contents = artifacts.copy(), contents.copy()
+                (old_artifacts if name in artifacts else old_contents)[name] = b'old'
+                bundle.publish(out, old_artifacts, 'server.zip', old_contents)
+                with self.assertRaisesRegex(ValueError, '不匹配'):
+                    bundle.verify(out, artifacts, 'server.zip', contents)
+
     def test_rejects_sensitive_archive_entries_and_unsafe_paths(self):
         for name in ['minestom-data/players/id.json', 'server.properties', 'plugins/test.jar',
                      'overrides/inf-event/device.infkey', 'forwarding.secret', 'config/roster.txt',
@@ -77,7 +117,7 @@ class BundleTest(unittest.TestCase):
         for name in ('minestom.jar', 'stray.jar'):
             (runtime / 'lib' / name).touch()
         with self.assertRaisesRegex(ValueError, 'stray.jar'):
-            bundle.backend()
+            bundle.backend(Path())
         content = self.root / 'build/world-content'
         (content / 'maps').mkdir(parents=True)
         for key in bundle.MAPS:

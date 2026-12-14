@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble or verify a local release from this checkout's built, exported artifacts."""
+"""Assemble or verify a local release from a clean commit build and local map and resource exports."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -95,11 +95,11 @@ def archive(data, label):
         yield z, files
 
 
-def clients():
+def clients(build):
     jar, modpack = CLIENT + '.jar', CLIENT + '.mrpack'
-    result = {jar: read('client/build/libs/' + jar), modpack: read('client/build/distributions/' + modpack),
-              BRIDGE: read('platform/velocity/build/libs/' + BRIDGE),
-              PAPER: read('platform/paper-bridge/build/libs/' + PAPER)}
+    result = {jar: read(build / 'client/build/libs' / jar), modpack: read(build / 'client/build/distributions' / modpack),
+              BRIDGE: read(build / 'platform/velocity/build/libs' / BRIDGE),
+              PAPER: read(build / 'platform/paper-bridge/build/libs' / PAPER)}
     with archive(result[jar], jar) as (z, files):
         meta = json.loads(z.read('fabric.mod.json'))
         require(meta['id'] == 'inf_client' and meta['version'] == INF and meta['depends']['minecraft'] == MC
@@ -113,8 +113,8 @@ def clients():
         require(index['game'] == 'minecraft' and index['versionId'] == INF and index['dependencies']['minecraft'] == MC
                 and index['dependencies']['fabric-loader'] and z.read(embedded) == result[jar], 'mrpack 和独立 JAR 不一致')
         # Compare the whole launcher index, including the pinned Fabric API download and hashes.
-        source = read('client/src/pack/modrinth.index.json').decode()
-        for line in read('client/gradle.properties').decode().splitlines():
+        source = read(build / 'client/src/pack/modrinth.index.json').decode()
+        for line in read(build / 'client/gradle.properties').decode().splitlines():
             key, _, value = line.partition('=')
             source = source.replace('${' + key.removesuffix('_version') + '}', value)
         require(index == json.loads(source.replace('${version}', INF)), 'mrpack 索引与本次发行配置不一致')
@@ -131,22 +131,22 @@ def clients():
     return result
 
 
-def backend():
+def backend(build):
     # Use the classpath emitted by Gradle to reject extra jars and incomplete installations.
-    files = tree(INSTALL)
+    files = tree(build / INSTALL)
     scripts = {'bin/craftov', 'bin/craftov.bat'}
-    result = {name: read(f'{INSTALL}/{name}') for name in scripts}
+    result = {name: read(build / f'{INSTALL}/{name}') for name in scripts}
     for script, data in result.items():
-        require(data == read('platform/minestom/build/scripts/' + Path(script).name)
+        require(data == read(build / 'platform/minestom/build/scripts' / Path(script).name)
                 and b'-Djava.awt.headless=true' in data, f'启动脚本已改动或缺少 headless {script}')
     line = next((s for s in result['bin/craftov'].decode().splitlines() if s.startswith('CLASSPATH=')), '')
     jars = {s.removeprefix('$APP_HOME/') for s in line.removeprefix('CLASSPATH=').split(':')}
     require(all(re.fullmatch(r'lib/[\w.+-]+\.jar', n) for n in jars), '无法读取 Gradle 运行时依赖')
     exact(files, jars | scripts, 'installDist')
-    result.update({n: read(f'{INSTALL}/{n}') for n in jars})
+    result.update({n: read(build / f'{INSTALL}/{n}') for n in jars})
     for project in ('core', 'storage', 'platform/minestom'):
         name = Path(project).name + '.jar'
-        require(result['lib/' + name] == read(f'{project}/build/libs/{name}'), f'安装目录内的 {name} 已过期')
+        require(result['lib/' + name] == read(build / f'{project}/build/libs/{name}'), f'安装目录内的 {name} 已过期')
     for name in jars:
         with archive(result[name], name) as (z, entries):
             for entry in entries:
@@ -156,7 +156,7 @@ def backend():
                     source = entry.removeprefix('content/')
                     require((source in ('config.yml', 'items.yml', 'loot.yml', 'skins.yml')
                              or re.fullmatch(r'ui/[\w-]+\.json', source))
-                            and z.read(entry) == read('src/main/resources/' + source), f'服务端资源异常 {entry}')
+                            and z.read(entry) == read(build / 'src/main/resources' / source), f'服务端资源异常 {entry}')
                 elif name.startswith('lib/data-') and entry.endswith('.json'):
                     continue
                 else:
@@ -216,13 +216,13 @@ def resources():
     return data
 
 
-def server_files():
-    files = backend()
-    files.update(worlds())
-    files['craftov.zip'] = resources()
-    files['LICENSE'] = read('LICENSE')
+def server_files(build, revision, content):
+    files = backend(build)
+    files.update(content)
+    files['REVISION'] = (revision + '\n').encode('ascii')
+    files['LICENSE'] = read(build / 'LICENSE')
     for name in ('local.sh', 'local.bat', '本地试运行.txt'):
-        data = read('tools/minestom/release/' + name)
+        data = read(build / 'tools/minestom/release' / name)
         data = data.replace(b'\r\n', b'\n')
         if name.endswith('.bat'):
             data = data.replace(b'\n', b'\r\n')
@@ -283,21 +283,58 @@ def publish(out, artifacts, server, contents):
             raise
 
 
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+
+
+def clean_revision():
+    require(not git('status', '--porcelain', '--untracked-files=normal'), '工作树有未提交改动，拒绝发行')
+    return git('rev-parse', 'HEAD')
+
+
+@contextmanager
+def fresh_build(revision):
+    # Neither Gradle invocation can see an installation or class files from an earlier checkout.
+    with tempfile.TemporaryDirectory(prefix='release-', dir=local('build')) as directory:
+        source = Path(directory) / 'source'
+        snapshot = Path(directory) / 'source.zip'
+        git('archive', '--format=zip', '--output=' + str(snapshot), revision, '--',
+            'gradle', 'gradlew', 'gradle.properties', 'settings.gradle.kts', 'build.gradle.kts',
+            'core', 'storage', 'platform', 'client', 'LICENSE', 'tools/minestom/release',
+            'src/main/resources/ui', 'src/main/resources/*.yml')
+        with zipfile.ZipFile(snapshot) as archive_file:
+            archive_file.extractall(source)
+        for tasks in [(':platform:minestom:installDist', ':platform:velocity:jar', ':platform:paper-bridge:jar'),
+                      ('-p', 'client', 'assemble')]:
+            subprocess.run(['sh', 'gradlew', '--no-build-cache', *tasks], cwd=source, check=True)
+        yield source.relative_to(ROOT)
+
+
+def release(check):
+    revision = clean_revision()
+    short = git('rev-parse', '--short=9', revision)
+    out = Path('build/distributions') / f'craftov-{short}'
+    server = f'Craftov-server-{MC}-{short}.zip'
+    if check:
+        require(local(out).is_dir(), f'发行目录不存在 {out}')
+    else:
+        require(not local(out).exists(), f'拒绝覆盖已有目录 {out}')
+    content = worlds()
+    content['craftov.zip'] = resources()
+    with fresh_build(revision) as build:
+        artifacts = clients(build)
+        contents = server_files(build, revision, content)
+    require(clean_revision() == revision, '构建期间提交已变更，请重新执行')
+    (verify if check else publish)(out, artifacts, server, contents)
+    print('发行校验通过', ROOT / out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--check', action='store_true', help='只读复核当前提交的发行目录与构建产物')
+    parser.add_argument('--check', action='store_true', help='独立重建并核对当前提交的发行目录，不修改发行文件')
     args = parser.parse_args()
     try:
-        def git(*args):
-            return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
-        require(not git('status', '--porcelain', '--untracked-files=normal'), '工作树有未提交改动，拒绝标记为当前提交')
-        revision = git('rev-parse', '--short=9', 'HEAD')
-        out = Path('build/distributions') / f'craftov-{revision}'
-        server = f'Craftov-server-{MC}-{revision}.zip'
-        if not args.check:
-            require(not local(out).exists(), f'拒绝覆盖已有目录 {out}')
-        (verify if args.check else publish)(out, clients(), server, server_files())
-        print('发行校验通过', ROOT / out)
+        release(args.check)
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError, zipfile.BadZipFile,
             subprocess.CalledProcessError, zlib.error) as exc:
         parser.error(str(exc))

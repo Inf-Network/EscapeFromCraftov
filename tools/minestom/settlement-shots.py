@@ -27,7 +27,7 @@ BACKEND, ORIGIN, mixed.CONTROL, PROXY = 26666, 26667, 26668, 26672
 CASES = {'narrow': (1280, 960, 4), 'normal': (1600, 900, 3)}
 
 
-def seed(folder, uid, name):
+def seed(folder, uid, name, full):
     reports = [dict(time=1767225600000 - i * 86400000, tier='常规 · 排位',
                     map=f'沿海运输中心第{i + 1}站·' + '风暴过后的临时停靠区和检票中心' * 2,
                     outcome='撤离成功 · 远洋码头西侧地下通道入口·暂时开放的撤离点', seconds=197,
@@ -38,10 +38,29 @@ def seed(folder, uid, name):
     profile = dict(name=name, uuid=uid, level=6, money=75000, rankPoints=1000, receivedStarter=True,
                    briefed=True, tutorialDone=True, reports=reports, loadout=loadout,
                    secure=[dict(id='screws', amount=2)], stats={'raids': 19, 'extracts': 19})
+    if full:
+        profile['xp'] = 7511  # One point below level seven.
     path = folder / 'minestom-data/players' / (uid + '.json')
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(profile, ensure_ascii=False))
     return path
+
+
+def extraction_map(run):
+    import yaml
+    source = BUILD / 'world-content'
+    content = run / 'content'
+    (content / 'maps').mkdir(parents=True)
+    data = yaml.safe_load((source / 'maps/proving.yml').read_text())
+    for template in ('craftov_lobby', 'craftov_tpl_proving'):
+        shutil.copytree(source / 'templates' / template, content / 'templates' / template)
+    gate = next(row for row in data['extracts'] if row['type'] == 'ALWAYS')
+    gate.update(name='远洋运输中心西侧临时开放的地下通道与检票站出口',
+                x=13.5, y=65, z=94.25, radius=3, seconds=6, chance=1)
+    data.update(name='海岸运输中心与检票站的临时改道区域', ai=[], bosses=[], extracts=[gate],
+                spawns=[dict(group=1, x=13.5, y=65, z=95.5, yaw=180), dict(group=2, x=13.5, y=65, z=93, yaw=0)])
+    (content / 'maps/proving.yml').write_text(yaml.safe_dump(data, allow_unicode=True))
+    return content
 
 
 def proxy(folder):
@@ -92,14 +111,17 @@ def button_tops(frame, offset, unit):
     return [y for i, y in enumerate(ys) if not i or y > ys[i - 1] + 1]
 
 
-def verify_actions(frame, unit):
+def verify_actions(frame, unit, full):
     rows = [button_tops(frame, dx, unit) for dx in (-94, 0, 94)]
     if any(not row for row in rows) or len({row[0] for row in rows}) != 1:
         raise RuntimeError(f'Missing or clipped settlement actions {rows}')
-    print('Full settlement button row', rows[0][0], 'to', rows[0][0] + 20 * unit - 1, flush=True)
+    if full and (any(len(row) < 2 for row in rows) or len({row[1] for row in rows}) != 1):
+        raise RuntimeError(f'Missing or clipped settlement detail buttons {rows}')
+    print('Settlement button rows', [(y, y + 20 * unit - 1) for y in rows[-1]], flush=True)
 
 
-def exercise(shots, run, case, version, account, cfg, state):
+def exercise(shots, run, case, version, account, cfg, state, peer):
+    full = peer is not None
     width, height, unit = CASES[case]
     shots.GAME_DIR, shots.AGENT_DIR, shots.OUT = run / 'client', run / 'agent', run / 'shots'
     wrapper = Path(cfg.java)
@@ -127,13 +149,29 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         time.sleep(.7)
         if not loaded():
             raise RuntimeError('Resource pack status changed')
-        if version in sdl.VERSIONS and title not in session.screen():
-            raise RuntimeError(f'Expected {title}, got {session.screen()}')
+        if version in sdl.VERSIONS:
+            screen = session.screen()
+            if (title is None and screen != 'none') or (title is not None and title not in screen):
+                raise RuntimeError(f'Expected {title}, got {screen}')
         path = session.shot(tag)
         with Image.open(path) as frame:
             if frame.size != (width, height):
                 raise RuntimeError(f'Wrong size {frame.size}')
             return frame.convert('RGB')
+
+    def heading(frame):
+        # The GLFW agent has no screen introspection. Match only gold title pixels, ignoring
+        # the world behind the dialog. Page numbers are part of the title.
+        strip = frame.crop((width // 2 - 110 * unit, 9 * unit, width // 2 + 110 * unit, 25 * unit))
+        return {i for i, rgb in enumerate(strip.getdata()) if rgb == (255, 170, 0)}
+
+    def escape(tag, title, expected):
+        session.key('Escape')
+        returned = capture('esc-' + tag, title)
+        pixels = heading(returned)
+        if not pixels or pixels != heading(expected):
+            raise RuntimeError(f'Escape from {tag} did not restore {title}')
+        return returned
 
     def tap(frame, offset, row):
         x = width // 2 + offset * unit
@@ -151,34 +189,84 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
     session.wait_until(loaded, 65, 'pack')
     time.sleep(4)
     session.clear_chat()
-    session.cmd('cv queue proving NORMAL')
+    if full:
+        if peer.poll() is not None:
+            raise RuntimeError(f'Peer exited early, see {run / "peer.log"}')
+        session.wait_until(lambda: 'ready' in (run / 'peer.log').read_text(), 10, 'second player')
+        peer.stdin.write(b'join\n')
+        peer.stdin.flush()
+    session.cmd('cv queue proving NORMAL ranked' if full else 'cv queue proving NORMAL')
     session.wait_until(lambda: '行动 #' in connected(), 25, 'raid')
-    time.sleep(3)
-    session.cmd('cv leave confirm')
+    if not full:
+        time.sleep(3)
+        session.cmd('cv leave confirm')
     session.wait_until(lambda: '行动结算' in connected(), 15, 'settlement')
     time.sleep(1.5)
     saved = json.loads(account.read_text())
-    if (saved.get('activeRaid') or saved.get('deployment') or len(saved['reports']) != 20 or
-            '放弃' not in saved['reports'][0]['outcome'] or saved['reports'][0]['lostValue'] != 160990 or
-            saved['stats']['deaths'] != 1 or saved['stats']['raids'] != 20):
+    if (saved.get('activeRaid') or saved.get('deployment') or len(saved['reports']) != 20 or saved['stats']['raids'] != 20):
         raise RuntimeError('Expected one settled raid')
+    report = saved['reports'][0]
+    if full:
+        if ('撤离成功' not in report['outcome'] or saved['stats']['extracts'] != 20 or saved['level'] != 7
+                or report.get('levelReward') != 35000 or 'pocket_watch' not in saved.get('collected', [])
+                or 'contact' not in (run / 'peer.log').read_text()):
+            raise RuntimeError(f'Expected a new collectible, contact and a level reward, got {report}')
+    elif '放弃' not in report['outcome'] or report['lostValue'] != 160990 or saved['stats']['deaths'] != 1:
+        raise RuntimeError('Expected one loss')
     summary = capture('settlement', '行动结算')
-    verify_actions(summary, unit)
-    tap(summary, 0, 1)
+    verify_actions(summary, unit, full)
+    if full:
+        for dx, tag, title in [(0, 'collectibles', '新收藏品'), (94, 'injuries', '受伤记录')]:
+            tap(summary, dx, 1)
+            if heading(capture(tag, title)) == heading(summary):
+                raise RuntimeError(f'Failed to open {title}')
+            summary = escape(tag, '行动结算', summary)
+            verify_actions(summary, unit, full)
+        tap(summary, -94, 1)
+    else:
+        tap(summary, 0, 1)
     tap(capture('items', '物资明细 · 1/2'), 0, 0)
-    tap(capture('items-last', '物资明细 · 2/2'), 0, 1)
-    tap(capture('returned', '行动结算'), 0, 0)
-    tap(capture('list', '个人战报 · 1/7'), -47, 1)
-    tap(capture('next', '个人战报 · 2/7'), -94, 0)
-    tap(capture('detail', '战报 #4'), 0, 1)
-    tap(capture('back', '个人战报 · 2/7'), -94, 1)
-    tap(capture('previous', '个人战报 · 1/7'), 0, 2)
-    capture('home', '战术终端')
-    if json.loads(account.read_text()) != saved or connected().count('行动结算 · 试验场') != 1:
+    last = capture('items-last', '物资明细 · 2/2')
+    if full:
+        summary = escape('items', '行动结算', summary)
+    else:
+        tap(last, 0, 1)
+        summary = capture('returned', '行动结算')
+    if cfg.esc_lobby:
+        session.key('Escape')
+        lobby = capture('esc-lobby', None)
+        if button_tops(lobby, 0, unit) or heading(lobby) == heading(summary):
+            raise RuntimeError('Settlement still visible after Escape')
+        start = len(connected())
+        session.cmd('cv status')
+        session.wait_until(lambda: '[CHAT] 大厅' in connected()[start:], 5, 'lobby after Escape')
+    else:
+        tap(summary, 0, 0)
+        first = capture('list', '个人战报 · 1/7')
+        tap(first, -47, 1)
+        second = capture('next', '个人战报 · 2/7')
+        tap(second, -94, 0)
+        detail = capture('detail', '战报 #4')
+        if full:
+            if heading(first) == heading(second) or heading(second) == heading(detail):
+                raise RuntimeError('Expected different report pages before Escape')
+            back = escape('detail', '个人战报 · 2/7', second)
+        else:
+            tap(detail, 0, 1)
+            back = capture('back', '个人战报 · 2/7')
+        tap(back, -94, 1)
+        previous = capture('previous', '个人战报 · 1/7')
+        if full:
+            session.key('Escape')
+        else:
+            tap(previous, 0, 2)
+        if heading(capture('home', '战术终端')) == heading(previous):
+            raise RuntimeError('Report list did not close')
+    if json.loads(account.read_text()) != saved or connected().count('行动结算 · ' + report['map']) != 1:
         raise RuntimeError('Repeated settlement or profile mutation')
 
 
-def run_case(case, version):
+def run_case(case, version, full, esc_lobby):
     shots = mixed.load_shots()
     shots.VERSION, shots.MC_DIR = version, mixed.GAME
     jar = mixed.GAME / 'versions' / version / f'{version}.jar'
@@ -207,18 +295,26 @@ def run_case(case, version):
             raise RuntimeError('Unexpected local process')
 
     name = 'Gui' + secrets.token_hex(5)
-    account = seed(run / 'game', shots.offline_uuid(name), name)
+    account = seed(run / 'game', shots.offline_uuid(name), name, full)
+    content = extraction_map(run) if full else BUILD / 'world-content'
     width, height, scale = CASES[case]
     cfg = SimpleNamespace(port=PROXY if version in sdl.VERSIONS else BACKEND, java=str(run / 'local-java'),
-                          size=f'{width}x{height}', lang='zh_cn', gui_scale=scale, name=name, managed_group=True)
+                          size=f'{width}x{height}', lang='zh_cn', gui_scale=scale, name=name, managed_group=True, esc_lobby=esc_lobby)
     try:
         lib = ROOT / 'platform/minestom/build/install/craftov/lib'
         start(run / 'game', [BACKEND, ORIGIN], ['-cp', str(lib / '*'), 'net.infnetwork.snowball.craftov.minestom.Server'],
-              b'stop\n', CRAFTOV_AUTH='local', CRAFTOV_PORT=str(BACKEND), CRAFTOV_CONTENT=str(BUILD / 'world-content'),
-              CRAFTOV_PACK_FILE=str(PACK), CRAFTOV_PACK_PORT=str(ORIGIN), CRAFTOV_WAIT_SECONDS='2')
+              b'stop\n', CRAFTOV_AUTH='local', CRAFTOV_PORT=str(BACKEND), CRAFTOV_CONTENT=str(content),
+              CRAFTOV_PACK_FILE=str(PACK), CRAFTOV_PACK_PORT=str(ORIGIN), CRAFTOV_WAIT_SECONDS='4' if full else '2')
+        peer = None
+        if full:
+            with (run / 'peer.log').open('xb') as log:
+                peer = subprocess.Popen(['node', Path(__file__).with_name('settlement-peer.js').resolve(),
+                                         str(services[0][0].pid), name], cwd=run, stdin=subprocess.PIPE,
+                                        stdout=log, stderr=subprocess.STDOUT)
+            services.append((peer, None))
         if version in sdl.VERSIONS:
             start(run / 'proxy', [PROXY], proxy(run / 'proxy'), b'shutdown\n')
-        exercise(shots, run, case, version, account, cfg, state)
+        exercise(shots, run, case, version, account, cfg, state, peer)
     finally:
         signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
         if state.get('child') is not None:
@@ -241,8 +337,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('case', choices=CASES)
     parser.add_argument('version', choices=mixed.VERSIONS)
+    parser.add_argument('--full', action='store_true', help='Extract with all six buttons and use Escape to go back')
+    parser.add_argument('--esc-lobby', action='store_true', help='Close the summary with Escape instead of opening reports')
     args = parser.parse_args()
     if sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
         raise SystemExit('Use a linked macOS worktree without SHOTS_JOIN')
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    run_case(args.case, args.version)
+    run_case(args.case, args.version, args.full, args.esc_lobby)

@@ -6,11 +6,15 @@ import net.infnetwork.snowball.craftov.profile.Profile;
 import java.util.ArrayList;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.dialog.Dialog;
+import net.minestom.server.dialog.DialogBody;
+import net.minestom.server.dialog.DialogMetadata;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventListener;
 import net.minestom.server.event.inventory.InventoryOpenEvent;
 import net.minestom.server.instance.Instance;
+import net.minestom.server.timer.TaskSchedule;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashSet;
@@ -22,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /** The lobby terminal and deployment preview. Every action is local to one rendering and connection. */
@@ -130,6 +135,33 @@ final class TerminalMenu {
         p.eventNode().addListener(watch.listener);
         visible.put(p, new Page(page, p.getInstance(), valid, watch));
         p.showDialog(dialog);
+    }
+
+    /** Update the single text block of a live page. Navigation always consumes the whole page,
+     * but a clock change must not invalidate a click already on its way from the client. */
+    void showLiveText(Player player, TerminalDialog page, String exit, Runnable back, BooleanSupplier valid,
+                      Supplier<String> text) {
+        if (player.getOpenInventory() != null) return;
+        var dialog = (Dialog.MultiAction) page.build(exit, back);
+        var base = dialog.metadata();
+        var initial = (DialogBody.PlainMessage) base.body().getFirst();
+        showLive(player, page, dialog, valid);
+        var interval = TaskSchedule.tick(5);
+        MinecraftServer.getSchedulerManager().scheduleTask(new Supplier<>() {
+            private Component previous = initial.contents();
+
+            @Override public TaskSchedule get() {
+                if (!showing(player, page)) return TaskSchedule.stop();
+                var current = Component.text(text.get());
+                if (!current.equals(previous)) {
+                    var updated = new DialogMetadata(base.title(), base.externalTitle(), base.canCloseWithEscape(),
+                            base.pause(), base.afterAction(), List.of(new DialogBody.PlainMessage(current, initial.width())), base.inputs());
+                    player.showDialog(new Dialog.MultiAction(updated, dialog.actions(), dialog.exitAction(), dialog.columns()));
+                    previous = current;
+                }
+                return interval;
+            }
+        }, interval);
     }
 
     boolean showing(Player p, TerminalDialog expected) {

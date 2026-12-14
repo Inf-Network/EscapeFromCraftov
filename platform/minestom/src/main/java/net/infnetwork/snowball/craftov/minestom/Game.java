@@ -712,21 +712,23 @@ final class Game {
     void raidInfo(Player player) { raidInfo(player, 0, -1); }
 
     private void raidInfo(Player player, int first, int detail) {
-        if (!canUseRaidTerminal(player)) return;
+        if (!canUseRaidTerminal(player) || player.getOpenInventory() != null) return;
         UUID id = player.getUuid();
         Seat seat = seats.get(id);
         var raid = seat.raid;
         var match = actions.get(raid.world());
         if (match == null) return;
-        var info = new RaidInfo(raid.exits(), player.getPosition(), accounts.access(id, seat.bag, packedCursor(player)),
-                now, raid.end(), settings.switchSeconds(), match.downed(id));
-        // Every navigation re-reads the current raid. Never retain eligibility across a click.
+        // Hold the seat identity, but sample position and personal eligibility anew on each update.
+        Supplier<RaidInfo> read = () -> new RaidInfo(raid.exits(), player.getPosition(),
+                accounts.access(id, seat.bag, packedCursor(player)), now, raid.end(), settings.switchSeconds(), match.downed(id));
         boolean list = detail < 0;
-        var page = list ? info.list(first, next -> raidInfo(player, next, -1), index -> raidInfo(player, first, index))
-                : info.detail(detail, () -> raidInfo(player, first, detail));
-        terminal.show(player, page, list ? "‹ 返回行动终端" : "‹ 返回撤离列表",
+        var page = list ? read.get().list(first, next -> raidInfo(player, next, -1), index -> raidInfo(player, first, index))
+                : read.get().detail(detail, () -> raidInfo(player, first, detail));
+        terminal.showLiveText(player, page, list ? "‹ 返回行动终端" : "‹ 返回撤离列表",
                 list ? () -> raidTerminal(player) : () -> raidInfo(player, first, -1),
-                () -> seats.get(id) == seat && canUseRaidTerminal(player));
+                () -> seats.get(id) == seat && canUseRaidTerminal(player) && actions.get(raid.world()) == match
+                        && player.getOpenInventory() == null,
+                () -> list ? read.get().listText(first) : read.get().detailText(detail));
     }
 
     void condition(Player player) {

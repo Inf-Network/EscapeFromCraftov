@@ -346,7 +346,7 @@ final class TerminalMenu {
         }
         if (members > 1 || changed) {
             String names = roster.stream().map(game::terminalName).collect(Collectors.joining("、"));
-            page.roster((changed ? "小队已变化，请队长重新确认 · " : "小队 · ") + names, changed);
+            page.roster((changed ? "小队已变化，请队长重新确认 · " : "小队 " + members + " 人 · ") + names, changed);
             if (changed && page.chest() != null) p.sendMessage("小队已变化，请队长重新确认 · " + names);
         }
         page.tile("solo", "单人行动", !options.trio() ? "next" : members > 1 ? "dim" : "normal",
@@ -368,25 +368,39 @@ final class TerminalMenu {
                     game.command(p, new String[]{"insurance", quote.insured() ? "off" : "on"});
                     deploy(p, requested);
                 });
-        page.info(summary(members, quote), quote.summary(), queued ? null
-                : () -> game.command(p, new String[]{"quote", choice.tier.name()}));
-        page.tile("start", queued ? "取消匹配" : "开始匹配", queued ? "cancel" : "normal",
-                queued ? "退出当前匹配" : "按当前配装和难度出发", () -> {
-                    if (queued) {
-                        game.command(p, new String[]{"cancel"});
-                    } else if (!roster.equals(game.terminalRoster(p))) {
-                        // Membership and leadership can both change while this page is on screen.
-                        deploy(p, requested, true);
-                    } else {
-                        game.command(p, new String[]{"queue", choice.map, choice.tier.name(), options.trio() ? "trio" : "solo",
-                                options.ranked() ? "ranked" : "casual", options.fill() ? "fill" : "nofill"});
-                    }
-                });
+        var check = queued || members == 1 ? null : game.readiness(p.getUuid(), roster, choice.tier.name(), options.ranked());
+        String hint = check == null ? quote.summary() : check.details() + "\n" + quote.summary();
+        page.info(summary(members, quote, check), hint, queued ? null : () -> {
+            game.command(p, new String[]{"quote", choice.tier.name()});
+            if (check != null && !game.queued(p)) {
+                var own = game.readiness(p.getUuid(), List.of(p.getUuid()), choice.tier.name(), options.ranked());
+                p.sendMessage(choice.tier.label + (options.ranked() ? " · 排位" : " · 普通") + " · " + own.details());
+            }
+        });
+        String start = queued ? "退出当前匹配" : "按当前配装和难度出发";
+        if (check != null) start = (check.leader() ? check.status() : "由队长报名") + " · 点击报价查看本人条件";
+        page.tile("start", queued ? "取消匹配" : "开始匹配", queued ? "cancel" : "normal", start, () -> {
+            if (queued) {
+                game.command(p, new String[]{"cancel"});
+            } else if (!roster.equals(game.terminalRoster(p))) {
+                // Membership and leadership can both change while this page is on screen.
+                deploy(p, requested, true);
+            } else {
+                game.command(p, new String[]{"queue", choice.map, choice.tier.name(), options.trio() ? "trio" : "solo",
+                        options.ranked() ? "ranked" : "casual", options.fill() ? "fill" : "nofill"});
+            }
+        });
         if (queued) show(p, page, "关闭", () -> {});
         else show(p, page, "‹ 返回终端", () -> main(p));
     }
 
-    static List<Component> summary(int members, DeploymentPolicy.Quote quote) {
+    static List<Component> summary(int members, DeploymentPolicy.Quote quote, @Nullable PartyReadiness check) {
+        String balance = "余额 ◈" + money(quote.balance());
+        // Keep the status before the variable-width balance so it survives clipping on the 153 px card.
+        Component last = check == null ? Component.text(balance + " · 小队 " + members + " 人", NamedTextColor.WHITE)
+                : Component.text(check.status(),
+                        check.missing() == 0 ? NamedTextColor.GREEN : NamedTextColor.RED)
+                        .append(Component.text(" · " + balance, NamedTextColor.WHITE));
         boolean shortOnEntry = quote.balance() < quote.entry();
         boolean shortOnPremium = quote.insured() && quote.charged() < quote.premium();
         String coverage = !quote.insured() ? "未投保" : shortOnPremium ? "保费不足" : "自动投保";
@@ -396,7 +410,7 @@ final class TerminalMenu {
                 Component.text("入场 ◈" + money(quote.entry()) + " · " + coverage
                         + (quote.insured() && !shortOnPremium ? " ◈" + money(quote.charged()) : ""),
                         shortOnEntry || shortOnPremium ? NamedTextColor.RED : NamedTextColor.GOLD),
-                Component.text("余额 ◈" + money(quote.balance()) + " · 小队 " + members + " 人", NamedTextColor.WHITE));
+                last);
     }
 
     private static String money(long value) { return String.format(Locale.ROOT, "%,d", value); }

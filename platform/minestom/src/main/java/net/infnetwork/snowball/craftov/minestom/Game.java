@@ -21,7 +21,6 @@ import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
-import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.storage.RankIndex;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
@@ -1144,16 +1143,9 @@ final class Game {
         else player.sendMessage("/cv insurance [on|off] · /cv quote [NORMAL|CONFIDENTIAL|SECRET]");
     }
 
-    private boolean eligible(List<UUID> squad, String tier) {
-        for (UUID member : squad) {
-            if (!inLobby(member) || busy(member)) return false;
-            String reason = accounts.quote(member, tier).rejection();
-            if (reason != null) {
-                online.get(squad.getFirst()).sendMessage(network.name(online.get(member)) + " · " + reason);
-                return false;
-            }
-        }
-        return true;
+    PartyReadiness readiness(UUID viewer, List<UUID> roster, String tier, boolean ranked) {
+        return PartyReadiness.check(viewer, roster, ranked, id -> inLobby(id) && !busy(id),
+                accounts::level, id -> accounts.quote(id, tier));
     }
 
     private void enqueue(Player player, String[] args) {
@@ -1175,20 +1167,21 @@ final class Game {
             player.sendMessage("只有队长可以排队。");
             return;
         }
-        if (squad.stream().anyMatch(member -> !inLobby(member) || busy(member))) {
+        if (!inLobby(id) || busy(id)) {
             player.sendMessage("队员离线、正在匹配或还未回到大厅。");
             return;
         }
-        if (ranked) {
-            int required = RankRules.INSTANCE.minLevel();
-            for (UUID member : squad) {
-                if (accounts.level(member) < required) {
-                    player.sendMessage("排位赛需要账号等级 " + required + "，" + network.name(online.get(member)) + " 尚未达到。");
-                    return;
-                }
+        var check = readiness(id, squad, tier, ranked);
+        if (check.missing() > 0) {
+            if (squad.size() == 1) player.sendMessage(check.personal());
+            else {
+                // The public ranked rule applies to the full roster. Never attach a refusal to a teammate's name.
+                String rule = ranked ? "小队（" + String.join("、", squad.stream().map(this::terminalName).toList())
+                        + "）· " + PartyReadiness.rankRequirement() + " · " : "";
+                player.sendMessage(rule + check.status() + " · " + check.details() + " 请队员在部署页查看本人报价。");
             }
+            return;
         }
-        if (!eligible(squad, tier)) return;
         Pool pool = new Pool(map, tier);
         Squad signup = new Squad(squad, ranked, options.fill());
         if (!queue.enqueue(pool, signup, now)) {
@@ -1442,7 +1435,9 @@ final class Game {
         for (Team team : launch.squads()) {
             List<Squad> ready = new ArrayList<>();
             for (Squad signup : team.signups()) {
-                if (eligible(signup.members(), launch.pool().tier())) ready.add(signup);
+                // Rank gates registration only. Recheck availability and fees on each original signup.
+                var members = signup.members();
+                if (readiness(members.getFirst(), members, launch.pool().tier(), false).missing() == 0) ready.add(signup);
                 else {
                     signup.members().forEach(id -> idle(id, "队员状态或费用条件已变化，已取消匹配。"));
                     escorts.withdraw(signup.members());

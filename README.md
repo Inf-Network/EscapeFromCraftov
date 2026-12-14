@@ -48,6 +48,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅点击「小队」或输入 `/party` 可查看成员、邀请队友、接受邀请和离队。邀请在 60 秒内有效，聊天中也可直接点击接受。匹配开始后名单固定。详见[小队菜单](docs/migration/party-menu.md)。
 
+组队后打开 `/cv deploy` 查看[出发准备情况](docs/migration/party-readiness.md)。队长能看到全员是否就绪和未就绪人数，队员只能查自己的条件。切换难度或排位会重新计算，队友换装后请重开部署页。查看报价不扣费，报名和开局时会再次核对。
+
 进入对局后，只有本局队友显示[小队色轮廓和头顶名牌](docs/migration/squad-view.md)。回到机库后恢复大厅显示。 队友取得金色或红色物资、断线和重连时，会在[小队消息](docs/migration/squad-feed.md)里提示。物资只在成功拾取后播报，同一来源不会重复提醒。
 
 单人训练完成、超时或主动退出后，回到机库会显示[训练结算清单](docs/migration/training-summary.md)，列出六课进度、用时和下次练习重点。训练不写入正式战报。

@@ -11,11 +11,19 @@ const input = path.join(build, 'input')
 const common = path.join(root, 'build/proxy/input')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const adapter = path.join(root, 'platform/velocity/build/libs/craftov-velocity.jar')
-const velocity = path.join(common, 'velocity-4.2.1-SNAPSHOT-36.jar')
+const mixed = process.argv.includes('--mixed')
+const metaProbe = process.argv.includes('--meta-probe')
+const combined = mixed || metaProbe || process.argv.includes('--proxy44')
+const velocity = path.join(common, combined ? 'velocity-4.4.0-1.jar' : 'velocity-4.2.1-SNAPSHOT-36.jar')
+const via = path.join(common, 'ViaVersion-5.13.0.jar')
+const packBridge = path.join(common, 'PackBridge-0.1.0.jar')
+const pack = path.join(common, 'craftov.zip')
+const digest = (file, hash = 'sha256') => createHash(hash).update(fs.readFileSync(local(file))).digest('hex')
 const host = '127.0.0.1'
-const port = { proxy: 26230, game: 26231, peer: 26232 }
+const port = { proxy: 26230, game: 26231, peer: 26232, ...(combined ? { origin: 26175, bridge: 26176 } : {}) }
 const withMeta = !process.argv.includes('--no-fixture')
-const probe = process.argv.includes('--probe')
+const probe = metaProbe || process.argv.includes('--probe')
+assert(!mixed || !probe, 'Use --mixed separately from a probe')
 const services = []
 let failure
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { failure ??= Error(sig) })
@@ -54,7 +62,33 @@ function configure (proxy) {
   copyLibraries(path.join(input, 'libraries'), path.join(proxy, 'libraries'))
   const tab = path.join(input, 'TAB.v6.2.0.jar')
   const trchat = path.join(input, 'TrChat-2.5.4.jar')
-  for (const file of [tab, trchat, path.join(common, 'LuckPerms-Velocity-5.5.71.jar'), ...(probe ? [] : [adapter])]) {
+  const jars = [tab, trchat, path.join(common, 'LuckPerms-Velocity-5.5.71.jar')]
+  if (!probe || combined) jars.push(adapter)
+  if (metaProbe) jars.push(path.join(input, 'Meta-5.0.0-SNAPSHOT-all.jar'))
+  if (combined) {
+    assert.equal(digest(velocity), '4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea')
+    assert.equal(digest(via), 'ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f')
+    jars.push(via, packBridge)
+    write(plugins, 'viaversion/config.yml', `checkforupdates: false
+velocity-ping-interval: -1
+velocity-ping-save: false
+velocity-servers:
+  craftov-test: 774
+  social-peer: 774
+`)
+    write(plugins, 'packbridge/config.yml', `enabled: true
+http:
+  bind: "${host}"
+  port: ${port.bridge}
+  public-url: "http://${host}:${port.bridge}"
+servers:
+  craftov-test:
+    upstream: "http://${host}:${port.origin}"
+`)
+    for (const file of [velocity, ...jars]) console.log(path.basename(file), digest(file))
+    console.log('Pack SHA-1', digest(pack, 'sha1'))
+  }
+  for (const file of jars) {
     fs.copyFileSync(local(file), path.join(plugins, path.basename(file)))
   }
   const defaults = (jar, entry) => execFileSync('unzip', ['-p', jar, entry], { encoding: 'utf8' }).replaceAll('\r', '')
@@ -109,9 +143,12 @@ async function start (base, name, args, variables, number, ready) {
   fs.mkdirSync(dir, { recursive: true })
   const log = path.join(dir, 'console.log')
   const fd = fs.openSync(log, 'wx', 0o600)
+  const ports = [number]
+  if (combined && name === 'game') ports.push(port.origin)
+  if (combined && name === 'proxy') ports.push(port.bridge)
   const policy = `(version 1)(allow default)(deny network*)
     (allow network-bind (local ip "localhost:*"))
-    (allow network-inbound (local ip "localhost:${number}"))
+    (allow network-inbound ${ports.map(n => `(local ip "localhost:${n}")`).join(' ')})
     (allow network-outbound ${Object.values(port).map(n => `(remote ip "localhost:${n}")`).join(' ')})`
   const child = spawn('/usr/bin/sandbox-exec', ['-p', policy, '/usr/bin/java', '-Djava.awt.headless=true',
     '-Djava.net.preferIPv4Stack=true', '-Dterminal.ansi=false', '-Dterminal.jline=false',
@@ -124,7 +161,7 @@ async function start (base, name, args, variables, number, ready) {
   child.on('error', e => { failure ??= e })
   child.stdin.on('error', e => { failure ??= e })
   await wait(() => ready.test(service.read()), name + ' startup', 60000)
-  assert.deepEqual(listeners(child.pid), [`${host}:${number}`], name + ' loopback listener')
+  assert.deepEqual(listeners(child.pid).sort(), ports.map(n => `${host}:${n}`).sort(), name + ' loopback listener')
   return service
 }
 async function stop ({ name, child }) {
@@ -164,6 +201,7 @@ async function main () {
       const forward = { CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret }
       peer = await start(run, 'peer', ['-cp', fixtures + ':' + lib + '/*', 'SocialPeer', String(port.peer)], forward, port.peer, /PEER READY/)
       game = await start(run, 'game', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
+        ...(combined ? { CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin) } : {}),
         ...forward, ...channel, CRAFTOV_PORT: String(port.game), CRAFTOV_WAIT_SECONDS: '3', CRAFTOV_MAX_SQUADS: '2'
       }, port.game, /Done .*Craftov 1.21.11/)
     }
@@ -174,11 +212,39 @@ async function main () {
     assert.match(gateway.read(), /Loaded plugin tab 6\.2\.0/i)
     assert.match(gateway.read(), /\[TrChat\].*Velocity/)
     assert.match(gateway.read(), /\[TAB\]: Enabled in/)
+    if (combined) {
+      assert.match(gateway.read(), /Loaded plugin viaversion 5\.13\.0/i)
+      assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)
+      assert.match(gateway.read(), /PackBridge active/)
+      console.log('PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge')
+    }
+    if (metaProbe) {
+      const missing = gateway.read().match(/Can't load plugin meta due to missing dependency [\w-]+/i)
+      if (missing) throw Error(`META BLOCKED: ${missing[0]}`)
+      assert.match(gateway.read(), /Loaded plugin meta 5\.0\.0/i)
+      console.log('PASS Meta loaded (no real accounts)')
+    }
     assert.doesNotMatch(gateway.read(), / ERROR\]/)
     console.log('PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded')
     if (!probe) {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)
       await require('./social-clients')({ gateway, game, peer, withMeta, host, port, wait })
+      if (mixed) {
+        const python = process.env.SHOTS_PYTHON || 'python3'
+        const args = ['-B', path.join(__dirname, 'mixed.py'), run, String(gateway.child.pid), String(game.child.pid), withMeta ? 'nickname' : 'fallback']
+        const child = spawn(python, args, { cwd: root, stdio: 'inherit', env: {
+          PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
+        } })
+        let closed = false
+        const done = new Promise(resolve => child.once('close', () => { closed = true; resolve() }))
+        child.once('error', error => { failure ??= error })
+        try {
+          await wait(() => closed, 'mixed vanilla clients', 300000)
+          assert.equal(child.exitCode, 0, `See ${run}/client-*/client-console.log`)
+        } finally {
+          if (!closed) { child.kill('SIGTERM'); await done }
+        }
+      }
       for (const service of services) assert(!/ ERROR(?: |\])/.test(service.read()), `See ${service.log}`)
     }
   } finally {

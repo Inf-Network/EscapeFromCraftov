@@ -1143,8 +1143,15 @@ final class Game {
     }
 
     private boolean listed(Player viewer, Player target) {
-        if (replay.watching(viewer) || replay.watching(target) || practicing(viewer) || practicing(target)) return viewer == target;
+        if (viewer == target) return true;
+        if (privateTab(viewer) || privateTab(target)) return false;
         return !seats.containsKey(viewer.getUuid()) || visible(viewer, target);
+    }
+
+    private boolean privateTab(Player player) {
+        // A replay can release its session before the return transfer has reached the lobby.
+        return replay.watching(player) || practicing(player)
+                || (transfers.busy(player) && !seats.containsKey(player.getUuid()));
     }
 
     private int avatarSquad(Entity model) {

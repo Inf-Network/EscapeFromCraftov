@@ -219,8 +219,20 @@ async function run () {
   assert(!Object.values(a.entities).some(e => lit(a, e.id)))
   await check(back, c, true)
   await check(rival, c, false)
+  // The client must not receive a lobby-wide list in the private spectator room.
+  let arrived = false
+  const enterLobby = () => { arrived = true }
+  const earlyList = () => {
+    if (!arrived && [back, c, rival, late].some(other => listed(a, other))) {
+      failure = Error('lobby Tab restored before the return respawn')
+    }
+  }
+  a._client.once('respawn', enterLobby)
+  a._client.on('player_info', earlyList)
   await shift(a)
   await a.expect('已返回大厅')
+  await wait(() => arrived && listed(a, back), 'Tab restored after spectator return')
+  a._client.removeListener('player_info', earlyList)
   assert.equal(a.history.length, duringWatch)
   assert.equal(a.squadTeams.size, 0)
   await check(back, c, true)

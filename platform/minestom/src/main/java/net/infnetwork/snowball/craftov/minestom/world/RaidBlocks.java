@@ -21,15 +21,17 @@ import net.minestom.server.particle.Particle;
 import net.minestom.server.sound.SoundEvent;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** One raid's logical and visible blocks. A chunk packet always contains the original terrain. */
 public final class RaidBlocks implements Block.Getter {
     private static final BoundingBox POINT = new BoundingBox(Vec.ZERO, Vec.ZERO);
-    private static final Map<String, String> KEYS = keys();
+    private static final Map<String, List<String>> KEYS = keys((Map<?, ?>) ContentTables.ITEMS.get("items"));
     private final Instance world;
     private final Map<BlockVec, String> doors;
     private final Set<BlockVec> switches;
@@ -37,13 +39,14 @@ public final class RaidBlocks implements Block.Getter {
     private final Map<BlockVec, Block> changes = new HashMap<>();
     private final Map<Long, Map<BlockVec, BlockChangePacket>> chunks = new HashMap<>();
 
-    private static Map<String, String> keys() {
-        var result = new HashMap<String, String>();
-        ((Map<?, ?>) ContentTables.ITEMS.get("items")).forEach((id, raw) -> {
+    static Map<String, List<String>> keys(Map<?, ?> items) {
+        var result = new HashMap<String, List<String>>();
+        items.forEach((id, raw) -> {
             if (raw instanceof Map<?, ?> item && "KEY".equals(item.get("category")) && item.get("lock") instanceof String lock) {
-                result.put(lock, id.toString());
+                result.computeIfAbsent(lock, ignored -> new ArrayList<>()).add(id.toString());
             }
         });
+        result.replaceAll((lock, ids) -> List.copyOf(ids));
         return Map.copyOf(result);
     }
 
@@ -105,7 +108,18 @@ public final class RaidBlocks implements Block.Getter {
         if (base.getProperty("powered") != null) show(pos, active ? base.withProperty("powered", "true") : base);
     }
 
-    /** Paper searches the carried slots only, preferring a trial copy over a persistent key. */
+    /** Slot order breaks ties across all key types for this lock. Trial items go first. */
+    static int keySlot(Cargo bag, List<String> keys) {
+        int first = -1;
+        for (int i = 0; i < Cargo.PACK; i++) {
+            var item = bag.at(i);
+            if (item == null || !keys.contains(item.id) || item.dura != null && item.dura <= 0) continue;
+            if (item.isTest()) return i;
+            if (first < 0) first = i;
+        }
+        return first;
+    }
+
     public @Nullable String door(BlockVec clicked, Cargo bag, LootCatalog catalog) {
         BlockVec lower = doors.containsKey(clicked) ? clicked : clicked.sub(0, 1, 0).asBlockVec();
         String lock = doors.get(lower);
@@ -117,17 +131,12 @@ public final class RaidBlocks implements Block.Getter {
         boolean open = !"true".equals(bottom.getProperty("open"));
         String message = open ? "已开门。" : "已关门。";
         if (!unlocked.contains(lower)) {
-            String key = KEYS.get(lock);
-            if (key == null) return "门被锁住了，需要对应的钥匙。";
-            int slot = -1;
-            for (int i = 0; i < Cargo.PACK; i++) {
-                var item = bag.at(i);
-                if (item == null || !key.equals(item.id) || item.dura != null && item.dura <= 0) continue;
-                if (slot < 0 || item.isTest()) slot = i;
-                if (item.isTest()) break;
-            }
-            if (slot < 0) return "门被锁住了，需要" + catalog.name(key) + "。";
+            var keys = KEYS.get(lock);
+            if (keys == null) return "门被锁住了，需要对应的钥匙。";
+            int slot = keySlot(bag, keys);
+            if (slot < 0) return "门被锁住了，需要" + String.join("或", keys.stream().map(catalog::name).toList()) + "。";
             var item = bag.at(slot);
+            String key = item.id;
             double left = (item.dura == null ? catalog.durability(key) : item.dura) - 1;
             if (left <= 0) bag.consume(slot, item, 1);
             else item.dura = left;

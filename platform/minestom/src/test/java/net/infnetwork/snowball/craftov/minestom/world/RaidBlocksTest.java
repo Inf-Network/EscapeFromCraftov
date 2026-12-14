@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -20,6 +22,33 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 final class RaidBlocksTest {
     @BeforeAll static void init() {
         if (MinecraftServer.process() == null) MinecraftServer.init();
+    }
+
+    @Test void everyKeyForTheLockWorksAndTrialPrioritySpansItemIds() {
+        var keys = RaidBlocks.keys(Map.of(
+                "key_dorm", Map.of("category", "KEY", "lock", "shared"),
+                "key_wh", Map.of("category", "KEY", "lock", "shared"),
+                "key_hq", Map.of("category", "KEY", "lock", "other"),
+                "screws", Map.of("category", "VALUABLE", "lock", "shared"))).get("shared");
+        assertEquals(2, keys.size());
+        var catalog = new LootCatalog();
+        for (String real : List.of("key_wh", "key_dorm")) {
+            var owner = new Profile();
+            owner.loadout.put(3, catalog.create(real, 1));
+            var bag = new Cargo(catalog, owner, true);
+            assertEquals(3, RaidBlocks.keySlot(bag, keys));
+            var wrong = catalog.create("key_hq", 1);
+            wrong.test = true;
+            assertTrue(bag.accept(wrong, -1));
+            var trial = catalog.create(real.equals("key_wh") ? "key_dorm" : "key_wh", 1);
+            trial.test = true;
+            assertTrue(bag.accept(trial, -1));
+            assertEquals(5, RaidBlocks.keySlot(bag, keys));
+            bag.at(5).dura = 0.0;
+            assertEquals(3, RaidBlocks.keySlot(bag, keys));
+            bag.at(3).dura = 0.0;
+            assertEquals(-1, RaidBlocks.keySlot(bag, keys));
+        }
     }
 
     @Test void originalDoorsAndPanesArePrivate() {

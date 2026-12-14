@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.client;
 
 import com.mojang.logging.LogUtils;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -25,6 +26,7 @@ public final class InfClient implements ClientModInitializer {
     private static final InfSession SESSION = new InfSession();
 
     private static final HudMotion HUD = new HudMotion();
+    private static HudSettings settings = HudSettings.DEFAULT;
 
     private static void reset() {
         SESSION.reset();
@@ -41,7 +43,15 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playC2S().register(HudAck.TYPE, HudAck.CODEC);
         PayloadTypeRegistry.playC2S().register(HudCaps.TYPE, HudCaps.CODEC);
         CompetitionClient.install();
-        MenuKeys.register(SESSION);
+        var file = FabricLoader.getInstance().getConfigDir().resolve("inf-hud.json");
+        settings = HudSettings.load(file);
+        MenuKeys.register(SESSION, HUD, () -> {
+            var game = Minecraft.getInstance();
+            var connection = game.getConnection();
+            game.setScreen(new HudSettingsScreen(settings, HUD, file,
+                    () -> game.player != null && game.getConnection() == connection && SESSION.phase() != null && HUD.enabled(),
+                    saved -> settings = saved));
+        });
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> reset());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
@@ -88,6 +98,6 @@ public final class InfClient implements ClientModInitializer {
 
         if (game.screen != null) return;
         long now = System.nanoTime();
-        RaidOverlay.draw(new RaidOverlay.Screen(graphics, game.font), phase, HUD, now, game.player.getActiveEffects().size());
+        RaidOverlay.draw(new RaidOverlay.Screen(graphics, game.font), phase, HUD, now, game.player.getActiveEffects().size(), settings);
     }
 }

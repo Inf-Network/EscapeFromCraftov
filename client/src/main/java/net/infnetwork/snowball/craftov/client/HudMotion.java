@@ -15,6 +15,8 @@ final class HudMotion {
     private InfSession.@Nullable Phase phase;
     private float previousHp, previousStamina, previousProgress;
 
+    boolean enabled() { return enabled; }
+
     void reset() {
         enabled = false;
         frame = null;

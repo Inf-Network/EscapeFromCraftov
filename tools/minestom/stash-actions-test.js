@@ -1,0 +1,265 @@
+// node tools/minestom/stash-actions-test.js after :platform:minestom:installDist.
+// Use local exported templates. Fixtures are only written while the private server is stopped.
+const assert = require('node:assert/strict')
+const { spawn, spawnSync } = require('node:child_process')
+const { randomBytes } = require('node:crypto')
+const fs = require('node:fs')
+const { createRequire } = require('node:module')
+const path = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
+
+const root = path.resolve(__dirname, '../..')
+const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
+const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
+const port = 26291
+const username = 'Stash' + randomBytes(4).toString('hex')
+const opened = new WeakSet()
+let cwd, server, bot, uuid, interrupted
+
+async function wait (check, what, timeout = 12000) {
+  const until = Date.now() + timeout
+  while (true) {
+    if (interrupted) throw interrupted
+    if (server.error) throw server.error
+    if (!server.stopping) {
+      if (server.closed || server.child.exitCode != null || server.child.signalCode != null) throw Error('Minestom exited')
+      if (bot?.failure) throw bot.failure
+    }
+    const result = check()
+    if (result) return result
+    if (Date.now() >= until) throw Error(`Timeout waiting for ${what}`)
+    await sleep(35)
+  }
+}
+
+async function start () {
+  assert(!server || server.closed)
+  bot = null
+  assert(fs.existsSync(path.join(root, 'build/world-content/maps/proving.yml')))
+  assert.deepEqual(listener(), [])
+  const child = spawn(launcher, [], {
+    cwd,
+    env: {
+      PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
+      JAVA_OPTS: '-Djava.awt.headless=true', CRAFTOV_CONTENT: path.join(root, 'build/world-content'),
+      CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '8', CRAFTOV_RECONNECT_SECONDS: '5'
+    }
+  })
+  const current = { child, stdout: '', log: '' }
+  server = current
+  child.on('error', error => { current.error = error })
+  child.stdin.on('error', error => { current.error = error })
+  child.once('close', () => { current.closed = true })
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', text => {
+      current.log = (current.log + text).slice(-6000)
+      if (stream === child.stdout) current.stdout += text
+    })
+  }
+  // A port collision must fail before the bot attempts to connect.
+  await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
+  assert.deepEqual(listener(), [`p${child.pid}`, `n127.0.0.1:${port}`])
+  const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
+  bot = session
+  session.lines = []
+  session.on('messagestr', (line, type) => { if (type !== 'game_info') session.lines.push(line) })
+  session.on('windowOpen', window => opened.add(window))
+  session.on('error', error => { session.failure = error })
+  session.on('kicked', reason => { session.failure = Error(`Kicked: ${JSON.stringify(reason)}`) })
+  session.once('end', () => {
+    session.ended = true
+    session.failure ??= Error('Unexpected disconnect')
+  })
+  await message('独立测试档案', 0)
+  uuid ??= bot._client.uuid
+  assert.match(uuid, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
+  assert.equal(bot._client.uuid, uuid)
+}
+
+async function stop () {
+  if (bot.failure) throw bot.failure
+  server.stopping = true
+  // Let the client close the lobby connection before the server shuts down its sockets.
+  bot.quit()
+  await wait(() => bot.ended, 'bot logout')
+  server.child.stdin.write('stop\n')
+  await wait(() => server.closed, 'clean shutdown', 30000)
+  assert.equal(server.child.exitCode, 0)
+}
+
+function message (text, from) {
+  return wait(() => bot.lines.slice(from).some(line => line.includes(text)), text, 30000)
+}
+
+function listener () {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  return result.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+
+function profile () {
+  const file = path.join(cwd, 'minestom-data', 'players', uuid + '.json')
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.equal(saved.uuid, uuid)
+  assert.equal(saved.name, username)
+  assert.equal(saved.receivedStarter, true)
+  return saved
+}
+
+function text (n) {
+  if (typeof n === 'string') return n
+  if (!n) return ''
+  if (Array.isArray(n)) return n.map(text).join('')
+  if (typeof n.type === 'string' && 'value' in n) return text(n.value)
+  return text(n.text) + text(n['']) + text(n.extra)
+}
+
+const model = item => item?.componentMap.get('item_model')?.data
+async function open (cmd, title) {
+  const previous = bot.currentWindow
+  bot.chat('/cv ' + cmd)
+  return pageAfter(previous, title)
+}
+
+async function pageAfter (previous, title) {
+  const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && bot.currentWindow, title)
+  assert(text(page.title).startsWith(title), text(page.title))
+  assert.equal(page.inventoryStart, 54)
+  return page
+}
+
+// A second click on exactly the same page must not act on its replacement.
+function tap (page, slot, mode = 0, mouseButton = 0) {
+  bot._client.write('window_click', {
+    windowId: page.id, stateId: 0, slot, mouseButton, mode, changedSlots: [], cursorItem: null
+  })
+}
+
+async function twice (slot, result, title, mode = 0, button = 0) {
+  const page = bot.currentWindow
+  const mark = bot.lines.length
+  tap(page, slot, mode, button)
+  tap(page, slot, mode, button)
+  await message(result, mark)
+  const next = await pageAfter(page, title)
+  await sleep(160)
+  assert.equal(bot.currentWindow, next)
+  assert.equal(bot.lines.slice(mark).filter(s => s.includes(result)).length, 1)
+  return next
+}
+
+function seed (settings) {
+  assert(server.closed && uuid)
+  const file = path.join(cwd, 'minestom-data', 'players', uuid + '.json')
+  fs.writeFileSync(file + '.tmp', JSON.stringify({ ...profile(), ...settings }))
+  fs.renameSync(file + '.tmp', file)
+}
+
+async function click (slot, mode = 0, button = 0) {
+  const previous = bot.currentWindow
+  tap(previous, slot, mode, button)
+  return pageAfter(previous, '仓库')
+}
+
+async function exercise () {
+  for (const [slot, title] of [[49, '商人'], [50, '系统邮件']]) {
+    const stash = await open('stash', '仓库')
+    tap(stash, slot, 0, 1)
+    bot.closeWindow(await pageAfter(stash, title))
+    await sleep(150)
+  }
+  console.log('PASS retained trader and system mail shortcuts')
+  await stop()
+  const stash = Array.from({ length: 24 }, (_, i) => ({ id: 'tape', amount: 1, uid: 'tape-' + i }))
+  stash.push({ id: 'pack_1', amount: 1 }, { id: 'screws', amount: 1 })
+  seed({ money: 2500, loadout: {}, stash, stats: { sold_value: 7 } })
+  await start()
+  await open('stash', '仓库')
+  await click(9, 1)
+  await click(53)
+  await click(47)
+  await click(10)
+  await click(6)
+  await click(46)
+  const sorted = await click(0)
+  assert.equal(model(sorted.slots[9]), 'craftov:pack_1')
+  assert.equal(model(sorted.slots[10]), 'craftov:tape')
+  assert.equal(sorted.slots[10].componentMap.get('enchantment_glint_override').data, true)
+  assert(text(sorted.slots[48].customLore[0]).includes('◈413'))
+  tap(sorted, 48)
+  tap(sorted, 48)
+  const armed = await pageAfter(sorted, '仓库')
+  assert.equal(model(armed.slots[48]), 'craftov:ui/info_sell_confirm')
+  const expired = await pageAfter(armed, '仓库')
+  assert.equal(model(expired.slots[48]), 'craftov:ui/icon_sell')
+  assert.equal(profile().money, 2500)
+  tap(armed, 48)
+  await click(48)
+  const worn = await click(9, 0, 1)
+  assert.equal(model(worn.slots[42]), 'craftov:pack_1')
+  assert.equal(model(worn.slots[48]), 'craftov:ui/icon_sell')
+  await wait(() => profile().loadout[36]?.id === 'pack_1', 'worn backpack saved')
+  assert.equal(profile().money, 2500)
+  console.log('PASS cross-page selection and quote, stale window, timeout and right-click equipment')
+  await click(48)
+  const sold = await twice(48, '已出售 2 件，获得 ◈413', '仓库')
+  assert.equal(model(sold.slots[48]), 'craftov:ui/icon_sell')
+  assert.equal(profile().money, 2913)
+  assert.equal(profile().stats.sold_value, 420)
+  assert.deepEqual(profile().stash.map(i => i.uid), stash.slice(1, 24).map(i => i.uid))
+  const saved = profile()
+  await stop()
+  await start()
+  assert.deepEqual(profile(), saved)
+  console.log('PASS one sale, exact selected IDs, balance and sold_value after restart')
+}
+
+async function failedSave () {
+  await open('stash', '仓库')
+  await click(9, 1)
+  const page = await click(48)
+  const saved = profile()
+  const file = path.join(cwd, 'minestom-data', 'players', uuid + '.json')
+  const before = fs.readFileSync(file)
+  // A local pending journal makes the next replacement fail without changing the profile.
+  fs.writeFileSync(file + '.unsaved', 'private test only', { flag: 'wx' })
+  server.stopping = true
+  tap(page, 48)
+  await wait(() => bot.ended, 'failed save disconnect')
+  assert(bot.failure?.message.includes('档案读写失败'), bot.failure?.message)
+  assert(!bot.lines.some(line => line.includes('已出售')))
+  server.child.stdin.write('stop\n')
+  await wait(() => server.closed, 'writer shutdown', 30000)
+  assert.equal(server.child.exitCode, 0)
+  assert.deepEqual(fs.readFileSync(file), before)
+  fs.unlinkSync(file + '.unsaved')
+  await start()
+  assert.deepEqual(profile(), saved)
+  await stop()
+  console.log('PASS write failure disconnect, no acknowledgement, original save and clean restart')
+}
+
+async function run () {
+  assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use an independent worktree')
+  fs.accessSync(launcher, fs.constants.X_OK)
+  cwd = fs.mkdtempSync(path.join(root, 'build/stash-actions-'))
+  await start()
+  await exercise()
+  await failedSave()
+  assert.deepEqual(listener(), [])
+  console.log('PASS clean shutdown on loopback', port)
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })
+run().catch(error => {
+  process.exitCode = 1
+  console.error(error, bot?.lines, server?.log)
+}).finally(async () => {
+  if (bot && !bot.ended) bot.quit()
+  if (server && !server.closed) {
+    server.child.stdin.write('stop\n')
+    for (let i = 0; i < 200 && !server.closed; i++) await sleep(100)
+    if (!server.closed) server.child.kill('SIGKILL')
+  }
+  if (cwd && (!server || server.closed)) fs.rmSync(cwd, { recursive: true, force: true })
+})

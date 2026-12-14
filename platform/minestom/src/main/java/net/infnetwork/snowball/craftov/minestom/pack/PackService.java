@@ -30,8 +30,9 @@ public final class PackService {
     private final @Nullable ResourcePackRequest request;
     private final boolean rewardPanels;
 
+    // A pre-compact reward declaration could still match an old ZIP after a server upgrade.
     public PackService() {
-        this(setting("url"), setting("sha1"), setting("required"), setting("reward_sha1"));
+        this(setting("url"), setting("sha1"), setting("required"), setting("compact_v1_sha1"));
     }
 
     private static String setting(String name) {
@@ -43,10 +44,10 @@ public final class PackService {
         this(url, sha1, required, false);
     }
 
-    PackService(String url, String sha1, String required, String rewardSha1) {
+    PackService(String url, String sha1, String required, String compactSha1) {
         // A load acknowledgement cannot identify the glyphs in an external ZIP. Pin the
         // operator's compatibility declaration to one export, so replacing it resets to text.
-        this(url, sha1, required, !sha1.isEmpty() && sha1.equalsIgnoreCase(rewardSha1));
+        this(url, sha1, required, !sha1.isEmpty() && sha1.equalsIgnoreCase(compactSha1));
     }
 
     PackService(String url, String sha1, String required, boolean rewardPanels) {

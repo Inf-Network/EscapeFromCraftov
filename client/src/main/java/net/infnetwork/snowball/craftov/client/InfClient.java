@@ -11,6 +11,7 @@ import net.infnetwork.snowball.craftov.client.InfPayloads.Hello;
 import net.infnetwork.snowball.craftov.client.InfPayloads.State;
 import net.infnetwork.snowball.craftov.client.InfPayloads.Display;
 import net.infnetwork.snowball.craftov.client.InfPayloads.HudAck;
+import net.infnetwork.snowball.craftov.client.InfPayloads.HudCaps;
 import net.infnetwork.snowball.craftov.client.InfPayloads.HudOffer;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minecraft.client.Minecraft;
@@ -39,6 +40,7 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playS2C().register(HudOffer.TYPE, HudOffer.CODEC);
         PayloadTypeRegistry.playS2C().register(Display.TYPE, Display.CODEC);
         PayloadTypeRegistry.playC2S().register(HudAck.TYPE, HudAck.CODEC);
+        PayloadTypeRegistry.playC2S().register(HudCaps.TYPE, HudCaps.CODEC);
         CompetitionClient.install();
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> reset());
@@ -59,6 +61,8 @@ public final class InfClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(HudOffer.TYPE, (offer, context) -> {
             if (HUD.offer(offer.version(), System.nanoTime())) {
                 context.responseSender().sendPacket(new HudAck(HudFrame.VERSION));
+                // V1 servers ignore the additional capability and keep sending their original frames.
+                context.responseSender().sendPacket(new HudCaps(HudFrame.DETAILED));
                 LOG.debug("Enabled INF HUD v{}", HudFrame.VERSION);
             }
         });

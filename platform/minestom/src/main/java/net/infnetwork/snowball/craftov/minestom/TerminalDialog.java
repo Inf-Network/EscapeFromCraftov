@@ -77,7 +77,7 @@ final class TerminalDialog {
 
     void button(String label, String hint, Runnable action) {
         buttons.add(new DialogActionButton(Component.text(label), hint.isEmpty() ? null : Component.text(hint),
-                100, new DialogAction.RunCommand(bind(action))));
+                92, new DialogAction.RunCommand(bind(action))));
     }
 
     private String bind(Runnable action) {
@@ -91,14 +91,16 @@ final class TerminalDialog {
     Dialog build(String exitLabel, Runnable exit) {
         List<DialogBody> body = new ArrayList<>();
         if (panel != null) {
-            body.add(new DialogBody.PlainMessage(panel.render(tiles, rows), panel.width() + 60));
+            // The vanilla widget consumes 4 px on each side. Reserve another 4 for fractional
+            // advances but keep the whole body inside 320 px, even with a scrollbar.
+            body.add(new DialogBody.PlainMessage(panel.render(tiles, rows), panel.width() + 12));
         } else {
             for (var lines : rows.values()) {
-                for (Component line : lines) body.add(new DialogBody.PlainMessage(line, 300));
+                for (Component line : lines) body.add(new DialogBody.PlainMessage(line, 288));
             }
         }
         body.addAll(previews);
-        if (roster != null) body.add(new DialogBody.PlainMessage(roster, 360));
+        if (roster != null) body.add(new DialogBody.PlainMessage(roster, 288));
         var metadata = new DialogMetadata(title, null, true, false, DialogAfterAction.NONE, body, List.of());
         var back = new DialogActionButton(Component.text(exitLabel), null, 150, new DialogAction.RunCommand(bind(exit)));
         return buttons.isEmpty() ? new Dialog.Notice(metadata, back)

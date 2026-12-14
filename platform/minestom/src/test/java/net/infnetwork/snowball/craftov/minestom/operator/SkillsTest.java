@@ -26,6 +26,33 @@ final class SkillsTest {
         }
     }
 
+    @Test void longerInheritedCooldownKeepsItsDenominatorAcrossRetriesAndPruning() {
+        var timers = new Cooldowns();
+        var id = UUID.randomUUID();
+        assertEquals(0, timers.activate(id, Operator.MEDIC, 10));
+        assertEquals(new Cooldowns.Progress(60, 60), timers.progress(id, 29, Operator.VANGUARD));
+        assertEquals(59, timers.activate(id, Operator.VANGUARD, 30));
+        assertEquals(new Cooldowns.Progress(59, 60), timers.progress(id, 30, Operator.VANGUARD));
+        timers.prune(210);
+        assertEquals(new Cooldowns.Progress(50, 60), timers.progress(id, 210, Operator.VANGUARD));
+        assertEquals(new Cooldowns.Progress(30, 60), timers.progress(id, 610, Operator.VANGUARD));
+        assertEquals(new Cooldowns.Progress(1, 60), timers.progress(id, 1209, Operator.VANGUARD));
+        assertEquals(new Cooldowns.Progress(0, 40), timers.progress(id, 1210, Operator.VANGUARD));
+        timers.prune(1210);
+        assertEquals(new Cooldowns.Progress(0, 40), timers.progress(id, 1210, Operator.VANGUARD));
+    }
+
+    @Test void shorterInheritedCooldownAndTheNextActivationUseTheirOwnDurations() {
+        var timers = new Cooldowns();
+        var id = UUID.randomUUID();
+        assertEquals(0, timers.activate(id, Operator.VANGUARD, 0));
+        assertEquals(new Cooldowns.Progress(0, 0), timers.progress(id, 200, null));
+        assertEquals(new Cooldowns.Progress(30, 40), timers.progress(id, 200, Operator.MEDIC));
+        assertEquals(new Cooldowns.Progress(0, 60), timers.progress(UUID.randomUUID(), 200, Operator.MEDIC));
+        assertEquals(0, timers.activate(id, Operator.MEDIC, 800));
+        assertEquals(new Cooldowns.Progress(60, 60), timers.progress(id, 800, Operator.MEDIC));
+    }
+
     @Test void coverIsAnInstanceOverlayAndExpiresAtExactlyFifteenSeconds(@TempDir Path root) {
         if (MinecraftServer.process() == null) MinecraftServer.init();
         var worlds = new Worlds(root);

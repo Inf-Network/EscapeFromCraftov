@@ -12,6 +12,29 @@ final class HudFrameTest {
     private static final HudFrame FRAME = new HudFrame(11999, 71, 94, HudFrame.TIRED, 4, 60,
             -40, 65, 3, 2, "锈港", "北门", "↑ 前方 1米", "余 1 人", "↖ ↑", List.of("A 23m", "B 断线"));
 
+    @Test void extendedFramesStayAtomicAndBoundedWhileLegacyFramesStayVersionOne() throws IOException {
+        var extra = new HudFrame.Detail("掠影", "掠步", 17, 40, List.of(54, HudFrame.DOWNED));
+        var enhanced = FRAME.withDetail(extra);
+        byte[] encoded = enhanced.encode();
+        assertEquals(2, encoded[0]);
+        assertEquals(1, FRAME.encode()[0]);
+        assertNull(HudFrame.decode(FRAME.encode()).detail());
+        assertEquals(enhanced, HudFrame.decode(encoded));
+        for (int length = 0; length < encoded.length; length++) {
+            byte[] shortFrame = Arrays.copyOf(encoded, length);
+            assertThrows(IOException.class, () -> HudFrame.decode(shortFrame));
+        }
+        encoded[encoded.length - 1] = 110;
+        assertThrows(IOException.class, () -> HudFrame.decode(encoded));
+        assertThrows(IllegalArgumentException.class, () -> FRAME.withDetail(new HudFrame.Detail("", "", 0, 0, List.of())));
+        assertThrows(IllegalArgumentException.class, () -> new HudFrame.Detail("", "", 41, 40, List.of()));
+        String longName = "🌿".repeat(60);
+        var large = new HudFrame(0, 1, 1, 0, 0, 0, 0, 0, 0, 1, longName, longName, longName, longName, longName,
+                List.of(longName, longName), new HudFrame.Detail(longName, longName, 0, 30, List.of(1, HudFrame.DISCONNECTED)));
+        assertTrue(large.encode().length <= HudFrame.MAX_BYTES);
+        assertEquals(8, HudFrame.decode(large.encode()).detail().skill().codePoints().count());
+    }
+
     @Test
     void roundTripAndStrictBoundaries() throws IOException {
         byte[] bytes = FRAME.encode();

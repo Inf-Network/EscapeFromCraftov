@@ -24,7 +24,7 @@ function publish (peer, who, permission, text) {
   peer.child.stdin.write(Buffer.from(frame).toString('base64') + '\n')
 }
 
-module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabProfile }) => {
+module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabProfile, sidebar }) => {
   const prefix = 'so' + randomBytes(3).toString('hex')
   const clients = new Set()
   let failure
@@ -38,6 +38,7 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
     const remote = suffix === 'P'
     const bot = mineflayer.createBot({ host, port: port.proxy, ...(remote ? { fakeHost: 'peer.test' } : {}),
       username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny', logErrors: false })
+    if (sidebar) bot.panel = require('./tab-sidebar').observe(bot)
     clients.add(bot)
     bot.lines = []
     bot.label = (withMeta && !remote ? 'Nick' : '') + username
@@ -56,8 +57,14 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
     await check(() => bot.lines.some(s => s.includes(remote ? 'SOCIAL-PEER' : '独立测试档案')), 'login ' + username)
     const expectedHeader = tabProfile && !remote ? 'SOCIAL-TAB Craftov' : 'SOCIAL-TAB'
     await check(() => bot.tablist.header?.toString().trim() === expectedHeader, `real TAB header for ${username}`)
+    if (sidebar) await panel(bot, remote)
     assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
     return bot
+  }
+  async function panel (bot, remote) {
+    try { await check(() => !bot.panel(remote), 'TAB sidebar', 4500) } catch (error) {
+      throw Error(`${error.message} ${bot.panel(remote)}`)
+    }
   }
   async function logout (bot) {
     bot.closing = true
@@ -69,6 +76,10 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
     function mismatch () {
       for (const viewer of roster) {
         const allowed = groups.find(team => team.includes(viewer)) || roster
+        if (sidebar) {
+          const mismatch = require('./tab-sidebar').unexpected(viewer, allowed)
+          if (mismatch) return mismatch
+        }
         for (const subject of roster) {
           const value = viewer.players[subject.username]?.listed
           if (value == null || !!value !== allowed.includes(subject)) {
@@ -80,6 +91,7 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
     try { await check(() => !mismatch(), 'TAB list', 4500) } catch (e) { throw Error(mismatch() || e.message) }
     await sleep(1200)
     assert.equal(mismatch(), undefined, 'TAB overwrote squad visibility')
+    if (sidebar) for (const viewer of roster) assert.equal(viewer.panel(), undefined, 'TAB sidebar changed')
     for (const viewer of roster) assert(viewer.tablist.header.toString().includes('SOCIAL-TAB'))
   }
   async function recipients (text, expected, channel) {
@@ -199,6 +211,20 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
     console.log('Lobby observer', presence)
     assert.deepEqual(presence, { joins: 1, quits: 1, lateJoins: 0 }, 'lobby presence counts')
     console.log('PASS lobby-only presence')
+    if (sidebar) {
+      const before = ['-', '+'].map(sign => notices(a, sign, d))
+      await d.ask('/server social-peer', 'SOCIAL-PEER')
+      await panel(d, true)
+      await tabs([], [a, back, c])
+      assert.equal(require('./tab-sidebar').unexpected(d, [d]), undefined)
+      await check(() => notices(a, '-', d) > before[0], 'leaving Craftov once')
+      await d.ask('/server craftov-test', '独立测试档案')
+      await panel(d, false)
+      await tabs([], [a, back, c, d])
+      await check(() => notices(a, '+', d) > before[1], 'returning to Craftov once')
+      assert.deepEqual(['-', '+'].map(sign => notices(a, sign, d)), before.map(n => n + 1))
+      console.log('PASS proxy sidebar and Craftov listed flags in raid, after reconnect, return and two transfers')
+    }
   } catch (e) {
     console.error([...clients].map(b => [b.username, b.lines.filter(s => !s.includes('\n')).slice(-3)]), 'peer broadcasts', broadcasts(peer).length)
     throw e

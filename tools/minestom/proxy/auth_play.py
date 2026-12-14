@@ -54,7 +54,11 @@ def connect(client, password, returning=False):
         raise RuntimeError('Expected a fresh account prompt with no backend transfer')
     if game.stat().st_size != start and f'player={client.name} ' in game.read_bytes()[start:].decode(errors='replace'):
         raise RuntimeError('Backend already saw the player before authentication')
-    client.session.cmd(f'login {password}' if returning else f'register {password} {password}')
+    try:
+        client.session.cmd(f'login {password}' if returning else f'register {password} {password}')
+    except Exception:
+        # Neither driver may expose input in an exception or a chained traceback.
+        raise RuntimeError(f'Failed to submit {action} on the owned client') from None
     client.until(lambda: client.loaded() and f'player={client.name} status=SUCCESSFULLY_LOADED' in
                  game.read_bytes()[start:].decode(errors='replace'), 'authenticated pack load', 70)
     after = proxy.read_bytes()[prefix:].decode(errors='replace')

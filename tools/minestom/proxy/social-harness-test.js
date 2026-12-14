@@ -193,3 +193,58 @@ for change in (dict(uuid='other'), dict(activeRaid='match'), dict(deployment=liv
   const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
   assert.equal(result.status, 0, result.stderr)
 })
+
+test('driver timeout, exit and failed reply never print the submitted command', () => {
+  const code = `import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+import sdl
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    shots = SimpleNamespace(MACOS=True, VERSION='26.4', GAME_DIR=root, Fail=RuntimeError,
+                            AgentLink=object, Session=object)
+    sdl.install(shots)
+    link = object.__new__(shots.AgentLink)
+    link.dir = root
+    marker = 'canary-do-not-print'
+    for reason in ['timeout','exit','reply']:
+        link.child = SimpleNamespace(poll=lambda: 2 if reason == 'exit' else None)
+        if reason == 'reply':
+            (root / 'reply').write_text('err ' + marker)
+        with patch('sdl.time.monotonic', side_effect=[0, 50 if reason == 'timeout' else 1]):
+            try:
+                link.call('cmd login ' + marker)
+            except RuntimeError as exc:
+                assert 'canary' not in str(exc) and 'login' not in str(exc), str(exc)
+            else:
+                raise AssertionError(reason)`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('a failed shutdown or database cleanup cannot strand client history or the pending SDL request', async () => {
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-disposable-'))
+  try {
+    const removed = ['client-26.4/sdl-test/request', 'rejoin-1.21.11/command_history.txt', 'bridge-key',
+      'proxy/forwarding.secret', 'proxy/plugins/example.jar', 'game/minestom-data/players/test.json',
+      'game/minestom-data/backups/archive.zip']
+    for (const file of [...removed, 'pg-data/postmaster.pid', 'shots/test.png']) {
+      fs.mkdirSync(path.dirname(path.join(run, file)), { recursive: true })
+      fs.writeFileSync(path.join(run, file), 'test')
+    }
+    const stopped = []
+    const fail = () => { throw Error('canary-do-not-print') }
+    const cleanup = require('./social-cleanup')
+    await assert.rejects(cleanup({ run, authPlay: true, pg: { stop: fail }, services: [{ name: 'game' }, { name: 'proxy' }],
+      stop: service => { stopped.push(service.name); if (service.name === 'proxy') fail() }, listeners: () => [] }), err => {
+      assert.match(err.message, /proxy shutdown.*PostgreSQL/)
+      assert.doesNotMatch(err.message, /canary/)
+      return true
+    })
+    assert.deepEqual(stopped, ['proxy', 'game'])
+    for (const file of removed) assert(!fs.existsSync(path.join(run, file)), file)
+    assert(fs.existsSync(path.join(run, 'pg-data/postmaster.pid')))
+    assert(fs.existsSync(path.join(run, 'shots/test.png')))
+  } finally { fs.rmSync(run, { recursive: true, force: true }) }
+})

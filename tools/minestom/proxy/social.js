@@ -290,6 +290,7 @@ function checkErrors (service) {
         banner[2] === 'Plugin will be disabled for players with unsupported versions to avoid risk.' &&
         banner[3] === 'Check for updates at https://github.com/NEZNAMY/VelocityScoreboardAPI/releases') return
   }
+  if (authPlay && errors.length) throw Error(`Unexpected errors in ${service.name} during private account test`)
   assert.deepEqual(errors, [], `Unexpected errors in ${service.log}: ${errors.join(' | ')}`)
 }
 async function main () {
@@ -404,6 +405,12 @@ async function main () {
       } }, wait)
       assert.equal(pg.accounts(), '2', 'Expected exactly two temporary accounts after reconnect')
       for (const service of services) checkErrors(service)
+      const connections = gateway.read().split('\n').filter(line => line.includes('[server connection]'))
+      for (const status of ['connected', 'disconnected']) {
+        const total = connections.filter(line => line.trimEnd().endsWith(` -> craftov-test has ${status}`)).length
+        assert.equal(total, 4, `Unexpected backend ${status} count`)
+        console.log(`Proxy backend ${status} count ${total}`)
+      }
       console.log('PASS two temporary accounts after authenticated play')
     }
     if (!probe) {
@@ -419,29 +426,8 @@ async function main () {
       for (const service of services) checkErrors(service)
     }
   } finally {
-    try {
-      for (const service of services.reverse()) await stop(service)
-    } finally {
-      for (const file of [key, secret]) fs.rmSync(file, { force: true })
-      if (pg) pg.stop()
-      // A real client saves slash commands, including disposable passwords, in its game directory.
-      if (authPlay) {
-        for (const child of fs.readdirSync(run)) {
-          if (/^(?:client|rejoin)-(?:1\.21\.11|26\.4)$/.test(child)) {
-            fs.rmSync(path.join(run, child), { recursive: true, force: true })
-          }
-        }
-      }
-    }
-    assert.deepEqual(listeners(), [], 'Listener left after shutdown')
+    await require('./social-cleanup')({ run, services, stop, pg, authPlay, listeners })
     console.log('Stopped test services and released listeners')
-    // Keep the test logs, but do not accumulate hundreds of MiB of copies per run.
-    for (const file of fs.readdirSync(proxy)) {
-      if (file.endsWith('.jar')) fs.rmSync(path.join(proxy, file), { force: true })
-    }
-    for (const folder of ['libraries', 'cache', 'plugins']) {
-      fs.rmSync(path.join(proxy, folder), { recursive: true, force: true })
-    }
   }
 }
 main().catch(e => { console.error(e.message.slice(0, 400)); process.exitCode = 1 })

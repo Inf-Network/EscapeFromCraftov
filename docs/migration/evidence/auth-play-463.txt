@@ -1,4 +1,4 @@
-run-Hgdbb7 --auth-play
+run-v7QlbN --auth-play
 velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
 TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
 TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
@@ -30,7 +30,7 @@ PASS 1.21.11 login and backend transfer
 PASS 26.4 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
 PASS 26.4 login and backend transfer
 PASS two players restored their original squad and settled once each
-PASS two temporary accounts after authenticated play
-Stopped test services and released listeners
 Proxy backend connected count 4
 Proxy backend disconnected count 4
+PASS two temporary accounts after authenticated play
+Stopped test services and released listeners

@@ -10,10 +10,12 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.instance.Instance;
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -31,6 +33,8 @@ final class TerminalMenu {
     private final Predicate<Player> loaded;
     private final TradeMenu trades;
     private record Page(TerminalDialog dialog, Instance instance, BooleanSupplier valid) {}
+    // The preference survives reconnects. Open pages are always connection-local.
+    private final Set<UUID> chests = new HashSet<>();
     private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
     private final Map<Player, Choice> signups = new IdentityHashMap<>();
@@ -54,7 +58,13 @@ final class TerminalMenu {
         this.trades = trades;
     }
 
+    void useChests(Player p, boolean enabled) {
+        if (enabled) chests.add(p.getUuid());
+        else chests.remove(p.getUuid());
+    }
+
     void close(Player p) {
+        ChestTerminal.close(p);
         if (visible.remove(p) != null && p.isOnline()) p.closeDialog();
     }
 
@@ -78,6 +88,12 @@ final class TerminalMenu {
     }
 
     void show(Player p, TerminalDialog page, String exit, Runnable back, BooleanSupplier valid) {
+        if (page.chest() != null) {
+            close(p);
+            boolean queued = game.queued(p);
+            page.chest().open(p, page, exit, back, () -> valid.getAsBoolean() && game.queued(p) == queued);
+            return;
+        }
         if (p.getOpenInventory() != null) p.closeInventory();
         visible.put(p, new Page(page, p.getInstance(), valid));
         p.showDialog(page.build(exit, back));
@@ -121,7 +137,8 @@ final class TerminalMenu {
         game.progress(p, Guide.Step.TERMINAL);
         var next = game.nextStep(p);
         boolean painted = loaded.test(p);
-        var page = new TerminalDialog(painted ? MAIN : null, "战术终端 · " + game.terminalName(p.getUuid()));
+        var page = new TerminalDialog(painted ? MAIN : null, "战术终端 · " + game.terminalName(p.getUuid()),
+                chests.contains(p.getUuid()) ? new ChestTerminal("main", painted) : null);
         page.tile("deploy", "开始行动", painted && (next == Guide.Step.DEPLOY || next == Guide.Step.EXTRACT) ? "next" : "normal", "选择地图和难度", () -> deploy(p));
         page.tile("range", "个人靶场", painted && (next == Guide.Step.RANGE || next == Guide.Step.MODULE) ? "next" : "normal", "单人练习，免费借用", () -> game.command(p, new String[]{"range"}));
         if (next != null) page.roster("新手指引 · " + next.hint, false);
@@ -144,9 +161,9 @@ final class TerminalMenu {
         page.tile("preset", "配装方案", "normal", "保存与补齐配装", () -> game.command(p, new String[]{"presets"}));
         page.tile("skins", "外观", "normal", "切换外观和皮肤", () -> game.command(p, new String[]{"skins"}));
         page.tile("operator", "干员", "normal", "选择干员与查看技能", () -> game.operator(p, null, true));
-        page.button("邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
-        page.button("个人战报", "查看最近 20 场行动", () -> game.rankPanel().reports(p));
-        page.button("暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
+        page.shortcut("mail", "邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
+        page.shortcut("report", "个人战报", "查看最近 20 场行动", () -> game.rankPanel().reports(p));
+        page.shortcut("mailbox", "暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
         show(p, page, "关闭", () -> {});
     }
 
@@ -233,7 +250,8 @@ final class TerminalMenu {
         String mode = !options.trio() ? "单人" : options.fill() ? "三人 · 自动补位" : "三人 · 不补位";
         var page = new TerminalDialog(painted ? DEPLOY : null, (queued ? "匹配中" : "部署行动") + " · "
                 + worlds.name(choice.map) + " · " + choice.tier.label + (options.ranked() ? " · 排位" : "")
-                + (queued && !painted ? " · " + mode : ""));
+                + (queued && !painted ? " · " + mode : ""),
+                chests.contains(p.getUuid()) ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted) : null);
         boolean training = !queued && game.trainingOffered(p);
         page.tile("training", "训练行动", training ? "normal" : "dim", training ? "单人训练，装备原样归还" : "暂不可选",
                 training ? () -> game.command(p, new String[]{"training"}) : null);
@@ -241,8 +259,8 @@ final class TerminalMenu {
             String name = worlds.name(id);
             Runnable select = () -> deploy(p, new Choice(id, allowed(id, choice.tier), requested.options));
             boolean selected = choice.map.equals(id);
-            if (CARDS.contains(id)) {
-                page.tile(id, name, selected ? "next" : queued ? "dim" : "normal", name + " · " + worlds.duration(id) / 60 + " 分钟",
+            if (page.chest() != null || CARDS.contains(id)) {
+                page.tile(page.chest() != null ? "map/" + id : id, name, selected ? "next" : queued ? "dim" : "normal", name + " · " + worlds.duration(id) / 60 + " 分钟",
                         queued ? null : select);
             } else if (!queued) page.button((selected ? "✔ " : "") + name, "", select);
         }
@@ -255,6 +273,7 @@ final class TerminalMenu {
         if (members > 1 || changed) {
             String names = roster.stream().map(game::terminalName).collect(Collectors.joining("、"));
             page.roster((changed ? "小队已变化，请队长重新确认 · " : "小队 · ") + names, changed);
+            if (changed && page.chest() != null) p.sendMessage("小队已变化，请队长重新确认 · " + names);
         }
         page.tile("solo", "单人行动", !options.trio() ? "next" : members > 1 ? "dim" : "normal",
                 members > 1 ? "单人行动需要先离开小队" : "独自出发，不补位",

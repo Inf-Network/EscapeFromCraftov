@@ -16,7 +16,7 @@ async function cleanup ({ run, services, stop, pg, authPlay, listeners }) {
     for (const dir of ['glfw', 'local-java']) await remove(dir)
     await attempt('client directories', async () => {
       for (const dir of fs.readdirSync(run)) {
-        if (/^(client|rejoin)-[0-9.]+$/.test(dir)) await remove(dir)
+        if (/^(client|rejoin|guest)-[0-9.]+$/.test(dir)) await remove(dir)
       }
     })
     for (const dir of ['game', 'proxy']) {

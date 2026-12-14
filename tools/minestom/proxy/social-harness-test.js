@@ -226,7 +226,7 @@ with tempfile.TemporaryDirectory() as directory:
 test('a failed shutdown or database cleanup cannot strand client history or the pending SDL request', async () => {
   const run = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-disposable-'))
   try {
-    const removed = ['client-26.4/sdl-test/request', 'rejoin-1.21.11/command_history.txt', 'bridge-key',
+    const removed = ['client-26.4/sdl-test/request', 'rejoin-1.21.11/command_history.txt', 'guest-1.21.11/mods/sample.jar', 'bridge-key',
       'proxy/forwarding.secret', 'proxy/plugins/example.jar', 'game/minestom-data/players/test.json',
       'game/minestom-data/backups/archive.zip']
     for (const file of [...removed, 'pg-data/postmaster.pid', 'shots/test.png']) {
@@ -370,6 +370,37 @@ with TemporaryDirectory() as directory:
         else:
             raise AssertionError('Unexpected fallback to loose JARs')
         assert not (root / 'mods').exists() and not list(root.glob('import-*'))`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('enrollment is isolated from the ordinary play, import and first-screen probes', () => {
+  for (const arg of ['--inf-enroll', '--inf-play', '--inf-import-play', '--auth-play', '--mixed', '--limbo-778']) {
+    const result = spawnSync(process.execPath, ['social.js', '--inf-enroll', arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Use --inf-enroll alone/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('competition admission needs actual proof before the lobby and cannot be inferred from chat', () => {
+  const code = String.raw`from enroll import check_admission
+info = '12:30:01.100 [Render thread/INFO] [System] [CHAT] '
+debug = '12:30:01.100 [Render thread/DEBUG] '
+proof = 'Sent craftov:proof (64 bytes)'
+confirmation = '比赛设备验证通过。'
+hello = 'Replied to craftov:hello 1'
+lobby = 'Received craftov:state 0 -> LOBBY'
+valid = [debug + proof, info + confirmation, debug + hello, debug + lobby]
+check_admission('\n'.join(valid))
+for invalid in [[info + line for line in (proof,confirmation,hello,lobby)], valid[1:], valid + [valid[0]],
+                [valid[1],valid[0],*valid[2:]], [valid[0].replace('DEBUG','INFO'),*valid[1:]],
+                [valid[0], info+'sender '+confirmation, *valid[2:]], [valid[0],*valid[2:],valid[1]]]:
+    try:
+        check_admission('\n'.join(invalid))
+    except RuntimeError:
+        continue
+    raise AssertionError(invalid)`
   const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
   assert.equal(result.status, 0, result.stderr)
 })

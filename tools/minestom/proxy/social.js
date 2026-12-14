@@ -30,7 +30,7 @@ if (solo && (args.length !== 1 || !clients.some(v => solo === `--auth-solo=${v}`
   process.exit(2)
 }
 if (solo) supported.push(solo)
-const infPlay = args.find(arg => arg === '--inf-play' || arg === '--inf-import-play')
+const infPlay = args.find(arg => arg === '--inf-play' || arg === '--inf-import-play' || arg === '--inf-enroll')
 if (infPlay && args.length !== 1) {
   console.error(`Use ${infPlay} alone with the built client and local Fabric cache`)
   process.exit(2)
@@ -246,7 +246,7 @@ async function wait (check, what, timeout = 15000) {
     for (const s of services) {
       if (s.child.exitCode !== null || s.child.signalCode) throw Error(`${s.name} exited. See ${s.log}`)
     }
-    const value = check()
+    const value = await check()
     if (value) return value
     if (Date.now() > deadline) throw Error('Timeout: ' + what)
     await sleep(40)
@@ -329,7 +329,7 @@ async function main () {
       pg = require('./temporary-pg')(run, port.pg)
       channel.CRAFTOV_PROBE_DB_PASSWORD = pg.password
     }
-    let game, peer
+    let game, peer, startGame
     if (!probe || authPlay) {
       for (const file of [path.join(lib, 'minestom.jar'), adapter]) {
         console.log(path.basename(file), createHash('sha256').update(fs.readFileSync(local(file))).digest('hex'))
@@ -340,13 +340,14 @@ async function main () {
         const fixtures = require('./social-fixtures')(run, velocity, lib, withMeta)
         peer = await start(run, 'peer', ['-cp', fixtures + ':' + lib + '/*', 'SocialPeer', String(port.peer)], forward, port.peer, /PEER READY/)
       }
-      game = await start(run, 'game', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
+      startGame = (extra = {}) => start(run, 'game', ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server'], {
         ...(authPlay ? { CRAFTOV_CONTENT: content } : {}),
         ...(combined ? { CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin) } : {}),
         // Opt into the private sidebar only on this backend, where the proxy has no scoreboard layout.
         ...(process.env.CRAFTOV_STATUS_PANEL === 'true' ? { CRAFTOV_STATUS_PANEL: 'true' } : {}),
-        ...forward, ...channel, CRAFTOV_PORT: String(port.game), CRAFTOV_WAIT_SECONDS: '3', CRAFTOV_MAX_SQUADS: '2'
+        ...forward, ...channel, ...extra, CRAFTOV_PORT: String(port.game), CRAFTOV_WAIT_SECONDS: '3', CRAFTOV_MAX_SQUADS: '2'
       }, port.game, /Done .*Craftov 1.21.11/)
+      game = await startGame()
     }
     const gateway = await start(run, 'proxy', ['-jar', local(velocity)], channel, port.proxy, /Done \(/)
     await wait(() => /\[TrChat\].*已启用/.test(gateway.read()) && /\[TAB\]: Enabled in/.test(gateway.read()), 'plugin enablement', 10000)
@@ -411,22 +412,44 @@ async function main () {
     }
     if (authPlay) {
       assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.4,/)
-      const script = ['-B', path.join(__dirname, 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
+      const enrollment = infPlay === '--inf-enroll'
+      const script = ['-B', path.join(__dirname, enrollment ? 'enroll.py' : 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
       if (solo) script.push(solo.split('=')[1])
-      if (infPlay) script.push(infPlay)
+      if (infPlay && !enrollment) script.push(infPlay)
+      let switched = false
+      const roster = path.join(run, 'game', 'enrolled.txt')
+      // Keep the same isolated proxy, database and address for both sign-ins.
+      const enrollmentWait = (check, label, timeout) => wait(async () => {
+        if (check()) return true
+        if (!switched && fs.existsSync(roster)) {
+          assert.equal(pg.accounts(), '1')
+          assert.equal(fs.readFileSync(local(roster), 'utf8').trim().split('\n').length, 1)
+          checkErrors(game)
+          await stop(game)
+          assert.equal(game.child.exitCode, 0)
+          services.splice(services.indexOf(game), 1)
+          fs.renameSync(game.log, path.join(run, 'game', 'ordinary.log'))
+          game = await startGame({ CRAFTOV_TOURNAMENT_ROSTER: roster })
+          switched = true
+          write(run, 'game/ready.tmp', String(game.child.pid))
+          fs.renameSync(path.join(run, 'game/ready.tmp'), path.join(run, 'game/ready'))
+        }
+        return false
+      }, label, timeout)
       await require('./mixed-process')(process.env.SHOTS_PYTHON || 'python3', script, { cwd: root, stdio: 'inherit', env: {
         PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
-      } }, wait)
-      const players = solo ? 1 : 2
+      } }, enrollment ? enrollmentWait : wait)
+      if (enrollment) assert(switched, 'Competition host was not started')
+      const players = solo || enrollment ? 1 : 2
       assert.equal(pg.accounts(), String(players), 'Unexpected number of temporary accounts after reconnect')
       for (const service of services) checkErrors(service)
       const connections = gateway.read().split('\n').filter(line => line.includes('[server connection]'))
       for (const status of ['connected', 'disconnected']) {
         const total = connections.filter(line => line.trimEnd().endsWith(` -> craftov-test has ${status}`)).length
-        assert.equal(total, 2 * players, `Unexpected backend ${status} count`)
+        assert.equal(total, enrollment ? 4 : 2 * players, `Unexpected backend ${status} count`)
         console.log(`Proxy backend ${status} count ${total}`)
       }
-      console.log(solo ? 'PASS single temporary account after authenticated play' : 'PASS two temporary accounts after authenticated play')
+      console.log(solo || enrollment ? 'PASS single temporary account after authenticated play' : 'PASS two temporary accounts after authenticated play')
     }
     if (!probe) {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)

@@ -40,6 +40,7 @@ final class Competition {
     private final Instance lobby;
     private final Pos home;
     private final Game game;
+    private final boolean forwarded;
     private final Transfers transfers = new Transfers();
 
     record Ticket(PublicKey key, byte[] challenge) {
@@ -90,7 +91,8 @@ final class Competition {
         return Map.copyOf(keys);
     }
 
-    Competition(Map<UUID, PublicKey> roster, Game game, Instance lobby, Pos home) {
+    Competition(Map<UUID, PublicKey> roster, Game game, Instance lobby, Pos home, boolean forwarded) {
+        this.forwarded = forwarded;
         this.roster = roster;
         this.game = game;
         this.lobby = lobby;
@@ -108,17 +110,28 @@ final class Competition {
         event.getPlayer().setGameMode(roster.isEmpty() ? GameMode.ADVENTURE : GameMode.SPECTATOR);
     }
 
+    // A proxy may give the vanilla connection an ephemeral UUID. Send only this
+    // player's own server-side account to the client. Never accept an ID in return.
+    private void identify(Player player) {
+        if (!forwarded) return;
+        UUID id = player.getUuid();
+        player.sendPluginMessage("craftov:account", ByteBuffer.allocate(17).put((byte) 1)
+                .putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array());
+    }
+
     void join(Player player) {
+        if (!player.isOnline()) return;
         if (roster.isEmpty()) {
+            identify(player);
             game.join(player);
             return;
         }
-        if (!player.isOnline()) return;
         PublicKey key = roster.get(player.getUuid());
         if (key == null) {
             player.kick(Component.text("此账号未列入本场比赛名单。"));
             return;
         }
+        identify(player);
         Ticket ticket = Ticket.issue(player.getUuid(), key);
         pending.put(player, ticket);
         player.sendPluginMessage("craftov:challenge", ticket.challenge());

@@ -3,13 +3,14 @@ package net.infnetwork.snowball.craftov.client;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import org.joml.Matrix3x2fStack;
 
 /** Compact first-party artwork, in scaled GUI pixels. Keep chat, the reticle and the hotbar free. */
 final class RaidOverlay {
     private static final int LINE = 0xFF35454E, INK = 0xFFF4F7F6, SUB = 0xFFB6C7CE;
     private static final int GOLD = 0xFFFFC758, GREEN = 0xFF6FE3B7, RED = 0xFFFF786C;
 
-    private static final int EDGE = 8, EFFECTS_BOTTOM = 58, VITAL_WIDTH = 112;
+    private static final int EDGE = 8, EFFECTS_BOTTOM = 58, HOTBAR_CLEARANCE = 78, VITAL_WIDTH = 112;
 
     private RaidOverlay() {}
 
@@ -18,12 +19,14 @@ final class RaidOverlay {
         int guiWidth();
         int guiHeight();
         Font font();
+        Matrix3x2fStack pose();
         void fill(int left, int top, int right, int bottom, int color);
         void text(String value, int x, int y, int color);
     }
 
     record Screen(GuiGraphics gui, Font font, int guiWidth, int guiHeight) implements Canvas {
         Screen(GuiGraphics gui, Font font) { this(gui, font, gui.guiWidth(), gui.guiHeight()); }
+        @Override public Matrix3x2fStack pose() { return gui.pose(); }
         @Override public void fill(int left, int top, int right, int bottom, int color) {
             gui.fill(left, top, right, bottom, color);
         }
@@ -65,12 +68,39 @@ final class RaidOverlay {
 
     private static void panels(Canvas g, HudFrame sample, HudSettings style, int left, int effects,
                                float progress, float health, float stamina, boolean preview) {
-        int width = Math.min(style.compact() ? 152 : 176, g.guiWidth() / 2);
-        // Each vanilla effect takes 25 pixels. Reserve both rows when even the left panel is in range.
-        int top = g.guiWidth() - effects * 25 < EDGE + width + 4 ? EFFECTS_BOTTOM : EDGE;
-        navigation(g, sample, left, top, width, progress, style);
-        squad(g, sample, effects == 0 ? EDGE : EFFECTS_BOTTOM, width, style);
-        vitals(g, sample, left, health, stamina, style, preview);
+        // Reserve the native hotbar, offhand, item name and action line before scaling the HUD.
+        int hotbarLeft = g.guiWidth() / 2 - 120;
+        int vitalWidth = style.compact() ? 100 : VITAL_WIDTH;
+        boolean aboveHotbar = !preview && hotbarLeft < EDGE + vitalWidth + 4;
+        int bottom = g.guiHeight() - (aboveHotbar ? HOTBAR_CLEARANCE : EDGE);
+        int effectsLeft = g.guiWidth() - effects * 25;
+        int squadTop = effects == 0 ? EDGE : EFFECTS_BOTTOM;
+        int maxWidth = style.compact() ? 152 : 176;
+        float scale = preview || g.guiHeight() >= 240 ? 1f
+                : liveScale(g.guiHeight(), bottom, effectsLeft, squadTop, maxWidth, style.compact());
+        int canvasWidth = (int) (g.guiWidth() / scale);
+        int width = Math.min(maxWidth, canvasWidth / 2);
+        int top = effectsLeft < Math.round((EDGE + width + 4) * scale) ? EFFECTS_BOTTOM : EDGE;
+        if (scale < 1) g.pose().pushMatrix().scale(scale, scale);
+        try {
+            navigation(g, sample, left, (int) Math.ceil(top / scale), width, progress, style);
+            squad(g, sample, (int) Math.ceil(squadTop / scale), canvasWidth, width, style);
+            vitals(g, sample, left, (int) (bottom / scale), vitalWidth, health, stamina, style);
+        } finally {
+            if (scale < 1) g.pose().popMatrix();
+        }
+    }
+
+    // Forced Unicode can round GUI scale up to four at 720p. Always budget for extraction and
+    // a skill so the layout stays still when the timer starts. Keep five pixels for gap and rounding.
+    private static float liveScale(int height, int bottom, int effectsLeft, int squadTop, int maxWidth, boolean compact) {
+        int stack = compact ? 44 + 47 : 50 + 51;
+        // Use the larger fit beside the vanilla icons or below both rows.
+        float beside = Math.min((bottom - EDGE - 5f) / stack, (float) effectsLeft / (EDGE + maxWidth + 4));
+        float below = (bottom - EFFECTS_BOTTOM - 5f) / stack;
+        // The squad can have two teammates and three wrapped coordinate rows.
+        float team = (height - HOTBAR_CLEARANCE - squadTop - 1f) / (compact ? 65 : 77);
+        return Math.clamp(Math.min(team, Math.max(beside, below)), 0.25f, 1f);
     }
 
     private static void navigation(Canvas g, HudFrame sample, int left, int top, int width, float progress, HudSettings style) {
@@ -110,11 +140,11 @@ final class RaidOverlay {
         if (extracting) meter(g, left + 2, top + height, width - 2, progress, GREEN);
     }
 
-    private static void squad(Canvas g, HudFrame sample, int top, int navigationWidth, HudSettings style) {
+    private static void squad(Canvas g, HudFrame sample, int top, int canvasWidth, int navigationWidth, HudSettings style) {
         Font font = g.font();
-        int right = g.guiWidth() - EDGE;
+        int right = canvasWidth - EDGE;
         // Keep the squad away from the reticle even with effect icons and wrapped coordinates.
-        int left = Math.max(Math.max(EDGE + navigationWidth + 8, g.guiWidth() / 2 + 12), right - (style.compact() ? 144 : 180));
+        int left = Math.max(Math.max(EDGE + navigationWidth + 8, canvasWidth / 2 + 12), right - (style.compact() ? 144 : 180));
         int width = right - left - 12;
         String x = "X " + sample.x(), y = "Y " + sample.y(), z = "Z " + sample.z();
         String xy = x + "  " + y;
@@ -161,14 +191,10 @@ final class RaidOverlay {
         }
     }
 
-    private static void vitals(Canvas g, HudFrame sample, int left, float health, float stamina, HudSettings style, boolean preview) {
+    private static void vitals(Canvas g, HudFrame sample, int left, int bottom, int width,
+                               float health, float stamina, HudSettings style) {
         Font font = g.font();
-        // Hotbar half-width 91 + left offhand 29. Use the settled edge throughout the slide.
-        // At narrow widths also clear armor/hearts, the item name and the centered action line.
-        int hotbarLeft = g.guiWidth() / 2 - 120;
-        int width = style.compact() ? 100 : VITAL_WIDTH;
         int inner = width - 12;
-        int bottom = g.guiHeight() - (!preview && hotbarLeft < EDGE + width + 4 ? 78 : EDGE);
         int vitalsTop = bottom - (style.compact() ? 27 : 31);
         var detail = sample.detail();
         if (detail != null && !detail.skill().isEmpty() && !sample.has(HudFrame.DOWN)) {

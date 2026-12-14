@@ -204,15 +204,13 @@ def chat(sender, recipient, label, *, command=None, private=False):
         assert sum(text in s for s in client.messages()) == int(not private or client is sender), client.messages()[-5:]
 
 
-def main():
-    directory, proxy, game, mode = sys.argv[1:]
-    run = Path(directory).resolve()
-    if (run.parent != ROOT / 'build/social' or not run.name.startswith('run-') or sys.platform != 'darwin'
-            or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file()):
-        raise SystemExit('Only use the isolated social fixture on macOS')
-    # Restrict both client JVMs to the proxy and PackBridge. No account service, pack origin or backend.
+def client_wrapper(run, *, allow_pack):
+    # The first-screen probe needs only the proxy. Mixed play also loads a local pack.
+    allowed = f'(remote ip "localhost:{PROXY}")'
+    if allow_pack:
+        allowed += f' (remote ip "localhost:{PACK}")'
     policy = f'''(version 1)(allow default)(deny network-outbound (remote ip "*:*"))
-(allow network-outbound (remote ip "localhost:{PROXY}") (remote ip "localhost:{PACK}"))
+(allow network-outbound {allowed})
 (deny network-inbound (local ip "*:*"))(allow network-inbound (local ip "localhost:{CONTROL}"))'''
     wrapper = run / 'local-java'
     with wrapper.open('x') as out:
@@ -220,6 +218,15 @@ def main():
 exec /usr/bin/sandbox-exec -p '{policy}' /usr/bin/java "$@"
 ''')
     wrapper.chmod(0o700)
+
+
+def main():
+    directory, proxy, game, mode = sys.argv[1:]
+    run = Path(directory).resolve()
+    if (run.parent != ROOT / 'build/social' or not run.name.startswith('run-') or sys.platform != 'darwin'
+            or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file()):
+        raise SystemExit('Only use the isolated social fixture on macOS')
+    client_wrapper(run, allow_pack=True)
     tag = secrets.token_hex(4)
     a, b = [Client(run, v, name + tag, mode == 'nickname', int(proxy), int(game))
             for v, name in [('1.21.11', 'Old'), ('26.4', 'New')]]

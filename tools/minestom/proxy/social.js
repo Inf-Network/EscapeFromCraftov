@@ -22,8 +22,15 @@ const scoreboardJars = {
 }
 const args = process.argv.slice(2)
 const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
+const clients = ['26.3', '26.4', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
+const limbo = args.find(arg => arg === '--limbo' || arg.startsWith('--limbo='))
+if (limbo && (args.length !== 1 || (limbo !== '--limbo' && !clients.some(v => limbo === `--limbo=${v}`)))) {
+  console.error(`Use --limbo alone or specify one cached version: ${clients.join(', ')}`)
+  process.exit(2)
+}
+if (limbo) supported.push(limbo)
 const mixed = args.includes('--mixed')
-const metaProbe = args.includes('--meta-probe')
+const metaProbe = !!limbo || args.includes('--meta-probe')
 const tabProfile = args.includes('--craftov-tab')
 function version (flag, jars, fallback) {
   const options = [flag, ...Object.keys(jars).map(v => `${flag}=${v}`)]
@@ -37,7 +44,7 @@ function version (flag, jars, fallback) {
   return selections[0]?.split('=')[1] ?? fallback
 }
 const packets = version('--packetevents', packetJars, '2.15.1')
-const scoreboard = version('--scoreboard', scoreboardJars, '2.1.1')
+const scoreboard = version('--scoreboard', scoreboardJars, limbo ? '2.1.2' : '2.1.1')
 for (const arg of args) {
   if (!supported.includes(arg)) {
     console.error(`Unknown argument ${arg}. Supported: ${supported.join(' ')}`)
@@ -61,7 +68,8 @@ if (probe && (mixed || !withMeta || (metaProbe && args.includes('--probe')))) {
 console.log(`Velocity ${combined ? '4.4.0-1 + ViaVersion 5.13.0 + PackBridge' : '4.2.1-SNAPSHOT-36'} | ` +
   `LuckPerms + TAB + TrChat${!probe || combined ? ' + Craftov Bridge' : ''}` +
   `${packets ? ` + PacketEvents ${packets}` : ''}${scoreboard ? ` + VelocityScoreboardAPI ${scoreboard}` : ''} | ` +
-  (metaProbe ? 'Meta + UniversalAuth + temporary PostgreSQL | startup only, no logins' : probe ? 'startup only' :
+  (limbo ? `Meta + UniversalAuth + temporary PostgreSQL | first screen only ${limbo}` :
+    metaProbe ? 'Meta + UniversalAuth + temporary PostgreSQL | startup only, no logins' : probe ? 'startup only' :
     `${withMeta ? 'nickname fixture' : 'no Meta responder'} | six bots${mixed ? ' + vanilla 1.21.11 & 26.4' : ''}`) +
   ` | TAB ${tabProfile ? 'per-server' : 'default'}`)
 const services = []
@@ -343,6 +351,21 @@ async function main () {
     }
     checkErrors(gateway)
     console.log('PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded')
+    if (limbo) {
+      assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.3,/)
+      assert.match(gateway.read(), /Highest supported version by the proxy: 26\.4 \(778\)/)
+      const versions = limbo === '--limbo' ? clients : [limbo.split('=')[1]]
+      for (const v of versions) {
+        const script = ['-B', path.join(__dirname, 'limbo.py'), run, String(gateway.child.pid), v]
+        await require('./mixed-process')(process.env.SHOTS_PYTHON || 'python3', script, { cwd: root, stdio: 'inherit', env: {
+          PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
+        } }, wait, { timeout: 90000 })
+        assert.equal(pg.accounts(), '0', 'Expected the temporary accounts table to remain empty')
+        assert.doesNotMatch(gateway.read(), /\[server connection\]/i)
+        console.log(`Checked ${v}: no accounts and no backend handoff`)
+      }
+      checkErrors(gateway)
+    }
     if (!probe) {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)
       await require('./social-clients')({ gateway, game, peer, withMeta, host, port, wait, tabProfile })

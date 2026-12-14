@@ -1,0 +1,82 @@
+#345   2026-12-14   macOS arm64   JDK 25   base ae16972b0
+run-FdETml   node tools/minestom/proxy/social.js --limbo   exit 0
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents 2.15.1 + VelocityScoreboardAPI 2.1.2 | Meta + UniversalAuth + temporary PostgreSQL | first screen only --limbo | TAB default
+Local plugin JAR SHA-256. No game backend started.
+
+velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPI.v2.1.2.jar 8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a
+UniversalAuth-1.0-SNAPSHOT-all.jar 2b0f4f861c2a21490ee8e9d6691cdb4a52cf2981975854a9b889537370eba970
+Meta-5.0.0-SNAPSHOT-all.jar 37424a5f918a2ee7a9540ce30e6a40df832273b6f381e4f00a7b5f02ddcd21b7
+ViaVersion-5.13.0.jar ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f
+PackBridge-0.1.0.jar f1f8426256a4e7cc07d2bdcb6f7b62aba6707f2c32043d672c24bd2e2d3f0ab7
+
+Proxy startup and shutdown excerpts
+[11:55:15 INFO] [org.flywaydb.core.internal.command.DbMigrate]: Successfully applied 4 migrations to schema "public", now at version v4 (execution time 00:00.009s)
+[11:55:15 INFO] [universalauth]: UniversalAuth enabled. state=READY, Limbo protocols=1.20..26.3, Limbo chunks=9, lobbies=[craftov-test], auth-workers=2, auth-queue=64, default-skins=built-in (2)
+[11:55:15 INFO] [meta]: Meta is managing nicknames through UniversalAuth
+[11:55:15 INFO] [viaversion]: Highest supported version by the proxy: 26.4 (778)
+[11:56:28 INFO] [com.zaxxer.hikari.HikariDataSource]: UniversalAuth-PostgreSQL - Shutdown completed.
+2026-12-14 11:55:09.849 CST [56584] LOG:  listening on IPv4 address "127.0.0.1", port 26177
+2026-12-14 11:56:28.521 CST [56584] LOG:  database system is shut down
+
+One Quick Play connection per random local name. CLIENT version, protocol, name, JAR SHA-1.
+Proxy connection lines cut before UUID fields. Only first prompt type recorded.
+
+CLIENT 26.3 777 Entryf8b92983 e877b6a07acd633fb3bb475002175cec036e7b87
+[11:55:22 INFO] [universalauth]: Login route: username=Entryf8b92983, protocol=26.3
+OBSERVED 26.3 (777) REGISTRATION_PROMPT
+Checked 26.3: no accounts and no backend handoff
+
+CLIENT 26.4 778 Entry9a458e36 4c2bf9e253762186ec9d85a4583ace96caa2a82e
+[11:55:34 INFO]: [initial connection] /127.0.0.1:61505 has disconnected: UniversalAuth 仅支持 Minecraft 1.20 及以上版本（不超过当前 Velocity 支持范围）
+OBSERVED 26.4 (778) UNSUPPORTED
+Checked 26.4: no accounts and no backend handoff
+
+CLIENT 1.21.11 774 Entry08a99736 ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd
+[11:55:43 INFO] [universalauth]: Login route: username=Entry08a99736, protocol=1.21.11
+OBSERVED 1.21.11 (774) REGISTRATION_PROMPT
+Checked 1.21.11: no accounts and no backend handoff
+
+CLIENT 26.1 775 Entry79d4f5b9 191771837687b766537a8c4607cb6fad79c533a1
+[11:55:53 INFO] [universalauth]: Login route: username=Entry79d4f5b9, protocol=26.1
+OBSERVED 26.1 (775) REGISTRATION_PROMPT
+Checked 26.1: no accounts and no backend handoff
+
+CLIENT 26.1.1 775 Entry330b03a9 377031a9e733ba8ab4d355959a8f6fb8eb707556
+[11:56:03 INFO] [universalauth]: Login route: username=Entry330b03a9, protocol=26.1
+OBSERVED 26.1.1 (775) REGISTRATION_PROMPT
+Checked 26.1.1: no accounts and no backend handoff
+
+CLIENT 26.1.2 775 Entryde5198f2 4e618f09a0c649dde3fdf829df443ce0b8831e65
+[11:56:13 INFO] [universalauth]: Login route: username=Entryde5198f2, protocol=26.1
+OBSERVED 26.1.2 (775) REGISTRATION_PROMPT
+Checked 26.1.2: no accounts and no backend handoff
+
+CLIENT 26.2 776 Entry77edb467 2dc72797acbc1b63fc16a11c4ac393605f453754
+[11:56:23 INFO] [universalauth]: Login route: username=Entry77edb467, protocol=26.2
+OBSERVED 26.2 (776) REGISTRATION_PROMPT
+Checked 26.2: no accounts and no backend handoff
+
+Stopped test services and released listeners
+
+node --test tools/minestom/proxy/social-harness-test.js   exit 0
+✔ reject a mistyped combination before creating a fixture (23.31225ms)
+✔ probe combinations cannot silently skip requested clients or modes (66.390833ms)
+✔ unverified and conflicting plugin versions never start a run (89.837875ms)
+✔ limbo accepts only a standalone probe with a known client (67.950667ms)
+✔ limbo requires matching proxy and client evidence for both outcomes (43.693375ms)
+✔ only the exact expected identity is accepted (41.444625ms)
+✔ a timed-out Python runner and its TERM-resistant worker exit within the deadline (1370.635125ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1734.131375

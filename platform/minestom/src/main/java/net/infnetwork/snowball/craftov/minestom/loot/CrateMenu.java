@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom.loot;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.PersonalMenu;
+import net.infnetwork.snowball.craftov.minestom.WindowRevisions;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -16,8 +17,11 @@ import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
+import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +32,7 @@ import java.util.function.IntConsumer;
 public final class CrateMenu {
     enum Pickup { CARRY, SECURE, ALL }
     @FunctionalInterface interface Transfer { void select(int index, Pickup mode); }
+    @FunctionalInterface interface NumberKey { void select(int slot, int key, boolean bottom); }
     private static final int PAGE_SIZE = 45;
     private static final int PREVIOUS = 45, NEXT = 53;
     private static final InventoryType[] CHESTS = {
@@ -49,9 +54,15 @@ public final class CrateMenu {
         // WindowListener routes every nonzero window id to the current inventory. Discard
         // delayed clicks from a previous view before they can select a different record.
         events.addListener(PlayerPacketEvent.class, event -> {
-            if (event.getPacket() instanceof ClientClickWindowPacket packet
-                    && event.getPlayer().getOpenInventory() instanceof Page page && page.owner == this
-                    && packet.windowId() != page.getWindowId()) event.setCancelled(true);
+            Player player = event.getPlayer();
+            if (!(event.getPacket() instanceof ClientClickWindowPacket packet)
+                    || !(player.getOpenInventory() instanceof Page page) || page.owner != this) return;
+            if (packet.windowId() != page.getWindowId() || packet.stateId() != page.revision) {
+                event.setCancelled(true);
+                MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
+                    if (player.isOnline() && player.getOpenInventory() == page) page.update(player);
+                });
+            }
         });
         events.addListener(InventoryPreClickEvent.class, event -> {
             Player player = event.getPlayer();
@@ -60,6 +71,24 @@ public final class CrateMenu {
             // Cancelling here also lets Minestom resync both inventories and the predicted cursor.
             event.setCancelled(true);
             Click click = event.getClick();
+            if (click instanceof Click.HotbarSwap swap) {
+                var clicked = page.snapshot;
+                int key = swap.hotbarSlot(), slot = swap.slot();
+                boolean bottom = event.getInventory() == player.getInventory();
+                if (clicked.keys == null || key < 0 || key > 8 || key == Cargo.KNIFE || key == Cargo.TERMINAL
+                        || slot < 0 || !player.getInventory().getCursorItem().isAir()) return;
+                if (bottom) {
+                    if (slot >= Cargo.PACK) return;
+                } else if (event.getInventory() != page || slot >= page.getSize() || page.navigation(slot)
+                        || slot == page.allSlot() || page.offset + slot >= clicked.visible || page.getItemStack(slot).isAir()) return;
+                MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
+                    if (player.isOnline() && player.getOpenInventory() == page && page.snapshot == clicked
+                            && player.getInventory().getCursorItem().isAir() && clicked.accessible.getAsBoolean()) {
+                        clicked.keys.select(bottom ? slot : page.offset + slot, key, bottom);
+                    }
+                });
+                return;
+            }
             if (event.getInventory() == player.getInventory() && click instanceof Click.LeftShift) {
                 var clicked = page.snapshot;
                 int from = click.slot();
@@ -100,7 +129,7 @@ public final class CrateMenu {
                  BooleanSupplier accessible, @Nullable IntConsumer take) {
         // Render now, including the later pages. ItemRecord and the source list are mutable.
         ItemStack[] items = records.stream().map(record -> icon(record, take != null, false)).toArray(ItemStack[]::new);
-        var page = new Page(new Snapshot(title, items, source, accessible, take == null ? null : (i, mode) -> take.accept(i), items.length, null, null), 0);
+        var page = new Page(p, new Snapshot(title, items, source, accessible, take == null ? null : (i, mode) -> take.accept(i), items.length, null, null, null), 0);
         return p.openInventory(page) && p.getOpenInventory() == page;
     }
 
@@ -110,6 +139,11 @@ public final class CrateMenu {
 
     boolean loot(Player player, String title, Crate.View view, Entity source, BooleanSupplier accessible,
                  Transfer take, boolean reveal, @Nullable IntConsumer deposit) {
+        return loot(player, title, view, source, accessible, take, reveal, deposit, null);
+    }
+
+    boolean loot(Player player, String title, Crate.View view, Entity source, BooleanSupplier accessible,
+                 Transfer take, boolean reveal, @Nullable IntConsumer deposit, @Nullable NumberKey keys) {
         int visible = view.items().size();
         var items = new ItemStack[visible + view.hidden()];
         for (int i = 0; i < visible; i++) items[i] = icon(view.items().get(i), true, true);
@@ -117,16 +151,19 @@ public final class CrateMenu {
             items[visible] = action(Material.CLOCK, "search_active", "搜索中…保持窗口打开");
             Arrays.fill(items, visible + 1, items.length, action(Material.GRAY_STAINED_GLASS_PANE, "search_hidden", "未搜索"));
         }
-        var next = new Snapshot(title, items, source, accessible, take, visible, view, deposit);
+        var next = new Snapshot(title, items, source, accessible, take, visible, view, deposit, keys);
         if (reveal && player.getOpenInventory() instanceof Page page && page.owner == this
                 && page.snapshot.source == source && page.snapshot.items.length == items.length
                 && page.snapshot.view != null && !page.snapshot.view.stale()) {
             // A newly visible slot does not change the indices. Keep the pointer and page
             // steady. A removal or transfer always creates a new window instead.
-            page.draw(next);
+            page.draw(player, next);
+            // Reveals on another page may leave all visible icons unchanged. Still send the
+            // current state so a client never needs a rejected click to learn it.
+            if (next.paged()) page.update(player);
             return true;
         }
-        var page = new Page(next, 0);
+        var page = new Page(player, next, 0);
         return player.openInventory(page) && player.getOpenInventory() == page;
     }
 
@@ -154,6 +191,7 @@ public final class CrateMenu {
         lore.add(info);
         if (canTake) lore.add(label("点击取走", NamedTextColor.GRAY));
         if (secure) lore.add(label("Shift + 左键 · 直接存入安全箱", NamedTextColor.AQUA));
+        if (secure) lore.add(label("数字键 · 放入对应快捷栏或换位", NamedTextColor.GRAY));
         return ItemStack.builder(Material.PAPER)
                 .set(DataComponents.ITEM_MODEL, catalog.model(id))
                 .maxStackSize(limit).amount(Math.min(record.amount, limit))
@@ -167,7 +205,8 @@ public final class CrateMenu {
     }
 
     private record Snapshot(String title, ItemStack[] items, @Nullable Entity source, BooleanSupplier accessible,
-                            @Nullable Transfer take, int visible, @Nullable Crate.View view, @Nullable IntConsumer deposit) {
+                            @Nullable Transfer take, int visible, @Nullable Crate.View view, @Nullable IntConsumer deposit,
+                            @Nullable NumberKey keys) {
         int cells() { return items.length + (view == null ? 0 : 1); }
         boolean paged() { return cells() > 54; }
     }
@@ -176,16 +215,34 @@ public final class CrateMenu {
         private final CrateMenu owner = CrateMenu.this;
         private Snapshot snapshot;
         private final int offset;
+        private final int readyRevision;
+        private int revision;
 
-        Page(Snapshot snapshot, int offset) {
+        Page(Player player, Snapshot snapshot, int offset) {
             super(CHESTS[Math.clamp((snapshot.cells() - 1) / 9, 0, 5)], label(snapshot.title, NamedTextColor.GOLD));
             this.offset = offset;
-            draw(snapshot);
+            // Reserve the first version for the completed page, including zero on first use.
+            readyRevision = WindowRevisions.issue(player, getWindowId(), true);
+            draw(player, snapshot);
+        }
+
+        @Override public void update(Player player) {
+            var items = new ArrayList<>(List.of(getItemStacks()));
+            var inventory = player.getInventory();
+            for (int i = 0; i < 36; i++) items.add(inventory.getItemStack((i + 9) % 36));
+            player.sendPacket(new WindowItemsPacket(getWindowId(), revision, items, inventory.getCursorItem()));
+        }
+
+        @Override public void sendSlotRefresh(int slot, ItemStack item) {
+            sendPacketToViewers(new SetSlotPacket(getWindowId(), revision, (short) slot, item));
         }
 
         private int allSlot() { return snapshot.paged() ? 49 : getSize() - 1; }
 
-        private void draw(Snapshot snapshot) {
+        private void draw(Player player, Snapshot snapshot) {
+            // A key pressed over a hidden cell must never select its later contents.
+            revision = snapshot.view != null && snapshot.view.hidden() > 0
+                    ? WindowRevisions.issue(player, getWindowId(), false) : readyRevision;
             this.snapshot = snapshot;
             int count = snapshot.paged() ? PAGE_SIZE : getSize();
             for (int slot = 0; slot < count && offset + slot < snapshot.items.length; slot++) {
@@ -220,7 +277,7 @@ public final class CrateMenu {
             }
             if (secure && (navigation(slot) || slot == allSlot())) return;
             if (navigation(slot)) {
-                player.openInventory(new Page(snapshot, offset + (slot == NEXT ? PAGE_SIZE : -PAGE_SIZE)));
+                player.openInventory(new Page(player, snapshot, offset + (slot == NEXT ? PAGE_SIZE : -PAGE_SIZE)));
                 return;
             }
             if (snapshot.take == null) return;

@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.loot;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +41,11 @@ public final class LootPickups {
 
     int collect(Crate crate, Crate.View view, int index, boolean all, ToIntFunction<ItemRecord> receiver,
                 Consumer<List<Find>> observer) {
+        return collect(crate, view, index, all, receiver, observer, null);
+    }
+
+    int collect(Crate crate, Crate.View view, int index, boolean all, ToIntFunction<ItemRecord> receiver,
+                Consumer<List<Find>> observer, @Nullable ItemRecord exchange) {
         var picked = new ArrayList<Find>();
         int moved = view.collect(index, all, item -> {
             int count = receiver.applyAsInt(item);
@@ -52,7 +58,7 @@ public final class LootPickups {
                 }
             }
             return count;
-        });
+        }, exchange);
         if (moved > 0 && !picked.isEmpty()) {
             try {
                 observer.accept(List.copyOf(picked));

@@ -216,9 +216,10 @@ async function exercise () {
   console.log('PASS one sale, exact selected IDs, balance and sold_value after restart')
 }
 
-async function failedSave (carrier = false) {
-  let page = await open('stash', '仓库')
-  if (!carrier) {
+async function failedSave (kind = 'sale') {
+  const mail = kind === 'mailbox'
+  let page = mail ? await open('mailbox', '暂存箱') : await open('stash', '仓库')
+  if (kind === 'sale') {
     await click(9, 1)
     page = await click(48)
   }
@@ -231,11 +232,11 @@ async function failedSave (carrier = false) {
   const mark = bot.lines.length
   const openedAfterFailure = []
   bot.on('windowOpen', window => openedAfterFailure.push(window.id))
-  tap(page, carrier ? 9 : 48)
+  tap(page, mail ? 42 : kind === 'swap' ? 9 : 48)
   await wait(() => bot.ended, 'failed save disconnect')
   assert(bot.failure?.message.includes('档案读写失败'), bot.failure?.message)
-  assert(!bot.lines.slice(mark).some(line => line.includes(carrier ? '已取出容器' : '已出售')))
-  if (carrier) assert(!openedAfterFailure.length, 'uncommitted wardrobe redraw')
+  assert(!bot.lines.slice(mark).some(line => /已取出容器|容器和内容已入库|已出售/.test(line)))
+  if (kind !== 'sale') assert.deepEqual(openedAfterFailure, [], 'uncommitted wardrobe redraw')
   server.child.stdin.write('stop\n')
   await wait(() => server.closed, 'writer shutdown', 30000)
   assert.equal(server.child.exitCode, 0)
@@ -244,7 +245,7 @@ async function failedSave (carrier = false) {
   await start()
   assert.deepEqual(profile(), saved)
   await stop()
-  console.log('PASS write failure disconnect, no acknowledgement, original save and clean restart')
+  console.log('PASS write failure disconnect, no acknowledgement, original save and clean restart', kind)
 }
 
 async function carrierSwaps () {
@@ -355,7 +356,23 @@ async function carrierSwaps () {
   console.log('PASS rejected packed return to a carry cell, legal equip after deposit and restart')
   seed(setup)
   await start()
-  await failedSave(true)
+  await failedSave('swap')
+  seed({ ...setup, stashCapacity: 13 })
+  await start()
+  await failedSave('mailbox')
+  await start()
+  await open('mailbox', '暂存箱')
+  const mailbox = await twice(42, '容器和内容已入库', '暂存箱')
+  assert.equal(model(mailbox.slots[9]), 'craftov:tape')
+  const fromMail = profile()
+  assert.deepEqual(fromMail.mailbox, fixed.mailbox)
+  assert.deepEqual(fromMail.loadout, { 37: oldRig, 14: pocket })
+  assert.deepEqual(fromMail.stash, [...stored, repacked])
+  await stop()
+  await start()
+  assert.deepEqual(profile(), fromMail)
+  await stop()
+  console.log('PASS mailbox gear deposited once, unchanged mailbox and exact restart')
 }
 
 async function run () {

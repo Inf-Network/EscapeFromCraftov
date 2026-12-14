@@ -178,7 +178,7 @@ final class CargoMenu {
             var open = player.getOpenInventory();
             // The search menu has its own guarded click handler, including its lower half.
             if (open != null && !(open instanceof Panel)) return;
-            if (open instanceof Panel page && page.view == View.STASH && page.owner != this) return;
+            if (open instanceof Panel page && page.owner != this) return;
             event.setCancelled(true);
             Click click = event.getClick();
             if (!(click instanceof Click.Left || click instanceof Click.Right || click instanceof Click.LeftShift
@@ -450,7 +450,7 @@ final class CargoMenu {
             this.cargo = cargo;
             this.view = view;
             this.tab = tab;
-            carry = view == View.STASH || view == View.BAG ? new CarrySnapshot(cargo) : null;
+            carry = view == View.SECURE ? null : new CarrySnapshot(cargo);
             shownSecure = view == View.SECURE ? cargo.secure() : List.of();
             this.stash = stash;
             displayed = view == View.MAIL ? cargo.mailbox() : stash == null ? List.of() : cargo.stash();
@@ -484,9 +484,13 @@ final class CargoMenu {
                     for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
                 } else page = drawSecure(requested);
             }
-            var profile = stash == null ? null : editor.apply(p);
-            carriers = stash == null ? null : new CarrierExchange(profile, catalog, displayed, entries.values());
-            if (carry != null && page == 0 && getItemStack(TIDY).isAir()) {
+            // The mailbox mirrors worn gear too. Its entries address mail, never the stash.
+            carriers = switch (view) {
+                case STASH -> new CarrierExchange(editor.apply(p), catalog, displayed, entries.values());
+                case MAIL -> new CarrierExchange(editor.apply(p), catalog, List.of(), List.of());
+                default -> null;
+            };
+            if ((view == View.STASH || view == View.BAG) && page == 0 && getItemStack(TIDY).isAir()) {
                 setItemStack(TIDY, button("info_tidy", "一键整理").withLore(List.of(
                         text("合并胸挂与背包中的半叠"), text("快捷栏和穿戴位置不变"))));
             }
@@ -707,12 +711,12 @@ final class CargoMenu {
                 return true;
             }
             retired = true;
-            stash.cancel();
+            if (stash != null) stash.cancel();
             submit.save(p, order, () -> {
                 if (p.getOpenInventory() != this || editor.apply(p) != profile) return;
                 var updated = current.apply(p);
                 if (updated == null || updated.inRaid()) return;
-                stash.rebind(displayed, updated.stash(), index);
+                if (stash != null) stash.rebind(displayed, updated.stash(), index);
                 p.openInventory(new Panel(p, updated, view, tab, page, stash));
             });
             return true;
@@ -767,7 +771,7 @@ final class CargoMenu {
                     return;
                 }
                 if (!(click instanceof Click.Left || click instanceof Click.Right)) return;
-                if (slot == TIDY && page == 0 && carry != null) {
+                if (slot == TIDY && page == 0 && (view == View.STASH || view == View.BAG)) {
                     reorder(p, TIDY, false);
                     return;
                 }
@@ -813,7 +817,7 @@ final class CargoMenu {
             } else {
                 int from = bottom ? slot : carried.getOrDefault(slot, -1);
                 if (from < 0 || cargo.at(from) == null) return;
-                if (stash != null && carrier(p, -1, from, false)) return;
+                if (carriers != null && carrier(p, -1, from, false)) return;
                 if (stash != null && from < Cargo.PACK) {
                     reorder(p, from, shift);
                     return;

@@ -204,6 +204,32 @@ final class StashMenuTest {
         assertEquals("pack_2", profile.stash.getFirst().id);
     }
 
+    @Test void mailboxGearUsesTheSameDeferredTransactionAndRejectsOldContents() {
+        var shown = packed();
+        menu.open(player, CargoMenu.View.MAIL);
+        int first = window();
+        send(first, 42, false, false);
+        shown.at(18).extraJson = "{\"old\":true}";
+        tick();
+        assertTrue(submitted.isEmpty());
+        assertNotNull(shown.at(Cargo.PACK));
+        assertEquals(first, window());
+
+        shown = packed();
+        menu.open(player, CargoMenu.View.MAIL);
+        int current = window();
+        send(first, 42, false, false);
+        send(current, 42, false, false);
+        send(current, 42, false, true);
+        tick();
+        assertEquals(1, submitted.size());
+        assertTrue(submitted.getFirst().result().changed());
+        assertEquals(current, window());
+        assertNotNull(shown.at(Cargo.PACK));
+        assertNotNull(profile.loadout.get(Cargo.PACK));
+        assertEquals(26, profile.stash.size());
+    }
+
     private int window() { return player.getOpenInventory().getWindowId(); }
     private String model(int slot) { return player.getOpenInventory().getItemStack(slot).get(DataComponents.ITEM_MODEL); }
     private boolean picked(int slot) { return Boolean.TRUE.equals(player.getOpenInventory().getItemStack(slot).get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)); }

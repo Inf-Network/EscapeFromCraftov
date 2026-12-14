@@ -67,7 +67,7 @@ public final class ReplayService {
             var clip = track == null ? null : track.cut(tick, source, viewer.getUuid(), snapshot(viewer), cause);
             var session = new Session(viewer, access, List.copyOf(squad), clip, tick);
             sessions.put(viewer, session);
-            session.room.enter();
+            session.room.enter(access.blocks());
         } catch (RuntimeException error) {
             LOG.log(System.Logger.Level.WARNING, "Opening replay", error);
             quit(viewer);

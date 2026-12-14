@@ -1,9 +1,11 @@
 package net.infnetwork.snowball.craftov.minestom.replay;
 
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
+import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityPose;
@@ -37,13 +39,15 @@ final class ReplayRoom {
         room = worlds.open(map);
     }
 
-    void enter() {
+    void enter(@Nullable RaidBlocks previous) {
         room.eventNode().addListener(PlayerMoveEvent.class, event -> event.setCancelled(true));
         Pos feet = viewer.getPosition();
         // The mirror is linked to the current immutable template and uses the same chunk.
         var move = viewer.setInstance(room, feet);
         if (!move.isDone()) throw new IllegalStateException("Unprepared replay room");
         move.join();
+        // Minestom keeps the client's chunks on this linked, same-chunk transfer.
+        if (previous != null) previous.restoreTemplate(viewer);
         viewer.setNoGravity(true);
         viewer.setInvisible(true);
         viewer.getInventory().clear();
@@ -130,10 +134,14 @@ final class ReplayRoom {
                 viewer.stopSpectating();
                 viewer.setNoGravity(floating);
                 viewer.setInvisible(invisible);
-                viewer.hideBossBar(bar);
             }
         } finally {
-            worlds.close(room);
+            try {
+                // A disconnected viewer may already be gone from the bar's audience.
+                MinecraftServer.getBossBarManager().destroyBossBar(bar);
+            } finally {
+                worlds.close(room);
+            }
         }
     }
 }

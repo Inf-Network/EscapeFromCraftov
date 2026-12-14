@@ -102,7 +102,18 @@ final class StashActions {
                 || item.ammo != null && (item.ammo < 0 || item.ammo > 0 && item.ammoType == null)
                 || item.ammoType != null && !catalog.known(item.ammoType)
                 || item.optic != null && !catalog.known(item.optic)) return false;
-        if (item.attach != null) for (String part : item.attach.values()) if (part == null || !catalog.known(part)) return false;
+        // Legacy records can carry value-bearing fields from a different item definition.
+        // Reject the whole quote before multiplying an extra value across split stacks.
+        if (item.amount > catalog.stack(item.id)) return false;
+        if (item.contents != null && !item.contents.isEmpty() && catalog.slots(item.id) <= 0) return false;
+        if (item.ammo != null || item.ammoType != null || item.optic != null || item.attach != null && !item.attach.isEmpty()) {
+            if (item.amount != 1 || catalog.category(item.id) != LootCatalog.Category.WEAPON) return false;
+            if (item.ammoType != null && catalog.category(item.ammoType) != LootCatalog.Category.AMMO) return false;
+            if (item.optic != null && catalog.category(item.optic) != LootCatalog.Category.ATTACHMENT) return false;
+            if (item.attach != null) for (String part : item.attach.values()) {
+                if (part == null || catalog.category(part) != LootCatalog.Category.ATTACHMENT) return false;
+            }
+        }
         if (item.contents != null) for (var child : item.contents) if (!valid(child)) return false;
         return true;
     }

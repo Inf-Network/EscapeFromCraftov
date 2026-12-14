@@ -100,6 +100,23 @@ final class StashActionsTest {
         assertEquals(List.of(ok, pack), p.stash);
     }
 
+    @Test void malformedLegacyStacksCannotBeCashedOutOrSoldInsideContainers() {
+        var legacy = new ItemRecord("screws", CATALOG.stack("screws") + 1);
+        legacy.uid = "retained";
+        assertEquals(0, actions.price(legacy));
+        legacy.amount = 1;
+        legacy.uid = null;
+        legacy.attach = java.util.Map.of("legacy", "gold_bar");
+        var pack = new ItemRecord("pack_1", 1);
+        pack.contents = List.of(legacy);
+        assertEquals(0, actions.price(legacy));
+        assertEquals(0, actions.price(pack));
+        legacy.attach = null;
+        legacy.contents = List.of(new ItemRecord("gold_bar", 1));
+        assertEquals(0, actions.price(legacy));
+        assertEquals(0, actions.price(pack));
+    }
+
     @Test void failedWriteRollsBackEveryLineAndRetryPersistsExactlyOnce(@TempDir Path root) throws Exception {
         var accounts = new Accounts(root, 5000, CATALOG);
         try {

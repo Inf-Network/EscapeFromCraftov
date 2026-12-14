@@ -20,6 +20,12 @@ public final class RestoreDrill {
 
     static ProfileArchive.Summary restore(Path archive, Path target) throws IOException {
         // Claim a fresh root exclusively. Never clean up a path we did not create ourselves.
+        Path absolute = target.toAbsolutePath();
+        if (absolute.getParent() == null) throw new IOException("Expected a new server root");
+        Path resolved = absolute.getParent().toRealPath().resolve(absolute.getFileName());
+        for (Path part : resolved) {
+            if (part.toString().equalsIgnoreCase("minestom-data")) throw new IOException("Drill must be outside server data");
+        }
         Files.createDirectory(target);
         try {
             Path stage = Files.createTempDirectory(target, ".restore-");

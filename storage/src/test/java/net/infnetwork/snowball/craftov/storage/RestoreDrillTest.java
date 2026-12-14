@@ -69,6 +69,13 @@ final class RestoreDrillTest {
         }
     }
 
+    @Test void aNewDirectoryInsideLiveDataIsNotAnIndependentDrill() throws Exception {
+        prepare();
+        Path link = Files.createSymbolicLink(root.resolve("alias"), data().resolve("players"));
+        assertThrows(IOException.class, () -> RestoreDrill.restore(archive(), link.resolve("drill")));
+        assertFalse(Files.exists(data().resolve("players/drill")));
+    }
+
     @ParameterizedTest @ValueSource(strings = {"missing", "corrupt", "../escape", "market.pending", "players/../escape", "nomarket"})
     void rejectDamagedOrUnexpectedEntriesWithoutLeavingADestination(String defect) throws Exception {
         prepare();

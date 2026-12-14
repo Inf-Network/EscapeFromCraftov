@@ -68,10 +68,12 @@ class OfflineImportTest(unittest.TestCase):
         return tool.convert(tool.arguments(['--players', str(players or self.players), '--market', str(market or self.market),
                                            '--target', str(target or self.target), *args]), self.cp)
 
-    def rejected(self, *args, **kwargs):
+    def rejected(self, *args, reason=None, **kwargs):
         original = contents(self.paper)
-        with self.assertRaises((ValueError, OSError)):
+        with self.assertRaises((ValueError, OSError)) as error:
             self.migrate('--publish', *args, **kwargs)
+        if reason is not None:
+            self.assertIn(reason, str(error.exception))
         self.assertFalse(os.path.lexists(self.target))
         self.assertEqual(original, contents(self.paper))
         self.assertFalse(list(self.root.rglob('.craftov-import-*')))
@@ -157,9 +159,21 @@ class OfflineImportTest(unittest.TestCase):
         self.seller.write_bytes(b'{"money":100,' + self.seller.read_bytes()[1:])
         self.rejected()
 
+    def test_only_the_committed_market_filename_is_an_input(self):
+        for name in ('market.json.abc.tmp', 'market.json.tmp', 'market.json.unsaved', 'market.pending', 'copy.json'):
+            with self.subTest(name=name):
+                candidate = self.market.rename(self.paper / name)
+                try:
+                    self.rejected(market=candidate, reason='文件名必须是 market.json')
+                    with self.assertRaisesRegex(ValueError, '文件名必须是 market.json'):
+                        self.migrate('--check', market=candidate)
+                finally:
+                    candidate.rename(self.market)
+
     def test_wrong_names_markers_and_links(self):
         for path in (self.players / 'invalid.json', self.players / (SELLER + '.json.unsaved'),
-                     self.paper / 'market.pending', self.paper / 'market.json.a23.tmp'):
+                     self.paper / 'market.pending', self.paper / 'market.json.a23.tmp',
+                     self.paper / 'market.json.tmp', self.paper / 'market.json.unsaved'):
             path.touch()
             self.rejected()
             path.unlink()

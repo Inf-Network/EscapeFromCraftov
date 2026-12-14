@@ -17,7 +17,7 @@ JSON
 printf '%s\n' '{"version":1,"listings":[]}' > "$case_dir/paper/market.json"
 ```
 
-三个路径必须显式给出。`--target` 指向**尚不存在的运行根目录**，其父目录要已存在且可写。不要预建目标，也不要把目标设为玩家目录的子目录。以下命令默认只预检，显式写 `--check` 效果相同。
+三个路径必须显式给出。`--market` 只接受正式文件名 `market.json`，即使临时文件能解析也不能用作输入。`--target` 指向**尚不存在的运行根目录**，其父目录要已存在且可写。不要预建目标，也不要把目标设为玩家目录的子目录。以下命令默认只预检，显式写 `--check` 效果相同。
 
 ```bash
 tool=tools/minestom/offline-import/import_paper.py

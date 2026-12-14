@@ -32,6 +32,9 @@ def path_of(value):
 
 def checked_paths(args):
     players, market, target = map(path_of, (args.players, args.market, args.target))
+    # A complete temporary document can still precede Paper's atomic commit.
+    if market.name != 'market.json':
+        raise ValueError('交易行文件名必须是 market.json')
     if not players.is_dir() or not market.is_file():
         raise ValueError('必须显式提供离线玩家目录与交易行文件')
     if not target.parent.is_dir() or os.path.lexists(target):

@@ -29,16 +29,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.function.BooleanSupplier;
 
 import static net.kyori.adventure.text.format.NamedTextColor.*;
 
 /** Chest rendering of the same terminal actions, with Paper's multi-cell buttons and slot numbers. */
 final class ChestTerminal {
-    // Minestom cycles inventory IDs from 1 through 127 across all inventories. Count
-    // terminal generations per ID, keeping zero for ordinary, unversioned inventories.
-    private static final AtomicIntegerArray GENERATIONS = new AtomicIntegerArray(128);
     private static final int MAPS_PER_PAGE = 7;
     private static final Map<String, Integer> MAIN = Map.ofEntries(
             Map.entry("stash", 11), Map.entry("trader", 12), Map.entry("market", 13), Map.entry("operator", 14),
@@ -140,7 +136,7 @@ final class ChestTerminal {
 
     private final class Window extends PersonalMenu {
         // A menu only changes by opening a new Window. All resyncs of this one use the same revision.
-        private final int revision = GENERATIONS.updateAndGet(getWindowId(), old -> old == 32767 ? 1 : old + 1);
+        private final int revision;
         private final Player owner;
         private final Instance source;
         private final BooleanSupplier valid;
@@ -149,6 +145,7 @@ final class ChestTerminal {
 
         Window(Player player, InventoryType type, Component title, BooleanSupplier valid) {
             super(type, title);
+            revision = WindowRevisions.issue(player, getWindowId(), false);
             owner = player;
             source = player.getInstance();
             this.valid = valid;

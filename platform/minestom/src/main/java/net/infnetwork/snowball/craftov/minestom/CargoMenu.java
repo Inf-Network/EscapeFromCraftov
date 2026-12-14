@@ -17,6 +17,7 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.EquipmentSlot;
 import net.minestom.server.entity.Player;
+import net.minestom.server.event.inventory.InventoryOpenEvent;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
@@ -29,6 +30,7 @@ import net.minestom.server.item.Material;
 import net.minestom.server.item.component.Equippable;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import net.minestom.server.timer.TaskSchedule;
 import org.jspecify.annotations.Nullable;
@@ -57,6 +59,7 @@ final class CargoMenu {
     private static final Gson MAIL_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
     private static final int[] GEAR = {15, 24, 33, 42};
     private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
+    private static final int TIDY = 45; // Previous page occupies this cell everywhere except page one.
     private static final String[] TABS = {"all", "weapon", "ammo", "armor", "carry", "medical", "loot", "key", "attachment"};
     private static final String[] LABELS = {"全部", "主装备", "弹药", "防具", "携行", "医疗", "物资 · 收藏", "钥匙 · 特殊", "配件 · 投掷物"};
     private final LootCatalog catalog;
@@ -125,11 +128,23 @@ final class CargoMenu {
         var events = MinecraftServer.getGlobalEventHandler();
         events.addListener(ItemDropEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerSwapItemEvent.class, event -> event.setCancelled(true));
+        events.addListener(InventoryOpenEvent.class, event -> {
+            if (event.getInventory() instanceof Inventory window) WindowRevisions.opened(event.getPlayer(), window.getWindowId());
+        });
         events.addListener(PlayerPacketEvent.class, event -> {
             Player p = event.getPlayer();
             var open = p.getOpenInventory();
-            if (event.getPacket() instanceof ClientClickWindowPacket packet
-                    && packet.windowId() != (open == null ? 0 : open.getWindowId())) event.setCancelled(true);
+            if (event.getPacket() instanceof ClientClickWindowPacket packet) {
+                if (packet.windowId() != (open == null ? 0 : open.getWindowId())) event.setCancelled(true);
+                else if (open instanceof Panel page && page.owner == this && packet.stateId() != page.revision) {
+                    // InventoryPreClickEvent has already lost the wire revision. Reject both
+                    // inventory halves here and restore the client's predicted slot changes.
+                    event.setCancelled(true);
+                    Server.next(() -> {
+                        if (p.isOnline() && p.getOpenInventory() == page && !page.retired) page.update(p);
+                    });
+                }
+            }
             if (event.getPacket() instanceof ClientCloseWindowPacket) Server.next(() -> selected.remove(p));
         });
         events.addListener(InventoryPreClickEvent.class, event -> {
@@ -319,6 +334,7 @@ final class CargoMenu {
 
     private final class Panel extends PersonalMenu {
         private final CargoMenu owner = CargoMenu.this;
+        private final int revision;
         private final Cargo cargo;
         private final View view;
         private final int tab;
@@ -328,6 +344,7 @@ final class CargoMenu {
         private final List<ItemRecord> shownSecure;
         private final @Nullable StashActions stash;
         private final List<ItemRecord> displayed;
+        private final @Nullable CarrySnapshot carry;
         private boolean retired;
 
         Panel(Player p, Cargo cargo, View view, int tab, int requested) {
@@ -336,9 +353,11 @@ final class CargoMenu {
 
         Panel(Player p, Cargo cargo, View view, int tab, int requested, @Nullable StashActions stash) {
             super(InventoryType.CHEST_6_ROW, CargoMenu.this.title(p, cargo, view, tab));
+            revision = WindowRevisions.issue(p, getWindowId(), true);
             this.cargo = cargo;
             this.view = view;
             this.tab = tab;
+            carry = view == View.STASH || view == View.BAG ? new CarrySnapshot(cargo) : null;
             shownSecure = view == View.SECURE ? cargo.secure() : List.of();
             this.stash = stash;
             displayed = view == View.MAIL ? cargo.mailbox() : stash == null ? List.of() : cargo.stash();
@@ -371,6 +390,10 @@ final class CargoMenu {
                     page = 0;
                     for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
                 } else page = drawSecure(requested);
+            }
+            if (carry != null && page == 0 && getItemStack(TIDY).isAir()) {
+                setItemStack(TIDY, button("info_tidy", "一键整理").withLore(List.of(
+                        text("合并胸挂与背包中的半叠"), text("快捷栏和穿戴位置不变"))));
             }
             setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
             if (!cargo.inRaid()) setItemStack(50, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
@@ -409,9 +432,10 @@ final class CargoMenu {
                     .withLore(List.of(text(quote), text("包含容器内全部物品"),
                             text(offer == null ? "需要点两次才会成交" : Math.round(StashActions.CONFIRM_TICKS / 20.0) + " 秒内不点则取消")))
                     .with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, offer != null));
-            if (trades != null) {
-                setItemStack(49, getItemStack(49).withLore(List.of(text("右键打开商人"))));
-            }
+            var instructions = new ArrayList<Component>();
+            instructions.add(text("Shift 点击下方物资存入同类"));
+            if (trades != null) instructions.add(text("右键打开商人"));
+            setItemStack(49, getItemStack(49).withLore(instructions));
         }
 
         private void mailboxButtons(Player player) {
@@ -531,7 +555,11 @@ final class CargoMenu {
             });
         }
 
-        @Override public void update(Player player) { syncWindow(this, player); }
+        @Override public void update(Player player) { syncWindow(this, player, revision); }
+
+        @Override public void sendSlotRefresh(int slot, ItemStack item) {
+            sendPacketToViewers(new SetSlotPacket(getWindowId(), revision, (short) slot, item));
+        }
 
         private int drawSecure(int requested) {
             // Paper compacts legacy overflows to one icon per record. Page unusually long saves too.
@@ -567,6 +595,31 @@ final class CargoMenu {
             setItemStack(cell, CargoMenu.this.cell(cargo, slot));
         }
 
+        private void reorder(Player p, int slot, boolean matching) {
+            if (carry == null) return;
+            retired = true;
+            if (stash != null) stash.cancel();
+            if (!carry.matches(cargo)) {
+                p.sendMessage("随身物资已变化，请重新选择。");
+            } else if (slot == TIDY) {
+                int freed = cargo.tidy();
+                if (freed < 0) p.sendMessage("无法整理，物资已保留在原位。");
+                else {
+                    if (!carry.matches(cargo)) changed(p, cargo, true);
+                    p.sendMessage("已整理胸挂与背包" + (freed == 0 ? "。" : "，合并后空出 " + freed + " 格。"));
+                }
+            } else {
+                var result = cargo.depositCarry(slot, matching);
+                if (result.moved() > 0) {
+                    changed(p, cargo, true);
+                    p.sendMessage("已入库 " + result.moved() + " 件" + (result.remaining() == 0 ? "。"
+                            : "，仓库空间不足，剩余 " + result.remaining() + " 件仍在原位。"));
+                } else p.sendMessage(result.remaining() == 0 ? "物品记录异常，无法入库。" : "仓库空间不足，物资仍在原位。");
+            }
+            if (stash != null) stash.changed(cargo.stash());
+            redraw(p);
+        }
+
         void click(Player p, Click click, boolean bottom) {
             if (retired || click instanceof Click.HotbarSwap) return;
             if (stash != null && !displayed.equals(cargo.stash())) {
@@ -575,17 +628,26 @@ final class CargoMenu {
                 return;
             }
             int slot = click.slot();
+            boolean shift = click instanceof Click.LeftShift || click instanceof Click.RightShift;
             if (bottom) {
                 slot = paper(slot);
                 if (slot < 0) return;
             } else {
-                if (stash != null && entries.containsKey(slot) && (click instanceof Click.LeftShift
-                        || click instanceof Click.RightShift || stash.selecting() && click instanceof Click.Left)) {
+                if (stash != null && entries.containsKey(slot) && (shift || stash.selecting() && click instanceof Click.Left)) {
                     stash.toggle(displayed.get(entries.get(slot)));
                     redraw(p);
                     return;
                 }
+                if (stash != null && shift && carried.containsKey(slot)) {
+                    int from = carried.get(slot);
+                    if (from < Cargo.PACK && cargo.at(from) != null) reorder(p, from, true);
+                    return;
+                }
                 if (!(click instanceof Click.Left || click instanceof Click.Right)) return;
+                if (slot == TIDY && page == 0 && carry != null) {
+                    reorder(p, TIDY, false);
+                    return;
+                }
                 if (view == View.MAIL && (slot == 48 || entries.containsKey(slot))) {
                     claim(p, entries.get(slot));
                     return;
@@ -627,6 +689,10 @@ final class CargoMenu {
             } else {
                 int from = bottom ? slot : carried.getOrDefault(slot, -1);
                 if (from < 0 || cargo.at(from) == null) return;
+                if (stash != null && from < Cargo.PACK) {
+                    reorder(p, from, shift);
+                    return;
+                }
                 success = view == View.SECURE || view == View.BAG && cargo.inRaid() ? cargo.protect(from) : cargo.deposit(from);
             }
             if (!success && view == View.SECURE) {

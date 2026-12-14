@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,6 +42,9 @@ public final class PersonalLuck {
     private final List<Payout> payouts = new ArrayList<>();
     // A null value means already searched (including an award that has since been collected).
     private final Map<Crate, ItemRecord> offers = new IdentityHashMap<>();
+    // Rare finds removed before the final reveal still belong to this search. Never
+    // remember hidden cells or merge the ledgers of players sharing one inventory.
+    private final Map<Crate, Set<ItemRecord>> early = new IdentityHashMap<>();
     private int searches;
     private int granted;
 
@@ -60,6 +64,14 @@ public final class PersonalLuck {
     public int boostGranted() { return rules.notifyBoost() ? granted : 0; }
     public int searches() { return searches; }
 
+    void observe(Crate crate, List<ItemRecord> visible) {
+        for (var item : visible) {
+            if (!catalog.countsAs(item, Rarity.GOLD) && !catalog.countsAs(item, Rarity.RED)) continue;
+            var seen = early.computeIfAbsent(crate, ignored -> Collections.newSetFromMap(new IdentityHashMap<>()));
+            if (seen.add(crate.discovery(item))) found(item);
+        }
+    }
+
     /** A window may be cancelled or replaced. Only the displayed result can change the ledger. */
     record Offer(@Nullable ItemRecord item, Runnable commit) {}
 
@@ -72,12 +84,15 @@ public final class PersonalLuck {
         pending.quota = working.quota;
         pending.quotaAt = working.quotaAt;
         pending.playedAt = working.playedAt;
+        var seen = early.getOrDefault(crate, Set.of());
         var pools = new EnumMap<Rarity, List<String>>(Rarity.class);
         for (Rarity rarity : PRIORITY) {
             var pool = catalog.finds(type, rarity);
             if (!pool.isEmpty()) {
                 pools.put(rarity, pool);
-                pending.pity.put(rarity.name(), LuckRules.increment(working.pity.getOrDefault(rarity.name(), 0), 1));
+                if (seen.stream().noneMatch(item -> catalog.countsAs(item, rarity))) {
+                    pending.pity.put(rarity.name(), LuckRules.increment(working.pity.getOrDefault(rarity.name(), 0), 1));
+                }
             }
         }
         if (!pools.isEmpty()) rules.decay(pending, now);
@@ -89,7 +104,8 @@ public final class PersonalLuck {
             working.pity.putAll(pending.pity);
             working.quota = pending.quota;
             working.quotaAt = pending.quotaAt;
-            for (ItemRecord natural : base) found(natural);
+            early.remove(crate);
+            for (ItemRecord natural : base) if (!seen.contains(crate.discovery(natural))) found(natural);
             if (item == null || choice == null) return;
             long price = catalog.value(item.id);
             if (choice.source.equals("quota")) working.quota -= price;
@@ -109,7 +125,7 @@ public final class PersonalLuck {
             }
         }
         for (Rarity rarity : PRIORITY) {
-            if (!pools.containsKey(rarity) || base.stream().anyMatch(item -> catalog.countsAs(item, rarity))) continue;
+            if (!pending.pity.containsKey(rarity.name()) || base.stream().anyMatch(item -> catalog.countsAs(item, rarity))) continue;
             if (random.nextDouble() < rules.pityChance(rarity.name(), pending.pity.get(rarity.name()))) {
                 return new Award(catalog.pick(type, pools.get(rarity), random), "pity-" + rarity);
             }

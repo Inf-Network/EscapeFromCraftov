@@ -1,4 +1,5 @@
 // After :platform:minestom:installDist, use the worktree's own exported terrain and throwaway accounts.
+const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
 const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -9,8 +10,9 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = Number(process.env.PORT || 26213)
-assert([26213, 26223, 26243].includes(port))
+const progressive = process.argv.includes('--progressive')
+const port = progressive ? 26300 : Number(process.env.PORT || 26213)
+assert([26213, 26223, 26243, 26300].includes(port))
 const tag = 'Luck' + randomBytes(4).toString('hex')
 const online = new Set()
 const opened = new WeakSet()
@@ -46,8 +48,15 @@ luck=config['luck']
 luck['qualify']={'min-seconds':0,'min-searches':1}
 luck['quota'].update({'per-minute':0,'chance':1.0})
 luck['compensation']['multiplier']={'RED':1000,'GOLD':1000}
+if sys.argv[2] == 'progressive':
+    # Four equal, timed finds make every removal and reveal observable without a lucky roll.
+    loot = yaml.safe_load((root/'src/main/resources/loot.yml').read_text())
+    loot['containers']['vault'].update(items=[4,4], categories={'COLLECTIBLE':1}, rarity={'PURPLE':1})
+    loot['jackpots'] = {}
+    (fast/'loot.yml').write_text(yaml.safe_dump(loot,allow_unicode=True))
+    config['search']['seconds']['PURPLE'] = 1.5
 (fast/'config.yml').write_text(yaml.safe_dump(config,allow_unicode=True))
-`, root], { cwd })
+`, root, progressive ? 'progressive' : 'normal'], { cwd })
 }
 
 async function wait (check, description, timeout = 18000) {
@@ -139,8 +148,8 @@ async function startSearch (bot) {
 async function search (bot) {
   const previous = bot.currentWindow
   await startSearch(bot)
-  const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && bot.currentWindow, 'vault menu')
-  return page.slots.slice(0, page.inventoryStart).filter(Boolean).map(item => [item.componentMap.get('item_model').data, item.count])
+  const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && lootWindow.revealed(bot.currentWindow), 'vault menu')
+  return lootWindow.stacks(page).map(item => [item.componentMap.get('item_model').data, item.count])
 }
 async function closeMenu (bot) {
   if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
@@ -160,6 +169,66 @@ async function extract (bot) {
     await wait(() => Math.hypot(bot.entity.position.x - 106.5, bot.entity.position.z - 8.5) < 1.2, 'enter extract')
   } finally { bot.clearControlStates() }
   await message(bot, '撤离成功')
+}
+
+async function progressiveLoot () {
+  fixtures()
+  await start(true)
+  const a = await connect('A')
+  const b = await connect('B')
+  const [first, second] = await Promise.all([deploy(a, 'sandbox'), deploy(b, 'sandbox')])
+  assert.equal(first, second)
+  const model = item => item?.componentMap.get('item_model')?.data
+  const found = 'craftov:urine_purifier'
+  const active = 'craftov:ui/search_active'
+  const hidden = 'craftov:ui/search_hidden'
+  const all = 'craftov:ui/info_take_all'
+  const window = bot => opened.has(bot.currentWindow) && bot.currentWindow
+  const cells = page => page.slots.slice(0, page.inventoryStart).map(model)
+  const open = async bot => {
+    await startSearch(bot)
+    return wait(() => window(bot), 'first visible stack')
+  }
+  const initial = await open(a)
+  assert.deepEqual(cells(initial).slice(0, 4), [found, active, hidden, hidden])
+  assert.equal(cells(initial).filter(id => id === found).length, 1)
+  await a.clickWindow(2, 0, 0)
+  await sleep(200)
+  assert(!a.lines.some(line => line.includes('已放入行动背包')))
+  await closeMenu(a)
+  await sleep(1700)
+  const reopened = await open(a)
+  assert.deepEqual(cells(reopened).slice(0, 4), [found, active, hidden, hidden])
+  const other = await open(b)
+  assert.deepEqual(cells(reopened), cells(other))
+  console.log('PASS only the first item is visible, hidden clicks do nothing, search pauses and resumes')
+  await a.clickWindow(0, 0, 0)
+  await message(a, '已放入行动背包')
+  await wait(() => window(b) && cells(window(b))[0] === active, 'shared search refreshed')
+  assert.equal(lootWindow.stacks(window(b)).length, 0)
+  assert.equal(lootWindow.stacks(window(a)).length, 0)
+  await wait(() => window(b) && lootWindow.stacks(window(b)).length === 1, 'next reveal')
+  const next = window(b)
+  const button = cells(next).indexOf(all)
+  assert(button > 0)
+  await b.clickWindow(button, 0, 0)
+  await message(b, '已放入行动背包')
+  await wait(() => window(a) && cells(window(a))[0] === active, 'batch leaves the hidden items')
+  assert.equal(lootWindow.stacks(window(a)).length, 0)
+  console.log('PASS early single and batch pickup expose no hidden stacks to either player')
+  const final = await wait(() => lootWindow.revealed(window(a)), 'finished roll')
+  assert.deepEqual(lootWindow.stacks(final).map(model), [found, found])
+  await a.clickWindow(cells(final).indexOf(all), 0, 0)
+  await message(a, '箱子已空')
+  await wait(() => !b.currentWindow, 'the other viewer closes when the crate is emptied')
+  await message(b, '箱子已空')
+  await Promise.all([extract(a), extract(b)])
+  const count = bot => Object.values(profile(bot).loadout).filter(item => item.id === 'urine_purifier').length
+  assert.equal(count(a), 3)
+  assert.equal(count(b), 1)
+  await stop()
+  assert.equal(count(a) + count(b), 4)
+  console.log('PASS two extractions carry exactly four original items after all reveals and shutdown')
 }
 
 async function exercise () {
@@ -375,7 +444,7 @@ async function exercise () {
 }
 
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = Error(sig) })
-exercise().catch(error => {
+;(progressive ? progressiveLoot() : exercise()).catch(error => {
   console.error(error, run?.log)
   for (const bot of online) console.error(bot.username, bot.entity?.position, bot.lines.slice(-5))
   process.exitCode = 1

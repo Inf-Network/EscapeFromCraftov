@@ -10,6 +10,7 @@ import net.kyori.adventure.text.format.TextColor;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.Player;
+import net.minestom.server.instance.block.Block;
 import net.minestom.server.network.packet.server.play.ParticlePacket;
 import net.minestom.server.particle.Particle;
 import org.jspecify.annotations.Nullable;
@@ -93,13 +94,18 @@ final class RaidEvents {
             var event = plan.removeFirst();
             if (!fire(event.kind, now)) fire(random.nextBoolean() ? Kind.SUPPLY_DROP : Kind.REINFORCEMENTS, now);
         }
-        if (drop != null) {
-            if (!landed && now >= dropAt) {
+        if (drop != null && !landed && now >= dropAt) {
+            // A roof may have broken during the warning. Keep the announced column, and
+            // skip the delivery if the chunk has since unloaded or no support remains.
+            drop = surface(drop.blockX(), drop.blockZ());
+            if (drop != null) {
                 landed = true;
                 crates.drop(drop);
                 guards.alert(drop);
                 announce("空投补给箱已落地", drop, "minecraft:block.anvil.land");
             }
+        }
+        if (drop != null) {
             if (now >= dropAt + 1200) drop = null;
             else {
                 effect(Particle.CAMPFIRE_SIGNAL_SMOKE, drop.add(0, .5, 0), 3);
@@ -202,11 +208,20 @@ final class RaidEvents {
 
     private @Nullable Pos ground(double x, double z) {
         if (x < layout.minX() || z < layout.minZ() || x > layout.maxX() || z > layout.maxZ()) return null;
-        var chunk = access.world().getChunkAt(new Pos(x, 0, z));
+        return surface((int) Math.floor(x), (int) Math.floor(z));
+    }
+
+    private @Nullable Pos surface(int bx, int bz) {
+        var chunk = access.world().getChunk(bx >> 4, bz >> 4);
         if (chunk == null) return null;
-        int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+        var blocks = access.blocks();
+        Block.Getter terrain = blocks == null ? access.world() : blocks;
+        // The shared heightmap still includes shattered glass. Only descend through air,
+        // never through fluid or a non-solid obstruction into a buried cell.
         int y = chunk.worldSurfaceHeightmap().getHeight(bx & 15, bz & 15);
-        if (y < chunk.getMinSection() * 16 || !access.world().getBlock(bx, y, bz).isSolid()) return null;
+        int bottom = chunk.getMinSection() * 16;
+        while (y >= bottom && terrain.getBlock(bx, y, bz).isAir()) y--;
+        if (y < bottom || !terrain.getBlock(bx, y, bz).isSolid() || !terrain.getBlock(bx, y + 1, bz).isAir()) return null;
         return new Pos(bx + .5, y + 1, bz + .5);
     }
 

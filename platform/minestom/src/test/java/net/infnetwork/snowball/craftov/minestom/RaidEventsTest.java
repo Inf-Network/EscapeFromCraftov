@@ -8,6 +8,7 @@ import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
+import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
@@ -28,6 +29,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 import static net.infnetwork.snowball.craftov.minestom.RaidEvents.Kind.*;
@@ -62,19 +64,23 @@ final class RaidEventsTest {
             instance = world;
             setPositionInternal(new Pos(0, 65, 0), 0);
         }
+        void lookUp() { setPositionInternal(new Pos(.5, 65, .5, 0, -90), 0); }
     }
 
     private static final class Session implements RaidAccess, AutoCloseable {
         final Instance world = MinecraftServer.getInstanceManager().createInstanceContainer();
         final LootCatalog catalog = new LootCatalog();
         final Avatar visitor;
+        final RaidBlocks blocks = new RaidBlocks(world, Map.of(), Set.of());
         final Guards guards;
         final RaidExits exits;
         final RaidEvents events;
         final ExitLayout.Lever lever = new ExitLayout.Lever("grid", "电闸", new BlockVec(3, 66, 3));
         int hits;
 
-        Session() {
+        Session() { this(new Random(33)); }
+
+        Session(Random random) {
             world.setGenerator(region -> region.modifier().fillHeight(64, 65, Block.STONE));
             for (int x = -2; x <= 1; x++) for (int z = -2; z <= 1; z++) world.loadChunk(x, z).join();
             visitor = new Avatar(world);
@@ -86,10 +92,11 @@ final class RaidEventsTest {
                     "bosses", List.of(Map.of("x", 4, "y", 65, "z", 4, "chance", 1, "guards", 2))));
             guards = new Guards(this, layout);
             var crates = new Crates(world, List.of(), tier(), catalog, new CrateMenu(catalog), id -> fail());
-            events = new RaidEvents(this, layout, guards, exits, crates, 0, 50000, new Random(33));
+            events = new RaidEvents(this, layout, guards, exits, crates, 0, 50000, random);
         }
 
         @Override public Instance world() { return world; }
+        @Override public RaidBlocks blocks() { return blocks; }
         @Override public String map() { return "proving"; }
         @Override public String tier() { return "SECRET"; }
         @Override public Collection<Player> players() { return List.of(visitor); }
@@ -145,6 +152,56 @@ final class RaidEventsTest {
             s.events.tick(2200);
             assertEquals(1, s.count(EntityType.INTERACTION));
             assertFalse(s.events.fire(DRONE, 2300));
+        }
+    }
+
+    private Session centeredDrop() {
+        return new Session(new Random(33) {
+            @Override public double nextDouble(double origin, double bound) { return (origin + bound) / 2; }
+        });
+    }
+
+    @Test void dropsUseTheRaidFloorWhenGlassBreaksBeforeOrAfterTheWarning() {
+        for (boolean beforeWarning : List.of(true, false)) {
+            try (var s = centeredDrop()) {
+                var roof = new BlockVec(0, 68, 0);
+                s.world.setBlock(roof, Block.GLASS);
+                s.visitor.lookUp();
+                if (beforeWarning) assertTrue(s.blocks.breakFirst(s.visitor, 5));
+                assertTrue(s.events.fire(SUPPLY_DROP, 0));
+                s.events.tick(395);
+                if (!beforeWarning) assertTrue(s.blocks.breakFirst(s.visitor, 5));
+                assertTrue(s.world.getBlock(roof).compare(Block.GLASS));
+                assertTrue(s.blocks.getBlock(roof).isAir());
+                s.events.tick(400);
+                s.events.tick(405);
+                assertEquals(1, s.count(EntityType.INTERACTION));
+                var crate = s.world.getEntities().stream().filter(e -> e.getEntityType() == EntityType.INTERACTION)
+                        .findFirst().orElseThrow().getPosition();
+                assertEquals(new Pos(.5, 65, .5), crate);
+                assertTrue(s.blocks.getBlock(crate.sub(0, 1, 0)).isSolid());
+            }
+        }
+    }
+
+    @Test void noCrateOrFalseLandingWhenTheLastSupportBreaks() {
+        try (var s = centeredDrop()) {
+            s.world.setBlock(0, 64, 0, Block.AIR);
+            s.world.setBlock(0, 68, 0, Block.GLASS);
+            s.visitor.lookUp();
+            assertTrue(s.events.fire(SUPPLY_DROP, 0));
+            assertTrue(s.blocks.breakFirst(s.visitor, 5));
+            s.events.tick(400);
+            assertEquals(0, s.count(EntityType.INTERACTION));
+            assertEquals(0, s.count(EntityType.ITEM_DISPLAY));
+            // The next warning must skip the same unsupported central column immediately.
+            assertTrue(s.events.fire(SUPPLY_DROP, 405));
+            s.events.tick(805);
+            assertEquals(1, s.count(EntityType.INTERACTION));
+            var next = s.world.getEntities().stream().filter(e -> e.getEntityType() == EntityType.INTERACTION)
+                    .findFirst().orElseThrow().getPosition();
+            assertFalse(next.blockX() == 0 && next.blockZ() == 0);
+            assertTrue(s.blocks.getBlock(next.sub(0, 1, 0)).isSolid());
         }
     }
 

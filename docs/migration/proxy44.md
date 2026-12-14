@@ -2,7 +2,7 @@
 
 2026-12-14 在 macOS 本机隔离环境完成。基线 `83ac7e534`。Velocity 4.4.0 build 1 与 ViaVersion 5.13.0、PackBridge 0.1.0、LuckPerms 5.5.71、TAB 6.2.0、TrChat 2.5.4、Craftov Bridge 1.0.0 同时运行。两个后端都使用 Minestom 1.21.11 和 MODERN 转发。全程仅用本机回环、临时配置和随机转发密钥。真实 Meta 的启动检查另建临时空库。未使用线上账号、代理、真实配置或已有数据库。
 
-**PacketEvents 2.15.1 解决了本组 26.4 登录断线。** 保持 VelocityScoreboardAPI 2.1.1，唯一更换的插件是 PacketEvents。两版客户端都能经代理进入 Craftov 并完成两局。另换 VelocityScoreboardAPI 2.1.2 后，26.4 不受支持的错误横幅也消失了。两种计分板依赖下，真实 Meta 和 UniversalAuth 均能在空库启动。真实账号登录和 Limbo 仍未验证。
+**PacketEvents 2.15.1 解决了本组 26.4 登录断线。** 保持 VelocityScoreboardAPI 2.1.1，唯一更换的插件是 PacketEvents。两版客户端都能经代理进入 Craftov 并完成两局。另换 VelocityScoreboardAPI 2.1.2 后，26.4 不受支持的错误横幅也消失了。两种计分板依赖下，真实 Meta 和 UniversalAuth 均能在空库启动。后续 [#345 实机首屏验证](limbo.md) 确认这份 UniversalAuth 的 Limbo 可达 26.3，26.4 收到明确的版本拒绝。未验证真实账号登录。
 
 ## PacketEvents 版本对照
 

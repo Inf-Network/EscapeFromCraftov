@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Player;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.instance.Instance;
@@ -16,6 +17,7 @@ import java.util.UUID;
 public interface RaidAccess {
     default String name(Player player) { return player.getUsername(); }
     Instance world();
+    default boolean inside(Pos pos) { return true; }
     default @Nullable RaidBlocks blocks() { return null; }
     default boolean clear(Entity from, Entity to) {
         var blocks = blocks();

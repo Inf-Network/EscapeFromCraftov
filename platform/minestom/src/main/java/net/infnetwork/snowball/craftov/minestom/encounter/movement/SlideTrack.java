@@ -52,6 +52,11 @@ final class SlideTrack {
     void ended(long now) {
         readyAt = now + RULE.cooldown;
         sprintTicks = 0;
+        resetInput();
+    }
+
+    void resetInput() {
+        paceUntil = 0;
         sprintSeen = first = released = 0;
         pending = false;
         count = 0;

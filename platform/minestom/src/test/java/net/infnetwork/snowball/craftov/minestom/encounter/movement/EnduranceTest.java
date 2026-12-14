@@ -208,6 +208,39 @@ final class EnduranceTest {
         for (int i = 0; i < count; i++) assertTrue(raid.cargo.accept(new ItemRecord("lion_statue", 1), -1));
     }
 
+    @Test void slideDrainsOnlyOncePerStepAndHonorsRestAndBoost() {
+        endurance.tick(1);
+        assertTrue(endurance.canSlide(id));
+        player.setSprinting(true);
+        for (int tick = 2; tick <= 18; tick++) {
+            endurance.slide(id, tick, RULES.sprintDrain * RULES.slide.drain);
+            endurance.slide(id, tick, RULES.sprintDrain * RULES.slide.drain);
+            endurance.tick(tick);
+        }
+        assertEquals(94, endurance.percent(id));
+        player.setSprinting(false);
+        endurance.tick(28);
+        assertEquals(94, endurance.percent(id));
+        endurance.tick(30);
+        assertEquals(95, endurance.percent(id));
+        raid.boost = true;
+        endurance.slide(id, 31, 1);
+        endurance.tick(31);
+        assertEquals(100, endurance.percent(id));
+    }
+
+    @Test void slideMinimumUsesExactStaminaAndTheSameLoadFactor() {
+        carryStatues(4);
+        endurance.tick(1);
+        endurance.slide(id, 2, 10);
+        endurance.tick(2);
+        assertEquals(88, endurance.percent(id));
+        endurance.slide(id, 3, 57);
+        endurance.tick(3);
+        assertEquals(15, endurance.percent(id));
+        assertFalse(endurance.canSlide(id));
+    }
+
     @Test void modifierCoexistsWithSprintAndOtherSpeedEffects() {
         var speed = player.getAttribute(Attribute.MOVEMENT_SPEED);
         speed.setBaseValue(.15);

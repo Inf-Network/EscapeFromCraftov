@@ -29,6 +29,7 @@ public final class PracticeWorld extends InstanceContainer {
     public static final Pos RANGE = new Pos(14.5, 65, -5.5, 180, 0);
     private final AtomicInteger loading = new AtomicInteger();
     private boolean closing;
+    private final MapBounds bounds;
 
     /** Training has only a switch exit. Never relax the guaranteed exit rule for match maps. */
     public record Course(Path region, Pos spawn, Pos crate, BlockVec lever, ExitLayout.Exit exit,
@@ -70,12 +71,14 @@ public final class PracticeWorld extends InstanceContainer {
 
     public PracticeWorld(@Nullable Course course) {
         super(UUID.randomUUID(), DimensionType.OVERWORLD, course == null ? range() : Terrain.regions(course.region));
-        var bounds = course == null ? new MapBounds(1, -8, 28, 1) : course.bounds;
+        bounds = course == null ? new MapBounds(1, -8, 28, 1) : course.bounds;
         eventNode().addListener(PlayerMoveEvent.class, bounds::check);
         setTimeRate(0);
         setTime(3000);
         MinecraftServer.getInstanceManager().registerInstance(this);
     }
+
+    public boolean inside(Pos pos) { return bounds.contains(pos); }
 
     private static Terrain range() {
         byte[] sky = new byte[2048];

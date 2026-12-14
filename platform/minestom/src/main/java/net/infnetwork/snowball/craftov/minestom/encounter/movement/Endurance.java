@@ -62,6 +62,21 @@ public final class Endurance implements AutoCloseable {
         }
     }
 
+    boolean canSlide(UUID id) {
+        State state = states.get(id);
+        return state != null && !state.exhausted && !state.overloaded && state.stamina >= RULES.slide.stamina;
+    }
+
+    void slide(UUID id, long now, double cost) {
+        State state = states.get(id);
+        if (state == null || state.slideTick == now) return;
+        state.slideTick = now;
+        if (cost > 0 && !access.boosted(id)) {
+            state.stamina = Math.max(0, state.stamina - cost * RULES.drainFactor(state.kilograms));
+            state.lastSpend = now;
+        }
+    }
+
     public int percent(UUID id) {
         State state = states.get(id);
         return state == null ? MAX : (int) Math.ceil(state.stamina);
@@ -91,6 +106,7 @@ public final class Endurance implements AutoCloseable {
     private static final class State {
         private final Player player;
         private long tick, nextWeigh, nextBar, lastSpend;
+        private long slideTick = Long.MIN_VALUE;
         private double stamina = MAX, kilograms, lastY;
         private boolean grounded, jumpPressed, exhausted, overloaded;
         private int previousFood = -1;
@@ -128,6 +144,9 @@ public final class Endurance implements AutoCloseable {
             if (access.boosted(id)) {
                 // A temporary energy effect refills stamina, but never bypasses the weight limit.
                 stamina = MAX;
+            } else if (slideTick == now) {
+                // The seat already charged this step. It is neither a sprint nor a takeoff.
+                grounded = true;
             } else if (sprint || takeoff && !downed) {
                 double cost = (sprint ? RULES.sprintDrain * elapsed : 0) + (takeoff ? RULES.jumpCost : 0);
                 stamina = Math.max(0, stamina - cost * RULES.drainFactor(kilograms));

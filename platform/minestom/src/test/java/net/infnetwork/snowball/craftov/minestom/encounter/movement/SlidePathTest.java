@@ -1,10 +1,18 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.movement;
 
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
+import net.infnetwork.snowball.craftov.profile.Profile;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.instance.block.Block;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.Set;
 
 import static net.infnetwork.snowball.craftov.minestom.encounter.movement.SlidePath.Result.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -65,6 +73,47 @@ final class SlidePathTest {
         assertEquals(0, turn.feet().yaw());
         assertEquals(JUMP, turn.advance(FLAT, pos -> true, false, false, true));
         assertEquals(.45 * .93 * .93 * .546 * 20, turn.momentum(JUMP).z(), 1e-6);
+    }
+
+    @Test void currentDoorAndCoverControlMovementAndStoneBlocksSound() {
+        var manager = MinecraftServer.getInstanceManager();
+        var world = manager.createInstanceContainer();
+        try {
+            world.setGenerator(unit -> unit.modifier().fillHeight(64, 65, Block.STONE));
+            world.loadChunk(0, 0).join();
+            var lower = new BlockVec(3, 65, 3);
+            world.setBlock(lower, Block.IRON_DOOR.withProperty("half", "lower"));
+            world.setBlock(lower.add(0, 1, 0), Block.IRON_DOOR.withProperty("half", "upper"));
+            var blocks = new RaidBlocks(world, Map.of(lower, "dorm_201"), Set.of());
+            var start = new Pos(3.5, 65, 1.5);
+            assertEquals(SlidePath.Result.WALL, travel(start, blocks));
+            var catalog = new LootCatalog();
+            var owner = new Profile();
+            owner.loadout.put(3, catalog.create("key_dorm", 1));
+            assertTrue(blocks.door(lower, new Cargo(catalog, owner, true), catalog).contains("已解锁"));
+            assertEquals(SlidePath.Result.STOP, travel(start, blocks));
+            var cover = new BlockVec(3, 65, 4);
+            blocks.cover(cover, true);
+            assertEquals(SlidePath.Result.WALL, travel(start, blocks));
+            blocks.cover(cover, false);
+            assertEquals(SlidePath.Result.STOP, travel(start, blocks));
+            var ear = new Pos(6.5, 66.62, 1.5);
+            var feet = new Pos(6.5, 65.1, 13.5);
+            assertFalse(Footsteps.occluded(blocks, ear, feet));
+            world.setBlock(6, 65, 8, Block.STONE);
+            assertTrue(Footsteps.occluded(blocks, ear, feet));
+            world.setBlock(6, 65, 8, Block.GLASS);
+            assertFalse(Footsteps.occluded(blocks, ear, feet));
+        } finally { manager.unregisterInstance(world); }
+    }
+
+    private static SlidePath.Result travel(Pos start, Block.Getter terrain) {
+        var slide = new SlidePath(start, 0, .286);
+        for (int i = 0; i < 20; i++) {
+            var result = slide.advance(terrain, p -> true, false, false, false);
+            if (result != MOVED) return result;
+        }
+        throw new AssertionError("slide exceeded its deadline");
     }
 
     @Test void followsSlabsAndOneBlockDropsButStopsAtWallsLedgesAndBounds() {

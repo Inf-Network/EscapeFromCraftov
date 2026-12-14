@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.movement;
 
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.world.RaidBlocks;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.minestom.server.coordinate.Pos;
@@ -84,8 +85,7 @@ final class Footsteps {
         };
     }
 
-    static boolean occluded(RaidAccess access, Pos ear, Pos feet) {
-        var blocks = access.blocks();
+    static boolean occluded(@Nullable RaidBlocks blocks, Pos ear, Pos feet) {
         var line = feet.sub(ear).asVec();
         double d = line.length();
         if (blocks == null || d < 1) return false;
@@ -128,7 +128,7 @@ final class Footsteps {
             Pos ear = listener.getPosition().add(0, listener.getEyeHeight(), 0);
             double distance = feet.distance(ear);
             if (distance >= range) continue;
-            double gain = gain(kind, range, distance, occluded(access, ear, feet));
+            double gain = gain(kind, range, distance, occluded(access.blocks(), ear, feet));
             if (gain <= .01) continue;
             // Preserve direction but keep the source inside vanilla's attenuation radius.
             Pos source = distance <= 4 ? feet : ear.add(feet.sub(ear).asVec().mul(4 / distance));

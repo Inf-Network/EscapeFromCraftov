@@ -1,37 +1,67 @@
 package net.infnetwork.snowball.craftov.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import net.infnetwork.snowball.craftov.client.MenuKeys.EditorInput;
 import net.minecraft.client.KeyMapping;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.glfw.GLFW;
 
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import static net.infnetwork.snowball.craftov.client.InfSession.Phase.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MenuKeysTest {
+    private static final EditorInput TAP = new EditorInput(true, false), PRESS = new EditorInput(true, true);
     private final MenuKeys keys = new MenuKeys();
 
     private String command(InfSession.Phase phase, boolean available, boolean menu, boolean cargo, boolean down) {
-        var action = keys.poll(phase, available, menu, cargo, false, false, down);
+        var action = keys.poll(phase, available, menu, cargo, EditorInput.NONE, false, down);
         if (action == null) return null;
         assertNotNull(action.command);
         return action.command;
     }
 
     @Test void localEditorRequiresBothHandshakesAndIgnoresConflictsAndRepeats() {
-        assertNull(keys.poll(null, true, false, false, true, true, false));
-        assertNull(keys.poll(RAID, true, false, false, true, false, true));
-        assertNull(keys.poll(RAID, true, false, false, true, true, false));
-        assertNull(keys.poll(RAID, false, false, false, true, true, false));
-        assertNull(keys.poll(RAID, true, true, false, true, true, false));
-        assertNull(keys.poll(RAID, true, false, true, true, true, false));
+        assertNull(keys.poll(null, true, false, false, TAP, true, false));
+        assertNull(keys.poll(RAID, true, false, false, PRESS, false, false));
+        assertNull(keys.poll(RAID, true, false, false, TAP, true, false));
+        assertNull(keys.poll(RAID, false, false, false, TAP, true, false));
+        assertNull(keys.poll(RAID, true, true, false, TAP, true, false));
+        assertNull(keys.poll(RAID, true, false, true, TAP, true, false));
         for (var phase : InfSession.Phase.values()) {
-            var action = keys.poll(phase, true, false, false, true, true, true);
+            var action = keys.poll(phase, true, false, false, PRESS, true, false);
             assertSame(MenuKeys.Action.SETTINGS, action);
             assertNull(action.command);
-            assertNull(keys.poll(phase, true, false, false, true, true, false));
+            assertNull(keys.poll(phase, true, false, false, TAP, true, false));
+        }
+    }
+
+    @Test void holdingForwardWithAConflictingEditorKeyLeavesBothMenusUsable() {
+        var forward = new KeyMapping("test.forward", GLFW.GLFW_KEY_W, KeyMapping.Category.MOVEMENT);
+        var editor = new KeyMapping("test.hud.forward", GLFW.GLFW_KEY_K, KeyMapping.Category.MISC);
+        var bindings = new KeyMapping[]{forward, editor};
+        editor.setKey(forward.getDefaultKey());
+        KeyMapping.resetMapping();
+        KeyMapping.set(forward.getDefaultKey(), true);
+        try {
+            KeyMapping.click(forward.getDefaultKey());
+            assertTrue(editor.isDown());
+            var initial = EditorInput.read(editor, bindings, editor.consumeClick(), editor.isDown());
+            assertNull(keys.poll(RAID, true, false, false, initial, true, false));
+            assertTrue(forward.consumeClick());
+            var walking = EditorInput.read(editor, bindings, editor.consumeClick(), editor.isDown());
+            assertSame(MenuKeys.Action.TERMINAL, keys.poll(RAID, true, true, false, walking, true, true));
+            assertNull(keys.poll(RAID, true, true, false, walking, true, true));
+            assertNull(keys.poll(RAID, false, false, false, walking, true, false));
+            KeyMapping.click(forward.getDefaultKey());
+            var repeat = EditorInput.read(editor, bindings, editor.consumeClick(), editor.isDown());
+            assertSame(MenuKeys.Action.BAG, keys.poll(RAID, true, false, true, repeat, true, false));
+            assertSame(MenuKeys.Action.STASH, keys.poll(LOBBY, true, false, true, walking, true, false));
+            assertTrue(forward.isDown());
+            assertTrue(forward.consumeClick());
+        } finally {
+            KeyMapping.set(forward.getDefaultKey(), false);
         }
     }
 
@@ -41,30 +71,25 @@ final class MenuKeysTest {
         var use = new KeyMapping("test.use", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_RIGHT,
                 KeyMapping.Category.GAMEPLAY);
         var bindings = new KeyMapping[]{editor, swap, use};
-        var opens = new AtomicInteger();
-        Runnable attempt = () -> MenuKeys.openIfUnclaimed(editor, bindings, opens::incrementAndGet);
-        attempt.run();
-        assertEquals(1, opens.get());
+        Supplier<MenuKeys.Action> tap = () -> keys.poll(RAID, true, false, false,
+                EditorInput.read(editor, bindings, true, false), true, false);
+        assertSame(MenuKeys.Action.SETTINGS, tap.get());
         for (var vanilla : new KeyMapping[]{swap, use}) {
             editor.setKey(vanilla.getDefaultKey());
             KeyMapping.resetMapping();
             KeyMapping.click(vanilla.getDefaultKey());
             assertTrue(editor.consumeClick());
-            attempt.run();
-            assertEquals(1, opens.get());
+            assertNull(tap.get());
             assertTrue(vanilla.consumeClick());
             assertFalse(vanilla.consumeClick());
         }
         editor.setKey(swap.getDefaultKey());
         swap.setKey(editor.getDefaultKey());
-        attempt.run();
-        assertEquals(2, opens.get());
+        assertSame(MenuKeys.Action.SETTINGS, tap.get());
         editor.setKey(editor.getDefaultKey());
-        attempt.run();
-        assertEquals(2, opens.get());
+        assertNull(tap.get());
         editor.setKey(InputConstants.UNKNOWN);
-        attempt.run();
-        assertEquals(2, opens.get());
+        assertNull(tap.get());
     }
 
     @Test void anOldServerOrAStoppedStreamNeverOpensTheEditor() {
@@ -74,17 +99,17 @@ final class MenuKeysTest {
         session.hello(1);
         session.state(0);
         hud.phase(session.phase(), 1);
-        assertNull(keys.poll(session.phase(), true, false, false, true, hud.enabled(), false));
+        assertNull(keys.poll(session.phase(), true, false, false, TAP, hud.enabled(), false));
         assertTrue(hud.offer(1, 2));
-        assertSame(MenuKeys.Action.SETTINGS, keys.poll(session.phase(), true, false, false, true, hud.enabled(), false));
+        assertSame(MenuKeys.Action.SETTINGS, keys.poll(session.phase(), true, false, false, TAP, hud.enabled(), false));
         assertFalse(hud.offer(0, 3));
-        assertNull(keys.poll(session.phase(), true, false, false, true, hud.enabled(), false));
+        assertNull(keys.poll(session.phase(), true, false, false, TAP, hud.enabled(), false));
         assertEquals("cv menu", command(session.phase(), true, true, false, false));
         assertTrue(hud.offer(1, 4));
         hud.reset();
         session.reset();
         assertFalse(hud.enabled());
-        assertNull(keys.poll(session.phase(), true, false, false, true, hud.enabled(), false));
+        assertNull(keys.poll(session.phase(), true, false, false, TAP, hud.enabled(), false));
     }
 
     @Test void cargoFollowsOnlyConfirmedPhases() {

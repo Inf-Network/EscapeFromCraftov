@@ -29,19 +29,25 @@ final class MenuKeys {
                     && game.getOverlay() == null && !game.isPaused() && !game.hasControlDown() && !game.hasAltDown()
                     && !InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_SUPER)
                     && !InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_SUPER);
-            var action = keys.poll(session.phase(), available, menuClick, cargoClick, settingsClick, hud.enabled(),
-                    pressed(window, terminal) || pressed(window, cargo) || pressed(window, settings));
+            var editor = EditorInput.read(settings, game.options.keyMappings, settingsClick, pressed(window, settings));
+            var action = keys.poll(session.phase(), available, menuClick, cargoClick, editor, hud.enabled(),
+                    pressed(window, terminal) || pressed(window, cargo));
             if (action == null || connection == null) return;
             if (action.command != null) connection.sendCommand(action.command);
-            else openIfUnclaimed(settings, game.options.keyMappings, openSettings);
+            else openSettings.run();
         });
     }
 
-    static void openIfUnclaimed(KeyMapping settings, KeyMapping[] mappings, Runnable openSettings) {
-        // Minecraft queues a click on every matching binding. Leave the other actions untouched.
-        if (settings.isUnbound()) return;
-        for (var other : mappings) if (other != settings && settings.same(other)) return;
-        openSettings.run();
+    record EditorInput(boolean clicked, boolean down) {
+        static final EditorInput NONE = new EditorInput(false, false);
+
+        static EditorInput read(KeyMapping settings, KeyMapping[] mappings, boolean clicked, boolean down) {
+            // A shared key queues clicks on both bindings. Ignore both the editor click and its
+            // physical hold before combining inputs, without consuming the vanilla action.
+            if ((!clicked && !down) || settings.isUnbound()) return NONE;
+            for (var other : mappings) if (other != settings && settings.same(other)) return NONE;
+            return new EditorInput(clicked, down);
+        }
     }
 
     private static KeyMapping bind(String name, int key, KeyMapping.Category category) {
@@ -68,11 +74,11 @@ final class MenuKeys {
     }
 
     @Nullable Action poll(InfSession.@Nullable Phase phase, boolean available, boolean terminal, boolean cargo,
-                          boolean settings, boolean hudEnabled, boolean down) {
+                          EditorInput editor, boolean hudEnabled, boolean menuDown) {
         boolean repeat = held;
-        held = down;
+        held = menuDown || editor.down;
         if (phase == null || !available || repeat) return null;
-        if (settings) return !terminal && !cargo && hudEnabled ? Action.SETTINGS : null;
+        if (editor.clicked) return !terminal && !cargo && hudEnabled ? Action.SETTINGS : null;
         if (terminal == cargo) return null;
         if (terminal) return Action.TERMINAL;
         return switch (phase) {

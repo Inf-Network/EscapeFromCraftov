@@ -339,6 +339,7 @@ final class Game {
 
     // Constructors are also used by offline simulations. Install listeners only on the live host.
     void installMenus() {
+        tab.install();
         menu.install();
         equipment.install();
         trades.install();
@@ -556,6 +557,7 @@ final class Game {
     }
 
     void quit(Player player) {
+        stations.clearGuide(player);
         replay.quit(player);
         network.quit(player, online.get(player.getUuid()) == player && lobby.containsKey(player.getUuid())
                 && !seats.containsKey(player.getUuid()) && !transfers.busy(player));
@@ -724,6 +726,7 @@ final class Game {
         var session = new Practice(this, p, training ? course : null, catalog, equipment, now, lobby.get(id).look());
         network.leaveLobby(p);
         parties.clearInvitations(id);
+        stations.clearGuide(p);
         practice.put(id, session);
         lobby.remove(id);
         refreshTab = true;
@@ -1143,8 +1146,27 @@ final class Game {
     }
 
     private boolean listed(Player viewer, Player target) {
-        if (replay.watching(viewer) || replay.watching(target) || practicing(viewer) || practicing(target)) return viewer == target;
+        if (viewer == target) return true;
+        if (privateTab(viewer) || privateTab(target)) return false;
         return !seats.containsKey(viewer.getUuid()) || visible(viewer, target);
+    }
+
+    private boolean privateTab(Player player) {
+        // A replay can release its session before the return transfer has reached the lobby.
+        return replay.watching(player) || practicing(player)
+                || (transfers.busy(player) && !seats.containsKey(player.getUuid()));
+    }
+
+    private int avatarSquad(Entity model) {
+        int found = 0;
+        for (var seat : seats.values()) {
+            if (seat.raid.world() != model.getInstance() || !seat.avatar.detached() || !seat.durable
+                    || seat.life.waiting() || !seat.resume.samePoint(model.getPosition())
+                    || !Component.text(seat.name).equals(model.getCustomName())) continue;
+            if (found != 0) return 0; // Ambiguous masked names at the same position stay private.
+            found = seat.squad;
+        }
+        return found;
     }
 
     private boolean visible(Player sender, Player receiver) {
@@ -1244,11 +1266,19 @@ final class Game {
                     }
                 }
             }
+            if (now % 5 == 0) {
+                stations.guide(now, p -> canUseTerminal(p) && !queued(p) && !replay.watching(p)
+                        && p.getOpenInventory() == null ? nextStep(p) : null);
+            }
             if (now % 900 == 0) {
-                for (Player p : online.values()) if (canUseTerminal(p) && !queued(p) && p.getOpenInventory() == null) remind(p);
+                for (Player p : online.values()) {
+                    if (!stations.guiding(p) && canUseTerminal(p) && !queued(p) && !replay.watching(p)
+                            && p.getOpenInventory() == null) remind(p);
+                }
             }
             network.tick(now);
             if (now % 400 == 0) online.values().forEach(identity::refresh);
+            if (now % 5 == 0) tab.avatars(online.values(), this::avatarSquad);
             if (refreshTab) {
                 refreshTab = false;
                 tab.refresh(online.values(), this::listed);
@@ -1543,6 +1573,8 @@ final class Game {
         menu.close(player);
         equipment.close(player);
         refreshTab = true;
+        stations.clearGuide(player);
+        tab.deploy(player, seat.raid.world(), seat.squad, seat.members);
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
             UUID id = player.getUuid();
             if (stopping || online.get(id) != player || seats.get(id) != seat || settling.contains(id)
@@ -1893,6 +1925,7 @@ final class Game {
         if (player.isRemoved() || !player.isOnline()) return;
         Runnable arrived = () -> {
             if (online.get(id) != player) return;
+            tab.clear(player);
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
             equipment.render(player, cargo);

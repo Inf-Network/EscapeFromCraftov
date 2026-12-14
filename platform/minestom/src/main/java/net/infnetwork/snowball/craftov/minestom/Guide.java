@@ -36,6 +36,14 @@ final class Guide {
         final int bit;
         final String hint;
         Step(int bit, String hint) { this.bit = 1 << bit; this.hint = hint; }
+
+        LobbyStations.@Nullable Station station() {
+            return switch (this) {
+                case RANGE, MODULE -> LobbyStations.Station.RANGE;
+                case DEPLOY, EXTRACT -> LobbyStations.Station.DEPLOY;
+                case TERMINAL, FOV -> null;
+            };
+        }
     }
 
     boolean active(Profile p) {

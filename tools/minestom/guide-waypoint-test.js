@@ -12,7 +12,8 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26394
+const port = Number(process.env.PORT || 26394)
+assert([26394, 26854].includes(port), 'Use an isolated waypoint test port')
 const prefix = 'gw' + randomBytes(4).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -79,6 +80,9 @@ function file (suffix) {
   return path.join(cwd, 'minestom-data/players', nameToMcOfflineUUID(prefix + suffix) + '.json')
 }
 
+// Look for both variants at either station, even if an unexpected height slips through.
+const waypoint = p => p.y > 67.6 && ((p.x === 9.5 && p.z === -4.4) || (p.x === 0.5 && p.z === -8.5))
+
 async function login (suffix) {
   assert.deepEqual(listener(), [`p${server.child.pid}`, `n127.0.0.1:${port}`])
   const username = prefix + suffix
@@ -94,7 +98,7 @@ async function login (suffix) {
   })
   bot._client.on('action_bar', p => bot.actions.push(JSON.stringify(nbt.simplify(p.text))))
   bot._client.on('spawn_entity', p => {
-    if (p.y === 68.5 && (p.x === 9.5 || p.x === 0.5)) bot.arrows.push(p.x)
+    if (waypoint(p)) bot.arrows.push(p.x)
   })
   bot._client.on('add_resource_pack', packet => {
     bot.pack = packet
@@ -122,7 +126,7 @@ async function login (suffix) {
 }
 
 const arrows = bot => Object.values(bot.entities).filter(e =>
-  ['item_display', 'text_display'].includes(e.name) && e.position.y === 68.5)
+  ['item_display', 'text_display'].includes(e.name) && waypoint(e.position))
 const title = bot => [...bot.bars.values()].join('')
 const profile = suffix => JSON.parse(fs.readFileSync(file(suffix), 'utf8'))
 function seed (suffix, tutorialMask, guideMuted = false) {
@@ -141,6 +145,8 @@ async function shown (bot, x, label, packed = false) {
   assert.equal(arrows(bot).length, 1)
   assert.equal(arrow.position.x, x)
   assert.equal(arrow.position.z, x === 9.5 ? -4.4 : -8.5)
+  const labelY = x === 9.5 ? 67.1 : 67.55
+  assert(Math.abs(arrow.position.y - labelY - (packed ? 1 : 0.55)) < 0.001)
   assert.equal(arrow.metadata[16], 0xf000f0)
   assert.equal(arrow.metadata[9], 10)
   if (packed) {
@@ -226,12 +232,18 @@ async function run () {
   await walk(b, 8.5, -6.5)
   await walk(b, 0.5, -6.5)
   await wait(() => title(b).includes('附近 · 右键站点'), 'arrival hint')
+  assert.equal(arrows(b).length, 0, 'close arrow must not cover the bearing')
+  assert.equal(b.bars.size, 1)
   const hit = Object.values(b.entities).find(e => e.name === 'interaction' && e.position.x === 0.5 && e.position.z === -8.5)
   assert(hit, 'deployment stand missing')
   await b.activateEntityAt(hit, hit.position.offset(0, 1.35, 0))
   await wait(() => b.dialogs.some(d => d.title.text.includes('部署行动')), 'deployment station dialog')
   await b.ask('status', '大厅')
   console.log('PASS walk up to the marked station, arrival cue and working deployment interaction')
+
+  await walk(b, 7.5, -6.5)
+  await shown(b, 0.5, '成功撤离', true)
+  console.log('PASS arrow hidden near the station and restored after walking away')
 
   await a.ask('guide skip', '已跳过')
   await cleared(a)

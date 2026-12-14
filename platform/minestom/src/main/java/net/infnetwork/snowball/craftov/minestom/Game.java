@@ -556,6 +556,7 @@ final class Game {
     }
 
     void quit(Player player) {
+        stations.clearGuide(player);
         replay.quit(player);
         network.quit(player, online.get(player.getUuid()) == player && lobby.containsKey(player.getUuid())
                 && !seats.containsKey(player.getUuid()) && !transfers.busy(player));
@@ -724,6 +725,7 @@ final class Game {
         var session = new Practice(this, p, training ? course : null, catalog, equipment, now, lobby.get(id).look());
         network.leaveLobby(p);
         parties.clearInvitations(id);
+        stations.clearGuide(p);
         practice.put(id, session);
         lobby.remove(id);
         refreshTab = true;
@@ -1241,8 +1243,15 @@ final class Game {
                     }
                 }
             }
+            if (now % 5 == 0) {
+                stations.guide(now, p -> canUseTerminal(p) && !queued(p) && !replay.watching(p)
+                        && p.getOpenInventory() == null ? nextStep(p) : null);
+            }
             if (now % 900 == 0) {
-                for (Player p : online.values()) if (canUseTerminal(p) && !queued(p) && p.getOpenInventory() == null) remind(p);
+                for (Player p : online.values()) {
+                    if (!stations.guiding(p) && canUseTerminal(p) && !queued(p) && !replay.watching(p)
+                            && p.getOpenInventory() == null) remind(p);
+                }
             }
             network.tick(now);
             if (now % 400 == 0) online.values().forEach(identity::refresh);
@@ -1540,6 +1549,7 @@ final class Game {
         menu.close(player);
         equipment.close(player);
         refreshTab = true;
+        stations.clearGuide(player);
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
             UUID id = player.getUuid();
             if (stopping || online.get(id) != player || seats.get(id) != seat || settling.contains(id)

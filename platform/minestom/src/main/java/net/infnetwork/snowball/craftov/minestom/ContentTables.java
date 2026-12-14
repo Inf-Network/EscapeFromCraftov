@@ -10,11 +10,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-/** Read the bundled game tables once at catalog startup, before the first raid tick. */
+/** Resolve gameplay settings once before startup. Item and skin tables always come from the jar. */
 public final class ContentTables {
     private ContentTables() {}
 
-    public static final Map<String, Object> CONFIG = read("config.yml");
+    public static final Map<String, Object> CONFIG = GameConfig.load(read("config.yml"), System.getenv(GameConfig.ENV));
     public static final Map<String, Object> ITEMS = read("items.yml");
     public static final Map<String, Object> SKINS = read("skins.yml");
 

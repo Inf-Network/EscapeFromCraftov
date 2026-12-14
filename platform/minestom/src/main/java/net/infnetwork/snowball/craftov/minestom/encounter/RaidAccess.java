@@ -36,6 +36,9 @@ public interface RaidAccess {
     default boolean drawsHud(Player player) { return false; }
     default boolean boosted(UUID id) { return false; }
     void hit(Player victim, @Nullable UUID source, double points, String cause);
+    default void guardHit(Player victim, Entity guard, double points, String name) {
+        hit(victim, null, points, name);
+    }
     void cast(Player user, double points, double range);
     default void rescued(Player helper) {}
     void defeated(Player user, Entity npc);

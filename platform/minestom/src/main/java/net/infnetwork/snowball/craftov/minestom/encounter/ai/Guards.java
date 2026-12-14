@@ -346,7 +346,7 @@ public final class Guards {
             npc.nextHit = now + 40;
             if (random.nextDouble() < rules.accuracy()) {
                 double points = (12 + npc.grade * 2) * rules.damage() * (npc.boss ? 1.15 : 1);
-                access.hit(target, null, points, npc.name);
+                access.guardHit(target, body, points, npc.name);
             }
         }
     }
@@ -438,6 +438,9 @@ public final class Guards {
             if (!model.isRemoved()) model.remove();
         }
     }
+
+    /** Only materialized guards have a point of view to record. */
+    public Iterable<Entity> bodies() { return java.util.Collections.unmodifiableSet(living.keySet()); }
 
     public boolean owns(Entity target) {
         return !closed && (living.containsKey(target) || scout != null && scout.body == target) && target.getInstance() == world && !target.isRemoved();

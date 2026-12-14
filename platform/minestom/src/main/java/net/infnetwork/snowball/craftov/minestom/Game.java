@@ -9,6 +9,7 @@ import net.infnetwork.snowball.craftov.core.match.MatchQueue.Team;
 import net.infnetwork.snowball.craftov.core.network.PublicCounts;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.infnetwork.snowball.craftov.minestom.ClientLink.Phase;
+import net.infnetwork.snowball.craftov.minestom.replay.ReplayService;
 import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import java.util.Collection;
@@ -95,10 +96,12 @@ final class Game {
     private final Map<Instance, Actions> actions = new HashMap<>();
     private final Map<Instance, Crates> crates = new HashMap<>();
     private final Map<Instance, RaidEvents> events = new HashMap<>();
-    private final Map<UUID, Player> loading = new HashMap<>();
+    private record Login(Player player) {}
+    private final Map<UUID, Login> loading = new HashMap<>();
     private final Settlements settling = new Settlements(Server::next);
     private final Settings settings;
     private final Worlds worlds;
+    private final ReplayService replay;
     private final PackService packs;
     private final RaidHud hud;
     private final MatchQueue queue;
@@ -167,9 +170,18 @@ final class Game {
             Actions match = actions.get(world());
             return match != null && match.downed(id);
         }
+        @Override public void guardHit(Player victim, Entity guard, double points, String name) {
+            if (active(victim) && guard.getInstance() == world()) {
+                replay.hit(world(), now, guard.getUuid(), victim.getUuid(), name);
+                hit(victim, null, points, name);
+            }
+        }
         @Override public void hit(Player victim, @Nullable UUID source, double points, String cause) {
             Actions match = actions.get(world());
             if (match == null || !active(victim)) return;
+            if (source != null && !allies(source, victim.getUuid())) {
+                replay.hit(world(), now, source, victim.getUuid(), null);
+            }
             match.hit(victim, source, points, cause);
             if (downed(victim.getUuid())) {
                 menu.close(victim);
@@ -211,7 +223,12 @@ final class Game {
                 var mark = killer != null && active(killer) ? accounts.mark(id, false, seat.ranked, seat.gear) : null;
                 seat.award = new Award(source, scorer, mark);
             }
+            Player viewer = online.get(id);
             finish(id, "行动中阵亡 · " + cause + "。仅保留安全箱。");
+            if (viewer != null && settling.contains(id)) {
+                replay.begin(viewer, this, seat.members, source, cause, now);
+                refreshTab = true;
+            }
         }
     }
 
@@ -271,6 +288,8 @@ final class Game {
         course = Guide.RULES.training ? Course.load(settings.content()) : null;
         this.settings = settings;
         this.worlds = worlds;
+        replay = new ReplayService(worlds, !(ContentTables.CONFIG.get("replay") instanceof Map<?, ?> cfg)
+                || !Boolean.FALSE.equals(cfg.get("enabled")));
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
         parties = new Parties(online, this::busy, this::practicing, network::name);
         this.packs = packs;
@@ -316,7 +335,13 @@ final class Game {
     }
 
     private boolean busy(UUID id) {
-        return practice.containsKey(id) || exchanging.contains(id) || settling.contains(id) || seats.containsKey(id) || queue.queued(id) || transfers.busy(online.get(id));
+        return replay.watching(online.get(id)) || practice.containsKey(id) || exchanging.contains(id)
+                || settling.contains(id) || seats.containsKey(id) || queue.queued(id) || transfers.busy(online.get(id));
+    }
+
+    private boolean loginBlocked(UUID id) {
+        Seat seat = seats.get(id);
+        return settling.contains(id) || exchanging.contains(id) || seat != null && seat.life.waiting();
     }
 
     void join(Player player) {
@@ -325,18 +350,18 @@ final class Game {
         UUID id = player.getUuid();
         Player old = online.get(id);
         if (old != null) quit(old);
-        loading.put(id, player);
-        // A settling profile is no longer a valid reconnect snapshot. Resume login only after
-        // the write callback has either released it or reported failure to this connection.
-        if (settling.contains(id) || exchanging.contains(id)) return;
+        // A resumed login may use the very same connection. A callback from its previous
+        // attempt must not attach a profile obtained before the terminal write.
+        Login attempt = new Login(player);
+        loading.put(id, attempt);
+        if (loginBlocked(id)) return;
         accounts.load(id, player.getUsername()).whenComplete((profile, error) -> Server.next(() -> {
-            if (!loading.remove(id, player) || stopping || !player.isOnline() || player.isRemoved()) return;
+            if (loading.get(id) != attempt) return;
+            if (loginBlocked(id)) return;
+            loading.remove(id);
+            if (stopping || !player.isOnline() || player.isRemoved()) return;
             if (error != null) {
                 failure(player, error);
-                return;
-            }
-            if (settling.contains(id) || exchanging.contains(id)) {
-                loading.put(id, player);
                 return;
             }
             accounts.attach(profile);
@@ -454,8 +479,13 @@ final class Game {
         }
     }
 
+    void sneak(Player player, Instance source) {
+        replay.sneak(player, source);
+    }
+
     void channel(Player p, net.infnetwork.snowball.craftov.core.network.IdentityWire.@Nullable Channel channel, String[] args) {
         if (!links.containsKey(p)) return;
+        if (replay.watching(p)) return;
         if (practicing(p)) p.sendMessage("练习期间无法使用跨服频道。");
         else network.select(p, channel, args);
     }
@@ -471,6 +501,7 @@ final class Game {
     }
 
     void quit(Player player) {
+        replay.quit(player);
         network.quit(player, online.get(player.getUuid()) == player && lobby.containsKey(player.getUuid())
                 && !seats.containsKey(player.getUuid()) && !transfers.busy(player));
         transfers.cancel(player);
@@ -482,7 +513,7 @@ final class Game {
         packs.quit(player);
         identity.quit(player);
         UUID id = player.getUuid();
-        loading.remove(id, player);
+        loading.computeIfPresent(id, (key, attempt) -> attempt.player() == player ? null : attempt);
         if (online.get(id) != player) return;
         var session = practice.remove(id);
         if (session != null) session.close();
@@ -507,6 +538,7 @@ final class Game {
 
     void party(Player player, String[] args) {
         if (!links.containsKey(player)) return;
+        if (replay.watching(player)) return;
         if (practicing(player)) player.sendMessage("练习期间无法操作小队。");
         else player.sendMessage(parties.command(player, args, now));
     }
@@ -616,6 +648,7 @@ final class Game {
         if (stopping || !links.containsKey(player)) return;
         UUID id = player.getUuid();
         String sub = args.length == 0 ? "menu" : args[0].toLowerCase(Locale.ROOT);
+        if (replay.command(player, sub)) return;
         var session = practice.get(id);
         if (session != null) {
             session.command(sub, args);
@@ -979,7 +1012,7 @@ final class Game {
     }
 
     private boolean listed(Player viewer, Player target) {
-        if (practicing(viewer) || practicing(target)) return viewer == target;
+        if (replay.watching(viewer) || replay.watching(target) || practicing(viewer) || practicing(target)) return viewer == target;
         return !seats.containsKey(viewer.getUuid()) || visible(viewer, target);
     }
 
@@ -1005,6 +1038,7 @@ final class Game {
 
     void shutdown() {
         stopping = true;
+        replay.shutdown();
         accounts.shutdown();
     }
 
@@ -1035,6 +1069,12 @@ final class Game {
                     LOG.error("Updating raid {}", entry.getKey().getUuid(), error);
                 }
             }
+            // Presentation must never interrupt combat, crate updates or settlement.
+            for (var entry : actions.entrySet()) {
+                var raid = raids.get(entry.getKey());
+                if (raid != null) replay.record(new Access(raid), entry.getValue().guards().bodies(), now);
+            }
+            replay.tick(now);
             if (now % 5 == 0) {
                 for (Launch launch : queue.poll(now, worlds::groups)) launch(launch);
                 for (UUID id : List.copyOf(seats.keySet())) {
@@ -1098,6 +1138,7 @@ final class Game {
         if (raid.world().getPlayers().stream().anyMatch(Player::isOnline)
                 || seats.values().stream().anyMatch(s -> s.raid == raid)) return false;
         try {
+            replay.forget(raid.world());
             var running = events.remove(raid.world());
             if (running != null) running.close();
             Actions match = actions.remove(raid.world());
@@ -1340,6 +1381,7 @@ final class Game {
     }
 
     private void deploy(Player player, Seat seat) {
+        if (seat.life.waiting() || settling.contains(player.getUuid())) return;
         terminal.close(player);
         menu.close(player);
         equipment.close(player);
@@ -1478,9 +1520,9 @@ final class Game {
         boolean startRaid(UUID id, SeatLifecycle life, RaidExits.@Nullable Gate gate,
                           Supplier<@Nullable CompletableFuture<Void>> write, Consumer<@Nullable Throwable> complete) {
             if (!life.pending()) return start(id, gate, write, complete);
-            if (gate == null || gate.lever == null) return false;
-            // The shared departure disappears at endTick. Claim this place and freeze the seat
-            // now, but wait for every outstanding credit before taking the settlement snapshot.
+            if (gate != null && gate.lever == null) return false;
+            // Death and shared departures are final now. Keep the login lock through credit
+            // confirmation, the subsequent write and its tick callback, without a gap.
             return start(id, gate, () -> {
                 var ready = new CompletableFuture<Void>();
                 life.defer(() -> ready.complete(null));
@@ -1551,18 +1593,8 @@ final class Game {
             return;
         }
         if (!started) {
-            if (seat.life.pending()) {
-                // Personal exits recheck live eligibility on the next heartbeat. Other terminal
-                // outcomes keep their cause until all dependent writes have completed.
-                if (gate == null) {
-                    seat.life.defer(() -> finish(id, message, null, cancelled));
-                    if (previous != null) {
-                        hud.clear(previous);
-                        links.get(previous).stopHud(previous);
-                    }
-                }
-                return;
-            }
+            // Only a personal exit can be retried. Death holds its login lock through the write.
+            if (seat.life.pending()) return;
             seat.hold.reset();
             // The account recheck rejected this exit. Keep both HUD surfaces and the live seat.
             if (previous != null) {
@@ -1572,19 +1604,22 @@ final class Game {
             return;
         }
         seat.extracting = gate != null;
-        if (previous != null && previous.getInstance() == seat.raid.world() && previous.getPosition().y() >= -32) {
-            seat.resume = previous.getPosition();
-        }
         Actions match = actions.get(seat.raid.world());
         if (match != null) match.remove(id);
-        if (previous != null) {
-            terminal.close(previous);
-            hud.clear(previous);
-            transfers.cancel(previous);
-            terminal.close(previous);
-            menu.close(previous);
-            equipment.close(previous);
+        if (previous != null && !replay.watching(previous)) detach(previous, seat);
+    }
+
+    private void detach(Player player, Seat seat) {
+        if (player.getInstance() == seat.raid.world() && player.getPosition().y() >= -32) {
+            seat.resume = player.getPosition();
         }
+        terminal.close(player);
+        hud.clear(player);
+        var link = links.get(player);
+        if (link != null && seat.life.waiting()) link.stopHud(player);
+        transfers.cancel(player);
+        menu.close(player);
+        equipment.close(player);
     }
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
@@ -1628,15 +1663,20 @@ final class Game {
                 for (String name : seat.receipt.found) current.sendMessage("收藏室新收录 · " + name);
                 seat.receipt.messages.forEach(current::sendMessage);
             }
-            home(id, current, message, cancelled ? null : accounts.report(id, 1, true));
+            Component report = cancelled ? null : accounts.report(id, 1, true);
+            if (replay.saved(current, () -> home(id, current, "已返回大厅。", report))) {
+                links.get(current).update(current, Phase.LOBBY);
+                current.sendMessage(message);
+            } else home(id, current, message, report);
             if (gate != null) current.playSound(Sound.sound(Key.key("craftov:extract.success"), Sound.Source.MASTER, 1f, 1f));
         }
         resumeLogin(id, error);
     }
 
     private void resumeLogin(UUID id, @Nullable Throwable error) {
-        Player waiting = loading.remove(id);
-        if (waiting != null && waiting.isOnline()) {
+        Login attempt = loading.remove(id);
+        if (attempt != null && attempt.player().isOnline()) {
+            Player waiting = attempt.player();
             if (error == null) join(waiting);
             else failure(waiting, error);
         }

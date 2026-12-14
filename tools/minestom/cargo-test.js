@@ -2,7 +2,7 @@
 // Use the bundled proving ground and a fresh account. Only Minestom writes the profile.
 const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -14,6 +14,32 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = 26182
+const roll = process.argv[2] || 'random'
+assert(process.argv.length <= 3 && ['random', 'bandage', 'other', 'empty'].includes(roll), 'Expected random, bandage, other or empty')
+const fixed = roll !== 'random'
+const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
+
+// Only the temporary host sees this loot table. Trial supplies, stacking and values
+// always come from the same installation as the default random regression.
+function fixture () {
+  assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
+  return JSON.parse(execFileSync('python3', ['-B', '-c', `
+from pathlib import Path
+import json, sys, yaml, zipfile
+with zipfile.ZipFile(sys.argv[1]) as jar:
+    items = yaml.safe_load(jar.read('content/items.yml'))['items']
+    loot = yaml.safe_load(jar.read('content/loot.yml'))
+print(json.dumps([[key, item.get('model',key), item.get('name',key)] for key,item in items.items()]))
+mode = sys.argv[2]
+if mode == 'random': sys.exit(0)
+count = 0 if mode == 'empty' else 1
+loot['containers']['crate'].update(items=[count, count], categories={'MEDICAL': 1},
+                                 rarity={'BLUE' if mode == 'other' else 'WHITE': 1})
+folder = Path('fixture/content')
+folder.mkdir(parents=True)
+(folder / 'loot.yml').write_text(yaml.safe_dump(loot, allow_unicode=True, sort_keys=False))
+`, path.join(lib, 'minestom.jar'), roll], { cwd, encoding: 'utf8' }))
+}
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
 const username = 'cargo' + randomBytes(5).toString('hex')
@@ -39,7 +65,10 @@ async function wait (check, what, timeout = 12000) {
 async function start () {
   assert(!server || server.closed)
   bot = null
-  const child = spawn(launcher, [], {
+  const launch = fixed ? ['java', ['-Djava.awt.headless=true', '-cp',
+    path.join(cwd, 'fixture') + path.delimiter + path.join(lib, '*'),
+    'net.infnetwork.snowball.craftov.minestom.Server']] : [launcher, []]
+  const child = spawn(...launch, {
     cwd,
     env: {
       PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
@@ -206,10 +235,25 @@ async function supplies () {
   console.log('PASS equipment projection, packed rig round trip, protected slots and pocket movement')
 }
 
+function amounts (profile) {
+  const totals = new Map()
+  function add (item) {
+    if (!item) return
+    assert(Number.isSafeInteger(item.amount) && item.amount > 0)
+    totals.set(item.id, (totals.get(item.id) ?? 0) + item.amount)
+    for (const child of item.contents ?? []) add(child)
+  }
+  for (const store of [Object.values(profile.loadout), profile.stash, profile.secure, profile.mailbox ?? []]) {
+    for (const item of store) add(item)
+  }
+  return totals
+}
+
 async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-cargo-'))
   console.log('Isolated Minestom', port, cwd, username)
+  const catalog = fixture()
   await start()
   await supplies()
   const moved = profile()
@@ -221,18 +265,40 @@ async function run () {
   assert.deepEqual(active.deployment.loadout, moved.loadout)
   const test = await search(-2, '测试军械库')
   assert(test)
+  assert.equal(model(test.slots[0]), 'craftov:bandage')
+  assert.equal(test.slots[0].count, 1)
   await click(0, '测试军械库')
   await close()
   const ordinary = await search(2, '杂物箱')
+  // Snapshot before clickWindow changes the predicted stack on the client.
+  const picked = ordinary ? { model: model(ordinary.slots[0]), amount: ordinary.slots[0].count } : null
+  if (roll === 'bandage') assert.deepEqual(picked, { model: 'craftov:bandage', amount: 1 })
+  if (roll === 'other') assert(picked && picked.model !== 'craftov:bandage' && picked.amount === 1)
+  if (roll === 'empty') assert.equal(picked, null)
+  const extra = picked?.model === 'craftov:bandage' ? picked.amount : 0
+  const departure = moved.loadout['7']
+  assert.equal(departure.id, 'bandage')
+  assert.equal(departure.amount, 2)
+  const expected = amounts(moved)
   if (ordinary) {
+    const name = text(ordinary.slots[0].componentMap.get('custom_name')?.data)
+    // Several keys share a model. Resolve the actual record by its display name as well.
+    const matches = catalog.filter(([, key, label]) => name === label &&
+      (key.includes(':') ? key : `craftov:${key}`) === picked.model)
+    assert.equal(matches.length, 1, `Ambiguous loot ${name} ${picked.model}`)
+    const id = matches[0][0]
+    expected.set(id, (expected.get(id) ?? 0) + picked.amount)
     const from = bot.lines.length
     await bot.clickWindow(0, 0, 0)
     await message('已放入行动背包', from)
     if (bot.currentWindow) await close()
   }
   const bag = await panel('bag', '行动背包')
-  const layout = bag.slots.slice(0, 40).map(model)
-  assert.equal(layout[3], 'craftov:bandage')
+  const shape = page => page.slots.slice(0, 40).map(stack => stack && [model(stack), stack.count])
+  const layout = shape(bag)
+  assert.deepEqual(layout[3], ['craftov:bandage', 1], 'trial item stays in its own slot')
+  assert.deepEqual(layout[7], ['craftov:bandage', departure.amount + extra], 'only real loot merges into the departure stack')
+  console.log('ROLL', roll, picked, 'trial', layout[3], 'pocket', layout[7])
   await close()
   assert.deepEqual(profile(), active, 'unsettled cargo persisted')
   const prior = bot
@@ -242,13 +308,17 @@ async function run () {
   await connect()
   await message('· proving · 小队 1', 0)
   const resumed = await panel('bag', '行动背包')
-  assert.deepEqual(resumed.slots.slice(0, 40).map(model), layout)
+  assert.deepEqual(shape(resumed), layout)
   await close()
   await extract()
   const kept = profile()
   assert(!kept.activeRaid && !kept.deployment)
   assert(!JSON.stringify(kept).includes('"test":true'))
-  assert.equal(kept.loadout['7'].amount, 2)
+  assert.deepEqual(kept.loadout['7'], { ...departure, amount: departure.amount + extra })
+  assert.equal(kept.loadout['3'], undefined, 'trial slot must be empty on extraction')
+  assert.deepEqual(amounts(kept), expected, 'only the exact ordinary pickup may survive extraction')
+  if (roll === 'bandage') assert.equal(kept.stats.extracted_value, 800)
+  if (roll === 'empty') assert.equal(kept.stats.extracted_value ?? 0, 0)
   assert.equal(kept.loadout['0'].uid, moved.loadout['0'].uid)
   if (ordinary) assert(kept.stats.extracted_value > 0)
   console.log('PASS live reconnect, extraction, persistent equipment and trial removal')

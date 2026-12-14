@@ -391,6 +391,13 @@ public final class ProfileStore implements AutoCloseable {
         });
     }
 
+    CompletableFuture<ProfileSnapshot> snapshot() {
+        return submit(() -> {
+            checkWrites();
+            return ProfileSnapshot.capture(files.data());
+        });
+    }
+
     private void checkWrites() throws IOException {
         market.check();
         if (failed.isEmpty()) return;

@@ -543,10 +543,17 @@ final class Game {
     }
 
     void party(Player player, String[] args) {
-        if (!links.containsKey(player)) return;
-        if (replay.watching(player)) return;
-        if (practicing(player)) player.sendMessage("练习期间无法操作小队。");
-        else player.sendMessage(parties.command(player, args, now));
+        if (stopping || online.get(player.getUuid()) != player || !links.containsKey(player) || replay.watching(player)) return;
+        if (practicing(player)) {
+            player.sendMessage("练习期间无法操作小队。");
+            return;
+        }
+        // Direct /party invocations can change the roster under an open deployment preview.
+        // Its existing submit button must still revalidate and redraw the changed squad.
+        if (args.length != 0) player.sendMessage(parties.command(player, args, now));
+        else if (!canUseTerminal(player)) player.sendMessage("请先回到大厅，再查看小队。");
+        else new PartyMenu(player, parties, () -> now, page -> terminal.show(player, page, "返回终端",
+                () -> terminal.main(player), () -> canUseTerminal(player) && !replay.watching(player))).open(0);
     }
 
     boolean canUseTerminal(Player player) {

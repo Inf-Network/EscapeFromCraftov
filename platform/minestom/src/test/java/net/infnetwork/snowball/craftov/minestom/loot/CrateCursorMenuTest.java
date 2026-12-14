@@ -1,0 +1,157 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.profile.Profile;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.entity.Entity;
+import net.minestom.server.entity.EntityType;
+import net.minestom.server.entity.Player;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+import net.minestom.server.network.ConnectionState;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
+import net.minestom.server.network.packet.server.play.WindowItemsPacket;
+import net.minestom.server.network.player.GameProfile;
+import net.minestom.server.network.player.PlayerConnection;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+
+import static net.minestom.server.network.packet.client.play.ClientClickWindowPacket.ClickType.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Run real PLAY handlers against numbered windows without a listener socket. */
+final class CrateCursorMenuTest {
+    private static final LootCatalog CATALOG = new LootCatalog();
+    private static final CrateMenu MENU = new CrateMenu(CATALOG);
+
+    @BeforeAll static void setup() {
+        if (MinecraftServer.process() == null) MinecraftServer.init();
+        MENU.install();
+    }
+
+    private int revision;
+    private boolean sawCursor;
+    private final PlayerConnection connection = new PlayerConnection() {
+        @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof WindowItemsPacket full && full.windowId() > 0) {
+                revision = full.stateId();
+                sawCursor |= !full.carriedItem().isAir();
+            }
+            if (packet instanceof SetSlotPacket slot && slot.windowId() > 0) revision = slot.stateId();
+        }
+        @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
+    };
+    private final Player player = new Player(connection, new GameProfile(UUID.randomUUID(), "Cursor"));
+    private final Entity source = new Entity(EntityType.INTERACTION);
+    private final Cargo bag = new Cargo(CATALOG, new Profile(player.getUuid(), "Cursor"), true);
+    private final Crate box = new Crate(() -> List.of(new ItemRecord("screws", 3), new ItemRecord("tape", 1)));
+    private final List<Boolean> results = new ArrayList<>();
+    private boolean accessible = true;
+
+    CrateCursorMenuTest() {
+        connection.setPlayer(player);
+        connection.setClientState(ConnectionState.PLAY);
+        connection.setServerState(ConnectionState.PLAY);
+    }
+
+    @AfterEach void close() { MENU.close(player); }
+
+    private boolean show(Crate.View view) {
+        var handoff = new SharedDeposit(box, 4).snapshot(bag);
+        var keys = new CrateKeys(bag, handoff);
+        var cursor = new CrateCursor(box, view, bag, keys, handoff, new LootPickups(), ignored -> {}, CATALOG);
+        return MENU.loot(player, "物资", view, source, () -> accessible, (i, mode) -> fail(), true, null, null,
+                new CrateMenu.CursorActions(cursor, results::add));
+    }
+
+    private void send(int version, int slot, boolean select) {
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                player.getOpenInventory().getWindowId(), version, (short) slot, (byte) (select ? 1 : 0),
+                select ? QUICK_MOVE : PICKUP, Map.of(), ItemStack.Hash.AIR), connection);
+    }
+
+    private void tick() { MinecraftServer.getSchedulerManager().processTick(); }
+    private int bottom() { return player.getOpenInventory().getSize() + 27 + 3; }
+    private void open() { assertTrue(show(box.view(null, "crate", 0, new Random(1), 0))); }
+
+    @Test void selectingAndCancellingInvalidateQueuedClicksAndNeverPopulateTheCursor() {
+        open();
+        int original = revision;
+        send(original, 0, true);
+        send(original, bottom(), false);
+        tick();
+        int selected = revision;
+        assertNotEquals(original, selected);
+        send(selected, 0, false);
+        send(selected, bottom(), false);
+        tick();
+        assertNotEquals(selected, revision);
+        send(selected, bottom(), false);
+        tick();
+        assertFalse(sawCursor);
+        assertTrue(player.getInventory().getCursorItem().isAir());
+        assertEquals(0, bag.used());
+        assertTrue(results.isEmpty());
+        assertEquals(0, box.revision());
+    }
+
+    @Test void closeLostAccessAndAnOccupiedCursorInvalidateDestinationClicks() {
+        for (int i = 0; i < 3; i++) {
+            open();
+            send(revision, 0, true);
+            tick();
+            send(revision, bottom(), false);
+            if (i == 0) MENU.close(player);
+            if (i == 1) accessible = false;
+            if (i == 2) player.getInventory().setCursorItem(ItemStack.of(Material.PAPER));
+            tick();
+            assertEquals(0, bag.used());
+            assertEquals(3, box.search().getFirst().amount);
+            assertTrue(results.isEmpty());
+            accessible = true;
+            player.getInventory().setCursorItem(ItemStack.AIR);
+            MENU.close(player);
+        }
+    }
+
+    @Test void revealKeepsTheOriginalSelectionButNeverAcceptsAHiddenTargetOrItsDelayedClick() {
+        assertTrue(bag.accept(new ItemRecord("battery", 1), -1));
+        player.getInventory().setItemStack(3, ItemStack.of(Material.PAPER));
+        var clock = box.clock(CATALOG, "crate");
+        int time = 0;
+        while (clock.revealed() == 0) clock.advance(++time, null);
+        assertNotNull(box.preview(null, this::show));
+        send(revision, bottom(), false);
+        tick();
+        int old = revision;
+        send(old, 1, false);
+        tick();
+        assertTrue(results.isEmpty());
+        send(old, 1, false);
+        while (!clock.ready()) clock.advance(++time, null);
+        open();
+        tick();
+        assertNotEquals(old, revision);
+        send(old, 1, false);
+        tick();
+        assertTrue(results.isEmpty());
+        assertEquals("battery", bag.at(3).id);
+        send(revision, 1, false);
+        tick();
+        assertEquals(List.of(true), results);
+        assertEquals("tape", bag.at(3).id);
+        assertEquals("battery", box.search().get(1).id);
+        assertFalse(sawCursor);
+    }
+}

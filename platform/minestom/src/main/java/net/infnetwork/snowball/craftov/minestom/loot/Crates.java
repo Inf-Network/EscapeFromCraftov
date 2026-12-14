@@ -326,8 +326,16 @@ public final class Crates {
                 }
                 show(p, hit, search, bag, luck, active, refresh, false);
             };
+            var cursor = new CrateCursor(crate, view, bag, keys, handoff, pickups, items -> found.accept(p, items), catalog);
+            var placement = new CrateMenu.CursorActions(cursor, moved -> {
+                if (moved) {
+                    refresh.run();
+                    p.sendMessage("已放置物资，余量保留在原格。");
+                } else p.sendMessage("无法放置，请检查格位、来源和剩余容量。寄放请选空格或可合并的寄放物。");
+                show(p, hit, search, bag, luck, active, refresh, false);
+            });
             return menu.loot(p, search.name(), view, hit, () -> nearby(p, hit) && active.getAsBoolean(),
-                    select, reveal, deposit, number);
+                    select, reveal, deposit, number, placement);
         };
         var opened = job.clock.ready()
                 ? crate.open(luck, search.point().type(), search.point().zone(),

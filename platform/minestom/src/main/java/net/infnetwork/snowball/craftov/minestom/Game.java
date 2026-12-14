@@ -133,7 +133,8 @@ final class Game {
     private int sequence;
     private long now;
 
-    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, RaidBlocks blocks, Set<UUID> extracted) {}
+    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, RaidBlocks blocks,
+                        Set<UUID> extracted, RaidAlerts alerts) {}
 
     private final class Access implements RaidAccess {
         private final Raid raid;
@@ -314,6 +315,7 @@ final class Game {
         final SquadFeed.Link contact = new SquadFeed.Link();
         final Accounts.Receipt receipt = new Accounts.Receipt();
         final RaidExits.Hold hold = new RaidExits.Hold();
+        final RaidAlerts.Personal personalSounds = new RaidAlerts.Personal();
         boolean durable;
         boolean extracting;
         @Nullable Award award;
@@ -1376,6 +1378,8 @@ final class Game {
                     }
                 }
                 for (Raid raid : raids.values()) {
+                    // Personal sounds have been sent. Active-seat checks exclude players already settling.
+                    alert(raid);
                     try {
                         ExitView.tick(raid.world(), raid.exits(), raid.blocks(), now, settings.ringRange());
                     } catch (RuntimeException error) {
@@ -1434,6 +1438,22 @@ final class Game {
         }
     }
 
+    private void alert(Raid raid) {
+        var players = raid.world().getPlayers();
+        if (players.isEmpty()) return;
+        var cue = raid.alerts().poll(raid.end() - now);
+        if (cue == null) return;
+        var access = new Access(raid);
+        for (Player player : players) {
+            if (!access.active(player)) continue;
+            try {
+                cue.send(player, packs.loaded(player), seats.get(player.getUuid()).personalSounds.playedAt(now));
+            } catch (RuntimeException error) {
+                LOG.warn("Sending raid alert for {} to {}", raid.number(), player.getUuid(), error);
+            }
+        }
+    }
+
     private boolean closeIfIdle(Raid raid) {
         if (raid.world().getPlayers().stream().anyMatch(Player::isOnline)
                 || seats.values().stream().anyMatch(s -> s.raid == raid)) return false;
@@ -1482,7 +1502,7 @@ final class Game {
             var instance = worlds.open(map);
             launching = instance.getUuid().toString();
             var raid = new Raid(++sequence, instance, launch.pool(), now + 20L * worlds.duration(map), exits,
-                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>());
+                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>(), new RaidAlerts());
             raids.put(raid.world(), raid);
             var access = new Access(raid);
             var match = new Actions(access, worlds.guards(map), cooldowns);
@@ -1833,15 +1853,10 @@ final class Game {
         }
         if (step != null && step.blocked() == null) {
             links.get(player).update(player, Phase.EXTRACTING);
+            seat.personalSounds.play(player, packs.loaded(player), step);
             var exit = step.gate().exit;
-            if (step.started()) {
-                player.playSound(Sound.sound(Key.key("craftov:extract.start"), Sound.Source.MASTER, .9f, 1f));
-                if (exit.fee() > 0) {
-                    player.sendMessage("付费撤离：撤离时扣除 ◈" + exit.fee() + "（余额 ◈" + access.balance() + "）");
-                }
-            } else if (step.gate().lever == null && step.ticksLeft() % 20 == 0) {
-                String sound = step.ticksLeft() <= 200 ? "craftov:extract.final" : "craftov:extract.beep";
-                player.playSound(Sound.sound(Key.key(sound), Sound.Source.MASTER, .8f, 1f));
+            if (step.started() && exit.fee() > 0) {
+                player.sendMessage("付费撤离：撤离时扣除 ◈" + exit.fee() + "（余额 ◈" + access.balance() + "）");
             }
         } else {
             links.get(player).update(player, Phase.RAID);

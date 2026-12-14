@@ -494,6 +494,11 @@ final class Game {
         else network.select(p, channel, args);
     }
 
+    void hudCapabilities(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null) link.capabilities(version);
+    }
+
     void hudAck(Player player, int version) {
         ClientLink link = links.get(player);
         if (link != null) link.acknowledge(version, now);
@@ -1506,6 +1511,16 @@ final class Game {
             return;
         }
         var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
+        if (links.get(player).detailed()) {
+            Operator operator = seat.operator;
+            var states = view.mates().stream().limit(2).map(mate -> mate.position() == null ? HudFrame.DISCONNECTED
+                    : mate.down() ? HudFrame.DOWNED : mate.health()).toList();
+            int remaining = operator == null ? 0 : cooldowns.left(id, now);
+            // Cooldowns survive changing operator. A longer inherited cooldown must never invalidate the frame.
+            frame = frame.withDetail(new HudFrame.Detail(operator == null ? "" : operator.label,
+                    operator == null ? "" : operator.skill, remaining,
+                    operator == null ? 0 : Math.max(remaining, operator.seconds), states));
+        }
         player.sendPluginMessage("craftov:hud", frame.encode());
         hud.clear(player);
     }

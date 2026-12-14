@@ -1,4 +1,4 @@
-// node tools/minestom/rank-test.js [--smoke [--exported]] after :platform:minestom:installDist.
+// node tools/minestom/rank-test.js [--fill | --smoke [--exported]] after :platform:minestom:installDist.
 // Only use the loopback child started here. Seed ranked accounts before the first boot.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
@@ -14,8 +14,9 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = Number(process.env.PORT || 26214)
-assert([26214, 26223].includes(port))
+const fill = process.argv.includes('--fill')
+const port = Number(process.env.PORT || (fill ? 26240 : 26214))
+assert([26214, 26223, 26240].includes(port))
 const prefix = 'rank' + randomBytes(4).toString('hex')
 const clients = new Set()
 const smoke = process.argv.includes('--smoke')
@@ -109,6 +110,57 @@ async function login (suffix) {
 }
 
 const ranked = 'queue proving NORMAL ranked'
+async function fillTest () {
+  const a = await login('a')
+  const b = await login('b')
+  let c = await login('c')
+  const d = await login('d')
+  const duo = 'queue proving NORMAL trio ranked fill'
+  const single = 'queue proving NORMAL trio false true'
+  await a.ask(`party invite ${b.username}`, '已发出邀请')
+  await b.ask('party accept', '已加入小队')
+  await a.ask('queue proving NORMAL solo', '单人行动需要先离开小队')
+  await c.ask(duo, '排位赛需要账号等级 3')
+  await a.ask(duo, '自动补位')
+  await c.ask(single, '自动补位')
+  await b.ask('cancel', '已取消匹配')
+  await c.ask('status', '匹配中')
+  await c.ask('cancel', '已取消匹配')
+  console.log('PASS solo refusal, independent eligibility and cancellation by duo member')
+  await a.ask(duo, '自动补位')
+  await c.ask(single, '自动补位')
+  await d.ask('queue proving NORMAL solo casual', '已加入匹配')
+  const location = line => line.match(/行动 #\d+ · proving · 小队 \d+/)[0]
+  const positions = await Promise.all([a, b, c, d].map(async p => location(await p.expect('行动 #'))))
+  assert.equal(positions[0], positions[1])
+  assert.equal(positions[0], positions[2])
+  assert.notEqual(positions[0], positions[3])
+  const key = a.profile().activeRaid
+  assert(key && [b, c, d].every(p => p.profile().activeRaid === key))
+  c.quit()
+  await wait(() => !clients.has(c), 'disconnect')
+  await sleep(300)
+  c = await login('c')
+  assert.equal(location(await c.expect('行动 #')), positions[0])
+  const marker = 'hello' + prefix
+  c.chat(marker)
+  await Promise.all([a, b].map(p => p.expect(marker)))
+  const late = await login('e')
+  await late.ask(single, '行动 #')
+  assert(late.profile().activeRaid && late.profile().activeRaid !== key)
+  assert(!d.lines.some(line => line.includes(marker)))
+  console.log('PASS filled party reconnect, team chat isolation, solo enemy and separate late raid')
+  for (const p of [a, b, c, d]) {
+    await p.ask('leave', '行动结算')
+    const saved = p.profile()
+    assert.equal(saved.reports.length, 1)
+    assert.equal(saved.reports[0].rankDelta, p === a || p === b ? -12 : 0)
+    assert.equal(saved.reports[0].tier.includes('排位'), p === a || p === b)
+  }
+  console.log('PASS ranked duo and unranked fill settled once at their own rates')
+  await stop()
+}
+
 async function rankTest () {
   let a = await login('a')
   const b = await login('b')
@@ -221,6 +273,7 @@ async function run () {
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
   if (!smoke) { seed('a'); seed('b'); seed('d') }
   await start()
+  if (fill) return fillTest()
   if (!smoke) return rankTest()
   const args = [path.join(__dirname, 'smoke.js')]
   if (exported) args.push('--exported')

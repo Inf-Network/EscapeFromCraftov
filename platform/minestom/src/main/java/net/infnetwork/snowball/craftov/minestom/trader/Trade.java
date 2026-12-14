@@ -4,6 +4,8 @@ import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -18,15 +20,32 @@ import java.util.function.Function;
  * so the live profile retains unrelated systems' state and any opaque storage extensions.
  */
 public final class Trade {
+    private record Choices(long points, Set<String> knives, @Nullable String knife, Set<String> skins,
+                           Map<String, String> worn, List<Profile.Preset> presets) {
+        Choices(Profile p) { this(p.points, p.knives, p.knife, p.skins, p.knifeSkins, p.presets); }
+        void apply(Profile p) {
+            p.points = points;
+            p.knives = knives;
+            p.knife = knife;
+            p.skins = skins;
+            p.knifeSkins = worn;
+            p.presets = presets;
+        }
+        boolean current(Profile p) {
+            return p.points == points && p.knives == knives && java.util.Objects.equals(p.knife, knife)
+                    && p.skins == skins && p.knifeSkins == worn && p.presets == presets;
+        }
+    }
+
     private record State(long money, Map<String, Long> stats, Map<Integer, ItemRecord> loadout,
                          List<ItemRecord> stash, List<Profile.Mail> mail, List<ItemRecord> mailbox,
                          long taskDay, List<Profile.TaskState> tasks, String season, long seasonXp, Set<Integer> claimed,
                          Map<String, Integer> hideout, Map<String, Profile.Craft> crafts, long intelSince,
-                         long intelRemainder, int stashCapacity, int secureTier) {
+                         long intelRemainder, int stashCapacity, int secureTier, Choices choices) {
         State(Profile p) {
             this(p.money, p.stats, p.loadout, p.stash, p.mail, p.mailbox, p.taskDay, p.tasks,
                     p.seasonId, p.seasonXp, p.seasonClaimed, p.hideout, p.crafts, p.intelSince,
-                    p.intelRemainder, p.stashCapacity, p.secureTier);
+                    p.intelRemainder, p.stashCapacity, p.secureTier, new Choices(p));
         }
         void apply(Profile p) {
             p.money = money;
@@ -40,6 +59,7 @@ public final class Trade {
             p.seasonId = season;
             p.seasonXp = seasonXp;
             p.seasonClaimed = claimed;
+            choices.apply(p);
             p.hideout = hideout;
             p.crafts = crafts;
             p.intelSince = intelSince;
@@ -68,6 +88,13 @@ public final class Trade {
     private static Profile draft(Profile p) {
         Profile draft = new Profile(p.uuid, p.name);
         draft.money = p.money;
+        draft.points = p.points;
+        draft.knife = p.knife;
+        draft.knives = new LinkedHashSet<>(p.knives);
+        draft.skins = new LinkedHashSet<>(p.skins);
+        draft.knifeSkins = new HashMap<>(p.knifeSkins);
+        // Presets are replaced as a whole, including on overwrite.
+        draft.presets = new ArrayList<>(p.presets);
         draft.stats = new HashMap<>(p.stats);
         draft.stashCapacity = p.stashCapacity;
         draft.secureTier = p.secureTier;
@@ -108,7 +135,7 @@ public final class Trade {
     /** Called under the accounts monitor. A completion on the I/O thread takes the same lock. */
     public CompletableFuture<Void> commit(Profile p, ProfileStore store, Object monitor) {
         if (submitted || !result.changed() || owner != p || p.activeRaid != null || p.deployment != null
-                || before.money != p.money || before.stats != p.stats || before.loadout != p.loadout
+                || !before.choices.current(p) || before.money != p.money || before.stats != p.stats || before.loadout != p.loadout
                 || before.stash != p.stash || before.mail != p.mail || before.mailbox != p.mailbox
                 || before.tasks != p.tasks || before.taskDay != p.taskDay || before.claimed != p.seasonClaimed
                 || before.hideout != p.hideout || before.crafts != p.crafts || before.intelSince != p.intelSince

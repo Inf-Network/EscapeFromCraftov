@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.cosmetic.Looks;
+import net.infnetwork.snowball.craftov.minestom.cosmetic.Presets;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.trader.Letters;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
@@ -204,5 +206,40 @@ final class TradeTest {
         assertThrows(ArithmeticException.class, () -> new Trade(p, draft -> LETTERS.open(draft, "overflow", false)));
         assertEquals(2, Letters.unread(p));
         assertEquals(150_000, p.money);
+    }
+
+    @Test void cosmeticAndPresetDraftsRollbackAndRejectReplay() throws Exception {
+        p.money = 30_000_000;
+        p.points = 123;
+        var presets = new Presets(CATALOG, SHOP);
+        var before = new Trade(p, draft -> presets.capture(draft, 0));
+        var equip = new Trade(p, draft -> Looks.STANDARD.wear(draft, Looks.STARTER, "starter_hazard"));
+        accounts.trade(id, equip).join();
+        assertThrows(CompletionException.class, () -> accounts.trade(id, equip).join());
+        assertThrows(CompletionException.class, () -> accounts.trade(id, before).join());
+        assertEquals(30_000_000, p.money);
+        assertEquals(123, p.points);
+        assertTrue(p.presets.isEmpty());
+        var journal = Files.createFile(root.resolve("minestom-data/players/" + id + ".json.unsaved"));
+        var failed = new Trade(p, draft -> {
+            draft.points--;
+            draft.knives.add("knife_tactical");
+            draft.knife = "knife_tactical";
+            draft.skins.clear();
+            draft.knifeSkins.clear();
+            return presets.capture(draft, 0);
+        });
+        assertThrows(CompletionException.class, () -> accounts.trade(id, failed).join());
+        assertEquals(123, p.points);
+        assertNull(p.knife);
+        assertTrue(p.knives.isEmpty() && p.presets.isEmpty());
+        assertTrue(p.skins.isEmpty());
+        assertEquals("starter_hazard", p.knifeSkins.get(Looks.STARTER));
+        Files.delete(journal);
+        accounts.trade(id, new Trade(p, draft -> presets.capture(draft, 0))).join();
+        close();
+        open();
+        assertEquals(1, p.presets.size());
+        assertEquals("starter_hazard", p.knifeSkins.get(Looks.STARTER));
     }
 }

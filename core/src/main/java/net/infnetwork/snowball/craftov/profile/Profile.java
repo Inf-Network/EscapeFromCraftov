@@ -337,6 +337,11 @@ public final class Profile extends ProfileRecord {
     /** Amounts still subject to a different player's durable settlement in this raid. */
     public static final class PendingLuck extends ProfileRecord {
         public long beforeInsurance;
+        public boolean squadOpen;
+        public Map<String, Long> squadCredits = new HashMap<>();
+        // Old open records already received income. Only new unsettled wages set this flag.
+        public boolean wageDue;
+        public int seconds, searches, shift;
         public Map<String, Long> returns = new HashMap<>();
         public Map<String, Long> refunds = new HashMap<>();
 
@@ -344,6 +349,12 @@ public final class Profile extends ProfileRecord {
             PendingLuck copy = new PendingLuck();
             copy.extraJson = extraJson;
             copy.beforeInsurance = beforeInsurance;
+            copy.squadOpen = squadOpen;
+            copy.squadCredits.putAll(squadCredits);
+            copy.wageDue = wageDue;
+            copy.seconds = seconds;
+            copy.searches = searches;
+            copy.shift = shift;
             copy.returns.putAll(returns);
             copy.refunds.putAll(refunds);
             return copy;

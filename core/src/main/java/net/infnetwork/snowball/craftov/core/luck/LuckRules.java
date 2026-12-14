@@ -87,7 +87,7 @@ public final class LuckRules {
         int n = 0, kills = 0, deaths = 0, reds = 0, coop = 0;
         double gains = 0, losses = 0;
         for (LuckRaid line : luck.raids) {
-            if (!line.qualified) continue;
+            if (!line.qualified || !finalLoss(line)) continue;
             gains += Math.max(0, line.net);
             losses -= Math.min(0, line.net);
             kills += line.kills;
@@ -127,7 +127,7 @@ public final class LuckRules {
     // A provisional return can still disappear. Do not consume the loss in another raid's
     // compensation window until every return is revoked or the originating raid closes.
     private static boolean finalLoss(LuckRaid line) {
-        return line.pending == null || line.pending.returns.isEmpty();
+        return line.pending == null || !line.pending.squadOpen && line.pending.returns.isEmpty();
     }
 
     public double lossScore(Luck luck, long now) {
@@ -158,7 +158,12 @@ public final class LuckRules {
             for (String id : jackpots) {
                 if (!found.contains(id)) luck.jackpots.merge(id, 1, LuckRules::increment);
             }
-            credit(luck, income(line.tier, shift, seconds, searches, multiplier(luck)));
+            if (line.pending != null && !finalLoss(line)) {
+                line.pending.wageDue = true;
+                line.pending.seconds = seconds;
+                line.pending.searches = searches;
+                line.pending.shift = shift;
+            } else credit(luck, income(line.tier, shift, seconds, searches, multiplier(luck)));
         }
         luck.playedAt = line.time;
         compensate(luck, line.time);
@@ -174,12 +179,23 @@ public final class LuckRules {
 
     /** Recompute the capped credit from the original net, even for partial or multiple recoveries. */
     public void recovered(Luck luck, LuckRaid line, Set<String> claims, Set<String> awards, long now) {
+        recovered(luck, line, claims, awards, now, "", 0);
+    }
+
+    public void recovered(Luck luck, LuckRaid line, Set<String> claims, Set<String> awards, long now,
+                          String carrier, long credit) {
         var pending = line.pending;
         if (pending == null) return;
         pending.refunds.keySet().removeAll(awards);
-        if (pending.returns.keySet().removeAll(claims)) {
+        boolean changed = pending.returns.keySet().removeAll(claims);
+        if (credit > 0 && pending.squadOpen && pending.squadCredits.putIfAbsent(carrier, credit) == null) changed = true;
+        if (changed) {
             long net = pending.beforeInsurance;
             for (long value : pending.returns.values()) {
+                if (net >= 0) break;
+                net = Math.min(0, Math.addExact(net, value));
+            }
+            for (long value : pending.squadCredits.values()) {
                 if (net >= 0) break;
                 net = Math.min(0, Math.addExact(net, value));
             }
@@ -192,9 +208,13 @@ public final class LuckRules {
     public boolean close(Luck luck, LuckRaid line, long now) {
         if (line.pending == null) return false;
         boolean unresolved = !finalLoss(line);
-        for (long amount : line.pending.refunds.values()) credit(luck, amount);
+        var pending = line.pending;
+        for (long amount : pending.refunds.values()) credit(luck, amount);
         line.pending = null;
         line.open = false;
+        if (pending.wageDue && line.qualified) {
+            credit(luck, income(line.tier, pending.shift, pending.seconds, pending.searches, multiplier(luck)));
+        }
         if (unresolved && !line.compensated) compensate(luck, now);
         return true;
     }

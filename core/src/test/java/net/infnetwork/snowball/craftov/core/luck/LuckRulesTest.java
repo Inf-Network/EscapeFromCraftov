@@ -48,6 +48,26 @@ final class LuckRulesTest {
         assertEquals(0, luck.boostRaids);
     }
 
+    @Test void deferredWageUsesRevisedLossExactlyOnceAtClose() {
+        var raid = line("r", "NORMAL", -35200);
+        raid.pending = new PendingLuck();
+        raid.pending.beforeInsurance = -255200;
+        raid.pending.returns.put("gear", 220000L);
+        rules.finish(luck, raid, 0, 240, 3, false, List.of(), Set.of());
+        assertEquals(0, luck.quota);
+        assertTrue(raid.pending.wageDue);
+        rules.recovered(luck, raid, Set.of("gear"), Set.of(), NOW);
+        assertEquals(-255200, raid.net);
+        assertEquals(0, luck.quota);
+        assertTrue(rules.close(luck, raid, NOW));
+        long pay = rules.income("NORMAL", 0, 240, 3, rules.multiplier(luck));
+        assertEquals(pay, luck.quota);
+        assertFalse(rules.close(luck, raid, NOW));
+        assertEquals(pay, luck.quota);
+        raid.net = -35200;
+        assertNotEquals(pay, rules.income("NORMAL", 0, 240, 3, rules.multiplier(luck)));
+    }
+
     @Test void hardAndSoftBoundaries() {
         assertEquals(0, rules.pityChance("GOLD", 15));
         assertEquals(1.0 / 15, rules.pityChance("GOLD", 16));

@@ -75,12 +75,22 @@ public final class Actions {
         if (source != null && access.allies(source, victim.getUuid())) return;
         // Use only direct encounter hits, never the periodic effects managed inside Vitals.
         UUID id = victim.getUuid();
-        var bag = access.inventory(id);
-        if (bag != null && !downed(id) && !cause.equals("坠落")) {
-            bag.wearArmor(points, access.operator(id) == Operator.ENGINEER ? .75 : 1);
-        }
+        if (!downed(id) && !cause.equals("坠落")) wear(id, points);
         vitals.hit(victim, source, points, cause);
         if (vitals.downed(id)) locomotion.interrupt(id);
+    }
+
+    private void wear(UUID id, double points) {
+        var bag = access.inventory(id);
+        if (bag != null) bag.wearArmor(points, access.operator(id) == Operator.ENGINEER ? .75 : 1);
+    }
+
+    /** Called on the raid tick after the current model and its owner were checked together. */
+    public void detachedHit(UUID id, UUID source, double points) {
+        if (id.equals(source) || access.allies(id, source) || access.rejoinBlocksHit(id, source)
+                || !Double.isFinite(points) || points <= 0) return;
+        wear(id, points);
+        vitals.detachedHit(id, source, points);
     }
 
     private boolean ready(Player user) {
@@ -92,7 +102,8 @@ public final class Actions {
                 || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
         var blocks = access.blocks();
         java.util.function.Predicate<Entity> valid = e -> e instanceof Player p
-                ? access.active(p) && !access.rejoinProtected(p.getUuid()) : guards.owns(e);
+                ? access.active(p) && !access.rejoinProtected(p.getUuid())
+                : guards.owns(e) || access.detachedOwner(e) != null;
         Entity target;
         if (blocks == null) {
             target = player.getLineOfSightEntity(range, valid);
@@ -109,7 +120,8 @@ public final class Actions {
             if (blocks.breakFirst(player, distance) || target == null || !blocks.clear(player, target)) return;
         }
         if (target instanceof Player other) access.hit(other, player.getUuid(), points, "交战");
-        else if (target != null) guards.hit(player, target, points);
+        else if (target != null && guards.owns(target)) guards.hit(player, target, points);
+        else if (target != null) access.detachedHit(target, player, points);
     }
 
     public void primary(Player player, long tick) {

@@ -214,6 +214,22 @@ final class Game {
                 seats.get(victim.getUuid()).hold.reset();
             }
         }
+        @Override public @Nullable UUID detachedOwner(Entity target) {
+            Seat seat = avatarSeat(target);
+            // Pre-arrival disconnects are visible once saved, but have not entered play yet.
+            return seat != null && seat.raid == raid && seat.life.reconnecting() ? DisconnectAvatar.owner(target) : null;
+        }
+        @Override public void detachedHit(Entity target, Player source, double points) {
+            UUID id = detachedOwner(target);
+            UUID actor = source.getUuid();
+            if (id == null || !active(source) || id.equals(actor) || allies(actor, id) || rejoinBlocksHit(id, actor)
+                    || !Double.isFinite(points) || points <= 0) return;
+            Actions match = actions.get(world());
+            if (match == null) return;
+            seats.get(actor).avatar.engaged(now);
+            seats.get(id).avatar.received(now, actor);
+            match.detachedHit(id, actor, points);
+        }
         @Override public void cast(Player user, double points, double range) {
             Actions match = actions.get(world());
             if (match != null && active(user)) match.cast(user, points, range);
@@ -1222,16 +1238,18 @@ final class Game {
                 || (transfers.busy(player) && !seats.containsKey(player.getUuid()));
     }
 
+    private @Nullable Seat avatarSeat(Entity model) {
+        UUID id = DisconnectAvatar.owner(model);
+        if (id == null || stopping || settling.contains(id)) return null;
+        Seat seat = seats.get(id);
+        return seat != null && seat.durable && seat.raid.world() == model.getInstance()
+                && !seat.life.waiting() && !seat.life.expired(now) && now < seat.raid.end()
+                && seat.avatar.represents(model) ? seat : null;
+    }
+
     private int avatarSquad(Entity model) {
-        int found = 0;
-        for (var seat : seats.values()) {
-            if (seat.raid.world() != model.getInstance() || !seat.avatar.detached() || !seat.durable
-                    || seat.life.waiting() || !seat.resume.samePoint(model.getPosition())
-                    || !Component.text(seat.name).equals(model.getCustomName())) continue;
-            if (found != 0) return 0; // Ambiguous masked names at the same position stay private.
-            found = seat.squad;
-        }
-        return found;
+        var seat = avatarSeat(model);
+        return seat == null ? 0 : seat.squad;
     }
 
     private boolean visible(Player sender, Player receiver) {

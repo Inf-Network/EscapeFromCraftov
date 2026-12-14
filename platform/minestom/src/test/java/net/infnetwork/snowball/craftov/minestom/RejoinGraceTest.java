@@ -132,8 +132,9 @@ final class RejoinGraceTest {
             assertFalse(raid.rejoinProtected(id));
             game.quit(player);
 
-            for (int attempt = 0; attempt < 2; attempt++) {
+            for (int attempt = 0; attempt < 3; attempt++) {
                 if (attempt > 0) {
+                    if (attempt == 1) assertTrue(raid.rejoinProtected(id), "disconnect at tick 39");
                     game.quit(player);
                     assertFalse(raid.rejoinProtected(id), "a detached avatar must not inherit grace");
                 }
@@ -156,6 +157,28 @@ final class RejoinGraceTest {
                 player.expectHealth(game, 100);
                 other.expectHealth(game, 100);
                 assertEquals(before, bag.at(Cargo.ARMOR).dura);
+                if (attempt == 1) {
+                    // Grace must still block outgoing events when the other seat is detached.
+                    UUID away = other.getUuid();
+                    var gear = raid.inventory(away);
+                    assertNotNull(gear);
+                    double initial = gear.at(Cargo.ARMOR).dura;
+                    raid.world().loadChunk(other.getPosition()).join();
+                    game.quit(other);
+                    var model = raid.world().getEntities().stream()
+                            .filter(entity -> away.equals(raid.detachedOwner(entity))).findFirst().orElseThrow();
+                    raid.detachedHit(model, player, 20);
+                    assertEquals(initial, gear.at(Cargo.ARMOR).dura);
+                    other = new Visitor(worlds, away, "Other");
+                    game.join(other);
+                    awaitTransfer(game, other);
+                    assertNull(raid.detachedOwner(model));
+                    other.expectHealth(game, 100);
+                    for (int tick = 0; tick < 40; tick++) game.tick();
+                    assertFalse(raid.rejoinProtected(away));
+                    raid.detachedHit(model, player, 20);
+                    other.expectHealth(game, 100);
+                }
             }
             game.tick();
             assertFalse(raid.rejoinProtected(id));

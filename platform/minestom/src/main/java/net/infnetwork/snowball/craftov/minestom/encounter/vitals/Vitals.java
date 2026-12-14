@@ -251,6 +251,15 @@ public final class Vitals {
         if (states.get(s.id) == s) display(s);
     }
 
+    /** A detached seat has no connection or rescue prompt. Keep the same health across reconnects. */
+    public void detachedHit(UUID id, UUID source, double points) {
+        if (closed || finished.contains(id) || source.equals(id) || access.allies(id, source)
+                || !Double.isFinite(points) || points <= 0) return;
+        State s = states.computeIfAbsent(id, key -> new State(key, now));
+        if (s.player != null || s.downTicks > 0) return;
+        damage(s, source, points, "留场角色");
+    }
+
     public boolean pulse(Player player) {
         if (!active(player) || downed(player.getUuid())) return false;
         State s = bind(player);

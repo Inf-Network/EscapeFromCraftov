@@ -1,0 +1,276 @@
+package net.infnetwork.snowball.craftov.client;
+
+import com.google.gson.JsonParser;
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GlyphSource;
+import net.minecraft.client.gui.font.glyphs.BakedGlyph;
+import net.minecraft.client.gui.font.glyphs.EffectGlyph;
+import net.minecraft.client.gui.font.glyphs.EmptyGlyph;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.util.RandomSource;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class RaidOverlayTest {
+    // Minecraft measures and truncates these glyphs using Font and StringSplitter. Supplying
+    // advances from the repository's 1.21.11 table avoids loading a texture atlas or a window.
+    private static Font font(float factor) throws IOException {
+        var table = JsonParser.parseString(Files.readString(Path.of("../src/main/resources/ui/fontwidth.json"))).getAsJsonObject();
+        var fallback = new EmptyGlyph(table.get("default").getAsFloat() * factor).bake(null);
+        var glyphs = new HashMap<Integer, BakedGlyph>();
+        table.getAsJsonObject("widths").entrySet().forEach(entry -> glyphs.put(entry.getKey().codePointAt(0),
+                new EmptyGlyph(entry.getValue().getAsFloat() * factor).bake(null)));
+        var source = new GlyphSource() {
+            @Override public BakedGlyph getGlyph(int code) { return glyphs.getOrDefault(code, fallback); }
+            @Override public BakedGlyph getRandomGlyph(RandomSource random, int code) { throw new AssertionError(); }
+        };
+        return new Font(new Font.Provider() {
+            @Override public GlyphSource glyphs(FontDescription description) { return source; }
+            @Override public EffectGlyph effect() { throw new AssertionError(); }
+        });
+    }
+
+    // All bounds are half open, as in GuiGraphics.fill. Keep the fractional last GUI pixel
+    // out of the physical framebuffer checks, even when Window rounds the dimensions up.
+    private record Viewport(int pixelsX, int pixelsY, int scale) {
+        int width() { return Math.ceilDiv(pixelsX, scale); }
+        int height() { return Math.ceilDiv(pixelsY, scale); }
+    }
+
+    private record Box(int left, int top, int right, int bottom) {
+        boolean intersects(Box b) {
+            return left < b.right && b.left < right && top < b.bottom && b.top < bottom;
+        }
+        boolean contains(Box b) {
+            return left <= b.left && top <= b.top && right >= b.right && bottom >= b.bottom;
+        }
+    }
+
+    private record Label(String value, Box box) {}
+
+    private static final class Probe implements RaidOverlay.Canvas {
+        final Font font;
+        final Viewport view;
+        final List<Box> panels = new ArrayList<>();
+        final List<Box> marks = new ArrayList<>();
+        final List<Label> labels = new ArrayList<>();
+
+        Probe(Font font, Viewport view) {
+            this.font = font;
+            this.view = view;
+        }
+
+        @Override public int guiWidth() { return view.width(); }
+        @Override public int guiHeight() { return view.height(); }
+        @Override public Font font() { return font; }
+        @Override public void fill(int left, int top, int right, int bottom, int color) {
+            var box = new Box(left, top, right, bottom);
+            if ((color >>> 24) < 255) panels.add(box);
+            else marks.add(box);
+        }
+        @Override public void text(String value, int x, int y, int color) {
+            labels.add(new Label(value, new Box(x, y, x + font.width(value), y + font.lineHeight)));
+        }
+
+        void check(int effects) {
+            int mid = guiWidth() / 2, h = guiHeight();
+            var excluded = new ArrayList<>(List.of(
+                    new Box(mid - 120, h - 23, mid + 120, h), // hotbar, selection and offhand
+                    new Box(mid - 91, h - 49, mid + 91, h), // armor, health and experience
+                    new Box(mid - 120, h - 74, mid + 120, h - 49), // centered action and item labels
+                    new Box(mid - 8, h / 2 - 8, mid + 8, h / 2 + 8)));
+            if (effects != 0) excluded.add(new Box(guiWidth() - 25 * effects, 1, guiWidth(), 51));
+            for (var panel : panels) {
+                checkBounds(panel, excluded);
+                for (var other : panels) if (other != panel) assertFalse(panel.intersects(other),
+                        () -> view + " overlapping panels " + panel + " and " + other);
+            }
+            for (var mark : marks) checkBounds(mark, excluded);
+            for (var label : labels) {
+                assertFalse(label.value.isEmpty());
+                assertTrue(label.value.codePoints().noneMatch(cp -> cp >= 0xd800 && cp <= 0xdfff));
+                assertTrue(panels.stream().anyMatch(panel -> panel.contains(label.box)),
+                        () -> view + " clipped " + label + " in " + panels);
+                for (var other : labels) if (other != label) assertFalse(label.box.intersects(other.box),
+                        () -> view + " overlapping labels " + label + " and " + other);
+                for (var mark : marks) assertFalse(label.box.intersects(mark),
+                        () -> view + " text on meter or divider " + label + " and " + mark);
+            }
+        }
+
+        private void checkBounds(Box box, List<Box> excluded) {
+            assertTrue(box.left >= 0 && box.top >= 0 && box.right > box.left && box.bottom > box.top
+                    && box.right * view.scale <= view.pixelsX && box.bottom * view.scale <= view.pixelsY,
+                    () -> view + " outside viewport " + box);
+            for (var reserved : excluded) assertFalse(box.intersects(reserved),
+                    () -> view + " covers vanilla " + reserved + " with " + box);
+        }
+
+        Box label(String value) {
+            return labels.stream().filter(l -> value.equals(l.value)).findFirst().orElseThrow(
+                    () -> new AssertionError(view + " missing " + value + " in " + labels)).box;
+        }
+    }
+
+    private static Probe render(Font font, Viewport view, HudFrame frame, long now, int effects) {
+        var motion = new HudMotion();
+        var phase = frame.holdLeft() > 0 ? InfSession.Phase.EXTRACTING : InfSession.Phase.RAID;
+        motion.phase(phase, 0);
+        assertTrue(motion.offer(HudFrame.VERSION, 0));
+        assertEquals(-1, motion.receive(frame.encode(), 0));
+        var probe = new Probe(font, view);
+        RaidOverlay.draw(probe, phase, motion, now, effects);
+        probe.check(effects);
+        return probe;
+    }
+
+    private static final HudFrame LONG = new HudFrame(Integer.MAX_VALUE, 100, 100, 0, 0, 0, -1234, 65, -1234, 1,
+            "来自很长的地图名字和很长的地名", "常驻撤离点", "方向和距离".repeat(6), "还有额外条件", "",
+            List.of("明月照山海 第三小队 1234m", "一个很长很长很长的中文名字 断线"),
+            new HudFrame.Detail("干员名称超长", "技能名称超长", 65535, 65535, List.of(100, HudFrame.DISCONNECTED)));
+    private static final HudFrame HOLD = new HudFrame(999, 1, 0, HudFrame.TIRED, 73, 140,
+            Integer.MIN_VALUE, Integer.MAX_VALUE, -29999999, 25, "试验场", "撤离区域".repeat(8), "", "", "方向".repeat(16),
+            List.of("中文队友 🐾 名字很长 2147483647m", "队友二号 36m"),
+            new HudFrame.Detail("白鸮", "急救脉冲", 0, 10, List.of(HudFrame.DOWNED, 30)));
+    private static final HudFrame LEGACY = new HudFrame(1501, 75, 87, HudFrame.BLOCKED, 0, 0,
+            -1024, 70, 222, 3, "锈港", "北门", "↗ 右前 12345米", "未开启", "",
+            List.of("带 空格 的长中文队友名字 5000m", "另一个长中文队友名字 断线"));
+    private static final HudFrame PAIR = new HudFrame(1199, 34, 10, 0, 0, 0,
+            -29999999, -64, 29999999, 2, "赤渊", "常驻撤离点", "↗ 右前 12345米", "", "",
+            List.of("远山 二号小队队员 857m"),
+            new HudFrame.Detail("白鸮", "急救脉冲", 8, 60, List.of(100)));
+    private static final HudFrame SOLO = new HudFrame(0, 1, 0, HudFrame.DOWN | HudFrame.HEAVY, 0, 0,
+            0, 65, 0, 1, "试验场", "", "", "", "", List.of(),
+            new HudFrame.Detail("白鸮", "急救脉冲", 1, 10, List.of()));
+
+    @Test void scaledFramebuffersKeepAllPanelsAndMetersInsideTheSafeArea() throws IOException {
+        int[][] sizes = {{320, 240}, {321, 241}, {640, 480}, {641, 481}, {854, 480}, {960, 720},
+                {1279, 959}, {1280, 960}, {1365, 767}, {1600, 900}, {1919, 1079}, {1920, 1080},
+                {2560, 1440}, {3440, 1440}, {3841, 2161}, {5120, 1440}};
+        int cases = 0;
+        for (var font : List.of(font(1), font(1.25f))) {
+            for (int[] size : sizes) {
+                int max = Math.min(size[0] / 320, size[1] / 240);
+                for (int scale = 1; scale <= max; scale++) {
+                    var view = new Viewport(size[0], size[1], scale);
+                    for (var frame : List.of(LONG, HOLD, LEGACY, PAIR, SOLO)) {
+                        for (int effects : new int[]{0, 1, 8}) {
+                            for (long now : new long[]{0, 90_000_000, 180_000_000}) {
+                                var probe = render(font, view, frame, now, effects);
+                                assertEquals(frame.detail() != null && !frame.has(HudFrame.DOWN) ? 4 : 3, probe.panels.size());
+                                probe.label("生命");
+                                probe.label(frame.has(HudFrame.HEAVY) ? "超载" : frame.has(HudFrame.TIRED) ? "力竭" : "体力");
+                                cases++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        System.out.println("Verified " + cases + " scaled raid layouts");
+    }
+
+    @Test void hotbarClearanceIsStableDuringEntranceIncludingOddWidths() throws IOException {
+        var font = font(1);
+        for (int width = 320; width <= 520; width++) {
+            var view = new Viewport(width, 240, 1);
+            int bottom = width < 488 ? 162 : 232;
+            for (long now : new long[]{0, 90_000_000, 180_000_000}) {
+                var panel = render(font, view, LONG, now, 0).panels.getLast();
+                assertEquals(bottom, panel.bottom);
+                if (bottom == 232) assertTrue(width / 2 - 120 - panel.right >= 4);
+            }
+        }
+    }
+
+    @Test void narrowRowsKeepFullTimersSuffixesAndCoordinates() throws IOException {
+        var narrow = new Viewport(320, 240, 1);
+        var font = font(1);
+        var normal = render(font, narrow, LONG, 180_000_000, 1);
+        normal.label("1789569:43");
+        normal.label("65535 秒");
+        normal.label("100%");
+        normal.label("断线");
+        normal.label("X -1234  Y 65  Z -1234");
+        assertTrue(normal.labels.stream().anyMatch(l -> l.value.startsWith("明月") && l.value.endsWith(" 1234m")));
+        var holding = render(font, narrow, HOLD, 180_000_000, 1);
+        for (var label : List.of("撤离中", "4 秒", "倒地", "30%", "就绪", "X -2147483648", "Y 2147483647", "Z -29999999")) {
+            holding.label(label);
+        }
+        assertTrue(holding.labels.stream().anyMatch(l -> l.value.endsWith(" 2147483647m")));
+        var old = render(font, narrow, LEGACY, 180_000_000, 0);
+        assertTrue(old.labels.stream().anyMatch(l -> l.value.endsWith(" 5000m")));
+        assertTrue(old.labels.stream().anyMatch(l -> l.value.endsWith(" 断线")));
+        assertTrue(old.labels.stream().noneMatch(l -> l.value.contains("%")));
+        var wide = render(font, new Viewport(3440, 1440, 4), LONG, 180_000_000, 1);
+        wide.label(LONG.mates().getFirst());
+        System.out.println("320x240 " + normal.labels + ", panels " + normal.panels);
+        System.out.println("3440x1440 at 4x " + wide.panels + " " + wide.label(LONG.mates().getFirst()));
+    }
+
+    @Test void fractionalLastPixelDoesNotEatCoordinatesOrMoveTheHotbar() throws IOException {
+        var view = new Viewport(641, 481, 2);
+        assertEquals(321, view.width());
+        assertEquals(241, view.height());
+        var probe = render(font(1), view, PAIR, 180_000_000, 0);
+        probe.label("01:00");
+        probe.label("↗ 右前 12345米");
+        probe.label("白鸮 · 急救脉冲");
+        probe.label("8 秒");
+        int y = probe.label("X -29999999  Y -64").top;
+        assertEquals(y + 12, probe.label("Z 29999999").top);
+        assertEquals(163, probe.panels.getLast().bottom);
+        System.out.println("641x481 at 2x " + probe.panels);
+    }
+
+    @Test void fallbackBadgeKeepsEachOriginalPhaseBelowTheEffects() throws IOException {
+        var font = font(1);
+        for (var phase : InfSession.Phase.values()) {
+            for (int effects : new int[]{0, 2}) {
+                for (long now : new long[]{0, 90_000_000, 180_000_000}) {
+                    var motion = new HudMotion();
+                    motion.phase(phase, 0);
+                    var probe = new Probe(font, new Viewport(961, 721, 3));
+                    RaidOverlay.draw(probe, phase, motion, now, effects);
+                    probe.check(effects);
+                    probe.label("INF");
+                    probe.label(phase.label);
+                    assertEquals(1, probe.panels.size());
+                }
+            }
+        }
+    }
+
+    @Test void onlyTheBadgeRemainsAfterTimeoutOrOptOut() throws IOException {
+        var font = font(1);
+        var phase = InfSession.Phase.RAID;
+        var motion = new HudMotion();
+        motion.phase(phase, 0);
+        var view = new Viewport(1365, 767, 3);
+        assertEquals(455, view.width());
+        assertEquals(256, view.height());
+        for (boolean optOut : List.of(false, true)) {
+            assertTrue(motion.offer(HudFrame.VERSION, 0));
+            motion.receive(LONG.encode(), 0);
+            var live = new Probe(font, view);
+            RaidOverlay.draw(live, phase, motion, 1_999_999_999L, 1);
+            live.check(1);
+            assertEquals(4, live.panels.size());
+            if (optOut) assertFalse(motion.offer(0, 1_999_999_999L));
+            var fallback = new Probe(font, view);
+            RaidOverlay.draw(fallback, phase, motion, optOut ? 1_999_999_999L : 2_000_000_000L, 1);
+            fallback.check(1);
+            assertEquals(List.of("INF", "局内"), fallback.labels.stream().map(Label::value).toList());
+            assertEquals(1, fallback.panels.size());
+        }
+    }
+}

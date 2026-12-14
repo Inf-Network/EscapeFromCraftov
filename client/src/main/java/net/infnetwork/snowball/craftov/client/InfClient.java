@@ -15,7 +15,6 @@ import net.infnetwork.snowball.craftov.client.InfPayloads.HudCaps;
 import net.infnetwork.snowball.craftov.client.InfPayloads.HudOffer;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
@@ -89,23 +88,6 @@ public final class InfClient implements ClientModInitializer {
 
         if (game.screen != null) return;
         long now = System.nanoTime();
-        HudFrame sample = HUD.current(now);
-        if (sample != null) {
-            RaidOverlay.draw(graphics, game.font, sample, HUD, now, !game.player.getActiveEffects().isEmpty());
-            return;
-        }
-        Font font = game.font;
-        int right = graphics.guiWidth() - 8;
-        int divider = right - 14 - font.width(phase.label);
-        int left = divider - 22 - font.width("INF");
-        int top = (game.player.getActiveEffects().isEmpty() ? 8 : 58) - Math.round(6 * (1 - HUD.entrance(now)));
-        graphics.fill(left, top, right, top + 18, 0xD3101923);
-        for (int i = 0; i < 3; i++) {
-            int x = left + 5 + i * 3;
-            graphics.fill(x, top + 10 - i * 3, x + 2, top + 13, phase.color);
-        }
-        graphics.drawString(font, "INF", left + 17, top + 5, 0xFFF2F6FA, false);
-        graphics.fill(divider, top + 4, divider + 1, top + 14, 0xFF506171);
-        graphics.drawString(font, phase.label, divider + 7, top + 5, phase.color, false);
+        RaidOverlay.draw(new RaidOverlay.Screen(graphics, game.font), phase, HUD, now, game.player.getActiveEffects().size());
     }
 }

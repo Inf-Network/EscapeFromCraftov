@@ -332,6 +332,22 @@ public final class Profile extends ProfileRecord {
         public long quotaSpent;
     }
 
+    /** Amounts still subject to a different player's durable settlement in this raid. */
+    public static final class PendingLuck extends ProfileRecord {
+        public long beforeInsurance;
+        public Map<String, Long> returns = new HashMap<>();
+        public Map<String, Long> refunds = new HashMap<>();
+
+        public PendingLuck copy() {
+            PendingLuck copy = new PendingLuck();
+            copy.extraJson = extraJson;
+            copy.beforeInsurance = beforeInsurance;
+            copy.returns.putAll(returns);
+            copy.refunds.putAll(refunds);
+            return copy;
+        }
+    }
+
     /** One raid as luck remembers it (LuckService). */
     public static final class LuckRaid extends ProfileRecord {
         public long time;
@@ -346,6 +362,7 @@ public final class Profile extends ProfileRecord {
         public long net;
         /** The raid has not closed yet: net may still come down (squadmates, insurance). */
         public boolean open;
+        public @Nullable PendingLuck pending;
         /** Its loss has set off a loss compensation already and counts for no other. */
         public boolean compensated;
         public int kills;

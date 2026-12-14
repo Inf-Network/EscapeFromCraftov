@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.storage;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.core.luck.LuckRules;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -68,6 +69,43 @@ final class SalvageJournalTest {
                 assertEquals(1, returns.size());
                 assertEquals("old", returns.getFirst().waitingFor);
             }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(ints = {0, 1, 2, 3})
+    void recoveredAwardsAndRepricedLossSurviveEveryJournalBoundary(int stop) throws IOException {
+        var broken = new ProfileStore(root, 0, step -> {
+            if (step == stop) throw new IllegalStateException("interrupted");
+        });
+        var receiver = prepare(broken);
+        var owner = broken.load(a, "Owner").join();
+        var line = new Profile.LuckRaid();
+        line.raid = "raid";
+        line.time = System.currentTimeMillis();
+        line.tier = "NORMAL";
+        line.net = -35200;
+        line.open = true;
+        line.pending = new Profile.PendingLuck();
+        line.pending.beforeInsurance = -255200;
+        line.pending.returns.put("one", 220000L);
+        line.pending.refunds.put("payout", 900000L);
+        line.pending.refunds.put("left", 123L);
+        owner.luck.raids.add(line);
+        broken.save(owner).join();
+        var item = new ItemRecord("master_chip", 1);
+        item.uid = "payout";
+        receiver.secure.add(item);
+        assertThrows(CompletionException.class, () -> broken.settle(receiver, "raid", taken,
+                Map.of(a, Set.of("payout")), new LuckRules(Map.of()), this).join());
+        assertThrows(IOException.class, broken::close);
+        for (int i = 0; i < 2; i++) try (var store = ProfileStore.open(root, 0)) {
+            var restored = store.load(a, "Owner").join();
+            assertEquals(123, restored.luck.quota);
+            assertEquals(3, restored.luck.boostRaids);
+            assertEquals(-255200, restored.luck.raids.getFirst().net);
+            assertTrue(restored.luck.raids.getFirst().compensated);
+            assertNull(restored.luck.raids.getFirst().pending);
+            assertEquals("payout", store.load(player, "Buyer").join().secure.getFirst().uid);
         }
     }
 

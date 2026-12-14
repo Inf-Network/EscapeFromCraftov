@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.Crate;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.world.ExitLayout;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
@@ -178,6 +179,83 @@ final class SalvageTest {
         accounts.settle(carrier.uuid, "r", HOME, false, false, receiver).join();
         assertEquals(68000, carrier.reports.getFirst().profit);
         assertEquals(68000, carrier.stat("extracted_value"));
+    }
+
+    private ItemRecord dropAward() {
+        owner.loadout.clear();
+        owner.luck.jackpots.put("master_chip", 1000);
+        var session = accounts.personal(owner.uuid, "r", POOL, false, 0);
+        var bag = deploy(owner);
+        var view = new Crate(List::of).view(session, "crate", 0, new java.util.Random(31), System.currentTimeMillis());
+        assertTrue(view.transfer(0, item -> bag.accept(item, -1)));
+        var receipt = new Accounts.Receipt();
+        accounts.settle(owner.uuid, "r", null, false, false, bag, null, session, 0, 10, receipt).join();
+        assertEquals(0, owner.luck.quota);
+        var award = receipt.remains.getFirst();
+        assertEquals(900000, owner.luck.raids.getFirst().pending.refunds.get(award.uid));
+        return award;
+    }
+
+    @Test void payoutKeepsItsOriginThroughTwoLossesAndASecureReturn() throws IOException {
+        var item = dropAward();
+        var middle = deploy(carrier);
+        assertTrue(middle.accept(item, -1));
+        var again = lose(carrier, middle).getFirst();
+        assertEquals(item.uid, again.uid);
+        var last = player();
+        var bag = deploy(last);
+        assertTrue(bag.accept(again, -1));
+        assertTrue(bag.protect(3));
+        assertTrue(lose(last, bag).isEmpty());
+        assertEquals(item.uid, last.secure.getFirst().uid);
+        assertTrue(owner.luck.raids.getFirst().pending.refunds.isEmpty());
+        accounts.closeRaid("r");
+        close(); open();
+        var original = accounts.load(owner.uuid, "Owner").join();
+        assertEquals(0, original.luck.quota);
+        assertNull(original.luck.raids.getFirst().pending);
+    }
+
+    @Test void unkeptPayoutIsRefundedOnceWhenTheCarrierIsVoided() throws IOException {
+        var item = dropAward();
+        assertTrue(deploy(carrier).accept(item, -1));
+        for (int i = 0; i < 2; i++) {
+            close(); open();
+            var original = accounts.load(owner.uuid, "Owner").join();
+            assertEquals(900000, original.luck.quota);
+            assertNull(original.luck.raids.getFirst().pending);
+            assertTrue(accounts.load(carrier.uuid, "Other").join().loadout.isEmpty());
+        }
+    }
+
+    @Test void revokingInsuranceCorrectsHistoryEvenWhenTheOwnerIsInAnotherRaid() throws IOException {
+        owner.loadout.clear();
+        owner.loadout.put(Cargo.HEAD, ITEMS.create("helmet_6", 1));
+        var session = accounts.personal(owner.uuid, "r", POOL, false, 0);
+        var bag = deploy(owner);
+        var receipt = new Accounts.Receipt();
+        accounts.settle(owner.uuid, "r", null, false, false, bag, null, session, 0, 10, receipt).join();
+        assertEquals(-35200, owner.luck.raids.getFirst().net);
+        assertEquals(0, owner.luck.boostRaids);
+        var later = accounts.personal(owner.uuid, "later", POOL, false, 0);
+        var next = accounts.cargo(owner.uuid, true);
+        accounts.begin(owner.uuid, "later", POOL, next).join();
+        var other = deploy(carrier);
+        assertTrue(other.accept(receipt.remains.getFirst(), -1));
+        accounts.settle(carrier.uuid, "r", HOME, false, false, other).join();
+        assertEquals(-255200, owner.luck.raids.getFirst().net);
+        assertEquals(3, owner.luck.boostRaids);
+        assertTrue(owner.luck.raids.getFirst().compensated);
+        accounts.closeRaid("r");
+        accounts.settle(owner.uuid, "later", HOME, false, false, next, null, later, 0, 10).join();
+        close(); open();
+        var saved = accounts.load(owner.uuid, "Owner").join();
+        assertTrue(saved.claims.isEmpty());
+        assertEquals(3, saved.luck.boostRaids);
+        assertEquals(2, saved.luck.raids.size());
+        assertEquals(-255200, saved.luck.raids.getLast().net);
+        assertFalse(saved.luck.raids.getLast().open);
+        assertTrue(saved.luck.raids.getLast().compensated);
     }
 
     @Test void failedDeathCannotExposeASearchableCopy() throws IOException {

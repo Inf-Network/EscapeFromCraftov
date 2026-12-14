@@ -16,6 +16,7 @@ import java.util.UUID;
 /** Match-local deployment identities and counts. A new seat never replaces another raid's history. */
 final class RaidOwnership {
     private final LootCatalog catalog;
+    private final Map<String, UUID> refundable = new HashMap<>();
     private final Map<UUID, Inventory> starts = new HashMap<>();
     private final Map<UUID, Inventory> losses = new HashMap<>();
 
@@ -37,6 +38,28 @@ final class RaidOwnership {
         var kept = new Inventory();
         for (var item : secure) kept.visit(item, false, Set.of());
         losses.put(player, kept);
+    }
+
+    void register(UUID player, Profile.PendingLuck pending) {
+        for (String uid : pending.refunds.keySet()) refundable.put(uid, player);
+    }
+
+    /** Only the final retained inventory settles a previous player's award, including secure
+     * items on a later death. A pickup, an intermediate body or an aborted raid never does. */
+    Map<UUID, Set<String>> kept(Profile p, int oldMail) {
+        if (refundable.isEmpty()) return Map.of();
+        Map<UUID, Set<String>> byOwner = new HashMap<>();
+        for (var item : p.loadout.values()) kept(item, byOwner);
+        for (var item : p.secure) kept(item, byOwner);
+        for (var item : p.mailbox.subList(oldMail, p.mailbox.size())) kept(item, byOwner);
+        return byOwner;
+    }
+
+    private void kept(ItemRecord item, Map<UUID, Set<String>> byOwner) {
+        if (item.isTest()) return;
+        UUID owner = refundable.get(item.uid);
+        if (owner != null) byOwner.computeIfAbsent(owner, k -> new HashSet<>()).add(item.uid);
+        if (item.contents != null) for (var child : item.contents) kept(child, byOwner);
     }
 
     long handed(UUID player, Profile p, int oldMail) {

@@ -145,7 +145,7 @@ public final class LuckRules {
         for (var it = luck.raids.iterator(); it.hasNext();) {
             LuckRaid old = it.next();
             boolean keep = old.qualified && ++qualified <= history();
-            if (!keep && old.time < since) it.remove();
+            if (!keep && old.pending == null && old.time < since) it.remove();
         }
         if (boosted && luck.boostRaids > 0) luck.boostRaids--;
         if (line.qualified) {
@@ -155,11 +155,40 @@ public final class LuckRules {
             credit(luck, income(line.tier, shift, seconds, searches, multiplier(luck)));
         }
         luck.playedAt = line.time;
+        compensate(luck, line.time);
+    }
+
+    private void compensate(Luck luck, long now) {
         int length = count("compensation.raids", 3);
-        if (luck.boostRaids == 0 && length > 0 && lossScore(luck, line.time) >= 1) {
+        if (luck.boostRaids == 0 && length > 0 && lossScore(luck, now) >= 1) {
             luck.boostRaids = length;
-            for (var old : luck.raids) if (old.time > since) old.compensated = true;
+            for (var old : luck.raids) if (old.time > now - window()) old.compensated = true;
         }
+    }
+
+    /** Recompute the capped credit from the original net, even for partial or multiple recoveries. */
+    public void recovered(Luck luck, LuckRaid line, Set<String> claims, Set<String> awards, long now) {
+        var pending = line.pending;
+        if (pending == null) return;
+        pending.refunds.keySet().removeAll(awards);
+        if (pending.returns.keySet().removeAll(claims)) {
+            long net = pending.beforeInsurance;
+            for (long value : pending.returns.values()) {
+                if (net >= 0) break;
+                net = Math.min(0, Math.addExact(net, value));
+            }
+            line.net = net;
+            if (!line.compensated) compensate(luck, now);
+        }
+    }
+
+    /** Closing or recovering the same raid twice must never add quota twice. */
+    public boolean close(Luck luck, LuckRaid line) {
+        if (line.pending == null) return false;
+        for (long amount : line.pending.refunds.values()) credit(luck, amount);
+        line.pending = null;
+        line.open = false;
+        return true;
     }
 
     public static int increment(int previous, int delta) {

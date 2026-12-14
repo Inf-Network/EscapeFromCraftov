@@ -83,7 +83,7 @@ final class Accounts {
         return store.load(id, name, p -> {
             catalog.starter(p);
             new Cargo(catalog, p, false).saveLobby(p);
-        });
+        }, catalog.luck());
     }
 
     synchronized void attach(Profile profile) {
@@ -286,7 +286,7 @@ final class Accounts {
 
     private void submitDeadline(PendingReturn key) {
         if (!submitting.add(key)) return;
-        store.closeClaims(key.owner(), key.raid(), policy.deadline(deadlines.get(key))).whenComplete((ignored, error) -> {
+        store.closeClaims(key.owner(), key.raid(), policy.deadline(deadlines.get(key)), catalog.luck(), this).whenComplete((ignored, error) -> {
             synchronized (Accounts.this) {
                 submitting.remove(key);
                 if (error == null) deadlines.remove(key);
@@ -467,21 +467,24 @@ final class Accounts {
             }
             if (personal != null) {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
-                        exit == null ? 0 : exit.fee(), alongside, tick, now, pending);
+                        exit == null ? 0 : exit.fee(), alongside, tick, now, pending, remains);
             }
-            var write = store.settle(p, raid, recovered, this).whenComplete((ignored, error) -> {
+            var kept = field == null ? Map.<UUID, Set<String>>of() : field.kept(p, mailbox.size());
+            var unsettled = personal == null ? null : p.luck.raids.getFirst().pending;
+            var write = store.settle(p, raid, recovered, kept, catalog.luck(), this).whenComplete((ignored, error) -> {
                 synchronized (Accounts.this) {
                     if (error != null) restore.run();
                     else {
                         if (exit == null && field != null) field.lost(id, p.secure);
                         receipt.remains = remains;
-                        if (returns && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
+                        if (unsettled != null && field != null) field.register(id, unsettled);
+                        if ((returns || unsettled != null) && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
                     }
                 }
             });
             // Only foreign claims need to merge before closing the owners' next deployments.
             // Ordinary writes drain through store.close(), outside the account lock.
-            if (!recovered.isEmpty()) lastExchange = write.handle((ignored, error) -> null);
+            if (!recovered.isEmpty() || !kept.isEmpty()) lastExchange = write.handle((ignored, error) -> null);
             return write;
         } catch (RuntimeException error) {
             restore.run();

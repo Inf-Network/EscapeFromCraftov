@@ -94,8 +94,21 @@ final class TerminalMenu {
         page.tile("skill", "释放技能", down || left > 0 || op == null ? "dim" : "normal", skill + " · " + state,
                 () -> game.command(p, new String[]{"skill"}));
         page.tile("extracts", "撤离点情报", "normal", "", () -> game.command(p, new String[]{"exits"}));
+        page.tile("tasks", "每日任务", down ? "dim" : "normal", down ? "倒地时无法更换任务" : "查看进度和更换任务",
+                down ? null : () -> game.command(p, new String[]{"tasks"}));
+        page.tile("surrender", "放弃行动", down ? "dim" : "normal", down ? "倒地时请等待救援" : "查看放弃后果，不会立即退出",
+                down ? null : () -> confirmSurrender(p));
         page.button("行动背包", "", () -> game.command(p, new String[]{"bag"}));
         show(p, page, "关闭", () -> {}, () -> game.canUseRaidTerminal(p));
+    }
+
+    private void confirmSurrender(Player p) {
+        var page = new TerminalDialog(null, "放弃行动？");
+        page.rows("warning", List.of("本次行动将按阵亡结算。", "未受保护的配装和战利品会丢失，安全箱内物品保留。"));
+        // Keep confirmation on a new page. Returning (including Escape) consumes its action
+        // and re-reads the current squad and raid state instead of restoring a stale snapshot.
+        page.button("确认放弃", "立即结束本次行动", () -> game.command(p, new String[]{"leave"}));
+        show(p, page, "‹ 返回终端", () -> game.command(p, new String[]{"menu"}), () -> game.canUseRaidTerminal(p));
     }
 
     void main(Player p) {

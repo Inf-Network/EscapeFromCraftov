@@ -187,6 +187,7 @@ final class Game {
             }
             match.hit(victim, source, points, cause);
             if (downed(victim.getUuid())) {
+                terminal.close(victim);
                 menu.close(victim);
                 equipment.close(victim);
                 seats.get(victim.getUuid()).hold.reset();

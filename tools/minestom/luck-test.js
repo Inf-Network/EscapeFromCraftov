@@ -12,6 +12,7 @@ const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const progressive = process.argv.includes('--progressive')
 const port = progressive ? 26300 : Number(process.env.PORT || 26213)
+const modelPack = require('./model-pack')(port)
 assert([26213, 26223, 26243, 26300].includes(port))
 const tag = 'Luck' + randomBytes(4).toString('hex')
 const online = new Set()
@@ -77,6 +78,7 @@ async function start (fast = false) {
   const cp = (fast ? path.join(cwd, 'fast') + path.delimiter : '') + path.join(lib, '*')
   const child = spawn('java', ['-Djava.awt.headless=true', '-cp', cp, 'net.infnetwork.snowball.craftov.minestom.Server'], {
     cwd, env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8',
+      ...modelPack.env,
       CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '2',
       CRAFTOV_RECONNECT_SECONDS: '20' }
   })
@@ -106,6 +108,7 @@ async function stop (crash = false) {
 async function connect (suffix) {
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + suffix, auth: 'offline',
     version: '1.21.11', viewDistance: 'tiny', logErrors: false })
+  const modelsReady = modelPack.attach(bot)
   online.add(bot)
   bot.lines = []
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
@@ -114,6 +117,7 @@ async function connect (suffix) {
   bot.on('kicked', reason => { bot.failure = Error(JSON.stringify(reason)) })
   bot.once('end', () => online.delete(bot))
   await message(bot, '独立测试档案')
+  await wait(modelsReady, 'Craftov pack and inventory projection')
   assert.match(bot._client.uuid, /^[0-9a-f-]{36}$/i)
   bot.file = path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')
   return bot

@@ -14,6 +14,8 @@ const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const port = Number(process.env.PORT || 26182)
+const modelPack = require('./model-pack')(port)
+const { text } = modelPack
 assert([26182, 26214, 26223].includes(port))
 const username = 'loot' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
@@ -42,6 +44,7 @@ async function start () {
     cwd,
     env: {
       PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
+      ...modelPack.env,
       CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5'
     }
   })
@@ -59,6 +62,7 @@ async function start () {
   // A port collision must fail before the bot attempts to connect.
   await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
+  const modelsReady = modelPack.attach(session)
   bot = session
   session.lines = []
   session.on('messagestr', (line, type) => { if (type !== 'game_info') session.lines.push(line) })
@@ -70,6 +74,7 @@ async function start () {
     session.failure ??= Error('Unexpected disconnect')
   })
   await message('独立测试档案', 0)
+  await wait(modelsReady, 'Craftov pack and inventory projection')
   uuid ??= bot._client.uuid
   assert.match(uuid, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
   assert.equal(bot._client.uuid, uuid)
@@ -103,14 +108,6 @@ function profile () {
   assert.equal(saved.name, username)
   assert.equal(saved.receivedStarter, true)
   return saved
-}
-
-function text (n) {
-  if (typeof n === 'string') return n
-  if (!n) return ''
-  if (Array.isArray(n)) return n.map(text).join('')
-  if (typeof n.type === 'string' && 'value' in n) return text(n.value)
-  return text(n.text) + text(n['']) + text(n.extra)
 }
 
 // Check the loot UI's catalog prices separately from the value of the saved instances.

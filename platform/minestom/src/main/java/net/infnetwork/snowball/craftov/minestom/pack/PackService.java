@@ -28,9 +28,10 @@ public final class PackService {
 
     private final Map<Player, Session> sessions = new ConcurrentHashMap<>();
     private final @Nullable ResourcePackRequest request;
+    private final boolean rewardPanels;
 
     public PackService() {
-        this(setting("url"), setting("sha1"), setting("required"));
+        this(setting("url"), setting("sha1"), setting("required"), setting("reward_sha1"));
     }
 
     private static String setting(String name) {
@@ -39,6 +40,17 @@ public final class PackService {
     }
 
     PackService(String url, String sha1, String required) {
+        this(url, sha1, required, false);
+    }
+
+    PackService(String url, String sha1, String required, String rewardSha1) {
+        // A load acknowledgement cannot identify the glyphs in an external ZIP. Pin the
+        // operator's compatibility declaration to one export, so replacing it resets to text.
+        this(url, sha1, required, !sha1.isEmpty() && sha1.equalsIgnoreCase(rewardSha1));
+    }
+
+    PackService(String url, String sha1, String required, boolean rewardPanels) {
+        this.rewardPanels = rewardPanels;
         if (!required.isEmpty() && !required.equalsIgnoreCase("true") && !required.equalsIgnoreCase("false")) {
             throw new IllegalArgumentException("craftov.pack.required must be true or false");
         }
@@ -96,6 +108,10 @@ public final class PackService {
 
     public boolean loaded(Player player) {
         return status(player).orElse(null) == ResourcePackStatus.SUCCESSFULLY_LOADED;
+    }
+
+    public boolean rewardPanels(Player player) {
+        return rewardPanels && loaded(player);
     }
 
     /** Pass an ordinary HUD line on every refresh. Existing colours and child styles are preserved. */

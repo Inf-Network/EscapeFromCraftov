@@ -50,6 +50,15 @@ final class TerminalDialog {
         tiles.put(id, new PanelLayout.Tile("normal", null, null));
     }
 
+    void card(String id, String variant, String hint, Component... lines) {
+        card(id, variant, hint, null, lines);
+    }
+
+    void card(String id, String variant, String hint, @Nullable Runnable action, Component... lines) {
+        rows.put(id, List.of(lines));
+        tile(id, "", variant, hint, action);
+    }
+
     void tile(String id, String label, String variant, String hint, @Nullable Runnable action) {
         if (panel == null) {
             if (action != null) button((variant.equals("next") ? "✔ " : "") + label, hint, action);

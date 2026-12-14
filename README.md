@@ -16,6 +16,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在[藏身处](docs/migration/hideout.md)升级发电机、工作台、医疗站和情报中心。`/cv hideout` 查看材料、制作进度和情报收益，离线也会继续生产，领取后在 `/cv mailbox` 取出。用 `/cv expand` 查看仓库和安全箱扩容价格，点击对应项目才会扣费。
 
+大厅输入 `/cv tasks`、`/cv season`、`/cv collection` 查看[每日任务、赛季通行证和收藏室](docs/migration/reward-ui.md)。兼容资源包会显示进度卡片，旧包和未加载资源包时仍可用原版按钮操作。
+
 大厅从终端「干员」或 `/cv operator` 选择角色。对局中可用潜行加 F、行动终端或 `/cv skill` 触发本局技能，换角和重连不会重置冷却。详见[干员与小队协作](docs/migration/operator.md)。
 
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。

@@ -120,6 +120,10 @@ public final class LootCatalog {
         return table == null ? null : table.display;
     }
 
+    public void forEachModel(java.util.function.BiConsumer<String, Category> visitor) {
+        items.values().forEach(item -> visitor.accept(item.model, item.category));
+    }
+
     public boolean backpackModel(@Nullable String model) {
         return model != null && items.values().stream().anyMatch(item -> item.category == Category.BACKPACK && item.model.equals(model));
     }

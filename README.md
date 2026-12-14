@@ -34,7 +34,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 行动终端点击「伤势详情」可查看生命、体力、倒地与救援倒计时、部位伤势和当前效果。点击「刷新状态」更新，按 Esc 返回。详见[角色状态](docs/migration/condition-menu.md)。
 
-战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局，原版客户端无需更改 GUI 缩放。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
+战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局，原版客户端无需更改 GUI 缩放。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮，仓库和随身物资使用[原版图标](docs/migration/inventory-fallback.md)。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
 
 报名后，动作栏会显示[个人等待时间、同场人数、预计小队数和出发倒计时](docs/migration/queue-feedback.md)。开局前输入 `/cv cancel` 可以取消本次报名。进入地图准备阶段后名单锁定。
 
@@ -44,7 +44,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅点击「小队」或输入 `/party` 可查看成员、邀请队友、接受邀请和离队。邀请在 60 秒内有效，聊天中也可直接点击接受。匹配开始后名单固定。详见[小队菜单](docs/migration/party-menu.md)。
 
-进入对局后，只有本局队友显示[小队色轮廓和头顶名牌](docs/migration/squad-view.md)。回到机库后恢复大厅显示。
+进入对局后，只有本局队友显示[小队色轮廓和头顶名牌](docs/migration/squad-view.md)。回到机库后恢复大厅显示。 队友取得金色或红色物资、断线和重连时，会在[小队消息](docs/migration/squad-feed.md)里提示。物资只在成功拾取后播报，同一来源不会重复提醒。
 
 单人训练完成、超时或主动退出后，回到机库会显示[训练结算清单](docs/migration/training-summary.md)，列出六课进度、用时和下次练习重点。训练不写入正式战报。
 

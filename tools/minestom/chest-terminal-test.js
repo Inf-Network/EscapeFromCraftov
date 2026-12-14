@@ -207,15 +207,18 @@ async function lowerInventory (bot) {
     const slot = page.inventoryStart + 27 + 3
     const version = page.revision
     assert(version > 0)
-    assert.equal(model(page, slot), 'craftov:screws')
+    assert.equal(model(page, slot), 'minecraft:iron_nugget')
     for (const [mode, mouse] of [[0, 0], [0, 1], [1, 0], [1, 1], [2, 4], [4, 1]]) {
       const syncs = page.syncs
       await unchanged(bot, page, () => click(bot, page, slot, mode, mouse))
       await wait(() => page.syncs > syncs, 'resync lower half')
       assert.equal(page.revision, version)
-      assert.equal(model(page, slot), 'craftov:screws')
+      assert.equal(model(page, slot), 'minecraft:iron_nugget')
       assert.equal(page.slots[slot].count, 3)
-      assert.equal(model(page, slot + 1), 'craftov:tape')
+      assert.equal(model(page, slot + 1), 'minecraft:string')
+      assert.equal(page.slots[slot + 1].count, 2)
+      assert(label(page, slot).includes('螺丝钉盒'))
+      assert(label(page, slot + 1).includes('绝缘胶带'))
       assert(!page.selectedItem)
     }
   }

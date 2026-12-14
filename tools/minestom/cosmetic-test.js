@@ -13,6 +13,7 @@ const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib/*')
 const port = 26242
+const modelPack = require('./model-pack')(port)
 const prefix = 'look' + randomBytes(4).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -37,6 +38,7 @@ async function start (shop = false) {
   const child = spawn('java', ['-Djava.awt.headless=true', '-cp', cp, 'net.infnetwork.snowball.craftov.minestom.Server'], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     ...(shop ? { CRAFTOV_COSMETICS_OWN_ALL: 'false' } : {}),
+    ...modelPack.env,
     CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_RECONNECT_SECONDS: '5',
     TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: path.join(root, 'build/world-content')
   } })
@@ -69,6 +71,7 @@ function file (suffix) {
 async function login (suffix) {
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
+  const modelsReady = modelPack.attach(bot)
   clients.add(bot)
   bot.lines = []
   bot.dialogs = []
@@ -89,6 +92,7 @@ async function login (suffix) {
   }
   bot.profile = () => JSON.parse(fs.readFileSync(file(suffix), 'utf8'))
   await bot.expect('独立测试档案')
+  await wait(modelsReady, 'Craftov pack and inventory projection')
   assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
   return bot
 }

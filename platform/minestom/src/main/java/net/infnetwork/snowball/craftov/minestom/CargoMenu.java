@@ -316,7 +316,7 @@ final class CargoMenu {
         return waiting == 0 ? status : status + " · 其中 " + waiting + " 件等待原对局结束";
     }
 
-    private final class Panel extends Inventory {
+    private final class Panel extends PersonalMenu {
         private final CargoMenu owner = CargoMenu.this;
         private final Cargo cargo;
         private final View view;

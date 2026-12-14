@@ -28,7 +28,7 @@ class PrepareTest(unittest.TestCase):
         self.pack = self.jar.with_suffix('.mrpack')
         self.sums = self.release / 'SHA256SUMS'
         self.api = self.root / 'renamed API.jar'
-        self.api.write_bytes(api())
+        self.api.write_bytes(api(nested={'id': 'example', 'version': '1.0.0'}))
         self.out = self.root / '新实例 A'
         self.publish()
 
@@ -171,6 +171,55 @@ class PrepareTest(unittest.TestCase):
                 self.api.write_bytes(data)
                 self.publish()
                 self.reject()
+
+    def publish_modules(self, *modules, **root):
+        # Recompute the synthetic checksums so a refusal must come from the dependency checks.
+        files = {f'META-INF/jars/{i}.jar': archive({'fabric.mod.json': json.dumps(module)})
+                 for i, module in enumerate(modules)}
+        meta = dict(id='fabric-api', version=API, jars=[dict(file=name) for name in files], **root)
+        self.api.write_bytes(archive({'fabric.mod.json': json.dumps(meta), **files}))
+        self.publish()
+
+    def test_missing_required_mod_on_api_or_embedded_module(self):
+        token = self.preview()
+        for nested in (True, False):
+            with self.subTest(nested=nested):
+                required = {'absent-mod': '*'}
+                module = dict(id='child', version='1.0.0', depends=required if nested else {})
+                self.publish_modules(module, depends={} if nested else required)
+                for args in [(), ('--apply', token)]:
+                    self.assertIn("缺少必需模组 'absent-mod'", self.reject(*args))
+
+    def test_forward_client_providers_aliases_and_inf_satisfy_requirements(self):
+        first = dict(id='first', version='1.0.0', depends={'alias': '>=2.0.0', 'inf_client': '1.5.0',
+                                                        'fabric-api': '>=' + API, 'fabric': '*'},
+                     suggests={'not-required': '*'})
+        other = dict(id='other', version='2.1.0+abc', provides=['alias'], environment='client')
+        server = dict(id='server-only', version='1.0.0', environment='server', depends={'missing': '*'})
+        self.publish_modules(first, server, other, provides=['fabric'], depends={'first': '*', 'other': '<3.0.0'})
+        self.invoke('--apply', self.preview())
+        self.check_created()
+
+    def test_refuse_server_only_or_ambiguous_providers(self):
+        first = dict(id='first', version='1.0.0', depends={'required': '*'})
+        for provider, reason in [(dict(environment='server'), '缺少必需模组'),
+                                 (dict(provides=['first']), '别名重复'),
+                                 (dict(provides=['fabricloader']), '别名重复'),
+                                 (dict(provides='alias'), '别名无效'),
+                                 (dict(version=None), '无法确认模组')]:
+            with self.subTest(provider=provider):
+                other = dict(id='required', version='2.1.0')
+                other.update(provider)
+                self.publish_modules(first, other)
+                self.assertIn(reason, self.reject())
+
+    def test_required_mod_version_too_low_or_unknown(self):
+        for key, rule in [('other', '>=3.0.0'), ('other', '2.1.0+wrong'), ('alias', '~2.1.0'),
+                          ('inf_client', '>1.5.0'), ('fabric-api', ['*']), ('alias', '>=2.0.0 <3.0.0')]:
+            with self.subTest(mod=key, rule=rule):
+                self.publish_modules(dict(id='first', version='1.0.0', depends={key: rule}),
+                                     dict(id='other', version='2.1.0+abc', provides=['alias']))
+                self.assertIn('无法确认兼容', self.reject())
 
     def test_no_existing_target_even_empty_or_dangling(self):
         token = self.preview()

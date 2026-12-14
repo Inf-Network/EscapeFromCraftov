@@ -18,6 +18,8 @@ if __name__ == '__main__':
 import inf_check as check
 import inf_update as inf
 
+MOD_VERSION = re.compile(inf.VERSION + r'(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?')
+
 
 def local_path(value):
     path = Path(value).absolute()
@@ -26,6 +28,46 @@ def local_path(value):
     inf.require(not {'.minecraft', 'mods', 'saves', 'inf-event', 'accounts'}.intersection(
         part.casefold() for part in path.parts), '请在游戏、账号和存档目录之外准备独立副本')
     return path
+
+
+def check_mod_dependencies(mod, api, meta):
+    # check_api has already bounded and verified these exact bytes and checked the runtime
+    # constraints. Collect all client providers before resolving forward references.
+    runtime = {'minecraft', 'fabricloader', 'java'}
+    modules = [meta]
+    with zipfile.ZipFile(io.BytesIO(api)) as z:
+        for entry in meta['jars']:
+            with zipfile.ZipFile(io.BytesIO(z.read(entry['file']))) as jar:
+                nested = inf.metadata(jar, 'fabric.mod.json')
+                if nested.get('environment') != 'server':
+                    modules.append(nested)
+
+    providers = {inf.MOD: mod.version}
+    for module in modules:
+        aliases = module.get('provides', [])
+        version = module.get('version')
+        inf.require(isinstance(aliases, list), 'Fabric API 提供的模组别名无效')
+        inf.require(isinstance(version, str) and MOD_VERSION.fullmatch(version),
+                    f'无法确认模组 {module.get("id")!r} 的版本')
+        for key in [module.get('id'), *aliases]:
+            inf.require(isinstance(key, str) and re.fullmatch('[a-z][a-z0-9_-]{1,63}', key), '模组 ID 或别名无效')
+            inf.require(key not in runtime and key not in providers, f'模组 ID 或别名重复 {key!r}')
+            providers[key] = version
+
+    for module in modules:
+        for key, rule in module.get('depends', {}).items():
+            if key in runtime:
+                continue
+            source = module['id']
+            inf.require(key in providers, f'{source} 缺少必需模组 {key!r}，请核对发行原件')
+            actual = providers[key]
+            # An explicit build suffix must match. Never guess at ranges, lists or other syntax.
+            bound = rule
+            if isinstance(rule, str) and '+' in rule:
+                number, _, build = rule.partition('+')
+                bound = number if build and build == actual.partition('+')[2] and number != '*' else None
+            inf.require(check.satisfies(actual.partition('+')[0], bound, key) is True,
+                        f'{source} 要求模组 {key} {rule!r}，现有 {actual}，无法确认兼容')
 
 
 def inputs(release, api_path, expected, target):
@@ -58,6 +100,7 @@ def inputs(release, api_path, expected, target):
     report = check.Report()
     check.check_api(api, mod.api[2:], pin, [mod.loader[2:]], 21, report)
     inf.require(not report.errors and not report.unknowns, '无法确认 Fabric API 原件及其依赖，请核对上方提示')
+    check_mod_dependencies(mod, api, meta)
     return mod, jar, api
 
 

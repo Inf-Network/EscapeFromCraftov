@@ -19,6 +19,7 @@ public final class SharedDeposit {
         private final Set<ItemRecord> deposited = Collections.newSetFromMap(new IdentityHashMap<>());
 
         void add(ItemRecord item) { deposited.add(item); }
+        boolean contains(ItemRecord item) { return deposited.contains(item); }
 
         List<ItemRecord> natural(List<ItemRecord> shared) {
             if (deposited.isEmpty()) return shared;
@@ -40,7 +41,7 @@ public final class SharedDeposit {
     }
 
     /** New deposits are already visible. Their item identity follows index shifts within the crate. */
-    public boolean deposited(ItemRecord item) { return origins.deposited.contains(item); }
+    public boolean deposited(ItemRecord item) { return origins.contains(item); }
 
     /** Use only for luck eligibility and discoveries. The shared display still shows all stacks. */
     public List<ItemRecord> natural(List<ItemRecord> shared) { return origins.natural(shared); }
@@ -79,15 +80,21 @@ public final class SharedDeposit {
         public int placedSlot() { return placed; }
 
         boolean insert(Crate target, Cargo bag, int slot, List<ItemRecord> contents) {
+            return selectable(slot) && insert(target, bag, slot, contents, cells[slot].amount);
+        }
+
+        boolean insert(Crate target, Cargo bag, int slot, List<ItemRecord> contents, int amount) {
             if (placed >= 0 || target != crate || bag != source || revision != target.revision() || !selectable(slot)) return false;
             // Dense storage reclaims a slot on removal. A fixed layout can have holes instead.
             int free = contents.indexOf(null);
             if (free < 0) free = contents.size();
             if (free >= capacity) return false;
             Stack stack = cells[slot];
-            if (!stack.unchanged() || !bag.shareable(slot, stack.item)) return false;
+            if (!stack.unchanged() || !bag.shareable(slot, stack.item) || amount <= 0 || amount > stack.amount
+                    || amount < stack.amount && !Cargo.divisible(stack.item)) return false;
             // No callback or yield between publishing the copy and removing the original.
             var moved = stack.item.copy();
+            moved.amount = amount;
             origins.deposited.retainAll(contents);
             boolean append = free == contents.size();
             if (append) {
@@ -95,7 +102,7 @@ public final class SharedDeposit {
                 contents.add(free, moved);
             }
             else contents.set(free, moved);
-            if (!bag.consume(slot, stack.item, stack.amount)) {
+            if (!bag.consume(slot, stack.item, amount)) {
                 if (append) contents.remove(free);
                 else contents.set(free, null);
                 return false;

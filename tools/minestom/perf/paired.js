@@ -78,9 +78,28 @@ if (paper) {
   report.jars = Object.fromEntries(fs.readdirSync(lib).filter(f => f.endsWith('.jar')).sort().map(f => [f, sha(path.join(lib, f))]))
   args = ['-Dminestom.chunk-view-distance=6', '-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server']
 }
+const probes = process.env.PAIRED_PROBES
+if (probes) {
+  assert.equal(path.dirname(fs.realpathSync(probes)), path.join(root, 'build'))
+  const jar = path.join(probes, paper ? 'PairedTicks.jar' : 'MinestomTicks.jar')
+  report.probe = sha(jar)
+  report.windows = {}
+  report.inputs = []
+  env.HOME = env.TMPDIR = cwd
+  if (paper) {
+    fs.copyFileSync(jar, path.join(cwd, 'plugins/PairedTicks.jar'), fs.constants.COPYFILE_EXCL)
+  } else {
+    args = ['-Dminestom.chunk-view-distance=6', '-cp', `${jar}:${lib}/*`, 'bench.MinestomTicks']
+  }
+  args.unshift(`-Dpaired.tag=${tag}`)
+}
 const bots = []
 const started = performance.now()
-const child = spawn('java', [...jvm, ...args], { cwd, env })
+const hostArgs = [...jvm, ...args]
+// Reuse a fully provisioned seed. No update checks may reach an external host.
+const child = probes
+  ? spawn('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))', '/usr/bin/java', ...hostArgs], { cwd, env })
+  : spawn('java', hostArgs, { cwd, env })
 console.log(cwd)
 const log = fs.createWriteStream(path.join(cwd, 'host.log'))
 let output = '', failure, stopping = false
@@ -148,15 +167,21 @@ function landed (bot) {
 }
 function roster () {
   const groups = new Map()
+  const keys = []
   for (const bot of bots) {
     const { activeRaid, deployment: d } = JSON.parse(text(bot.file))
     assert(activeRaid && d && activeRaid === d.raid && !d.training, 'Expected a persisted raid')
     assert.equal(d.map, paper ? '试验场' : 'proving')
     assert.equal(d.tier, paper ? '常规' : 'NORMAL')
+    keys.push(activeRaid)
     if (!groups.has(activeRaid)) groups.set(activeRaid, [])
     groups.get(activeRaid).push(bot.username)
   }
   assert.deepEqual([...groups.values()].map(g => g.length), [4, 4])
+  if (probes) {
+    if (report.raidKeys) assert.deepEqual(keys, report.raidKeys)
+    else report.raidKeys = keys
+  }
   return [...groups.values()]
 }
 async function phase (name, seconds) {
@@ -170,9 +195,11 @@ async function phase (name, seconds) {
   check()
   const start = performance.now()
   const points = [sample(start)]
+  if (probes) report.windows[name] = [Date.now()]
   const origins = bots.map(b => b.entity.position.clone())
   const peak = bots.map(() => 0)
   for (let i = 0; i < seconds * 2; i++) {
+    if (probes && moving) report.inputs.push([Date.now(), i % 2 === 0 ? 'forward' : 'back'])
     if (moving) for (const bot of bots) {
       bot.setControlState('forward', i % 2 === 0)
       bot.setControlState('back', i % 2 === 1)
@@ -183,6 +210,7 @@ async function phase (name, seconds) {
     bots.forEach((b, j) => { peak[j] = Math.max(peak[j], b.entity.position.distanceTo(origins[j])) })
     if (i % 2) points.push(sample(start))
   }
+  if (probes) report.windows[name].push(Date.now())
   for (const bot of bots) bot.clearControlStates()
   verify(bots.length)
   if (moving) {
@@ -214,9 +242,11 @@ async function run () {
   await phase('lobby', smoke ? 3 : 30)
   const start = performance.now()
   const initial = sample(start)
+  if (probes) report.windows.launch = [Date.now()]
   for (const bot of bots) bot.chat('/cv queue proving NORMAL SOLO false false')
   await wait(() => bots.every(landed), 'two full raids', 60000)
   report.launch = [initial, sample(start)]
+  if (probes) report.windows.launch.push(Date.now())
   await sleep(smoke ? 1500 : 5000)
   report.groups = roster()
   for (const b of bots) {
@@ -229,6 +259,7 @@ async function run () {
   report.moveWarnings = (output.match(/moved too quickly/g) || []).length - report.preMoveWarnings
   report.finalPositions = bots.map(b => b.entity.position.toArray().map(round))
   report.finishedUtc = new Date().toISOString()
+  if (probes) await sleep(300) // The trace must include ticks on both sides of every window.
 }
 async function stop () {
   stopping = true
@@ -239,11 +270,22 @@ async function stop () {
   assert.equal(child.exitCode, 0, 'Server failed to stop cleanly')
   assert(output.includes(paper ? 'All dimensions are saved' : 'stopped successfully'), 'Missing clean shutdown')
   assert.equal(spawnSync('lsof', listen).status, 1, 'Port still in use')
-  assert(!/\bERROR\b|Exception in thread/.test(output), 'Server error, inspect host.log')
+  // Offline Paper attempts these lookups even with online-mode=false. Keep the exact
+  // diagnostics in the evidence and reject all unrelated server errors as before.
+  const blocked = /^\[\d\d:\d\d:\d\d ERROR\]: (?:Failed to request yggdrasil public key|\[PaperVersionFetcher\] Error while parsing version(?: list)?|\*\*\* Error obtaining version information! Cannot fetch version info \*\*\*)$/
+  if (probes && paper) report.blockedLookups = []
+  for (const line of output.split('\n')) {
+    if (probes && paper && blocked.test(line)) report.blockedLookups.push(line)
+    else assert(!/\bERROR\b|Exception in thread/.test(line), 'Server error: ' + line)
+  }
 }
 run().catch(error => {
   process.exitCode = 1
   console.error(error, bots.map(b => [b.dimension, b.game.gameMode, b.entity?.position, b.packs, b.lines.slice(-3)]).slice(0, 2))
 }).then(stop).then(() => {
+  if (probes && !process.exitCode) report.trace = sha(path.join(cwd, 'paired-ticks.bin'))
   if (!process.exitCode) fs.writeFileSync(path.join(cwd, 'record.json'), JSON.stringify(report, null, 2) + '\n')
-}).catch(error => { console.error(error); process.exitCode = 1 }).finally(() => log.end())
+}).catch(error => { console.error(error); process.exitCode = 1 }).finally(() => log.end(() => {
+  // The closed Mineflayer connections can retain idle timers after the JVM is gone.
+  if (probes && !running() && !process.exitCode) process.exit(0)
+}))

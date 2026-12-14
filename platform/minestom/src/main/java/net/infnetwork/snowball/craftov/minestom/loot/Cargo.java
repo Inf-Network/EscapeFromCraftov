@@ -267,12 +267,12 @@ public final class Cargo {
 
     // Copying a record to split its amount can also duplicate an identity or a one-off value.
     // Unknown extensions cannot safely be assumed to apply to every unit in the stack.
-    private static boolean divisible(ItemRecord item) {
+    static boolean divisible(ItemRecord item) {
         return item.uid == null && !hasAdditions(item) && item.dura == null && !item.hasContents()
                 && item.insured == null && item.insuredAs == null && item.extraJson == null;
     }
 
-    private static boolean canMerge(ItemRecord a, ItemRecord b) {
+    static boolean canMerge(ItemRecord a, ItemRecord b) {
         return a.amount > 0 && b.amount > 0 && divisible(a) && divisible(b) && a.stacksWith(b);
     }
 
@@ -286,29 +286,55 @@ public final class Cargo {
         return raid ? carry(source, held, Remainder.PARTIAL) : 0;
     }
 
-    /** Only the requested key participates. A partial merge leaves the rest in the crate. */
+    /** Only the requested carry cell participates. A partial merge leaves the rest in the crate. */
     record KeyMove(int count, ItemRecord carried, @Nullable ItemRecord returned) {}
 
-    @Nullable KeyMove planKey(int key, ItemRecord source, boolean acceptsHandoff) {
-        if (!raid || key < 0 || key > 8 || !fits(key, source) || source.hasContents()) return null;
+    /** Plan an exact carry destination before the crate commits its side of the transfer. */
+    @Nullable KeyMove planCell(int key, ItemRecord source, int amount, boolean acceptsHandoff) {
+        if (!raid || key < 0 || key >= PACK || !fits(key, source) || source.hasContents()
+                || amount < 1 || amount > source.amount || amount < source.amount && !divisible(source)) return null;
         if (source.uid != null && (source.amount != 1 || source.uid.isBlank() || containsUid(secure, source.uid)
                 || containsUid(slots.values(), source.uid) || containsUid(mailbox, source.uid)
                 || containsUid(secureReturns, source.uid))) return null;
         var old = slots.get(key);
-        if (old == null) return new KeyMove(source.amount, source.copy(), null);
+        if (old == null) {
+            var carried = source.copy();
+            carried.amount = amount;
+            return new KeyMove(amount, carried, null);
+        }
         if (canMerge(old, source) && old.amount < catalog.stack(old.id)) {
-            int moved = Math.min(source.amount, catalog.stack(old.id) - old.amount);
+            int moved = Math.min(amount, catalog.stack(old.id) - old.amount);
             var combined = old.copy();
             combined.amount += moved;
             return new KeyMove(moved, combined, null);
         }
-        if (!acceptsHandoff || !shareable(key, old)) return null;
+        if (amount != source.amount || !acceptsHandoff || !shareable(key, old)) return null;
         return new KeyMove(source.amount, source.copy(), old.copy());
     }
 
     int applyKey(int key, KeyMove move) {
         slots.put(key, move.carried());
         return move.count();
+    }
+
+    /** A partial cursor move may fill an empty cell or top up a compatible stack, never swap. */
+    boolean placeCarry(int from, int to, int amount) {
+        var item = at(from);
+        if (!raid || from == to || from < 0 || from >= PACK || to < 0 || to >= PACK
+                || item == null || item.hasContents() || !fits(from, item) || !fits(to, item)
+                || amount < 1 || amount > item.amount) return false;
+        var old = at(to);
+        if (old != null && (old.hasContents() || !fits(to, old))) return false;
+        if (amount == item.amount) return move(from, to);
+        if (!divisible(item) || old != null && !canMerge(item, old)) return false;
+        int filled = old == null ? 0 : old.amount;
+        int moved = Math.min(amount, catalog.stack(item.id) - filled);
+        if (moved <= 0) return false;
+        var part = item.copy();
+        part.amount = filled + moved;
+        if (!consume(from, item, moved)) return false;
+        slots.put(to, part);
+        return true;
     }
 
     /** Vanilla number keys exchange the two player cells, even for compatible stacks. */

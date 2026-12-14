@@ -250,10 +250,11 @@ async function search (bot, x) {
     if (current && current !== previous && bot.opened.has(current)) {
       return rewardsWindow(current, title, packed, modelPack.text)
     }
-    // Only the randomized crate can legitimately have an empty roll.
-    if (x === 10.5 && !current && bot.lines.slice(mark).includes('箱子已空。')) return 'empty'
+    // The interrupted search already started revealing this roll. Nothing has
+    // been taken, so neither of the two reopens may silently become an empty crate.
+    assert(!bot.lines.slice(mark).includes('箱子已空。'), 'Unexpected empty reward fixture')
   }, 'complete search of ' + title)
-  if (page !== 'empty') bot.closeWindow(page)
+  bot.closeWindow(page)
 }
 
 async function interruptSearch (bot) {

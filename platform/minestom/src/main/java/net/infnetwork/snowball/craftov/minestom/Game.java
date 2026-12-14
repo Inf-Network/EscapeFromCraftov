@@ -113,6 +113,7 @@ final class Game {
     private final Settlements settling = new Settlements(Server::next);
     private final Settings settings;
     private final Worlds worlds;
+    private final @Nullable Long localSpawnSeed;
     private final ReplayService replay;
     private final ArrivalScene arrivals;
     private final boolean spectatorAliases;
@@ -354,6 +355,10 @@ final class Game {
         }, this::submitTrade, market::listedValue);
         course = Guide.RULES.training ? Course.load(settings.content()) : null;
         this.settings = settings;
+        // Isolated route tests can replay a shuffle. Forwarded hosts always use fresh entropy.
+        String seed = environment.get("CRAFTOV_LOCAL_SPAWN_SEED");
+        localSpawnSeed = settings.auth() instanceof net.minestom.server.Auth.Offline && seed != null
+                ? Long.valueOf(seed) : null;
         this.worlds = worlds;
         arrivals = new ArrivalScene(worlds, transfers, () -> now, Boolean.parseBoolean(environment.get("CRAFTOV_ENTRY_CAMERA")));
         spectatorAliases = Boolean.parseBoolean(environment.get("CRAFTOV_META"));
@@ -1460,7 +1465,8 @@ final class Game {
         if (squads.isEmpty()) return;
         String launching = null;
         try {
-            var spawns = worlds.spawns(map);
+            var spawns = worlds.assignSpawns(map, squads.size(), localSpawnSeed == null
+                    ? ThreadLocalRandom.current() : new java.util.Random(localSpawnSeed));
             var exits = new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current());
             var instance = worlds.open(map);
             launching = instance.getUuid().toString();
@@ -1481,8 +1487,9 @@ final class Game {
                 List<UUID> members = squads.get(i).members();
                 String key = raid.world().getUuid().toString();
                 accounts.contracts().lock(key, members);
-                for (UUID id : members) {
-                    Seat seat = new Seat(raid, i + 1, spawns.get(i), members, squads.get(i).ranked(id),
+                for (int member = 0; member < members.size(); member++) {
+                    UUID id = members.get(member);
+                    Seat seat = new Seat(raid, i + 1, spawns.get(i).member(member), members, squads.get(i).ranked(id),
                             network.name(online.get(id)),
                             accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now),
                             Operator.chosen(accounts.lobbyProfile(id)));

@@ -4,6 +4,7 @@ import net.infnetwork.snowball.craftov.item.ItemRecord;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -17,6 +18,9 @@ public final class Crate {
     private int revision;
     private @Nullable SearchClock clock;
     private SharedDeposit.@Nullable Origins origins;
+    // Partial pickup replaces the mutable record for stale-click protection. Preserve the
+    // initial discovery identity across all subsequent splits without storing it on disk.
+    private @Nullable IdentityHashMap<ItemRecord, ItemRecord> remainders;
     private boolean presented;
 
     public Crate(Supplier<List<ItemRecord>> roll) { this.roll = roll; }
@@ -31,6 +35,18 @@ public final class Crate {
 
     List<ItemRecord> natural(List<ItemRecord> shared) {
         return origins == null ? shared : origins.natural(shared);
+    }
+
+    ItemRecord discovery(ItemRecord item) {
+        return remainders == null ? item : remainders.getOrDefault(item, item);
+    }
+
+    private void replaced(ItemRecord before, @Nullable ItemRecord after) {
+        if (origins != null) origins.replace(before, after);
+        if (after != null && remainders == null) remainders = new IdentityHashMap<>();
+        if (remainders == null) return;
+        ItemRecord first = remainders.remove(before);
+        if (after != null) remainders.put(after, first == null ? before : first);
     }
 
     boolean depleted() { return contents != null && contents.isEmpty(); }
@@ -123,12 +139,14 @@ public final class Crate {
                 if (count < 0 || count > item.amount) throw new IllegalStateException("Invalid transferred quantity");
                 if (count == item.amount) {
                     contents.remove(slot);
+                    replaced(item, null);
                     if (clock != null) clock.remove(slot);
                     removed++;
                 } else {
                     var rest = item.copy();
                     rest.amount -= count;
                     contents.set(slot, rest);
+                    replaced(item, rest);
                 }
                 revision++;
                 moved++;
@@ -146,12 +164,13 @@ public final class Crate {
     @Nullable View preview(@Nullable PersonalLuck owner, Predicate<View> display) {
         if (clock == null || clock.ready()) return null;
         var visible = List.copyOf(generated().subList(0, clock.revealed()));
-        var view = new View(!presented && !visible.isEmpty(), visible, null, null);
+        var rolled = natural(visible);
+        var view = new View(!presented && !rolled.isEmpty(), visible, null, null);
         if (!display.test(view)) return null;
         view.displayed = true;
-        if (!visible.isEmpty()) {
+        if (!rolled.isEmpty()) {
             presented = true;
-            if (owner != null) owner.observe(this, visible);
+            if (owner != null) owner.observe(this, rolled);
         }
         return view;
     }
@@ -179,9 +198,12 @@ public final class Crate {
         return transfer(expected, index, bag::add);
     }
 
+    int depositPosition(int end) { return clock == null || clock.ready() ? end : clock.revealed(); }
+
     /** Deposit one displayed carry stack on the game tick. No roll, private award or search tick. */
     public boolean deposit(SharedDeposit.Snapshot snapshot, Cargo bag, int slot) {
         if (!presented || contents == null || !snapshot.insert(this, bag, slot, contents)) return false;
+        if (clock != null) clock.insertVisible();
         revision++;
         return true;
     }
@@ -190,7 +212,8 @@ public final class Crate {
     public boolean transfer(int expected, int index, Predicate<ItemRecord> accept) {
         if (contents == null || revision != expected || index < 0 || index >= contents.size()) return false;
         if (!accept.test(contents.get(index))) return false;
-        contents.remove(index);
+        var previous = contents.remove(index);
+        replaced(previous, null);
         if (clock != null) clock.remove(index);
         revision++;
         return true;

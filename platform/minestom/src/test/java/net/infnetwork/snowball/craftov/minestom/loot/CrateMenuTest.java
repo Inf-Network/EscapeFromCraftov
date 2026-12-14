@@ -99,7 +99,7 @@ final class CrateMenuTest {
         int tick = 0;
         while (clock.revealed() == 0) clock.advance(++tick, null);
         var source = new net.minestom.server.entity.Entity(net.minestom.server.entity.EntityType.INTERACTION);
-        var preview = crate.preview(null, v -> menu.loot(player, "物资", v, source, () -> true, (i, mode) -> takes.add(i), true));
+        var preview = crate.preview(null, v -> menu.loot(player, "物资", v, source, () -> true, (i, mode) -> takes.add(i), true, null));
         int old = window();
         click(1);
         tick();
@@ -111,7 +111,7 @@ final class CrateMenuTest {
         luck.jackpots.put("master_chip", 1000);
         var personal = new PersonalLuck(catalog, id, "test", "NORMAL", 0, luck);
         var complete = crate.open(personal, "crate", 0, new java.util.Random(1), 0,
-                v -> menu.loot(player, "物资", v, source, () -> true, (i, mode) -> takes.add(i), true));
+                v -> menu.loot(player, "物资", v, source, () -> true, (i, mode) -> takes.add(i), true, null));
         assertEquals(2, complete.items().size());
         assertNotEquals(old, window());
         assertEquals("craftov:screws", item(0).get(DataComponents.ITEM_MODEL));
@@ -123,7 +123,7 @@ final class CrateMenuTest {
         var modes = new ArrayList<CrateMenu.Pickup>();
         var source = new net.minestom.server.entity.Entity(net.minestom.server.entity.EntityType.INTERACTION);
         var view = box.view(null, "crate", 0, new java.util.Random(1), 0);
-        menu.loot(player, "物资", view, source, () -> true, (i, mode) -> modes.add(mode), false);
+        menu.loot(player, "物资", view, source, () -> true, (i, mode) -> modes.add(mode), false, null);
         send(window(), 8, QUICK_MOVE, 0);
         send(window(), 0, QUICK_MOVE, 1);
         send(window(), 1, QUICK_MOVE, 0);

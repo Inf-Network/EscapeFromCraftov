@@ -252,6 +252,35 @@ final class SharedDepositTest {
         assertTrue(mixed.search().isEmpty());
     }
 
+    @Test void aHandoffDuringSearchLeavesTheCurrentNaturalTimerAndPartialOriginIntact() {
+        var original = ITEMS.create("tape", 1);
+        var next = ITEMS.create("master_chip", 1);
+        var shared = new Crate(() -> List.of(original, next));
+        var clock = shared.clock(ITEMS, "crate");
+        int tick = 0;
+        while (clock.revealed() == 0) clock.advance(++tick, null);
+        for (int i = 0; i < 4; i++) assertFalse(clock.advance(++tick, null));
+        var early = shared.preview(null, view -> true);
+        var deposits = new SharedDeposit(shared, 3);
+        assertTrue(bag.accept(ITEMS.create("screws", 5), -1));
+        var intent = deposits.snapshot(bag);
+        assertTrue(shared.deposit(intent, bag, 3));
+        assertEquals(1, intent.placedSlot());
+        assertTrue(early.stale());
+        var middle = shared.preview(null, view -> true);
+        assertEquals(2, middle.items().size());
+        assertEquals(1, middle.hidden());
+        assertEquals(1, middle.collect(1, false, item -> 2));
+        var rest = shared.preview(null, view -> true);
+        assertEquals(3, rest.items().get(1).amount);
+        assertTrue(deposits.deposited(rest.items().get(1)));
+        assertEquals(List.of(original), shared.natural(rest.items()));
+        int left = ITEMS.searchTime(next) / 50 - 4;
+        for (int i = 1; i < left; i++) assertFalse(clock.advance(++tick, null));
+        assertTrue(clock.advance(++tick, null));
+        assertSame(next, open(shared).items().getLast());
+    }
+
     @Test void copiedRemaindersRetainOnlyTheirOwnOriginAcrossWrappersAndMultipleSplits() {
         open(crate);
         assertTrue(bag.accept(ITEMS.create("screws", 5), -1));

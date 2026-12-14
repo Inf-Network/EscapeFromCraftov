@@ -88,7 +88,10 @@ public final class SharedDeposit {
             var moved = stack.item.copy();
             origins.deposited.retainAll(contents);
             boolean append = free == contents.size();
-            if (append) contents.add(moved);
+            if (append) {
+                free = target.depositPosition(free);
+                contents.add(free, moved);
+            }
             else contents.set(free, moved);
             if (!bag.consume(slot, stack.item, stack.amount)) {
                 if (append) contents.remove(free);

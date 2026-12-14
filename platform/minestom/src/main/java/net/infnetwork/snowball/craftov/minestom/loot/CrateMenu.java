@@ -60,6 +60,19 @@ public final class CrateMenu {
             // Cancelling here also lets Minestom resync both inventories and the predicted cursor.
             event.setCancelled(true);
             Click click = event.getClick();
+            if (event.getInventory() == player.getInventory() && click instanceof Click.LeftShift) {
+                var clicked = page.snapshot;
+                int from = click.slot();
+                if (clicked.deposit == null || from < 0 || from >= Cargo.PACK
+                        || !player.getInventory().getCursorItem().isAir()) return;
+                MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
+                    if (player.isOnline() && player.getOpenInventory() == page && page.snapshot == clicked
+                            && player.getInventory().getCursorItem().isAir() && clicked.accessible.getAsBoolean()) {
+                        clicked.deposit.accept(from);
+                    }
+                });
+                return;
+            }
             boolean secure = click instanceof Click.LeftShift && page.snapshot.view != null;
             if (event.getInventory() != page || !(secure || click instanceof Click.Left || click instanceof Click.Right)
                     || !player.getInventory().getCursorItem().isAir()) return;
@@ -87,7 +100,7 @@ public final class CrateMenu {
                  BooleanSupplier accessible, @Nullable IntConsumer take) {
         // Render now, including the later pages. ItemRecord and the source list are mutable.
         ItemStack[] items = records.stream().map(record -> icon(record, take != null, false)).toArray(ItemStack[]::new);
-        var page = new Page(new Snapshot(title, items, source, accessible, take == null ? null : (i, mode) -> take.accept(i), items.length, null), 0);
+        var page = new Page(new Snapshot(title, items, source, accessible, take == null ? null : (i, mode) -> take.accept(i), items.length, null, null), 0);
         return p.openInventory(page) && p.getOpenInventory() == page;
     }
 
@@ -96,7 +109,7 @@ public final class CrateMenu {
     }
 
     boolean loot(Player player, String title, Crate.View view, Entity source, BooleanSupplier accessible,
-                 Transfer take, boolean reveal) {
+                 Transfer take, boolean reveal, @Nullable IntConsumer deposit) {
         int visible = view.items().size();
         var items = new ItemStack[visible + view.hidden()];
         for (int i = 0; i < visible; i++) items[i] = icon(view.items().get(i), true, true);
@@ -104,7 +117,7 @@ public final class CrateMenu {
             items[visible] = action(Material.CLOCK, "search_active", "搜索中…保持窗口打开");
             Arrays.fill(items, visible + 1, items.length, action(Material.GRAY_STAINED_GLASS_PANE, "search_hidden", "未搜索"));
         }
-        var next = new Snapshot(title, items, source, accessible, take, visible, view);
+        var next = new Snapshot(title, items, source, accessible, take, visible, view, deposit);
         if (reveal && player.getOpenInventory() instanceof Page page && page.owner == this
                 && page.snapshot.source == source && page.snapshot.items.length == items.length
                 && page.snapshot.view != null && !page.snapshot.view.stale()) {
@@ -154,7 +167,7 @@ public final class CrateMenu {
     }
 
     private record Snapshot(String title, ItemStack[] items, @Nullable Entity source, BooleanSupplier accessible,
-                            @Nullable Transfer take, int visible, @Nullable Crate.View view) {
+                            @Nullable Transfer take, int visible, @Nullable Crate.View view, @Nullable IntConsumer deposit) {
         int cells() { return items.length + (view == null ? 0 : 1); }
         boolean paged() { return cells() > 54; }
     }
@@ -179,7 +192,10 @@ public final class CrateMenu {
                 setItemStack(slot, snapshot.items[offset + slot]);
             }
             if (snapshot.view != null) {
-                setItemStack(allSlot(), action(Material.HOPPER, "info_take_all", "全部拾取 · 仅已发现的物资"));
+                var all = action(Material.HOPPER, "info_take_all", "全部拾取 · 仅已发现的物资");
+                if (snapshot.deposit != null) all = all.withLore(List.of(
+                        label("Shift + 左键点击下方物资，可将本局新物资放入共享箱。", NamedTextColor.AQUA)));
+                setItemStack(allSlot(), all);
             }
             if (snapshot.paged()) {
                 if (offset > 0) setItemStack(PREVIOUS, arrow("上一页"));

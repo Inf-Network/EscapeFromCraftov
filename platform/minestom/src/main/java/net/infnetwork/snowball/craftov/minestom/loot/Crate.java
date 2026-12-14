@@ -21,6 +21,27 @@ public final class Crate {
 
     public int revision() { return revision; }
 
+    boolean depleted() { return contents != null && contents.isEmpty(); }
+
+    /** Rank only shared stacks. Never sort the list behind a player's clock or open menu. */
+    List<ItemRecord> takeBest(LootCatalog catalog) {
+        var base = generated();
+        var taken = new ArrayList<ItemRecord>(3);
+        for (int n = 0; n < 3 && !base.isEmpty(); n++) {
+            int best = 0;
+            long highest = -1;
+            for (int slot = 0; slot < base.size(); slot++) {
+                long value = catalog.stackValue(base.get(slot), false);
+                if (value > highest) {
+                    highest = value;
+                    best = slot;
+                }
+            }
+            transfer(revision, best, taken::add);
+        }
+        return taken;
+    }
+
     SearchClock clock(LootCatalog catalog, String type) {
         if (clock == null) {
             // Preparing the base roll must not issue a private award or count a discovery.
@@ -30,10 +51,12 @@ public final class Crate {
         return clock;
     }
 
-    public List<ItemRecord> search() {
+    private List<ItemRecord> generated() {
         if (contents == null) contents = new ArrayList<>(roll.get());
-        return List.copyOf(contents);
+        return contents;
     }
+
+    public List<ItemRecord> search() { return List.copyOf(generated()); }
 
     /** A private reward is never inserted into the mutable list shared by the whole match. */
     public final class View {
@@ -77,7 +100,9 @@ public final class Crate {
                         Predicate<View> display) {
         if (clock != null && !clock.ready()) return null;
         List<ItemRecord> base = search();
-        boolean first = !presented && revision == 0;
+        // A partially looted crate still has a first human viewer. A stripped crate
+        // differs from a naturally empty roll, which counts once as before.
+        boolean first = !presented && (revision == 0 || !base.isEmpty());
         var offer = owner == null ? null : owner.prepare(this, type, zone, base, first, random, now);
         var view = new View(first, base, owner, offer == null ? null : offer.item());
         if (!display.test(view)) return null;
@@ -96,6 +121,7 @@ public final class Crate {
         if (contents == null || revision != expected || index < 0 || index >= contents.size()) return false;
         if (!accept.test(contents.get(index))) return false;
         contents.remove(index);
+        if (clock != null) clock.remove(index);
         revision++;
         return true;
     }

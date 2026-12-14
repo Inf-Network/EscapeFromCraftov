@@ -185,6 +185,9 @@ final class LobbyStations implements AutoCloseable {
         if (board != null) waypoints.tick(now, next);
     }
 
+    // The client can unload and re-enter the hangar before the next five-tick refresh.
+    void clearGuide(Player player) { waypoints.update(player, null); }
+
     boolean guiding(Player player) { return waypoints.guiding(player); }
 
     void tick(long now) {

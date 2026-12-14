@@ -71,6 +71,19 @@ final class GuideWaypointsTest {
         }
     }
 
+    @Test void departureAndReturnCanReuseAnArrowBetweenTicks() {
+        var player = new Visitor(UUID.randomUUID());
+        guide.update(player, RANGE);
+        var before = seen(player);
+        assertEquals(1, before.size());
+        guide.update(player, null);
+        assertTrue(seen(player).isEmpty());
+        assertFalse(guide.guiding(player));
+        guide.update(player, RANGE);
+        assertEquals(before, seen(player));
+        assertEquals(1, MinecraftServer.getBossBarManager().getPlayerBossBars(player).size());
+    }
+
     @Test void bearingUsesThePlayersYawAndHorizontalDistance() {
         var target = new Pos(0, 65, 10);
         var labels = List.of("前方", "右前", "右侧", "右后", "后方", "左后", "左侧", "左前");

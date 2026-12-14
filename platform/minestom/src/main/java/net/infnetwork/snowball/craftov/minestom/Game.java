@@ -556,6 +556,7 @@ final class Game {
     }
 
     void quit(Player player) {
+        stations.clearGuide(player);
         replay.quit(player);
         network.quit(player, online.get(player.getUuid()) == player && lobby.containsKey(player.getUuid())
                 && !seats.containsKey(player.getUuid()) && !transfers.busy(player));
@@ -724,6 +725,7 @@ final class Game {
         var session = new Practice(this, p, training ? course : null, catalog, equipment, now, lobby.get(id).look());
         network.leaveLobby(p);
         parties.clearInvitations(id);
+        stations.clearGuide(p);
         practice.put(id, session);
         lobby.remove(id);
         refreshTab = true;
@@ -1528,6 +1530,7 @@ final class Game {
         menu.close(player);
         equipment.close(player);
         refreshTab = true;
+        stations.clearGuide(player);
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
             UUID id = player.getUuid();
             if (stopping || online.get(id) != player || seats.get(id) != seat || settling.contains(id)

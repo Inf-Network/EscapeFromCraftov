@@ -115,6 +115,7 @@ final class Game {
     private final Settings settings;
     private final Worlds worlds;
     private final ReplayService replay;
+    private final boolean spectatorAliases;
     private final PackService packs;
     private final RaidHud hud;
     private final MatchQueue queue;
@@ -276,7 +277,17 @@ final class Game {
             String outcome = seat.avatar.detached() ? "断线后阵亡 · " : "行动中阵亡 · ";
             finish(id, outcome + cause + "。仅保留安全箱。");
             if (viewer != null && settling.contains(id)) {
-                replay.begin(viewer, this, seat.members, source, cause, now);
+                // The viewer's seat is released before spectating. Keep only its original squad number.
+                int squad = seat.squad;
+                replay.begin(viewer, this, seat.members, source, cause, now, mate -> {
+                    Seat target = seats.get(mate.getUuid());
+                    if (target == null || target.raid != raid || target.squad != squad || !active(mate)) return null;
+                    if (!spectatorAliases) return target.name;
+                    // A seat outlives its connection. Pending and empty Meta replies both resolve
+                    // to the current login name, which is never a spectator alias.
+                    String current = network.name(mate);
+                    return current.equalsIgnoreCase(mate.getUsername()) ? "" : current;
+                });
                 refreshTab = true;
             }
         }
@@ -297,6 +308,7 @@ final class Game {
         Pos resume;
         final SeatLifecycle life = new SeatLifecycle();
         final RejoinGrace grace = new RejoinGrace();
+        final RaidAdmission admission = new RaidAdmission();
         final DisconnectAvatar avatar = new DisconnectAvatar();
         final SquadFeed.Link contact = new SquadFeed.Link();
         final Accounts.Receipt receipt = new Accounts.Receipt();
@@ -343,6 +355,7 @@ final class Game {
         course = Guide.RULES.training ? Course.load(settings.content()) : null;
         this.settings = settings;
         this.worlds = worlds;
+        spectatorAliases = Boolean.parseBoolean(environment.get("CRAFTOV_META"));
         replay = new ReplayService(worlds, !(ContentTables.CONFIG.get("replay") instanceof Map<?, ?> cfg)
                 || !Boolean.FALSE.equals(cfg.get("enabled")));
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
@@ -633,6 +646,7 @@ final class Game {
         if (match != null) match.disconnect(id);
         seat.hold.reset();
         seat.grace.clear();
+        seat.admission.clear(player, now);
         seat.life.disconnect(now, settings.reconnectSeconds());
         if (seat.avatar.detached()) return;
         if (seat.life.reconnecting()) {
@@ -1714,10 +1728,11 @@ final class Game {
                 advance(id, seat);
                 return;
             }
-            if (!seat.life.reconnecting() && seat.luck != null && seat.luck.boostAtDeploy() > 0) {
+            boolean returning = seat.life.reconnecting();
+            if (!returning && seat.luck != null && seat.luck.boostAtDeploy() > 0) {
                 player.sendMessage("补偿局 · 搜索时更容易额外出现金色和红色物资，还剩 " + seat.luck.boostAtDeploy() + " 局。");
             }
-            if (!seat.life.reconnecting()) {
+            if (!returning) {
                 accounts.contracts().arrived(id, seat.raid.world().getUuid().toString());
                 progress(player, Guide.Step.DEPLOY);
                 briefBounties(player, seat);
@@ -1729,6 +1744,11 @@ final class Game {
             seat.life.arrived();
             squadNotice(id, seat, seat.contact.returned(seat.name));
             equipment.render(player, seat.bag);
+            if (!returning) {
+                var pool = seat.raid.pool();
+                seat.admission.landed(player, packs.loaded(player), worlds.name(pool.map()), pool.tier(),
+                        seat.squad, seat.members.size(), now, seat.raid.end(), seat.raid.exits());
+            }
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
             player.sendMessage("撤离保留配装，放弃或超时仅保留安全箱。试用物资无法带出。");
             links.get(player).update(player, Phase.RAID);
@@ -1957,6 +1977,7 @@ final class Game {
     }
 
     private void detach(Player player, Seat seat) {
+        seat.admission.clear(player, now);
         if (player.getInstance() == seat.raid.world() && player.getPosition().y() >= -32) {
             seat.resume = player.getPosition();
         }

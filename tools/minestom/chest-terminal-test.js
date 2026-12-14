@@ -78,6 +78,14 @@ async function login (suffix) {
   bot.windows = []
   bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
   bot.on('windowOpen', window => bot.windows.push(window))
+  // Keep it on the window object, not keyed by the reusable container ID.
+  bot._client.on('window_items', packet => {
+    const window = bot.currentWindow
+    if (window && window.id === packet.windowId) {
+      window.revision = packet.stateId
+      window.syncs = (window.syncs || 0) + 1
+    }
+  })
   bot._client.on('add_resource_pack', packet => {
     bot._client.write('resource_pack_receive', { uuid: packet.uuid, result: suffix === 'a' ? 0 : 1 })
   })
@@ -134,7 +142,8 @@ const find = (window, text) => {
   return slot
 }
 function click (bot, window, slot, mode = 0, mouseButton = 0) {
-  bot._client.write('window_click', { windowId: window.id, stateId: 0, slot, mouseButton, mode, changedSlots: [], cursorItem: null })
+  assert(Number.isInteger(window.revision), 'window content missing')
+  bot._client.write('window_click', { windowId: window.id, stateId: window.revision, slot, mouseButton, mode, changedSlots: [], cursorItem: null })
 }
 async function chest (bot, action, text) {
   const index = bot.windows.length
@@ -162,6 +171,67 @@ async function unchanged (bot, window, action) {
   assert.equal(bot.windows.length, index)
   assert(bot.currentWindow === window, 'stale or inactive button replaced the current window')
 }
+async function wrap (bot, initial) {
+  let current = initial
+  for (let i = 0; i < 127; i++) current = await pick(bot, 30, '部署行动')
+  assert.equal(current.id, initial.id, 'expected the same container ID after a complete cycle')
+  console.log(`Reused window ${initial.id}, state ${initial.revision} -> ${current.revision}`)
+  const version = current.revision
+  const syncs = current.syncs
+  await unchanged(bot, current, () => click(bot, initial, 32))
+  assert(version > 0 && version <= 32767 && version !== initial.revision)
+  await wait(() => current.syncs > syncs, 'resync after same-ID old click')
+  await unchanged(bot, current, () => click(bot, { id: current.id, revision: 0 }, 40))
+  assert.equal(current.revision, version)
+  // Exercise Mineflayer's own state tracking, including resync after a rejected click.
+  await chest(bot, () => bot.clickWindow(32, 1, 0).catch(error => { bot.failure = error }), '排位')
+  console.log('PASS recycled ID rejects old/zero revisions, current right click still works')
+  return pick(bot, 32, '部署行动')
+}
+
+function cargo (profile) {
+  const { loadout, secure, stash, mailbox, money } = profile
+  return { loadout, secure, stash, mailbox, money }
+}
+
+async function lowerInventory (bot) {
+  const before = cargo(bot.profile())
+  assert.equal(before.loadout[3].id, 'screws')
+  assert.equal(before.loadout[3].amount, 3)
+  assert.equal(before.stash[0].id, 'gold_bar')
+  assert.equal(before.secure[0].id, 'pocket_watch')
+  const main = await chest(bot, '/cv menu chest', '战术终端')
+  for (const rows of [6, 5]) {
+    const page = rows === 6 ? main : await pick(bot, 10, '部署行动')
+    assert.equal(page.inventoryStart, rows * 9)
+    const slot = page.inventoryStart + 27 + 3
+    const version = page.revision
+    assert(version > 0)
+    assert.equal(model(page, slot), 'craftov:screws')
+    for (const [mode, mouse] of [[0, 0], [0, 1], [1, 0], [1, 1], [2, 4], [4, 1]]) {
+      const syncs = page.syncs
+      await unchanged(bot, page, () => click(bot, page, slot, mode, mouse))
+      await wait(() => page.syncs > syncs, 'resync lower half')
+      assert.equal(page.revision, version)
+      assert.equal(model(page, slot), 'craftov:screws')
+      assert.equal(page.slots[slot].count, 3)
+      assert.equal(model(page, slot + 1), 'craftov:tape')
+      assert(!page.selectedItem)
+    }
+  }
+  await pick(bot, 36, '战术终端')
+  const stash = await pick(bot, 11, '仓库')
+  assert.equal(stash.revision, 0, 'ordinary storage must keep its unversioned protocol')
+  const secure = await pick(bot, 51, '安全箱')
+  assert.equal(secure.revision, 0)
+  const again = await pick(bot, 49, '仓库')
+  assert.equal(again.revision, 0)
+  bot.closeWindow(again)
+  await bot.ask('/cv status', '大厅')
+  assert.deepEqual(cargo(bot.profile()), before)
+  return before
+}
+
 async function exercise (a, b, c) {
   const old = await dialog(a, '/cv', '战术终端')
   assert(JSON.stringify(old).includes('craftov:panel'))
@@ -196,7 +266,8 @@ async function exercise (a, b, c) {
   click(c, novice, 10)
   await c.expect('已进入训练行动')
   await c.ask('/cv leave', '原配装已恢复')
-  const fallback = await chest(b, '/cv deploy CHEST', '部署行动')
+  let fallback = await chest(b, '/cv deploy CHEST', '部署行动')
+  fallback = await wrap(b, fallback)
   assert(!title(fallback).includes('craftov:ui'))
   assert.equal(model(fallback, 40), undefined)
   await unchanged(b, fallback, () => b.chat(oldToken))
@@ -293,9 +364,18 @@ async function run () {
     fs.writeFileSync(file(suffix), JSON.stringify({ name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
       briefed: true, tutorialDone: suffix !== 'c', level: 8, money: 150000, loadout: {}, stash: [] }), { flag: 'wx' })
   }
+  const name = prefix + 'd'
+  fs.writeFileSync(file('d'), JSON.stringify({ name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
+    briefed: true, tutorialDone: true, level: 8, money: 150000,
+    loadout: { 3: { id: 'screws', amount: 3 }, 4: { id: 'tape', amount: 2 } },
+    secure: [{ id: 'pocket_watch', amount: 1 }], stash: [{ id: 'gold_bar', amount: 1 }] }), { flag: 'wx' })
   await start()
+  const holder = await login('d')
+  const before = await lowerInventory(holder)
   await exercise(...await Promise.all(suffixes.map(login)))
   await stop()
+  assert.deepEqual(cargo(holder.profile()), before, 'shutdown must persist unchanged cargo')
+  console.log('PASS occupied lower slots, shift, swap, drop, unchanged cargo after shutdown and zero-state stash')
   // Extra map definitions use the same template, never write to the exported maps.
   const original = path.join(root, 'build/world-content')
   const content = path.join(cwd, 'extra-content')
@@ -303,6 +383,7 @@ async function run () {
   fs.symlinkSync(path.join(original, 'templates'), path.join(content, 'templates'))
   const proving = fs.readFileSync(path.join(original, 'maps/proving.yml'), 'utf8')
   fs.writeFileSync(path.join(content, 'maps/proving.yml'), proving)
+  fs.writeFileSync(path.join(content, 'maps/chest.yml'), proving.replace(/^id: proving$/m, 'id: chest').replace(/^name: .*$/m, 'name: 自定义箱图'))
   for (let i = 0; i < 9; i++) {
     fs.writeFileSync(path.join(content, 'maps', `extra${i}.yml`),
       proving.replace(/^id: proving$/m, `id: zone${i}`).replace(/^name: .*$/m, `name: 额外地图${i}`))
@@ -310,14 +391,18 @@ async function run () {
   await start(content)
   const b = await login('b')
   await dialog(b, '/cv', '战术终端')
+  await expect(b, '/cv queue chest', ['chest'])
   const initial = await chest(b, '/cv deploy chest', '部署行动')
   const last = await pick(b, 17, '部署行动')
   assert(label(last, 20).includes('常规') && label(last, 40).includes('开始匹配'))
   await unchanged(b, last, () => click(b, initial, 10))
   const selected = await pick(b, find(last, '额外地图8'), '额外地图8')
   assert(label(selected, find(selected, '额外地图8')).includes('✔'))
-  await pick(b, 9, '额外地图8')
-  await pick(b, 10, '试验场')
+  const back = await pick(b, 9, '额外地图8')
+  await pick(b, find(back, '试验场'), '试验场')
+  await b.ask('/cv queue chest', '已加入匹配 chest · NORMAL')
+  await b.ask('/cv cancel', '已取消匹配')
+  console.log('PASS /cv queue chest still queues a custom map named chest')
   await stop()
   console.log('PASS restart restores the dialog default, extra map navigation retains controls and rejects stale pages')
 }

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -67,14 +68,25 @@ final class BountyWrites {
      * before attaching any participant. A missing peer leaves the original debt intact. */
     private void reverseLegacy(Profile owner, long compensation) throws IOException {
         if (!loaded.isEmpty() || owner.deployment.training) throw new IOException("Unsafe legacy bounty recovery");
+        // Net earnings include other rewards and reroll costs. Only return placed money
+        // covered by the amount voidRaid can actually take back, before any fee refunds.
+        long remaining = owner.deployment.earned;
+        if (remaining <= 0 || remaining > owner.money) throw new IOException("Unfunded legacy earnings on " + owner.uuid);
+        var participants = new HashSet<UUID>();
+        participants.add(owner.uuid);
+        for (var claim : owner.deployment.bounties) {
+            if (claim == null || claim.victim == null || !participants.add(claim.victim) || claim.placed < 0
+                    || !claim.house && claim.placed == 0 || claim.house && (claim.day < 0 || claim.dayBefore >= claim.day)) {
+                throw new IOException("Invalid legacy bounty on " + owner.uuid);
+            }
+            // Check before subtracting so even an overflowing aggregate fails closed.
+            if (claim.placed > remaining) throw new IOException("Legacy bounties exceed earnings on " + owner.uuid);
+            remaining -= claim.placed;
+        }
         var before = new LinkedHashMap<UUID, String>();
         var after = new LinkedHashMap<UUID, Profile>();
         before.put(owner.uuid, read(owner.uuid));
         for (var claim : owner.deployment.bounties) {
-            if (claim == null || claim.victim == null || before.containsKey(claim.victim) || claim.placed < 0
-                    || !claim.house && claim.placed == 0 || claim.house && (claim.day < 0 || claim.dayBefore >= claim.day)) {
-                throw new IOException("Invalid legacy bounty on " + owner.uuid);
-            }
             String original = read(claim.victim);
             var target = ProfileJson.read(claim.victim, original);
             if (target.bounty < 0) throw new IOException("Invalid mark on " + target.uuid);

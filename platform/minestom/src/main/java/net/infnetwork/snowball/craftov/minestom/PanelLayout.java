@@ -48,6 +48,10 @@ final class PanelLayout {
         }
     }
 
+    boolean hasVariant(String id, String variant) {
+        return layout.getAsJsonObject("tiles").getAsJsonObject(id).has(variant);
+    }
+
     int width() {
         return layout.get("width").getAsInt();
     }

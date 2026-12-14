@@ -9,7 +9,7 @@ import java.util.UUID;
 import java.util.function.ToIntFunction;
 
 /**
- * Matchmaking for fixed squads, driven by a server clock at 20 ticks per second. A launch takes
+ * Matchmaking for solo entrants and parties, driven by a server clock at 20 ticks per second. A launch takes
  * its roster out of the queue permanently. The server owns deployment, active raids and reconnects
  * and must keep those players from signing up again until they are free.
  */
@@ -22,19 +22,35 @@ public final class MatchQueue {
         }
     }
 
-    public record Squad(List<UUID> members, boolean ranked) {
+    public record Squad(List<UUID> members, boolean ranked, boolean fill) {
+        /** Existing command clients keep their original party unless they explicitly opt in. */
+        public Squad(List<UUID> members, boolean ranked) { this(members, ranked, false); }
+
         public Squad {
             members = List.copyOf(members);
         }
     }
 
-    public record Launch(Pool pool, List<Squad> squads) {
+    /** A deployed team may contain several signups, each with its own ranked eligibility. */
+    public record Team(List<Squad> signups) {
+        public Team { signups = List.copyOf(signups); }
+
+        public List<UUID> members() {
+            return signups.stream().flatMap(party -> party.members().stream()).toList();
+        }
+
+        public boolean ranked(UUID id) {
+            return signups.stream().anyMatch(party -> party.ranked() && party.members().contains(id));
+        }
+    }
+
+    public record Launch(Pool pool, List<Team> squads) {
         public Launch {
             squads = List.copyOf(squads);
         }
     }
 
-    private final PartyQueue<Squad> queue = new PartyQueue<>(Squad::members, squad -> false);
+    private final PartyQueue<Squad> queue = new PartyQueue<>(Squad::members, Squad::fill);
     private final int maxSquads;
     private final long waitTicks;
 
@@ -72,8 +88,7 @@ public final class MatchQueue {
         for (Pool pool : pools) {
             var round = queue.poll(pool, nowTick, capacities.get(pool.map()), waitTicks);
             if (round.ready()) {
-                // Fixed squads never opt into filling, so each team has exactly one signup.
-                launches.add(new Launch(pool, round.squads().stream().map(List::getFirst).toList()));
+                launches.add(new Launch(pool, round.squads().stream().map(Team::new).toList()));
             }
         }
         return List.copyOf(launches);

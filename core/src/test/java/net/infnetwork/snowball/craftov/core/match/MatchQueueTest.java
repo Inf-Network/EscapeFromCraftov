@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.core.match;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Launch;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
+import net.infnetwork.snowball.craftov.core.match.MatchQueue.Team;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -27,6 +28,57 @@ final class MatchQueueTest {
         return new Squad(List.of(member), false);
     }
 
+    private static Launch fixed(Pool pool, List<Squad> entries) {
+        return new Launch(pool, entries.stream().map(s -> new Team(List.of(s))).toList());
+    }
+
+    @Test void rankedDuoAndCasualSoloKeepTheirOwnSignups() {
+        var queue = new MatchQueue(2, 10);
+        var duo = new Squad(List.of(A, B), true, true);
+        var single = new Squad(List.of(C), false, true);
+        assertTrue(queue.enqueue(NORMAL, single, 1));
+        assertTrue(queue.enqueue(NORMAL, duo, 2));
+        assertTrue(queue.poll(3, map -> 4).isEmpty());
+        assertTrue(queue.enqueue(NORMAL, solo(D), 4));
+        var match = queue.poll(4, map -> 4).getFirst();
+        assertEquals(2, match.squads().size());
+        var group = match.squads().getFirst();
+        assertEquals(List.of(duo, single), group.signups());
+        assertEquals(List.of(A, B, C), group.members());
+        assertTrue(group.ranked(A));
+        assertTrue(group.ranked(B));
+        assertFalse(group.ranked(C));
+        assertEquals(List.of(D), match.squads().getLast().members());
+        assertThrows(UnsupportedOperationException.class, () -> group.signups().clear());
+        assertFalse(queue.cancel(C));
+    }
+
+    @Test void partialFillCancellationRemovesOnlyTheOriginalSignup() {
+        var queue = new MatchQueue(3, 3);
+        queue.enqueue(NORMAL, new Squad(List.of(A, B), false, true), 1);
+        queue.enqueue(NORMAL, new Squad(List.of(C), true, true), 10);
+        queue.enqueue(HARD, new Squad(List.of(D), false, true), 15);
+        assertTrue(queue.cancel(B));
+        assertFalse(queue.queued(A));
+        assertTrue(queue.queued(C));
+        assertTrue(queue.poll(69, map -> 3).isEmpty());
+        var team = queue.poll(70, map -> 3).getFirst().squads().getFirst();
+        assertEquals(List.of(C), team.members());
+        assertTrue(team.ranked(C));
+        assertTrue(queue.queued(D));
+    }
+
+    @Test void willingSinglesFillInOrderAndNeverAppendAfterLaunch() {
+        var queue = new MatchQueue(1, 30);
+        for (UUID id : List.of(A, B, C, D)) queue.enqueue(NORMAL, new Squad(List.of(id), id.equals(B), true), 1);
+        var first = queue.poll(2, map -> 3).getFirst().squads().getFirst();
+        assertEquals(List.of(A, B, C), first.members());
+        assertTrue(first.ranked(B));
+        assertFalse(first.ranked(A));
+        assertTrue(queue.queued(D));
+        assertEquals(List.of(D), queue.poll(3, map -> 3).getFirst().squads().getFirst().members());
+    }
+
     @Test
     void oldestSignupStartsEveryoneAtExactlyTwentyTicksPerSecond() {
         MatchQueue queue = new MatchQueue(4, 30);
@@ -34,7 +86,7 @@ final class MatchQueueTest {
         assertTrue(queue.enqueue(NORMAL, duo, 7));
         assertTrue(queue.enqueue(new Pool("proving", "NORMAL"), solo(C), 606));
         assertTrue(queue.poll(606, map -> 4).isEmpty());
-        assertEquals(List.of(new Launch(NORMAL, List.of(duo, solo(C)))), queue.poll(607, map -> 4));
+        assertEquals(List.of(fixed(NORMAL, List.of(duo, solo(C)))), queue.poll(607, map -> 4));
         assertFalse(queue.queued(A));
         assertFalse(queue.queued(B));
         assertFalse(queue.queued(C));
@@ -53,10 +105,10 @@ final class MatchQueueTest {
             case "rustport" -> 1;
             default -> throw new AssertionError(map);
         });
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(A), solo(D))),
-                new Launch(OTHER, List.of(solo(C)))), launches);
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(A), solo(D))),
+                fixed(OTHER, List.of(solo(C)))), launches);
         assertTrue(queue.queued(B));
-        assertEquals(List.of(new Launch(HARD, List.of(solo(B)))), queue.poll(601, map -> 6));
+        assertEquals(List.of(fixed(HARD, List.of(solo(B)))), queue.poll(601, map -> 6));
     }
 
     @Test
@@ -70,7 +122,7 @@ final class MatchQueueTest {
             }
             return 1;
         }));
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(A))), new Launch(OTHER, List.of(solo(B)))),
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(A))), fixed(OTHER, List.of(solo(B)))),
                 queue.poll(2, map -> 1));
     }
 
@@ -79,7 +131,7 @@ final class MatchQueueTest {
         MatchQueue queue = new MatchQueue(4, 30);
         queue.enqueue(NORMAL, solo(A), 0);
         queue.enqueue(NORMAL, solo(B), 0);
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(A)))), queue.poll(1, map -> 0));
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(A)))), queue.poll(1, map -> 0));
         assertTrue(queue.queued(B));
     }
 
@@ -98,7 +150,7 @@ final class MatchQueueTest {
         assertFalse(queue.queued(A));
         assertFalse(queue.queued(B));
         assertTrue(queue.poll(200, map -> 4).isEmpty());
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(C)))), queue.poll(230, map -> 4));
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(C)))), queue.poll(230, map -> 4));
         assertTrue(queue.enqueue(OTHER, new Squad(List.of(A, B), false), 240));
     }
 
@@ -110,7 +162,7 @@ final class MatchQueueTest {
         assertFalse(queue.enqueue(NORMAL, new Squad(List.of(A, B, C, D), false), 0));
         Squad trio = new Squad(List.of(A, B, C), true);
         assertTrue(queue.enqueue(NORMAL, trio, 0));
-        assertEquals(List.of(new Launch(NORMAL, List.of(trio))), queue.poll(0, map -> 4));
+        assertEquals(List.of(fixed(NORMAL, List.of(trio))), queue.poll(0, map -> 4));
     }
 
     @Test
@@ -119,10 +171,10 @@ final class MatchQueueTest {
         queue.enqueue(NORMAL, solo(A), 10);
         queue.enqueue(NORMAL, solo(B), 10);
         queue.enqueue(NORMAL, solo(C), 10);
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(A), solo(B)))), queue.poll(30, map -> 2));
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(A), solo(B)))), queue.poll(30, map -> 2));
         assertTrue(queue.queued(C));
         assertTrue(queue.poll(109, map -> 2).isEmpty());
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(C)))), queue.poll(110, map -> 2));
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(C)))), queue.poll(110, map -> 2));
     }
 
     @Test
@@ -131,8 +183,8 @@ final class MatchQueueTest {
         queue.enqueue(NORMAL, solo(C), 3);
         queue.enqueue(NORMAL, solo(A), 1);
         queue.enqueue(NORMAL, solo(B), 2);
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(A), solo(B)))), queue.poll(23, map -> 4));
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(C)))), queue.poll(24, map -> 4));
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(A), solo(B)))), queue.poll(23, map -> 4));
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(C)))), queue.poll(24, map -> 4));
     }
 
     @Test
@@ -144,9 +196,9 @@ final class MatchQueueTest {
         List<Launch> first = queue.poll(20, map -> 4);
         assertTrue(queue.enqueue(NORMAL, solo(B), 20));
         assertTrue(queue.poll(39, map -> 4).isEmpty());
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(B)))), queue.poll(40, map -> 4));
-        assertEquals(List.of(new Launch(NORMAL, List.of(solo(A)))), first);
-        assertThrows(UnsupportedOperationException.class, () -> first.getFirst().squads().add(solo(B)));
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(B)))), queue.poll(40, map -> 4));
+        assertEquals(List.of(fixed(NORMAL, List.of(solo(A)))), first);
+        assertThrows(UnsupportedOperationException.class, () -> first.getFirst().squads().add(new Team(List.of(solo(B)))));
         assertThrows(UnsupportedOperationException.class, () -> first.getFirst().squads().getFirst().members().add(B));
     }
 }

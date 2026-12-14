@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlsplit
 import zipfile
 import zlib
 
@@ -53,19 +54,44 @@ def check_client(mod, data):
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         meta = inf.metadata(z, 'fabric.mod.json')
         config = inf.metadata(z, 'inf-client.mixins.json')
-        inf.require(meta.get('mixins') == ['inf-client.mixins.json'] and config
+        inf.require(type(meta.get('schemaVersion')) is int and meta.get('mixins') == ['inf-client.mixins.json'] and config
                     and config.get('package') == 'net.infnetwork.snowball.craftov.client.mixin'
-                    and isinstance(config.get('client'), list) and config['client'], 'INF 缺少有效的客户端 Mixin 配置')
-        for entry in config['client']:
-            inf.require(isinstance(entry, str) and re.fullmatch('[A-Za-z0-9_$]+', entry), 'INF Mixin 条目无效')
+                    and config.get('required') is True and isinstance(config.get('client'), list),
+                    'INF 缺少有效的客户端 Mixin 配置')
+        # The first INF release predates the connection mixin added in 1.1.0.
+        required = {'GameRendererMixin'}
+        if inf.version(mod) >= (1, 1, 0):
+            required.add('ConnectionMixin')
+        entries = config['client']
+        inf.require(all(isinstance(e, str) and re.fullmatch('[A-Za-z0-9_$]+', e) for e in entries)
+                    and len(set(entries)) == len(entries) and required.issubset(entries),
+                    'INF 客户端 Mixin 声明有缺失、重复或无效条目')
+        for entry in entries:
             path = config['package'].replace('.', '/') + '/' + entry + '.class'
             inf.require(path in z.namelist() and z.read(path).startswith(b'\xca\xfe\xba\xbe'), 'INF 缺少 Mixin 类')
     return mod
 
 
+def download_url(url):
+    # Validate the structure locally. Never resolve the host or open the URL.
+    if (not isinstance(url, str) or not url.isascii() or not url.isprintable()
+            or re.search(r'[\s\\]|%(?![a-fA-F0-9]{2})', url)):
+        return False
+    try:
+        link = urlsplit(url)
+        if (link.scheme != 'https' or not link.hostname or link.username is not None
+                or link.netloc.endswith(':') or link.port == 0 or not link.path.strip('/')):
+            return False
+        return all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                   for label in link.hostname.split('.'))
+    except ValueError:
+        return False
+
+
 def check_index(mod, index):
     entries = index.get('files')
-    inf.require(index.get('formatVersion') == 1 and isinstance(entries, list) and len(entries) == 1
+    inf.require(type(index.get('formatVersion')) is int and index['formatVersion'] == 1, '整合包格式版本必须为整数 1')
+    inf.require(isinstance(entries, list) and len(entries) == 1
                 and isinstance(entries[0], dict), '整合包应声明一个 Fabric API 文件')
     api = entries[0]
     hashes = api.get('hashes')
@@ -76,7 +102,7 @@ def check_index(mod, index):
                 and type(api.get('fileSize')) is int and 0 < api['fileSize'] <= inf.JAR_LIMIT,
                 '整合包声明的 Fabric API 版本、大小或摘要无效')
     links = api.get('downloads')
-    inf.require(isinstance(links, list) and links and all(isinstance(url, str) and url.startswith('https://') for url in links)
+    inf.require(isinstance(links, list) and links and all(download_url(url) for url in links)
                 and isinstance(api.get('env'), dict) and api['env'].get('client') == 'required',
                 '整合包缺少 Fabric API 客户端依赖声明或下载地址')
     return api
@@ -114,6 +140,64 @@ def read_json(fd, name):
     value = json.loads(inf.read(fd, name, inf.META_LIMIT).decode('utf-8-sig'), object_pairs_hook=inf.unique)
     inf.require(isinstance(value, dict), '版本描述格式错误')
     return value
+
+
+def library_applies(lib):
+    """Last matching launcher rule wins. An unresolved condition can leave either outcome."""
+    if 'rules' not in lib:
+        return True
+    rules = lib['rules']
+    if not isinstance(rules, list) or not rules:
+        return None
+    host = {'darwin': 'osx', 'linux': 'linux', 'win32': 'windows'}.get(sys.platform)
+    active = False
+    for rule in rules:
+        if not isinstance(rule, dict) or rule.get('action') not in ('allow', 'disallow'):
+            return None
+        # Do not evaluate arbitrary version/arch regexes or assume launcher feature flags.
+        platform = rule.get('os', {})
+        if not isinstance(platform, dict):
+            return None
+        if 'name' in platform:
+            if host is None or platform['name'] not in ('windows', 'osx', 'linux'):
+                return None
+            if platform['name'] != host:
+                continue
+        allow = rule['action'] == 'allow'
+        if rule.keys() - {'action', 'os'} or platform.keys() - {'name'}:
+            if active != allow:
+                active = None
+        else:
+            active = allow
+    return active
+
+
+def runtime_libraries(libs, record, report):
+    loaders = 0
+    possible_loader = False
+    for lib in libs:
+        coord = lib.get('name') if isinstance(lib, dict) else None
+        if not isinstance(coord, str):
+            continue
+        fields = coord.split(':')
+        if len(fields) < 2 or fields[0] != 'net.fabricmc' or fields[1] not in ('intermediary', 'fabric-loader'):
+            continue
+        is_loader = fields[1] == 'fabric-loader'
+        if len(fields) == 4 and fields[3] in ('sources', 'javadoc'):
+            continue
+        applies = library_applies(lib)
+        if applies is False:
+            continue
+        if applies is None or len(fields) != 3 or not re.fullmatch(inf.VERSION, fields[2]):
+            label = 'Fabric Loader' if is_loader else 'Minecraft intermediary'
+            report.unknown(f'无法确定 {label} 的运行库分类、版本或适用规则，请核对启动器实际加载的库。')
+            possible_loader |= is_loader
+            continue
+        if is_loader:
+            loaders += 1
+        record('Fabric Loader' if is_loader else 'Minecraft', fields[2])
+    if loaders > 1 or (not loaders and not possible_loader):
+        report.error('指定版本缺少或重复声明 Fabric Loader，请选择正确的 Fabric 客户端版本。')
 
 
 def launcher(args, report):
@@ -158,20 +242,9 @@ def launcher(args, report):
                 record('Minecraft', key)
             libs = spec.get('libraries')
             inf.require(isinstance(libs, list), '版本库清单无效')
-            loaders = 0
-            for lib in libs:
-                coord = lib.get('name') if isinstance(lib, dict) else None
-                if not isinstance(coord, str):
-                    continue
-                if coord.startswith('net.fabricmc:intermediary:'):
-                    record('Minecraft', coord.split(':')[2])
-                if coord.startswith('net.fabricmc:fabric-loader:'):
-                    loaders += 1
-                    record('Fabric Loader', coord.split(':')[2])
-            if loaders != 1:
-                report.error('指定版本缺少或重复声明 Fabric Loader，请选择正确的 Fabric 客户端版本。')
-            elif spec.get('mainClass') not in ('net.fabricmc.loader.impl.launch.knot.KnotClient',
-                                                'net.fabricmc.loader.launch.knot.KnotClient'):
+            runtime_libraries(libs, record, report)
+            if spec.get('mainClass') not in ('net.fabricmc.loader.impl.launch.knot.KnotClient',
+                                             'net.fabricmc.loader.launch.knot.KnotClient'):
                 report.unknown('未识别到标准 Fabric 客户端入口，请核对启动器的实例类型。')
         except BAD_INPUT:
             report.error('指定的版本 JSON 缺失、损坏或编号不符，请核对 --version-id 和游戏目录。')
@@ -210,7 +283,7 @@ def scan_mods(fd, report):
                     found[key].append(name)
                 elif key == 'fabricloader':
                     report.error(f'{name!r} 是加载器，请从启动器选择 Fabric Loader，勿放进 mods。')
-                elif inf.MOD in (meta.get('provides') or []):
+                if key != inf.MOD and inf.MOD in (meta.get('provides') or []):
                     report.error(f'{name!r} 也声明提供 inf_client，请核对重复安装。')
         except BAD_INPUT:
             report.error(f'无法安全检查 {name!r}，请核对 JAR 是否损坏、为链接或元数据无效。')
@@ -222,28 +295,54 @@ def scan_mods(fd, report):
     return found
 
 
-def api_requirements(deps, loaders, java, report):
-    # Only resolve the simple constraints used in the published API. Unknown predicates
-    # need a manual check, even when the version string has the right Minecraft suffix.
+def satisfies(actual, rule, dependency):
+    """Compare a stable instance version to one simple Fabric constraint, or return unknown."""
+    if rule == '*':
+        return True
+    if not isinstance(rule, str):
+        return None
+    if dependency == 'minecraft' and rule == '>=1.21.11- <1.21.12-':
+        return actual == MC
+    # Only a Java major is known. Minecraft modules also use pre-release lower bounds.
+    if dependency == 'java':
+        pattern = r'([0-9]{1,3})'
+    elif dependency == 'minecraft':
+        pattern = r'([0-9]{1,9}(?:\.[0-9]{1,9}){1,2})(?:-(?:alpha|beta|rc)?(?:\.[A-Za-z0-9]+)*)?'
+    else:
+        pattern = '(' + inf.VERSION + ')'
+    match = re.fullmatch(r'(>=|<=|=|>|<)? *' + pattern, rule.strip())
+    if not match:
+        return None
+    operator, bound = match.groups()
+    # Release 1.21.11 is above its own beta and the open pre-release floor 1.21.11-.
+    left, right = numbers(actual), numbers(bound)
+    if len(right) < len(left):
+        right += (0,) * (len(left) - len(right))
+    order = (left > right) - (left < right)
+    if order == 0 and '-' in rule:
+        order = 1
+    return {'=': order == 0, '>=': order >= 0, '>': order > 0,
+            '<=': order <= 0, '<': order < 0}[operator or '=']
+
+
+def api_requirements(deps, loaders, java, report, source='Fabric API'):
     inf.require(isinstance(deps, dict), 'Fabric API 依赖格式错误')
-    game = deps.get('minecraft')
-    if game is not None and game not in (MC, '=' + MC, '*', '>=1.21.11- <1.21.12-'):
-        if isinstance(game, str) and re.fullmatch(r'=?\d+\.\d+(?:\.\d+)?', game):
-            report.error(f'Fabric API 内部声明的游戏版本不符，请换成 {MC} 版。')
-        else:
-            report.unknown('请在启动器中确认 Fabric API 声明的 Minecraft 版本范围。')
-    if 'fabricloader' in deps:
-        rule = deps['fabricloader']
-        if not isinstance(rule, str) or not re.fullmatch('>=' + inf.VERSION, rule):
-            report.unknown('请核对 Fabric API 额外要求的 Fabric Loader 版本范围。')
-        elif any(re.fullmatch(inf.VERSION, v) and numbers(v) < numbers(rule[2:]) for v in loaders):
-            report.error(f'此 Fabric API 要求 Fabric Loader {rule}，请更新加载器或选择兼容的 API。')
-    if 'java' in deps:
-        rule = deps['java']
-        if not isinstance(rule, str) or not re.fullmatch('>=[0-9]{1,3}', rule):
-            report.unknown('请核对 Fabric API 额外要求的 Java 版本范围。')
-        elif java is not None and java < int(rule[2:]):
-            report.error(f'此 Fabric API 要求 Java {rule}，请在启动器中核对。')
+    # Missing versions are already reported at instance level. Do not infer them from the jar.
+    versions = [('minecraft', 'Minecraft', [MC]),
+                ('fabricloader', 'Fabric Loader', [v for v in loaders if re.fullmatch(inf.VERSION, v)]),
+                ('java', 'Java', [str(java)] if java is not None else [])]
+    for dependency, label, values in versions:
+        if dependency not in deps or not values:
+            continue
+        rule = deps[dependency]
+        results = [satisfies(value, rule, dependency) for value in values]
+        if False in results:
+            if dependency == 'minecraft':
+                report.error(f'{source} 内部声明的游戏版本不符，请换成 {MC} 版。')
+            else:
+                report.error(f'{source} 要求 {label} {rule.strip()}，请核对启动器中的版本或选择兼容的 API。')
+        elif None in results:
+            report.unknown(f'请核对 {source} 额外要求的 {label} 版本范围。')
 
 
 def check_api(data, minimum, pinned, loaders, java, report):
@@ -256,7 +355,7 @@ def check_api(data, minimum, pinned, loaders, java, report):
         names = set(z.namelist())
         # Bound the aggregate expansion as well as the individual nested archives.
         remaining = 2 * inf.JAR_LIMIT
-        for part in declared:
+        for number, part in enumerate(declared, 1):
             path = part.get('file') if isinstance(part, dict) else None
             inf.require(path in names and path.endswith('.jar'), 'API 内嵌文件缺失或重复')
             names.remove(path)
@@ -264,7 +363,16 @@ def check_api(data, minimum, pinned, loaders, java, report):
                 remaining -= sum(i.file_size for i in nested.infolist())
                 inf.require(remaining >= 0, 'API 内嵌模块过大')
                 inf.check_archive(nested)
-                inf.require(inf.metadata(nested, 'fabric.mod.json'), 'API 内嵌模块缺少描述文件')
+                module = inf.metadata(nested, 'fabric.mod.json')
+                inf.require(module, 'API 内嵌模块缺少描述文件')
+                if module.get('environment') == 'server':
+                    continue
+                source = f'Fabric API 内嵌模块 #{number}'
+                if module.get('environment', '*') not in ('client', '*') or module.get('jars'):
+                    report.unknown(f'{source} 的加载环境或更深层依赖无法确认，请手动核对。')
+                if module.get('id') == inf.MOD or inf.MOD in (module.get('provides') or []):
+                    report.error(f'{source} 也声明提供 inf_client，请核对重复安装。')
+                api_requirements(module.get('depends', {}), loaders, java, report, source)
         api_requirements(meta.get('depends', {}), loaders, java, report)
         actual = meta.get('version')
         match = API_VERSION.fullmatch(actual) if isinstance(actual, str) else None

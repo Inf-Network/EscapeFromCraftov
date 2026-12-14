@@ -23,20 +23,24 @@ API = '0.141.7+1.21.11'
 MANUAL = ['--minecraft', MC, '--loader', LOADER, '--java', '21']
 
 
-def client(**kwargs):
-    with zipfile.ZipFile(io.BytesIO(mod(version='1.5.0', **kwargs))) as jar:
+def client(version='1.5.0', omit=None, **kwargs):
+    with zipfile.ZipFile(io.BytesIO(mod(version=version, **kwargs))) as jar:
         files = {n: jar.read(n) for n in jar.namelist()}
     descriptor = (TOOLS.parent / 'src/main/resources/inf-client.mixins.json').read_bytes()
+    if omit:
+        config = json.loads(descriptor)
+        config['client'].remove(omit)
+        descriptor = json.dumps(config).encode()
     files['inf-client.mixins.json'] = descriptor
     for name in json.loads(descriptor)['client']:
         files['net/infnetwork/snowball/craftov/client/mixin/' + name + '.class'] = b'\xca\xfe\xba\xbe'
     return archive(files)
 
 
-def api(version=API, **kwargs):
+def api(version=API, nested=None, **kwargs):
     kwargs.setdefault('jars', [{'file': 'META-INF/jars/example.jar'}])
     return archive({'fabric.mod.json': json.dumps(dict(id='fabric-api', version=version, **kwargs)),
-                    'META-INF/jars/example.jar': archive({'fabric.mod.json': '{"id":"example"}'})})
+                    'META-INF/jars/example.jar': archive({'fabric.mod.json': json.dumps(nested or {'id': 'example'})})})
 
 
 def fingerprint(root):
@@ -146,6 +150,92 @@ class CheckTest(unittest.TestCase):
         self.assertIn('版本冲突', self.run_check('--version-id', 'client', '--java', '21', code=1))
         self.profile(libraries=[], mainClass='net.minecraft.client.main.Main')
         self.assertIn('缺少或重复声明', self.run_check('--version-id', 'client', *MANUAL, code=1))
+
+    def test_only_runtime_loader_counts_in_selected_profile(self):
+        name = 'net.fabricmc:fabric-loader:' + LOADER
+        for classifier in ('sources', 'javadoc'):
+            with self.subTest(classifier=classifier):
+                excluded = {'name': name + ':' + classifier}
+                self.profile(libraries=[excluded])
+                self.run_check('--version-id', 'client', '--java', 21, code=1)
+                self.profile(libraries=[excluded, {'name': name}])
+                self.run_check('--version-id', 'client', '--java', 21)
+        self.profile(libraries=[{'name': name + ':custom'}])
+        self.run_check('--version-id', 'client', '--java', 21, code=3)
+
+    def test_loader_rule_order_and_conditional_applicability(self):
+        allow, deny = {'action': 'allow'}, {'action': 'disallow'}
+        here = 'osx' if sys.platform == 'darwin' else 'linux'
+        conditional = dict(deny, features={'unknown': True})
+        for rules, code in [([deny], 1), ([allow, deny], 1), ([deny, allow], 0),
+                            ([dict(allow, os={'name': here})], 0), ([dict(allow, os={'name': 'windows'})], 1),
+                            ([allow, conditional], 3), ([conditional, allow], 0),
+                            ([dict(allow, os={'arch': 'x86_64'})], 3), ([{'action': 'other'}], 3)]:
+            with self.subTest(rules=rules):
+                self.profile(libraries=[{'name': 'net.fabricmc:fabric-loader:' + LOADER, 'rules': rules}])
+                self.run_check('--version-id', 'client', *MANUAL, code=code)
+
+    def test_inactive_libraries_do_not_override_runtime_versions(self):
+        self.profile(libraries=[{'name': 'net.fabricmc:fabric-loader:0.19.0', 'rules': [{'action': 'disallow'}]},
+                                {'name': 'net.fabricmc:intermediary:1.21.9:sources'},
+                                {'name': 'net.fabricmc:fabric-loader:' + LOADER}])
+        self.run_check('--version-id', 'client', '--java', '21')
+
+    def test_api_providing_inf_is_a_conflict_even_when_real_inf_exists(self):
+        self.fabric.write_bytes(api(provides=['inf_client']))
+        result = self.run_check(*MANUAL, code=1)
+        self.assertIn('声明提供 inf_client', result)
+        self.assertIn(self.fabric.name, result)
+
+    def test_nested_api_requirements_match_real_and_incompatible_versions(self):
+        for field, rule, code in [('minecraft', '1.21.10', 1), ('minecraft', '>=1.21.12', 1),
+                                  ('minecraft', '>=1.21.5-beta.1', 0), ('minecraft', '>1.19-alpha.22.11.a', 0),
+                                  ('minecraft', '>=1.16-rc.3', 0), ('minecraft', '>=1.21.11-beta.1', 0),
+                                  ('minecraft', '<1.21.11-', 1), ('minecraft', ['1.21.10', '1.21.11'], 3),
+                                  ('java', '>=22', 1), ('java', '>=21', 0), ('java', '>=21 <25', 3),
+                                  ('fabricloader', '>=0.20.2', 1), ('fabricloader', '>=0.17.3', 0),
+                                  ('fabricloader', '~0.20', 3)]:
+            with self.subTest(field=field, rule=rule):
+                self.fabric.write_bytes(api(nested={'id': 'example', 'depends': {field: rule}}))
+                result = self.run_check(*MANUAL, code=code)
+                if code:
+                    self.assertIn('内嵌模块', result)
+
+    def test_nested_environment_and_alias_are_checked_in_client_scope(self):
+        self.fabric.write_bytes(api(nested={'id': 'example', 'environment': 'server', 'depends': {'java': '>=22'}}))
+        self.run_check(*MANUAL)
+        self.fabric.write_bytes(api(nested={'id': 'example', 'environment': 'client', 'provides': ['inf_client']}))
+        self.assertIn('声明提供 inf_client', self.run_check(*MANUAL, code=1))
+        self.fabric.write_bytes(api(nested={'id': 'example', 'jars': [{'file': 'more.jar'}]}))
+        self.run_check(*MANUAL, code=3)
+
+    def test_required_mixin_cannot_disappear_with_its_declaration(self):
+        for name in ('GameRendererMixin', 'ConnectionMixin'):
+            with self.subTest(name=name):
+                self.active.write_bytes(client(omit=name))
+                self.run_check(*MANUAL, code=1)
+                self.jar.write_bytes(self.active.read_bytes())
+                self.publish()
+                self.run_check('--jar', self.jar, game=False, code=1)
+                self.run_check('--mrpack', self.pack, game=False, code=1)
+                self.run_check('--release', self.dist, game=False, code=1)
+        self.active.write_bytes(client(version='1.0.0', omit='ConnectionMixin'))
+        self.run_check(*MANUAL)
+
+    def test_pack_version_must_be_integer_and_links_must_be_complete(self):
+        for invalid in (True, 1.0, '1'):
+            with self.subTest(version=invalid):
+                self.index['formatVersion'] = invalid
+                self.publish()
+                self.run_check('--mrpack', self.pack, game=False, code=1)
+        self.index['formatVersion'] = 1
+        for url in ('https://', 'https:///api.jar', 'http://example.invalid/api.jar', 'https://bad host/api.jar',
+                    'https://example.invalid', 'https://example.invalid:99999/api.jar', 'https://name@host/api.jar',
+                    'https://example.invalid/\napi.jar', 'https://example.invalid/api%ZZ.jar'):
+            with self.subTest(url=url):
+                self.index['files'][0]['downloads'] = ['https://example.invalid/ok.jar', url]
+                self.publish()
+                self.run_check('--release', self.dist, game=False, code=1)
 
     def test_missing_and_misplaced_modpack(self):
         self.active.unlink()

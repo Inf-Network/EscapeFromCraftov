@@ -20,9 +20,11 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -133,35 +135,62 @@ final class ProfileJson implements TypeAdapterFactory {
         return value;
     }
 
+    private record Binding(Field field, TypeAdapter<?> reader) {}
+
+    @SuppressWarnings("unchecked") // All persisted records here are concrete, non-generic classes.
+    private static <T> Constructor<T> constructor(TypeToken<T> type) {
+        try {
+            var constructor = (Constructor<T>) type.getRawType().getDeclaredConstructor();
+            if (!constructor.trySetAccessible()) throw new IllegalStateException("Inaccessible record " + type);
+            return constructor;
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("Missing record initializer " + type, e);
+        }
+    }
+
     @Override
     public <T> @Nullable TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
         if (!ProfileRecord.class.isAssignableFrom(type.getRawType())) return null;
         TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
         TypeAdapter<JsonElement> tree = gson.getAdapter(JsonElement.class);
-        // All stored fields are public. In particular a currently null field is still known:
-        // clearing deployment or a removed attachment must never resurrect its old value.
-        Set<String> known = new HashSet<>();
+        var constructor = constructor(type);
+        // Persisted fields are public and use their literal names. Keep Gson's own adapters for
+        // generic collections, slot keys, exact integers and recursive records.
+        var known = new HashMap<String, Binding>();
         for (Field field : type.getRawType().getFields()) {
             if (!Modifier.isTransient(field.getModifiers()) && !Modifier.isStatic(field.getModifiers())) {
-                known.add(field.getName());
+                known.put(field.getName(), new Binding(field, gson.getAdapter(TypeToken.get(field.getGenericType()))));
             }
         }
         return new TypeAdapter<T>() {
             @Override
             public T read(JsonReader in) throws IOException {
-                JsonObject fields = tree.read(in).getAsJsonObject();
-                JsonObject extra = new JsonObject();
-                fields.entrySet().removeIf(entry -> {
-                    if (known.contains(entry.getKey())) {
-                        // Older saves sometimes used null for an empty collection. Keep its initializer.
-                        return entry.getValue().isJsonNull();
+                // Build the tree once through ProfileReader so even duplicate names inside maps
+                // and opaque fields are rejected. All descendants share one tree cursor.
+                if (in instanceof ProfileReader) return fromJsonTree(tree.read(in));
+                try {
+                    in.beginObject();
+                    T value = constructor.newInstance();
+                    JsonObject extra = null;
+                    while (in.hasNext()) {
+                        String name = in.nextName();
+                        Binding binding = known.get(name);
+                        if (binding == null) {
+                            if (extra == null) extra = new JsonObject();
+                            extra.add(name, tree.read(in));
+                        } else if (in.peek() == JsonToken.NULL) {
+                            // Keep the initializer for known fields, including old null collections.
+                            in.nextNull();
+                        } else {
+                            binding.field.set(value, binding.reader.read(in));
+                        }
                     }
-                    extra.add(entry.getKey(), entry.getValue());
-                    return true;
-                });
-                T value = delegate.fromJsonTree(fields);
-                if (!extra.isEmpty()) ((ProfileRecord) value).extraJson = extra.toString();
-                return value;
+                    in.endObject();
+                    if (extra != null) ((ProfileRecord) value).extraJson = extra.toString();
+                    return value;
+                } catch (ReflectiveOperationException ex) {
+                    throw new IOException("Cannot populate " + type, ex);
+                }
             }
 
             @Override
@@ -182,7 +211,7 @@ final class ProfileJson implements TypeAdapterFactory {
                 JsonObject fields = delegate.toJsonTree(value).getAsJsonObject();
                 fields.entrySet().removeIf(entry -> entry.getValue().isJsonNull());
                 JsonParser.parseString(extra).getAsJsonObject().entrySet().forEach(entry -> {
-                    if (!known.contains(entry.getKey())) fields.add(entry.getKey(), entry.getValue());
+                    if (!known.containsKey(entry.getKey())) fields.add(entry.getKey(), entry.getValue());
                 });
                 // Preserve explicit nulls in opaque extensions, including inside nested objects.
                 boolean nulls = out.getSerializeNulls();

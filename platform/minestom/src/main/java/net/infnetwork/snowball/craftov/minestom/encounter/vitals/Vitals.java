@@ -136,6 +136,12 @@ public final class Vitals {
         return false;
     }
 
+    /** The original knockdown attribution survives the shorter combat logout window. */
+    public @Nullable UUID downedBy(UUID id) {
+        State s = states.get(id);
+        return s != null && s.downTicks > 0 ? s.source : null;
+    }
+
     public boolean downed(UUID id) {
         State s = states.get(id);
         return s != null && s.downTicks > 0;

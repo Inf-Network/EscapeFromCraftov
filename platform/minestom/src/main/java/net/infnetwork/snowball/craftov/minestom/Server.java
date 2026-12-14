@@ -60,8 +60,8 @@ public final class Server {
         Path dataRoot = roster.isEmpty() ? Path.of(".") : Path.of("competition");
         long compensation = Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000"));
         var daily = DailyTasks.forWorlds(worlds);
-        Accounts accounts = new Accounts(ProfileStore.open(dataRoot, compensation), compensation, catalog,
-                new DeploymentPolicy(catalog), daily);
+        var policy = new DeploymentPolicy(catalog);
+        Accounts accounts = new Accounts(ProfileStore.open(dataRoot, compensation), compensation, catalog, policy, daily);
         Game game;
         try {
             game = new Game(settings, worlds, packs, accounts, catalog);

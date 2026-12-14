@@ -14,7 +14,7 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 按[本地发行说明](tools/minestom/release.md)生成带地图与资源包的服务端 ZIP、INF 整合包、Fabric 模组、两个可选的群组插件和 SHA-256 校验清单。解压服务端后进入 `craftov` 目录，在 macOS 和 Linux 运行 `sh local.sh`，Windows 运行 `local.bat`。本地试运行仅监听 `127.0.0.1:26142`，需要 JDK 25。
 
-[混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。真实 Meta 与 UniversalAuth 已通过空库启动检查，实际账户登录和 Limbo 尚待验证。
+[混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。隔离测试还检查了 [UniversalAuth 入口兼容性](docs/migration/limbo.md)。当前测试插件允许 1.21.11 至 26.3 的六个实测版本进入注册提示，26.4 在该插件处被拒绝。未验证真实账户登录。
 
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)，从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 

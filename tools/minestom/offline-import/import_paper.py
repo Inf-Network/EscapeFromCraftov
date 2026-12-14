@@ -16,6 +16,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 LIB = ROOT / 'platform/minestom/build/install/craftov/lib'
 PLAYER = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.json')
+PAPER_MARKET_LIMIT = 256 * 1024 * 1024
+OUTPUT_MARKET_LIMIT = 128 * 1024 * 1024  # ProfileArchive.MAX_DOCUMENT, including the trailing newline.
 
 
 def path_of(value):
@@ -51,7 +53,7 @@ def fingerprint(st):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
-def snapshot(players, market, dest=None):
+def snapshot(players, market, dest=None, *, market_limit=PAPER_MARKET_LIMIT):
     """Read only the two declared inputs. Pin directories and reject journals and non-files."""
     if dest is not None:
         (dest / 'players').mkdir(parents=True, mode=0o700)
@@ -76,9 +78,9 @@ def snapshot(players, market, dest=None):
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     raise ValueError(f'{key} 必须是独立普通文件')
-                limit = (256 if is_market else 32) * 1024 * 1024
+                limit = market_limit if is_market else 32 * 1024 * 1024
                 if not 0 < info.st_size <= limit:
-                    raise ValueError(f'{key} 为空或超出大小限制')
+                    raise ValueError(f'{key} 为空或超出大小限制（{limit} 字节）')
                 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
                 with os.fdopen(os.open(name, flags, dir_fd=fd), 'rb') as stream:
                     data = stream.read(info.st_size + 1)
@@ -150,7 +152,7 @@ def convert(args, classpath):
         report = json.loads(result.stdout)
         report['sourceSha256'] = original[0]
         data = stage / 'minestom-data'
-        digest, files = snapshot(data / 'players', data / 'market.json')
+        digest, files = snapshot(data / 'players', data / 'market.json', market_limit=OUTPUT_MARKET_LIMIT)
         if files.keys() != original[1].keys():
             raise ValueError('转换前后档案集合不一致')
         report['outputSha256'] = digest

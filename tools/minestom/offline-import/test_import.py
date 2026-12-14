@@ -173,6 +173,20 @@ class OfflineImportTest(unittest.TestCase):
         self.migrate('--publish')
         self.assertEqual(contents(self.players), contents(self.target / 'minestom-data/players'))
 
+    def test_backup_limit_applies_to_converted_market_bytes(self):
+        self.assertEqual(128 * 1024 * 1024, tool.OUTPUT_MARKET_LIMIT)
+        # Scale down the boundary, not the conversion. Include UTF-8 and the final newline.
+        limit = len('{"note":"界","revision":1,"listings":{}}\n'.encode('utf-8'))
+        with patch.object(tool, 'OUTPUT_MARKET_LIMIT', limit):
+            write(self.market, dict(version=1, listings=[], note='界x'))
+            with self.assertRaisesRegex(ValueError, 'market.json'):
+                self.migrate('--check')
+            self.rejected(reason='market.json')
+            write(self.market, dict(version=1, listings=[], note='界'))
+            self.assertGreater(self.market.stat().st_size, limit)
+            self.assertEqual(self.migrate('--check'), self.migrate('--publish'))
+            self.assertEqual(limit, (self.target / 'minestom-data/market.json').stat().st_size)
+
     def test_market_header_and_prices(self):
         for change in [dict(version=0), dict(version=2), dict(version='1'), dict(revision=1), dict(listings={}),
                        dict(listings=[self.row, self.row]), dict(history={'gold_bar': [-1]}),
@@ -238,10 +252,10 @@ class OfflineImportTest(unittest.TestCase):
     def test_source_changes_before_commit(self):
         real_snapshot = tool.snapshot
 
-        def changing(players, market, dest=None):
+        def changing(players, market, dest=None, **kwargs):
             if players == self.players and dest is None:
                 write(self.seller, dict(self.profile, money=91))
-            return real_snapshot(players, market, dest)
+            return real_snapshot(players, market, dest, **kwargs)
 
         with patch.object(tool, 'snapshot', changing), self.assertRaisesRegex(ValueError, '源文件发生变化'):
             self.migrate('--publish')

@@ -72,6 +72,11 @@ def launch_glfw(shots, cfg, state, *, fabric=False):
     width, height = cfg.size.split('x')
     game = shots.GAME_DIR
     game.mkdir()
+    if getattr(shots, 'RESTORE_TEST_REGISTRATION', False):
+        if not fabric or game.name != 'rejoin-1.21.11' or game.parent.parent != ROOT / 'build/social':
+            raise RuntimeError('Expected a fresh local INF competition launch')
+        # Preserve the test instance's registration across restarts without opening its private files.
+        (game.parent / 'client-1.21.11/inf-event').rename(game / 'inf-event')
     address = f'127.0.0.1:{cfg.port}'
     shots.write_servers_dat(address)
     shots.write_options(cfg.lang, cfg.gui_scale)

@@ -38,7 +38,7 @@ def check_settlement(profile, account):
         raise RuntimeError('Expected a single settled Proving Ground raid')
 
 
-def connect(client, password, returning=False):
+def sign_in(client, password, returning):
     # Each launch has a fresh game directory. No chat history or downloaded pack can carry over.
     proxy = client.run / 'proxy/console.log'
     game = client.run / 'game/console.log'
@@ -49,6 +49,11 @@ def connect(client, password, returning=False):
     client.until(lambda: any(f'请输入 /{action} ' in msg for msg in client.messages()), 'account prompt', 40)
     time.sleep(2)
     client.check_owner()
+    if getattr(client.shots, 'CHECK_EARLY_REGISTRATION', False):
+        client.cmd('inf register', '尚未确认报名账号')
+        if (client.shots.GAME_DIR / 'inf-event').exists():
+            raise RuntimeError('Registration before entering the backend was not blocked')
+        print('PASS no device enrollment during account authentication', flush=True)
     before = proxy.read_bytes()[prefix:].decode(errors='replace')
     if f'Login route: username={client.name},' not in before or '[server connection]' in before:
         raise RuntimeError('Expected a fresh account prompt with no backend transfer')
@@ -59,6 +64,14 @@ def connect(client, password, returning=False):
     except Exception:
         # Neither driver may expose input in an exception or a chained traceback.
         raise RuntimeError(f'Failed to submit {action} on the owned client') from None
+    return prefix, start
+
+
+def connect(client, password, returning=False, *, competition=False):
+    prefix, start = sign_in(client, password, returning)
+    game = client.run / 'game/console.log'
+    proxy = client.run / 'proxy/console.log'
+    action = 'login' if returning else 'register'
     client.until(lambda: client.loaded() and f'player={client.name} status=SUCCESSFULLY_LOADED' in
                  game.read_bytes()[start:].decode(errors='replace'), 'authenticated pack load', 70)
     after = proxy.read_bytes()[prefix:].decode(errors='replace')
@@ -68,13 +81,16 @@ def connect(client, password, returning=False):
     time.sleep(3)
     client.verify_pack()
     client.check_owner()
-    if not returning:
+    if not returning or competition:
         client.session.key('Escape')
         time.sleep(.5)
         client.session.clear_chat()
         verify_identity(client.cmd('cv identity', '群组身份'))
         client.cmd('cv status', '大厅')
-    if client.fabric:
+    if competition:
+        from enroll import check_admission
+        check_admission(client.log.read_text(errors='replace'))
+    elif client.fabric:
         from inf_fixture import verify
         verify(client, 'RAID' if returning else 'LOBBY')
     print(f'PASS {client.version} {action} and backend transfer', flush=True)

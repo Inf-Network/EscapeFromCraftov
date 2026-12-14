@@ -50,3 +50,18 @@ node tools/minestom/proxy/social.js --no-fixture
 ## 群组配置
 
 先配置[身份适配器](proxy.md)。Minestom 在启用现代转发且有专用身份适配器时，可设置 `CRAFTOV_META=true` 使用昵称，设置 `CRAFTOV_NETWORK_CHAT=true` 接入 TrChat。两个开关都默认关闭。大厅用 `/ac`、`/sc`、`/bc` 进入管理、员工、建筑频道，带消息时只发送一次，`/nc` 返回本地。权限节点分别为 `trchat.admin`、`trchat.staff` 和 `trchat.build`。小队消息、进退服提示和跨服消息严格按当前玩家所在的对局和大厅分开。
+
+## 代理侧栏与小队名单（#517）
+
+在已准备 Velocity 4.4.0-1、TAB 6.2.0、[混合代理依赖](proxy44.md)和 Mineflayer 的独立工作树执行以下命令。保持后端的 `CRAFTOV_STATUS_PANEL` 关闭。此模式单独运行，固定使用 PacketEvents 2.15.1 与 VelocityScoreboardAPI 2.1.2。
+
+```sh
+node --test tools/minestom/proxy/tab-sidebar-test.js
+node tools/minestom/proxy/social.js --tab-sidebar
+```
+
+本次让 TAB 管理各分服的页眉和侧栏，Craftov 继续管理 `listed`。测试从 TAB 默认配置创建两份侧栏样式，各有不同标题和一行正文。检查客户端收到的计分板显示位置、目标和分数，以及实际承载文字的队伍前缀。发现重复目标、残留文字或 `craftov_status` 临时占用侧栏时验证失败。
+
+六个临时 1.21.11 账号分别在大厅、两支同局小队和对照分服活动。大厅能看全员，局内仅列本队。队员掉线后重新登录，回到原队。三人在局内确认放弃，回到大厅后名单恢复。一名大厅玩家切换到 `social-peer` 再返回 `craftov-test`，两个方向都收到目标分服的标题和正文。保留[隔离实测指纹和结果](evidence/tab-sidebar-517.txt)。
+
+这里使用测试昵称应答器和临时 TAB 配置，没有加载共享代理的配置、真实账号或全服名字改写功能。此项覆盖客户端收到的数据，未验证画面遮挡、成功撤离、INF 接管或第三方全服名单布局。

@@ -224,7 +224,7 @@ async function presence () {
   assert.equal(back.profile().reports.length, 1)
   assert.equal(back.profile().secure[0].id, 'pocket_watch')
   assert.equal(owned(back.profile(), 'a'), 0)
-  await other.ask('leave', '已放弃')
+  await other.ask('leave confirm', '已放弃')
   console.log('PASS timeout is missing once, secure cell stays, one recoverable stack and no duplicate return')
 }
 
@@ -283,9 +283,9 @@ async function terminalDisconnect (key) {
   assert.equal(mate.avatars.length, count)
   assert.equal(models(mate).length, 0)
   assert.equal(remains(mate).length, 1)
-  await rival.ask('leave', '行动结算')
+  await rival.ask('leave confirm', '行动结算')
   assert.equal(rival.profile().stats.kills, 1)
-  await mate.ask('leave', '行动结算')
+  await mate.ask('leave confirm', '行动结算')
   for (const bot of [back, mate, rival]) await disconnect(bot)
   console.log('PASS no extra avatar, one death, one body and one confirmed credit', key)
 }

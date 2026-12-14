@@ -157,7 +157,7 @@ async function closeMenu (bot) {
 }
 async function leave (bot) {
   await closeMenu(bot)
-  bot.chat('/cv leave')
+  bot.chat('/cv leave confirm')
   await message(bot, '已放弃本次行动')
 }
 async function extract (bot) {
@@ -307,8 +307,8 @@ async function exercise () {
   assert.equal(profile(insured).deployment.premium, premium)
   await search(a)
   // Two commands can arrive before the first settlement reaches disk.
-  insured.chat('/cv leave')
-  insured.chat('/cv leave')
+  insured.chat('/cv leave confirm')
+  insured.chat('/cv leave confirm')
   await message(insured, '行动结算')
   const settled = profile(insured)
   assert.equal(settled.money, 150000 - premium + 20000)

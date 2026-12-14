@@ -224,7 +224,7 @@ async function exercise () {
   assert.deepEqual(await open(b, boxes(b)[0]), [watch])
   assert(operators(b).every(e => !a.seen.has(e.id)))
   b.closeWindow(b.currentWindow)
-  await b.ask('leave', /已放弃本次行动/)
+  await b.ask('leave confirm', /已放弃本次行动/)
   await wait(() => log.includes(`Closed raid ${b.raid}`), 'second raid closed')
   assert.deepEqual(a.profile(), saved)
   assert.equal(b.profile().stats.ai_kills ?? 0, 0)

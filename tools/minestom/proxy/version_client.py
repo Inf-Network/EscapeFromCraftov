@@ -155,7 +155,7 @@ def main():
             session.clear_chat()
             capture('rejoin')
         start = len(connected())
-        session.cmd('cv leave')
+        session.cmd('cv leave confirm')
         expect('行动结算', start)
         time.sleep(1)
         capture('settlement', '行动结算')

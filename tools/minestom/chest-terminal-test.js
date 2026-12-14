@@ -346,7 +346,7 @@ async function exercise (a, b, c) {
   await expect(a, '/cv deploy ', [])
   await a.ask('/cv deploy chest', '请先回到大厅')
   await dialog(b, '/cv', '行动终端')
-  for (const bot of [a, b]) await bot.ask('/cv leave', '已放弃本次行动')
+  for (const bot of [a, b]) await bot.ask('/cv leave confirm', '已放弃本次行动')
   await wait(() => !a.profile().activeRaid && !b.profile().activeRaid, 'return to lobby')
   await sleep(350)
   const after = await chest(a, '/cv', '战术终端')

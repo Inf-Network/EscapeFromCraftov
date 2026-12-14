@@ -266,7 +266,7 @@ async function run () {
     assert(parseInt(c.energyRows.at(-1)) >= 25)
     assert(parseInt(c.energyRows.at(-1)) < 40)
     console.log('PASS partial and exhausted reconnect, sidebar, sprint lock and normal recovery')
-    await Promise.all([a, b, c].map(p => p.ask('leave', '已放弃')))
+    await Promise.all([a, b, c].map(p => p.ask('leave confirm', '已放弃')))
     await sleep(350)
     await c.ask('range', '已进入个人靶场')
     await sleep(350)

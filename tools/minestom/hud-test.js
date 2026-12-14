@@ -118,14 +118,14 @@ async function exercise () {
   await wait(() => !clients.has(b) && a.hud.bottom.includes(`${b.username} 断线`), 'disconnected mate')
   const next = await login('b', 1)
   await wait(() => next.hud.top && a.hud.bottom.includes(`${b.username} `) && !a.hud.bottom.includes('断线'), 'reconnected mate')
-  await next.ask('/cv leave', '已放弃')
+  await next.ask('/cv leave confirm', '已放弃')
   await cleared(next)
   await wait(() => a.hud.bottom.includes('单人'), 'squad departure')
-  await c.ask('/cv leave', '已放弃')
+  await c.ask('/cv leave confirm', '已放弃')
   await cleared(c)
   console.log('PASS reconnect and immediate HUD removal on surrender')
   if (exported) {
-    await a.ask('/cv leave', '已放弃')
+    await a.ask('/cv leave confirm', '已放弃')
   } else {
     // Mineflayer yaw 0 looks north, toward the practice exit.
     await a.look(Math.PI, 0, true)

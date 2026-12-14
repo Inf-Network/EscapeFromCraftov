@@ -237,7 +237,7 @@ async function run () {
   assert.equal(a.squadTeams.size, 0)
   await check(back, c, true)
   console.log('PASS downed teammate, replay room and spectator privacy, surviving squad unaffected')
-  await Promise.all([back, c, rival, late].map(p => p.ask('/cv leave', '已放弃')))
+  await Promise.all([back, c, rival, late].map(p => p.ask('/cv leave confirm', '已放弃')))
   await wait(() => [...clients].every(p => !p.squadTeams.size && [...clients].every(t => listed(p, t))), 'lobby reset')
   for (const viewer of clients) {
     assert(!Object.values(viewer.entities).some(e => lit(viewer, e.id)))
@@ -269,7 +269,7 @@ async function run () {
   assert.equal(team(back, rival.username).formatting, 6)
   assert.equal(late.squadTeams.size, 0)
   assert.equal(late.history.length, 0)
-  await Promise.all([a, back, c, rival].map(p => p.ask('/cv leave', '已放弃')))
+  await Promise.all([a, back, c, rival].map(p => p.ask('/cv leave confirm', '已放弃')))
   await wait(() => [...clients].every(p => !p.squadTeams.size && [...clients].every(t => listed(p, t))), 'second lobby reset')
   console.log('PASS same connections in a new raid: former allies hidden, new allies gold, lobby observer unchanged')
 }

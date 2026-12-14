@@ -253,7 +253,7 @@ async function run () {
   await bot.ask('hideout', '请回到大厅')
   await bot.expect('行动 #')
   await bot.ask('expand', '请回到大厅')
-  await bot.ask('leave', '已放弃本次行动')
+  await bot.ask('leave confirm', '已放弃本次行动')
   console.log('PASS capped offline intel, failed claim rollback, stale token, one delivery across restart and lobby checks')
   await stop()
 }

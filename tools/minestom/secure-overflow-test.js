@@ -299,7 +299,7 @@ async function run () {
   assert.equal(resumed.slots[84].count, 5)
   dead.closeWindow(resumed)
   console.log('PASS reconnect retained the partial take and deferred return in the same raid')
-  await dead.ask('leave', '已放弃本次行动')
+  await dead.ask('leave confirm', '已放弃本次行动')
   await wait(() => !dead.profile().activeRaid, 'loss committed')
   assert.deepEqual(dead.profile().secure, [screws(8)])
   assert.deepEqual(dead.profile().mailbox, [legacy])

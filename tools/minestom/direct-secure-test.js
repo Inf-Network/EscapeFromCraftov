@@ -292,7 +292,7 @@ async function race () {
   pair.forEach((bot, i) => replayShift(bot, pages[i], 0))
   await Promise.all(pair.map(async bot => {
     const from = bot.lines.length
-    bot.chat('/cv leave')
+    bot.chat('/cv leave confirm')
     await bot.expect('已放弃本次行动', from)
   }))
   const wins = pair.map(moved)

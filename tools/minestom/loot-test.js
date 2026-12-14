@@ -333,7 +333,7 @@ async function raid (before, bringHome) {
     // Extract even on an empty ordinary roll so a retry keeps the prepared equipment.
     const success = bringHome || real.length === 0
     if (success) await extract()
-    else await command('leave', '已放弃本次行动')
+    else await command('leave confirm', '已放弃本次行动')
     const saved = profile()
     // A valuable random roll can cross several levels. Only the exact level rewards may change cash.
     let xp = before.xp + saved.reports[0].xp

@@ -206,7 +206,7 @@ async function roundTrip (name, concurrent) {
     }
   }
   const leave = performance.now()
-  await Promise.all(bots.map(bot => bot.command('cv leave', '已放弃')))
+  await Promise.all(bots.map(bot => bot.command('cv leave confirm', '已放弃')))
   await wait(() => raids.size === 0 && ticks.at(-1)[3] === 0, 'close all raids')
   const closeMs = round(performance.now() - leave)
   const checkpoint = emptyConfirmations

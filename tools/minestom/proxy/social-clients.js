@@ -187,7 +187,7 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
       assert.equal(notices(bot, '+', e), 0, 'join leaked into raid')
       assert.equal(notices(bot, '-', e), 0, 'quit leaked into raid')
     }
-    await Promise.all([a, back, c].map(bot => bot.ask('/cv leave', '已放弃')))
+    await Promise.all([a, back, c].map(bot => bot.ask('/cv leave confirm', '已放弃')))
     await check(() => game.read().includes(`Closed raid ${first[0]}`), 'raid cleanup')
     await tabs([], [a, back, c, d])
     await local(a, [a, back, c, d], '[大厅]')

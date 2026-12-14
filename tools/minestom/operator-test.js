@@ -186,7 +186,7 @@ async function exercise () {
   console.log('PASS reconnect keeps cooldown and original seat, cover expires')
   a.glass.length = 0
   const previous = profile(a).activeRaid
-  await a.ask('/cv leave', /已放弃本次行动/)
+  await a.ask('/cv leave confirm', /已放弃本次行动/)
   await a.ask('/party leave', /已离开小队/)
   await a.ask('/cv operator engineer', /已选择干员 铁砧/)
   const first = a.lines.length

@@ -336,10 +336,10 @@ async function run () {
     assert.deepEqual(a.states, [0, 1, 0, 1, 0, 1, 2, 3, 0])
     console.log('PASS timed extraction and INF state sequence', a.states)
   } else {
-    await a.ask('/cv leave', '已放弃')
+    await a.ask('/cv leave confirm', '已放弃')
     for (const map of ['rustport NORMAL', 'chiyuan SECRET']) {
       if (map.startsWith('chiyuan')) await late.ask('/cv queue chiyuan NORMAL', '无效地图')
-      await late.ask('/cv leave', '已放弃')
+      await late.ask('/cv leave confirm', '已放弃')
       await sleep(500)
       if (map.startsWith('chiyuan')) {
         await late.ask('/cv queue ' + map, '战备值')
@@ -358,7 +358,7 @@ async function run () {
     console.log('PASS exported map spawns and tier restrictions')
   }
   assert.deepEqual(b.states, [])
-  for (const bot of [b, again, late]) await bot.ask('/cv leave', '已放弃')
+  for (const bot of [b, again, late]) await bot.ask('/cv leave confirm', '已放弃')
   await sleep(1500)
   console.log('PASS vanilla fallback and lobby return')
 }

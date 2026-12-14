@@ -425,7 +425,7 @@ async function recovery (tables) {
   assert.equal(e.saved().activeRaid, f.saved().activeRaid)
   assert.equal(e.saved().activeRaid, g.saved().activeRaid)
   await obtain(e)
-  g.chat('/cv leave')
+  g.chat('/cv leave confirm')
   await g.expect('已放弃本次行动')
   const body = await search(e, 'body')
   assert.deepEqual(top(body), [['craftov:battery', 1]])

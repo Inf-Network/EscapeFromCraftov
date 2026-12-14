@@ -214,8 +214,8 @@ async function outcome (success) {
   await disconnect(b)
   if (success) await extract(a)
   else {
-    a.chat('/cv leave')
-    a.chat('/cv leave')
+    a.chat('/cv leave confirm')
+    a.chat('/cv leave confirm')
     await a.expect('行动结算')
   }
   const each = success ? 25000 : 7500
@@ -310,7 +310,7 @@ async function blockedRecipient () {
   const before = fs.readFileSync(file('xa'))
   const marker = file('xb') + '.unsaved'
   fs.writeFileSync(marker, 'private fixture', { flag: 'wx' })
-  a.chat('/cv leave')
+  a.chat('/cv leave confirm')
   await wait(() => !clients.has(a), 'client refused unsafe settlement')
   assert.match(a.failure.message, /档案读写失败/)
   assert.deepEqual(fs.readFileSync(file('xa')), before)
@@ -319,7 +319,7 @@ async function blockedRecipient () {
   fs.unlinkSync(marker)
   await assert.rejects(login('xa'), /档案读写失败/)
   // The uncertain client balance is recoverable only from disk. The guard must already be free.
-  await b.ask('leave', '行动结算')
+  await b.ask('leave confirm', '行动结算')
   await b.ask('status', '大厅')
   await post(b)
   await b.ask('escort cancel', '委托已取消')

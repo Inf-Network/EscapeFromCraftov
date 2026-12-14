@@ -226,7 +226,7 @@ async function run () {
   assert(!a.actions.slice(after).some(line => waiting(line) || !line))
   assert(!again.actions.some(waiting) && !e.actions.some(waiting))
   assert.deepEqual(a.phases, [0, 1, 0, 1, 0, 1, 2])
-  await a.ask('leave', '行动结算')
+  await a.ask('leave confirm', '行动结算')
   await wait(() => guide(a) && a.phases.at(-1) === 0, 'lobby guide after settlement')
   assert(!a.actions.slice(after).some(waiting))
   console.log('PASS deployment replaces cancellation, raid HUD and lobby guide remain intact', deploying)

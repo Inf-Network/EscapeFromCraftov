@@ -224,7 +224,7 @@ async function run () {
   await retry.ask('queue proving NORMAL ranked', '行动 #')
   const journal = file('b') + '.unsaved'
   fs.writeFileSync(journal, 'fixture', { flag: 'wx' })
-  retry.chat('/cv leave')
+  retry.chat('/cv leave confirm')
   await wait(() => !clients.has(retry), 'failed settlement disconnect')
   assert.match(retry.failure?.message, /档案读写失败/)
   assert(body(await standings(a)).includes(`1. ${b.username} · 传奇 · ${points}`))

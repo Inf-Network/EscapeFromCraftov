@@ -159,7 +159,7 @@ async function walk (bot, x, z) {
   } finally { bot.clearControlStates() }
 }
 
-async function leave (bot) { await command(bot, 'leave', '已放弃本次行动') }
+async function leave (bot) { await command(bot, 'leave confirm', '已放弃本次行动') }
 async function success (bot) {
   await message(bot, '撤离成功')
   assert.equal(profile(bot).activeRaid ?? null, null)

@@ -89,7 +89,7 @@ async function run () {
   await b.ask('', /行动 #/)
   assert.equal(b.read().money, 0)
   assert.equal(b.read().deployment.premium, 0)
-  await b.ask('leave', /已放弃/)
+  await b.ask('leave confirm', /已放弃/)
   assert.equal(b.read().claims.length, 0)
   console.log('PASS exactly enough cash for admission, optional premium skipped')
 
@@ -119,7 +119,7 @@ async function run () {
     console.log('PASS', crash ? 'crash' : 'stop', 'both charges refunded once, no claim', { premium })
   }
   await a.ask('queue chiyuan SECRET', /行动 #/)
-  await a.ask('leave', /已放弃/)
+  await a.ask('leave confirm', /已放弃/)
   const lost = a.read()
   assert.equal(lost.money, original.money - 43000 - premium)
   assert(lost.claims.every(c => c.readyAt > Date.now() && !c.item.contents && !c.item.insured))

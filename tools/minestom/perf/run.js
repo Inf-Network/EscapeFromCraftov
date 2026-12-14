@@ -12,6 +12,7 @@ const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('min
 const label = process.argv[2]
 const soak = label === 'soak'
 const port = Number(process.env.PORT || (soak ? 26215 : 26190))
+const { text } = require('../model-pack')(port)
 const rounds = soak ? Number(process.argv[3] || 41) : 3
 const checkAdmission = soak || process.env.CHECK_ADMISSION === '1'
 if (soak) {
@@ -174,7 +175,13 @@ function funded (bot) {
 async function restock (bot) {
   if (funded(bot)) return
   bot.chat('/cv stash')
-  await wait(() => bot.currentWindow?.slots[9]?.componentMap.get('item_model')?.data === 'craftov:quantum_cpu', 'reserve in stash')
+  // Without a downloaded pack, the stash uses a vanilla model. Check the named
+  // reserve in its seeded slot and still require the actual item in the saved loadout.
+  await wait(() => {
+    const cell = bot.currentWindow?.slots[9]?.componentMap
+    return cell?.get('item_model')?.data === 'craftov:quantum_cpu' ||
+      text(cell?.get('custom_name')?.data).includes('量子处理器')
+  }, 'reserve in stash')
   const page = bot.currentWindow
   await bot.clickWindow(9, 0, 0)
   await wait(() => bot.currentWindow && bot.currentWindow !== page && funded(bot), 'saved pocket item')

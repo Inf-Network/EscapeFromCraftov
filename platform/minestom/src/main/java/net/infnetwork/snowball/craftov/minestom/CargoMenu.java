@@ -1,5 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -35,6 +37,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -49,6 +52,8 @@ import static net.minestom.server.utils.inventory.PlayerInventoryUtils.*;
 /** Vanilla inventory projection. A selection is a slot reference, never a stack on the cursor. */
 final class CargoMenu {
     enum View { STASH, BAG, SECURE, MAIL }
+    // Include transient legacy extensions at every depth, just like the stash sale check.
+    private static final Gson MAIL_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
     private static final int[] GEAR = {15, 24, 33, 42};
     private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
     private static final String[] TABS = {"all", "weapon", "ammo", "armor", "carry", "medical", "loot", "key", "attachment"};
@@ -291,6 +296,22 @@ final class CargoMenu {
         player.sendPacket(new WindowItemsPacket(window.getWindowId(), 0, rows, inventory.getCursorItem()));
     }
 
+    static String claimHint(List<Profile.Claim> claims, long now) {
+        if (claims.isEmpty()) return "";
+        long earliest = Long.MAX_VALUE;
+        int waiting = 0;
+        for (var claim : claims) {
+            // While the original raid is open, readyAt is a crash fallback, not an ETA.
+            if (claim.waitingFor != null) waiting++;
+            else earliest = Math.min(earliest, claim.readyAt);
+        }
+        String status = "理赔途中 " + claims.size() + " 件";
+        if (waiting == claims.size()) return status + " · 等待原对局结束";
+        status += earliest <= now ? " · 已到期，等待投递"
+                : " · 最早约 " + Math.ceilDiv(earliest - now, 60_000L) + " 分钟后到账";
+        return waiting == 0 ? status : status + " · 其中 " + waiting + " 件等待原对局结束";
+    }
+
     private final class Panel extends Inventory {
         private final CargoMenu owner = CargoMenu.this;
         private final Cargo cargo;
@@ -315,9 +336,9 @@ final class CargoMenu {
             this.tab = tab;
             shownSecure = view == View.SECURE ? cargo.secure() : List.of();
             this.stash = stash;
-            displayed = stash == null ? List.of() : cargo.stash();
+            displayed = view == View.MAIL ? cargo.mailbox() : stash == null ? List.of() : cargo.stash();
             if (view == View.STASH || view == View.MAIL) {
-                var records = view == View.STASH ? displayed : cargo.mailbox();
+                var records = displayed;
                 List<Integer> filtered = new ArrayList<>();
                 for (int i = 0; i < records.size(); i++) {
                     if (tab == 0 || tab(records.get(i)) == tab) filtered.add(i);
@@ -333,7 +354,8 @@ final class CargoMenu {
                     int cell = 9 + i / 6 * 9 + i % 6;
                     entries.put(cell, index);
                     var item = records.get(index);
-                    setItemStack(cell, stash == null ? icon(item, "点击入库") : stored(item));
+                    setItemStack(cell, stash == null ? icon(item, catalog.known(item.id)
+                            ? "点击入库" : "未知旧物品 · 点击整件入库") : stored(item));
                 }
                 if (page > 0) setItemStack(45, button("arrow_left", "上一页"));
                 if (page + 1 < pages) setItemStack(53, button("arrow_right", "下一页"));
@@ -350,6 +372,7 @@ final class CargoMenu {
             if (!cargo.inRaid()) setItemStack(52, button("icon_upgrade", "仓库与安全箱扩容 · 查看价格"));
             setItemStack(51, button("icon_secure", "安全箱 · 点击下方物资存入"));
             if (stash != null) stashButtons();
+            if (view == View.MAIL || view == View.STASH) mailboxButtons(p);
         }
 
         private ItemStack stored(ItemRecord item) {
@@ -377,8 +400,71 @@ final class CargoMenu {
                     .with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, offer != null));
             if (trades != null) {
                 setItemStack(49, getItemStack(49).withLore(List.of(text("右键打开商人"))));
-                setItemStack(50, getItemStack(50).withLore(List.of(text("右键打开系统邮件"))));
             }
+        }
+
+        private void mailboxButtons(Player player) {
+            List<Component> lore = new ArrayList<>();
+            if (view == View.MAIL) {
+                setItemStack(48, button("icon_fill", "全部领取 · " + displayed.size() + " 件")
+                        .withLore(List.of(text("从最早一件开始，整件放不下时停止"),
+                                text("仓库 " + cargo.stashUsed() + "/" + cargo.stashLimit() + " 格"))));
+                lore.add(text("点击刷新暂存箱"));
+            } else {
+                lore.add(text("左键打开暂存箱"));
+                if (trades != null) lore.add(text("右键打开系统邮件"));
+            }
+            Profile profile = editor.apply(player);
+            if (profile != null && !profile.claims.isEmpty()) {
+                lore.add(text(claimHint(profile.claims, System.currentTimeMillis())));
+            }
+            setItemStack(50, getItemStack(50).withLore(lore));
+        }
+
+        private boolean matchesMail(List<ItemRecord> records, @Nullable Integer index) {
+            if (records.size() != displayed.size()) return false;
+            int first = index == null ? 0 : index;
+            int end = index == null ? records.size() : first + 1;
+            for (int i = first; i < end; i++) {
+                if (records.get(i) != displayed.get(i) && !MAIL_SNAPSHOT.toJsonTree(records.get(i))
+                        .equals(MAIL_SNAPSHOT.toJsonTree(displayed.get(i)))) return false;
+            }
+            return true;
+        }
+
+        private void claim(Player player, @Nullable Integer index) {
+            Profile profile = editor.apply(player);
+            if (profile == null || submit == null || cargo.inRaid() || !player.getUuid().equals(profile.uuid)) return;
+            if (!displayed.equals(cargo.mailbox()) || !matchesMail(profile.mailbox, index)) {
+                player.sendMessage("暂存箱已变化，请重新查看。");
+                redraw(player);
+                return;
+            }
+            if (displayed.isEmpty()) {
+                player.sendMessage("暂存箱为空。");
+                return;
+            }
+            Trade order = new Trade(profile, draft -> {
+                var result = cargo.claimMailbox(draft, index);
+                String reason = switch (result.stop()) {
+                    case NONE -> "";
+                    case FULL -> "仓库空间不足，未领取的物品仍在暂存箱。";
+                    case INVALID -> "物品记录异常，无法移动，已保留在暂存箱。";
+                };
+                if (result.claimed() == 0) return new Trader.Result(false, reason);
+                String message = "已领取 " + result.claimed() + " 件物品 · 暂存箱剩余 " + result.remaining() + " 件";
+                return new Trader.Result(true, reason.isEmpty() ? message : message + " · " + reason);
+            });
+            if (!order.result().changed()) {
+                player.sendMessage(order.result().message());
+                return;
+            }
+            retired = true;
+            submit.save(player, order, () -> {
+                if (player.getOpenInventory() != this || editor.apply(player) != profile) return;
+                Cargo updated = current.apply(player);
+                if (updated != null && !updated.inRaid()) player.openInventory(new Panel(player, updated, view, tab, page));
+            });
         }
 
         private void redraw(Player p) {
@@ -489,6 +575,10 @@ final class CargoMenu {
                     return;
                 }
                 if (!(click instanceof Click.Left || click instanceof Click.Right)) return;
+                if (view == View.MAIL && (slot == 48 || entries.containsKey(slot))) {
+                    claim(p, entries.get(slot));
+                    return;
+                }
                 if (stash != null) {
                     if (slot == 46) {
                         stash.cycle();
@@ -520,7 +610,6 @@ final class CargoMenu {
                 int index = entries.get(slot);
                 success = switch (view) {
                     case STASH -> cargo.withdraw(index, click instanceof Click.Right);
-                    case MAIL -> cargo.claim(index);
                     case SECURE -> cargo.unprotect(index, shownSecure.get(index));
                     default -> false;
                 };

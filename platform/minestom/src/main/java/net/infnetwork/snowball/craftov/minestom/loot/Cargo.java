@@ -403,6 +403,18 @@ public final class Cargo {
         ItemRecord left = item.copy();
         var updated = new ArrayList<>(stash);
         if (replace >= 0) updated.remove(replace);
+        merge(updated, left);
+        if (left.amount > 0) {
+            if (left.footprint() > available) return false;
+            updated.add(left);
+        }
+        stash.clear();
+        stash.addAll(updated);
+        return true;
+    }
+
+    // The stash may be a shallow transaction draft. Replace records instead of editing shared stacks.
+    private void merge(List<ItemRecord> updated, ItemRecord left) {
         for (int i = 0; i < updated.size(); i++) {
             ItemRecord old = updated.get(i);
             if (!canMerge(old, left)) continue;
@@ -414,13 +426,6 @@ public final class Cargo {
             left.amount -= count;
             if (left.amount == 0) break;
         }
-        if (left.amount > 0) {
-            if (left.footprint() > available) return false;
-            updated.add(left);
-        }
-        stash.clear();
-        stash.addAll(updated);
-        return true;
     }
 
     public boolean withdraw(int index, boolean equip) {
@@ -451,9 +456,91 @@ public final class Cargo {
         return true;
     }
 
+    public enum MailStop { NONE, FULL, INVALID }
+    public record MailClaim(int claimed, int remaining, MailStop stop) {}
+
     public boolean claim(int index) {
-        if (raid || index < 0 || index >= mailbox.size() || !store(mailbox.get(index), -1)) return false;
-        mailbox.remove(index);
+        return moveMail(stash, mailbox, slots.values(), secure, index).claimed() == 1;
+    }
+
+    /** A null index requests the oldest possible prefix. Only the two draft lists are changed. */
+    public MailClaim claimMailbox(Profile draft, @Nullable Integer index) {
+        if (draft.activeRaid != null || draft.deployment != null || draft.stashCapacity != stashLimit) {
+            return new MailClaim(0, draft.mailbox.size(), MailStop.INVALID);
+        }
+        return moveMail(draft.stash, draft.mailbox, draft.loadout.values(), draft.secure, index);
+    }
+
+    private MailClaim moveMail(List<ItemRecord> target, List<ItemRecord> source, Iterable<ItemRecord> loadout,
+                               List<ItemRecord> secured, @Nullable Integer index) {
+        if (raid || index != null && (index < 0 || index >= source.size())) {
+            return new MailClaim(0, source.size(), MailStop.INVALID);
+        }
+        int first = index == null ? 0 : index;
+        int end = index == null ? source.size() : first + 1;
+        int moved = 0;
+        MailStop stop = MailStop.NONE;
+        // An earlier delivery can leave the stash between claims. Rebuild ownership
+        // from the same snapshot as the mailbox, including worn gear and packed items.
+        var uids = new HashSet<String>();
+        for (var stored : target) rememberIds(stored, uids);
+        for (var carried : loadout) rememberIds(carried, uids);
+        for (var kept : secured) rememberIds(kept, uids);
+        for (int i = first; i < end; i++) {
+            ItemRecord item = source.get(i);
+            if (!claimable(item, uids)) {
+                stop = MailStop.INVALID;
+                break;
+            }
+            if (!storeMail(target, item, index == null)) {
+                stop = MailStop.FULL;
+                break;
+            }
+            moved++;
+        }
+        if (moved != 0) source.subList(first, first + moved).clear();
+        return new MailClaim(moved, source.size(), stop);
+    }
+
+    private static void rememberIds(ItemRecord item, Set<String> uids) {
+        if (item.uid != null) uids.add(item.uid);
+        if (item.hasContents()) for (var child : item.contents) rememberIds(child, uids);
+    }
+
+    private boolean claimable(ItemRecord item, Set<String> uids) {
+        if (item == null || item.id == null || item.id.isBlank() || item.amount <= 0 || item.isTest()
+                || item.uid != null && !uids.add(item.uid)) return false;
+        // Unknown ids have no reliable stack limit. Keep the complete opaque record like Paper.
+        if (catalog.known(item.id) && quarantined(item)) return false;
+        if (item.hasContents()) for (var child : item.contents) if (!claimable(child, uids)) return false;
+        return true;
+    }
+
+    /** Do not commit even the top-ups unless the complete original mailbox entry fits. */
+    private boolean storeMail(List<ItemRecord> target, ItemRecord item, boolean bulk) {
+        long available = stashLimit - target.stream().mapToLong(ItemRecord::footprint).sum();
+        // Paper checks the original footprint before bulk delivery. A single click can
+        // still fill an existing stack without needing another cell, as before.
+        if (available < 0 || bulk && item.footprint() > available) return false;
+        if (!catalog.known(item.id) || !divisible(item)) {
+            if (item.footprint() > available) return false;
+            target.add(item.copy());
+            return true;
+        }
+        var updated = new ArrayList<>(target);
+        ItemRecord left = item.copy();
+        merge(updated, left);
+        int max = catalog.stack(item.id);
+        // Check even very large legacy quantities before allocating any split records.
+        if (Math.ceilDiv(left.amount, max) > Math.min(available, Capacity.MAX_STASH)) return false;
+        while (left.amount > 0) {
+            ItemRecord part = left.copy();
+            part.amount = Math.min(left.amount, max);
+            updated.add(part);
+            left.amount -= part.amount;
+        }
+        target.clear();
+        target.addAll(updated);
         return true;
     }
 

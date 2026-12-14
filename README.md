@@ -38,6 +38,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 行动结算写入成功后，返回机库会显示本次结果、净收益或损失、经验、排位变化及高价值物资。可打开仓库、查看个人战报或重新部署。观战时会等到返回大厅再显示。详见[行动结算页](docs/migration/settlement-screen.md)。
 
+大厅输入 `/cv mailbox` 可逐件入库或点击「全部领取」按顺序跨页领取。仓库放不下的记录和后续物品仍留在暂存箱。悬停暂存箱图标可查看在途理赔件数和预计到达时间。详见[暂存箱与理赔](docs/migration/mailbox-bulk.md)。
+
 在 `/cv secure` 中取回物品时，随身空间不足会只取能放下的数量。旧档中的未知或异常物品可以整件移到暂存箱，原有编号和附加数据保留。详见[安全箱取回与暂存](docs/migration/secure-overflow.md)。
 
 大厅 `/cv stash` 支持按价值、品质、类别和最新入库排序。Shift 点击可跨页选中物品，再点击出售查看总报价，默认 5 秒内再次点击才会成交。右键穿戴保留。详见[仓库整理与批量出售](docs/migration/stash-actions.md)。

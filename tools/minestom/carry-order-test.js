@@ -72,6 +72,12 @@ async function login () {
   session.lines = []
   session.on('messagestr', (line, type) => { if (type !== 'game_info') session.lines.push(line) })
   session.on('windowOpen', window => opened.add(window))
+  session._client.on('window_items', packet => {
+    const page = session.currentWindow
+    if (page?.id !== packet.windowId) return
+    page.revision = packet.stateId
+    page.syncs = (page.syncs || 0) + 1
+  })
   session.on('error', error => { session.failure = error })
   session.on('kicked', reason => { session.failure = Error(`Kicked: ${JSON.stringify(reason)}`) })
   session.once('end', () => {
@@ -135,8 +141,9 @@ async function pageAfter (previous, title) {
 
 // A second click on exactly the same page must not act on its replacement.
 function tap (page, slot, mode = 0, mouseButton = 0) {
+  assert(Number.isInteger(page.revision))
   bot._client.write('window_click', {
-    windowId: page.id, stateId: 0, slot, mouseButton, mode, changedSlots: [], cursorItem: null
+    windowId: page.id, stateId: page.revision, slot, mouseButton, mode, changedSlots: [], cursorItem: null
   })
 }
 
@@ -166,6 +173,59 @@ async function click (slot, mode = 0, button = 0) {
   return pageAfter(previous, '仓库')
 }
 
+async function rejectOld (old, slot, mode = 0) {
+  const current = bot.currentWindow
+  const { revision, syncs } = current
+  const mark = bot.lines.length
+  const before = profile()
+  assert.equal(old.id, current.id)
+  tap(old, slot, mode)
+  await wait(() => bot.currentWindow !== current || current.syncs > syncs, 'old click resync')
+  await sleep(120)
+  assert(bot.currentWindow === current, `stale click changed the page at ${current.id}/${revision}`)
+  assert.equal(current.revision, revision)
+  assert(!bot.lines.slice(mark).some(line => /已入库|已整理|已出售/.test(line)))
+  assert.deepEqual(profile(), before)
+}
+
+async function wrap (first) {
+  assert.equal(first.revision, 0)
+  let page = first
+  let terminal
+  const history = [first]
+  for (let round = 1; round <= 2; round++) {
+    if (round === 1) {
+      bot.chat('/cv menu chest')
+      terminal = await wait(() => bot.currentWindow !== first && opened.has(bot.currentWindow) && bot.currentWindow, 'terminal')
+      assert.equal(terminal.revision, 1)
+      page = await click(11)
+      assert.equal(page.revision, 0)
+    } else {
+      page = await click(0)
+      // A terminal's old slot 11 would now withdraw a stash item.
+      await rejectOld(terminal, 11)
+      assert.equal(page.revision, 2)
+      page = await click(0)
+      console.log('PASS same-ID terminal click rejected on stash, current tab still works')
+    }
+    for (let i = 2; i < 127; i++) page = await click(0)
+    console.log(`Reused stash ID ${page.id}, revision ${page.revision}`)
+    for (const old of history) {
+      await rejectOld(old, 54, 1)
+      await rejectOld(old, 45)
+      await rejectOld(old, 9)
+      assert.notEqual(page.revision, old.revision)
+    }
+    assert(page.revision > 0 && page.revision <= 32767)
+    history.push(page)
+  }
+  await bot.clickWindow(53, 0, 0)
+  const second = await pageAfter(page, '仓库')
+  assert.equal(model(second.slots[45]), 'craftov:ui/arrow_left')
+  await click(45)
+  console.log('PASS two full ID cycles, stale zero and positive revisions, resync and native click')
+}
+
 const screws = amount => ({ id: 'screws', amount })
 const pack = { id: 'pack_1', amount: 1, uid: 'packed', contents: [
   { id: 'gold_bar', amount: 1, uid: 'inside', oldField: { v: 4 } }
@@ -192,6 +252,7 @@ async function exercise () {
   const original = await open('stash', '仓库')
   assert.equal(model(original.slots[45]), 'craftov:ui/info_tidy')
   assert.equal(model(original.slots[53]), 'craftov:ui/arrow_right')
+  await wrap(original)
   const second = await click(53)
   assert.equal(model(second.slots[45]), 'craftov:ui/arrow_left')
   await click(45)

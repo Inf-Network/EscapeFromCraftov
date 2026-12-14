@@ -16,6 +16,7 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.EquipmentSlot;
 import net.minestom.server.entity.Player;
+import net.minestom.server.event.inventory.InventoryOpenEvent;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
 import net.minestom.server.event.item.ItemDropEvent;
 import net.minestom.server.event.player.PlayerPacketEvent;
@@ -28,6 +29,7 @@ import net.minestom.server.item.Material;
 import net.minestom.server.item.component.Equippable;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import net.minestom.server.timer.TaskSchedule;
 import org.jspecify.annotations.Nullable;
@@ -125,11 +127,23 @@ final class CargoMenu {
         var events = MinecraftServer.getGlobalEventHandler();
         events.addListener(ItemDropEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerSwapItemEvent.class, event -> event.setCancelled(true));
+        events.addListener(InventoryOpenEvent.class, event -> {
+            if (event.getInventory() instanceof Inventory window) WindowRevisions.opened(event.getPlayer(), window.getWindowId());
+        });
         events.addListener(PlayerPacketEvent.class, event -> {
             Player p = event.getPlayer();
             var open = p.getOpenInventory();
-            if (event.getPacket() instanceof ClientClickWindowPacket packet
-                    && packet.windowId() != (open == null ? 0 : open.getWindowId())) event.setCancelled(true);
+            if (event.getPacket() instanceof ClientClickWindowPacket packet) {
+                if (packet.windowId() != (open == null ? 0 : open.getWindowId())) event.setCancelled(true);
+                else if (open instanceof Panel page && page.owner == this && packet.stateId() != page.revision) {
+                    // InventoryPreClickEvent has already lost the wire revision. Reject both
+                    // inventory halves here and restore the client's predicted slot changes.
+                    event.setCancelled(true);
+                    Server.next(() -> {
+                        if (p.isOnline() && p.getOpenInventory() == page && !page.retired) page.update(p);
+                    });
+                }
+            }
             if (event.getPacket() instanceof ClientCloseWindowPacket) Server.next(() -> selected.remove(p));
         });
         events.addListener(InventoryPreClickEvent.class, event -> {
@@ -319,6 +333,7 @@ final class CargoMenu {
 
     private final class Panel extends PersonalMenu {
         private final CargoMenu owner = CargoMenu.this;
+        private final int revision;
         private final Cargo cargo;
         private final View view;
         private final int tab;
@@ -337,6 +352,7 @@ final class CargoMenu {
 
         Panel(Player p, Cargo cargo, View view, int tab, int requested, @Nullable StashActions stash) {
             super(InventoryType.CHEST_6_ROW, CargoMenu.this.title(p, cargo, view, tab));
+            revision = WindowRevisions.issue(p, getWindowId(), true);
             this.cargo = cargo;
             this.view = view;
             this.tab = tab;
@@ -532,7 +548,11 @@ final class CargoMenu {
             });
         }
 
-        @Override public void update(Player player) { syncWindow(this, player); }
+        @Override public void update(Player player) { syncWindow(this, player, revision); }
+
+        @Override public void sendSlotRefresh(int slot, ItemStack item) {
+            sendPacketToViewers(new SetSlotPacket(getWindowId(), revision, (short) slot, item));
+        }
 
         private int drawSecure(int requested) {
             // Paper compacts legacy overflows to one icon per record. Page unusually long saves too.

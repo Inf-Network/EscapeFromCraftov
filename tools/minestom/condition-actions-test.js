@@ -82,6 +82,8 @@ async function login (suffix) {
   clients.add(bot)
   bot.lines = []
   bot.pages = []
+  bot.clears = 0
+  bot._client.on('clear_dialog', () => { bot.clears++ })
   bot._client.on('show_dialog', p => bot.pages.push(fromBot('prismarine-nbt').simplify(p.dialog.data)))
   bot._client.on('add_resource_pack', packet => {
     bot.pack = packet
@@ -154,6 +156,64 @@ async function details (bot) {
   assert(view.columns * 92 + (view.columns - 1) * 10 <= 300)
   assert(!JSON.stringify(view).includes('craftov:'))
   return view
+}
+
+// Search uses the interaction entity directly, without a /cv command that would close the dialog.
+async function searchReplacement (bot) {
+  const { x, z } = bot.entity.position
+  if (z < 11) {
+    await bot.look(Math.atan2(x - 8.5, z - 13.5), 0, true)
+    bot.setControlState('forward', true)
+    try { await wait(() => bot.entity.position.z > 12, 'reach the sample crate') } finally { bot.clearControlStates() }
+    await sleep(400)
+  }
+  const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
+    Math.hypot(e.position.x - 6.5, e.position.y - 65, e.position.z - 13.5) < 0.1), 'sample crate')
+  const target = hit.position.offset(0, 0.25, 0)
+  await bot.lookAt(target, true)
+  async function replace () {
+    const old = await details(bot)
+    const start = performance.now()
+    await bot.activateEntityAt(hit, target)
+    const chest = await wait(() => bot.currentWindow?.slots[0] && bot.currentWindow, 'direct search')
+    assert(JSON.stringify(chest.title).includes('测试军械库'))
+    return { old, start, chest }
+  }
+  const quick = await replace()
+  bot.closeWindow(quick.chest)
+  const elapsed = performance.now() - quick.start
+  assert(elapsed < 750, `search must fit between refreshes: ${elapsed} ms`)
+  await sleep(1450)
+  assert(bot.pages.at(-1) === quick.old, 'timer reopened the hidden condition page')
+  bot.chat(button(quick.old, '快捷4 绷带'))
+  await sleep(350)
+  assert.equal(bot.quickBarSlot, 4, 'old selection survived a short search')
+
+  // Let the timer see the open inventory, then replay only after the inventory is gone.
+  const held = await replace()
+  await sleep(1250)
+  assert.equal(bot.currentWindow, held.chest)
+  bot.closeWindow(held.chest)
+  bot.chat(button(held.old, '刷新状态'))
+  bot.chat(held.old.exit_action.action.command)
+  await sleep(400)
+  assert(bot.pages.at(-1) === held.old, 'old refresh or return survived closing search')
+
+  const active = await replace()
+  const clears = bot.clears
+  bot.chat(button(active.old, '快捷4 绷带'))
+  await sleep(300)
+  assert.equal(bot.currentWindow, active.chest)
+  assert.equal(bot.clears, clears, 'old token sent a dialog close over the new window')
+  bot.closeWindow(active.chest)
+  const fresh = await details(bot)
+  bot.chat(button(active.old, '刷新状态'))
+  bot.chat(button(held.old, '快捷4 绷带'))
+  await sleep(1300)
+  assert.equal(button(bot.pages.at(-1), '刷新状态'), button(fresh, '刷新状态'))
+  await page(bot, fresh.exit_action.action.command, '行动终端')
+  assert.equal(bot.quickBarSlot, 4)
+  console.log('PASS direct search replaces old controls permanently, new window and page stay usable', Math.round(elapsed), 'ms')
 }
 
 async function run () {
@@ -230,6 +290,7 @@ async function run () {
   assert.equal(a.pages.length, count)
   console.log('PASS selection alone consumes nothing, live refresh, return, bag and command take priority')
 
+  await searchReplacement(a)
   const last = await details(a)
   const { x, z } = a.entity.position
   await a.look(Math.atan2(x - 8.5, z - 8.5), 0, true)

@@ -107,7 +107,7 @@ final class ConditionMenu {
             int start = first < choices.size() ? first : 0;
             var page = page(status, choices, start, catalog, () -> show(start), this::show, select);
             var dialog = (Dialog.MultiAction) page.build("‹ 返回行动终端", back);
-            terminal.show(player, page, dialog, valid);
+            terminal.showLive(player, page, dialog, valid);
             MinecraftServer.getSchedulerManager().scheduleTask(new Supplier<>() {
                 private Status previous = status;
 

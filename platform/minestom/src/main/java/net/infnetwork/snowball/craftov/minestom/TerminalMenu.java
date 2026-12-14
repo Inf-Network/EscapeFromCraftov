@@ -8,6 +8,8 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.dialog.Dialog;
 import net.minestom.server.entity.Player;
+import net.minestom.server.event.EventListener;
+import net.minestom.server.event.inventory.InventoryOpenEvent;
 import net.minestom.server.instance.Instance;
 import org.jspecify.annotations.Nullable;
 
@@ -33,7 +35,17 @@ final class TerminalMenu {
     private final Worlds worlds;
     private final Predicate<Player> loaded;
     private final TradeMenu trades;
-    private record Page(TerminalDialog dialog, Instance instance, BooleanSupplier valid) {}
+    private record Page(TerminalDialog dialog, Instance instance, BooleanSupplier valid, @Nullable WindowWatch watch) {}
+
+    // InventoryOpenEvent can be followed by a close before the next refresh. Latch the event on
+    // the live page itself, without touching tick-owned maps or closing the replacement window.
+    private static final class WindowWatch {
+        private volatile boolean replaced;
+        private final EventListener<InventoryOpenEvent> listener = EventListener.of(InventoryOpenEvent.class, event -> {
+            if (!event.isCancelled()) replaced = true;
+        });
+    }
+
     // The preference survives reconnects. Open pages are always connection-local.
     private final Set<UUID> chests = new HashSet<>();
     private final Map<Player, Page> visible = new IdentityHashMap<>();
@@ -64,13 +76,23 @@ final class TerminalMenu {
         else chests.remove(p.getUuid());
     }
 
+    // A replaced page has no remaining right to send a close packet or execute its buttons.
+    private @Nullable Page removePage(Player p) {
+        var page = visible.remove(p);
+        if (page != null && page.watch() != null) {
+            p.eventNode().removeListener(page.watch().listener);
+            if (page.watch().replaced) return null;
+        }
+        return page;
+    }
+
     void close(Player p) {
         ChestTerminal.close(p);
-        if (visible.remove(p) != null && p.isOnline()) p.closeDialog();
+        if (removePage(p) != null && p.isOnline()) p.closeDialog();
     }
 
     void forget(Player p) {
-        visible.remove(p);
+        removePage(p);
         choices.remove(p);
         signups.remove(p);
     }
@@ -79,8 +101,8 @@ final class TerminalMenu {
         var page = visible.get(p);
         if (page == null) return;
         Runnable action = page.dialog().action(token);
-        if (action == null) return;
-        close(p);
+        if (action == null || removePage(p) != page) return;
+        if (p.isOnline()) p.closeDialog();
         if (p.getInstance() == page.instance() && page.valid().getAsBoolean()) action.run();
     }
 
@@ -95,19 +117,28 @@ final class TerminalMenu {
             page.chest().open(p, page, exit, back, () -> valid.getAsBoolean() && game.queued(p) == queued);
             return;
         }
-        show(p, page, page.build(exit, back), valid);
+        removePage(p);
+        if (p.getOpenInventory() != null) p.closeInventory();
+        visible.put(p, new Page(page, p.getInstance(), valid, null));
+        p.showDialog(page.build(exit, back));
     }
 
-    void show(Player p, TerminalDialog page, Dialog dialog, BooleanSupplier valid) {
-        if (p.getOpenInventory() != null) p.closeInventory();
-        visible.put(p, new Page(page, p.getInstance(), valid));
+    void showLive(Player p, TerminalDialog page, Dialog dialog, BooleanSupplier valid) {
+        if (p.getOpenInventory() != null) return;
+        removePage(p);
+        var watch = new WindowWatch();
+        p.eventNode().addListener(watch.listener);
+        visible.put(p, new Page(page, p.getInstance(), valid, watch));
         p.showDialog(dialog);
     }
 
     boolean showing(Player p, TerminalDialog expected) {
         var page = visible.get(p);
-        return page != null && page.dialog() == expected && p.getInstance() == page.instance()
-                && p.getOpenInventory() == null && page.valid().getAsBoolean();
+        if (page == null || page.dialog() != expected) return false;
+        if (page.watch() != null && !page.watch().replaced && p.getInstance() == page.instance()
+                && p.getOpenInventory() == null && page.valid().getAsBoolean()) return true;
+        removePage(p);
+        return false;
     }
 
     void raid(Player p, @Nullable Operator op, int left, boolean down, String health,

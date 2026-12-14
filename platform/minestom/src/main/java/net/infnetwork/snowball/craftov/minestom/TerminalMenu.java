@@ -128,7 +128,7 @@ final class TerminalMenu {
         page.tile("briefing", "新手指引", "normal", "简报与进度", () -> game.command(p, new String[]{"guide"}));
         page.tile("stash", "仓库", "normal", "整理配装", () -> game.command(p, new String[]{"stash"}));
         page.tile("secure", "安全箱", "normal", "", () -> game.command(p, new String[]{"secure"}));
-        page.tile("party", "小队", "normal", "组队指令", () -> game.party(p, new String[0]));
+        page.tile("party", "小队", "normal", "查看队员、邀请玩家与接受邀请", () -> game.party(p, new String[0]));
         trades.repairTile(p, page, () -> main(p));
         page.tile("help", "操作说明", "normal", "查看指令", () -> game.command(p, new String[]{"help"}));
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
@@ -140,12 +140,12 @@ final class TerminalMenu {
         page.tile("tasks", "每日任务", "normal", "每日 04:00 刷新", () -> game.command(p, new String[]{"tasks"}));
         page.tile("season", "赛季通行证", "normal", "查看进度和领取奖励", () -> game.command(p, new String[]{"season"}));
         page.tile("collection", "收藏室", "normal", "查看藏品和里程碑", () -> game.command(p, new String[]{"collection"}));
-        page.tile("rank", "排位战绩", "normal", "", () -> game.command(p, new String[]{"rank"}));
+        page.tile("rank", "排位战绩", "normal", "个人战绩、排位分与累计带出榜", () -> game.rankPanel().open(p));
         page.tile("preset", "配装方案", "normal", "保存与补齐配装", () -> game.command(p, new String[]{"presets"}));
         page.tile("skins", "外观", "normal", "切换外观和皮肤", () -> game.command(p, new String[]{"skins"}));
         page.tile("operator", "干员", "normal", "选择干员与查看技能", () -> game.operator(p, null, true));
         page.button("邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
-        page.button("个人战报", "最近一次行动", () -> game.command(p, new String[]{"report"}));
+        page.button("个人战报", "查看最近 20 场行动", () -> game.rankPanel().reports(p));
         page.button("暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
         show(p, page, "关闭", () -> {});
     }

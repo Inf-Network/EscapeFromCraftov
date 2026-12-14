@@ -48,6 +48,23 @@ final class ClientLinkTest {
         assertFalse(link.drawsHud(player, 69));
     }
 
+    @Test void richerFramesNeedAnExplicitCapabilityOnThisConnection() {
+        var link = new ClientLink();
+        link.capabilities(2);
+        link.accept(player);
+        link.capabilities(2);
+        link.acknowledge(1, 50);
+        assertFalse(link.detailed());
+        link.capabilities(2);
+        assertTrue(link.detailed());
+        link.acknowledge(1, 60);
+        assertTrue(link.detailed());
+        link.acknowledge(0, 70);
+        assertFalse(link.detailed());
+        link.acknowledge(1, 80);
+        assertFalse(link.detailed());
+    }
+
     @Test void lobbyAndQueueDoNotConsumeTheRaidLease() {
         var link = new ClientLink();
         link.accept(player);

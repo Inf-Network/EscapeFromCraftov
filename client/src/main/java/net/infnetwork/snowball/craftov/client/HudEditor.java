@@ -29,8 +29,15 @@ final class HudEditor {
     record Layout(Box frame, Box preview, List<Box> buttons) {
         Box button(Control control) { return buttons.get(control.ordinal()); }
 
+        // Leave five pixels between the tallest extraction meter and the skill panel.
+        // Scale only the preview so the button hitboxes stay in native GUI coordinates.
+        int canvasHeight() { return Math.max(122, preview.h); }
+        int canvasWidth() { return preview.w * canvasHeight() / Math.max(1, preview.h); }
+        float previewScale() { return (float) preview.h / canvasHeight(); }
+
         static Layout fit(int width, int height) {
-            boolean wide = width >= 520;
+            // The side column needs room for three two-line buttons and two action rows.
+            boolean wide = width >= 520 && height >= 200;
             int w = Math.min(624, width - 12), h = Math.min(wide ? 296 : 284, height - 12);
             var frame = new Box((width - w) / 2, (height - h) / 2, w, h);
             int left = frame.x + 8, top = frame.y + 26;

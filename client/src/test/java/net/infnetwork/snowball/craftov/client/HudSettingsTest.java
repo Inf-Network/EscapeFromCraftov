@@ -91,12 +91,18 @@ final class HudSettingsTest {
 
     @Test void settingsLayoutKeepsEveryControlAndPreviewInBounds() {
         for (int width : new int[]{320, 321, 427, 519, 520, 521, 533, 636, 860, 1280, 5120}) {
-            for (int height = 240; height <= 365; ++height) {
+            for (int height = 180; height <= 365; ++height) {
                 var layout = HudEditor.Layout.fit(width, height);
                 var f = layout.frame();
                 var p = layout.preview();
                 assertTrue(f.x() >= 6 && f.y() >= 6 && f.right() <= width - 6 && f.bottom() <= height - 6);
-                assertTrue(p.w() >= 292 && p.h() >= 122);
+                assertTrue(p.w() >= 292 && p.h() >= 62);
+                assertTrue(layout.canvasHeight() >= 122 && layout.canvasWidth() >= p.w());
+                assertTrue(layout.previewScale() >= 0.5f && layout.previewScale() <= 1);
+                if (height >= 240) {
+                    assertTrue(p.h() >= 122);
+                    assertEquals(1, layout.previewScale());
+                }
                 assertTrue(p.x() > f.x() && p.y() >= f.y() + 26 && p.right() < f.right() && p.bottom() < f.bottom());
                 assertEquals(HudEditor.Control.values().length, layout.buttons().size());
                 for (var key : HudEditor.Control.values()) {

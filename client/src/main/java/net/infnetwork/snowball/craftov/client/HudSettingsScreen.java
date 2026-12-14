@@ -90,7 +90,10 @@ final class HudSettingsScreen extends Screen {
         try {
             g.pose().translate(p.x(), p.y());
             harbor(g, p.w(), p.h());
-            RaidOverlay.preview(new RaidOverlay.Screen(g, font, p.w(), p.h()), live == null ? HudEditor.EXAMPLE : live, editor.draft());
+            float scale = layout.previewScale();
+            g.pose().scale(scale, scale);
+            var canvas = new RaidOverlay.Screen(g, font, layout.canvasWidth(), layout.canvasHeight());
+            RaidOverlay.preview(canvas, live == null ? HudEditor.EXAMPLE : live, editor.draft());
         } finally {
             g.pose().popMatrix();
             g.disableScissor();

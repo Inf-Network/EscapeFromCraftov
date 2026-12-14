@@ -159,6 +159,44 @@ final class RaidOverlayTest {
             0, 65, 0, 1, "试验场", "", "", "", "", List.of(),
             new HudFrame.Detail("白鸮", "急救脉冲", 1, 10, List.of()));
 
+    @Test void shortPreviewsKeepSkillsClearOfNavigationAndExtraction() throws IOException {
+        var fonts = List.of(font(1), font(1.25f));
+        // Forced Unicode rounds automatic GUI scale 3 up to 4 on a 1280x720 display.
+        for (var screen : List.of(new Viewport(1280, 720, 4), new Viewport(1281, 721, 4),
+                new Viewport(320, 239, 1), new Viewport(519, 180, 1), new Viewport(520, 180, 1),
+                new Viewport(860, 199, 1), new Viewport(860, 200, 1))) {
+            var layout = HudEditor.Layout.fit(screen.width(), screen.height());
+            var p = layout.preview();
+            var canvas = new Viewport(layout.canvasWidth(), layout.canvasHeight(), 1);
+            float scale = layout.previewScale();
+            assertTrue(canvas.width() * scale <= p.w() + 0.001f);
+            assertEquals(p.h(), canvas.height() * scale, 0.001f);
+            for (var font : fonts) {
+                for (var sample : List.of(HudEditor.EXAMPLE, HOLD, LONG, PAIR, SOLO, LEGACY)) {
+                    for (boolean compact : List.of(false, true)) {
+                        for (boolean coordinates : List.of(false, true)) {
+                            var probe = new Probe(font, canvas);
+                            RaidOverlay.preview(probe, sample, new HudSettings(compact, 84, coordinates));
+                            probe.checkCanvas(List.of());
+                            probe.label("生命");
+                            if (sample == HudEditor.EXAMPLE) probe.label("12 秒");
+                            if (sample == HOLD) {
+                                probe.label("撤离中");
+                                probe.label("就绪");
+                                var navigation = probe.panels.getFirst();
+                                int meterBottom = probe.marks.stream().filter(m -> m.top == navigation.bottom)
+                                        .mapToInt(Box::bottom).max().orElseThrow();
+                                var skill = probe.panels.get(2);
+                                assertTrue((skill.top - meterBottom) * scale >= 2,
+                                        "skill covers extraction meter");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test void everyStyleFitsBothThePreviewAndTheLiveRaid() throws IOException {
         int cases = 0;
         for (var font : List.of(font(1), font(1.25f))) {

@@ -147,6 +147,11 @@ final class Game {
                     && !seat.life.expired(now) && raid.end() > now && p.getInstance() == world() && !p.isRemoved()
                     && p.isOnline() && online.get(p.getUuid()) == p && !transfers.busy(p);
         }
+        @Override public boolean rejoinProtected(UUID id) { return rejoinProtectedAt(id, now); }
+        @Override public boolean rejoinProtectedAt(UUID id, long tick) {
+            Seat seat = seats.get(id);
+            return seat != null && seat.raid == raid && seat.grace.active(tick);
+        }
         @Override public boolean allies(UUID a, UUID b) {
             Seat first = seats.get(a), second = seats.get(b);
             return first != null && first.raid == raid && second != null && second.raid == raid && first.squad == second.squad;
@@ -183,7 +188,7 @@ final class Game {
             return match != null && match.downed(id);
         }
         @Override public void guardHit(Player victim, Entity guard, double points, String name) {
-            if (active(victim) && guard.getInstance() == world()) {
+            if (active(victim) && guard.getInstance() == world() && !rejoinProtected(victim.getUuid())) {
                 if (points > 0 && Double.isFinite(points)) seats.get(victim.getUuid()).avatar.received(now, null);
                 replay.hit(world(), now, guard.getUuid(), victim.getUuid(), name);
                 hit(victim, null, points, name);
@@ -191,7 +196,8 @@ final class Game {
         }
         @Override public void hit(Player victim, @Nullable UUID source, double points, String cause) {
             Actions match = actions.get(world());
-            if (match == null || !active(victim)) return;
+            // Reject before recording contact: a blocked event must not penalize another disconnect.
+            if (match == null || !active(victim) || rejoinBlocksHit(victim.getUuid(), source)) return;
             if (source != null && !allies(source, victim.getUuid())) {
                 Seat other = seats.get(source);
                 if (other != null && other.raid == raid && points > 0 && Double.isFinite(points)) {
@@ -216,7 +222,7 @@ final class Game {
             if (active(helper)) accounts.score(helper.getUuid(), "revives");
         }
         @Override public void guardContact(Player player) {
-            if (active(player)) seats.get(player.getUuid()).avatar.engaged(now);
+            if (active(player) && !rejoinProtected(player.getUuid())) seats.get(player.getUuid()).avatar.engaged(now);
         }
         @Override public void defeated(Player user, Entity npc) { defeated(user, npc, false); }
         @Override public void defeated(Player user, Entity npc, boolean boss) {
@@ -271,6 +277,7 @@ final class Game {
         String name;
         Pos resume;
         final SeatLifecycle life = new SeatLifecycle();
+        final RejoinGrace grace = new RejoinGrace();
         final DisconnectAvatar avatar = new DisconnectAvatar();
         final SquadFeed.Link contact = new SquadFeed.Link();
         final Accounts.Receipt receipt = new Accounts.Receipt();
@@ -599,6 +606,7 @@ final class Game {
         UUID source = downed ? match.downedBy(id) : null;
         if (match != null) match.disconnect(id);
         seat.hold.reset();
+        seat.grace.clear();
         seat.life.disconnect(now, settings.reconnectSeconds());
         if (seat.avatar.detached()) return;
         if (seat.life.reconnecting()) {
@@ -651,9 +659,14 @@ final class Game {
         return accounts.quote(p.getUuid(), tier);
     }
 
+    @Nullable RaidAccess raidAccess(UUID id) {
+        Seat seat = seats.get(id);
+        return seat == null ? null : new Access(seat.raid);
+    }
+
     boolean canUseRaidTerminal(Player player) {
-        Seat seat = seats.get(player.getUuid());
-        return seat != null && new Access(seat.raid).active(player);
+        RaidAccess access = raidAccess(player.getUuid());
+        return access != null && access.active(player);
     }
 
     void raidInfo(Player player) { raidInfo(player, 0, -1); }
@@ -1672,6 +1685,9 @@ final class Game {
                 accounts.contracts().arrived(id, seat.raid.world().getUuid().toString());
                 progress(player, Guide.Step.DEPLOY);
                 briefBounties(player, seat);
+            } else {
+                // Check before arrived() clears the original disconnect deadline.
+                seat.grace.start(now);
             }
             seat.avatar.clear();
             seat.life.arrived();

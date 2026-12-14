@@ -70,7 +70,8 @@ public final class Actions {
     public String status(Player player) { return vitals.status(player); }
 
     public void hit(Player victim, @Nullable UUID source, double points, String cause) {
-        if (!access.active(victim) || points <= 0 || !Double.isFinite(points)) return;
+        if (!access.active(victim) || access.rejoinBlocksHit(victim.getUuid(), source)
+                || points <= 0 || !Double.isFinite(points)) return;
         if (source != null && access.allies(source, victim.getUuid())) return;
         // Use only direct encounter hits, never the periodic effects managed inside Vitals.
         UUID id = victim.getUuid();
@@ -87,9 +88,11 @@ public final class Actions {
     }
 
     public void cast(Player player, double points, double range) {
-        if (!ready(player) || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
+        if (!ready(player) || access.rejoinProtected(player.getUuid())
+                || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
         var blocks = access.blocks();
-        java.util.function.Predicate<Entity> valid = e -> e instanceof Player p ? access.active(p) : guards.owns(e);
+        java.util.function.Predicate<Entity> valid = e -> e instanceof Player p
+                ? access.active(p) && !access.rejoinProtected(p.getUuid()) : guards.owns(e);
         Entity target;
         if (blocks == null) {
             target = player.getLineOfSightEntity(range, valid);
@@ -111,7 +114,9 @@ public final class Actions {
 
     public void primary(Player player, long tick) {
         // One physical click can produce both a hand animation and an entity attack.
-        if (!ready(player) || lastAction.getOrDefault(player.getUuid(), -1L) == tick) return;
+        // Check before accepting the input so it spends neither resources nor cooldown.
+        if (!ready(player) || access.rejoinProtected(player.getUuid())
+                || lastAction.getOrDefault(player.getUuid(), -1L) == tick) return;
         lastAction.put(player.getUuid(), tick);
         if (player.getHeldSlot() == Cargo.KNIFE && access.blocks() != null) {
             access.blocks().breakFirst(player, 4.5);

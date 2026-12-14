@@ -116,6 +116,13 @@ public final class Crate {
         return transfer(expected, index, bag::add);
     }
 
+    /** Deposit one displayed carry stack on the game tick. No roll, private award or search tick. */
+    public boolean deposit(SharedDeposit.Snapshot snapshot, Cargo bag, int slot) {
+        if (!presented || contents == null || !snapshot.insert(this, bag, slot, contents)) return false;
+        revision++;
+        return true;
+    }
+
     /** Both sides commit on the same game tick, only if the whole stack fits. */
     public boolean transfer(int expected, int index, Predicate<ItemRecord> accept) {
         if (contents == null || revision != expected || index < 0 || index >= contents.size()) return false;

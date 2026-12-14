@@ -557,6 +557,7 @@ final class Game {
     }
 
     void quit(Player player) {
+        stations.clearGuide(player);
         replay.quit(player);
         network.quit(player, online.get(player.getUuid()) == player && lobby.containsKey(player.getUuid())
                 && !seats.containsKey(player.getUuid()) && !transfers.busy(player));
@@ -725,6 +726,7 @@ final class Game {
         var session = new Practice(this, p, training ? course : null, catalog, equipment, now, lobby.get(id).look());
         network.leaveLobby(p);
         parties.clearInvitations(id);
+        stations.clearGuide(p);
         practice.put(id, session);
         lobby.remove(id);
         refreshTab = true;
@@ -735,22 +737,41 @@ final class Game {
                 if (training) cooldown.put(id, now + Guide.RULES.cooldown);
             } catch (RuntimeException error) {
                 LOG.warn("Preparing practice", error);
-                end(session, false, "练习加载失败");
+                end(session, null, "练习加载失败");
             }
         }, error -> {
             LOG.warn("Practice transfer failed", error);
-            end(session, false, "练习加载失败");
+            end(session, null, "练习加载失败");
         });
     }
 
-    void end(Practice session, boolean success, String message) {
+    void end(Practice session, @Nullable TrainingSummary result, String message) {
         Player p = session.owner;
         UUID id = p.getUuid();
         if (!practice.remove(id, session)) return;
         transfers.cancel(p);
         session.close();
-        if (success) progress(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT);
-        home(id, p, message + " · 试用物资已归还，原配装已恢复。", null, null);
+        String notice = message + " · 试用物资已归还，原配装已恢复。";
+        if (result == null) {
+            home(id, p, notice, null, null);
+            return;
+        }
+        if (stopping || online.get(id) != p || !p.isOnline() || p.isRemoved()) return;
+        if (result.outcome() == TrainingSummary.Outcome.COMPLETED) progress(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT);
+        // Bind the checklist to this transfer ticket. Once in the lobby, home restores the
+        // inventory and completes the existing guide flow synchronously before any page opens.
+        transfers.go(p, worlds.lobby(), worlds.home(), () -> {
+            if (stopping || online.get(id) != p || p.getInstance() != worlds.lobby()) return;
+            home(id, p, notice, null, null);
+            try {
+                result.show(this, terminal, p);
+            } catch (RuntimeException error) {
+                LOG.warn("Could not show training checklist for {}", id, error);
+            }
+        }, error -> {
+            LOG.error("Practice return failed", error);
+            p.kick(Component.text("大厅加载失败，请重新连接。"));
+        });
     }
 
     void command(Player player, String[] args) {
@@ -1235,8 +1256,15 @@ final class Game {
                     }
                 }
             }
+            if (now % 5 == 0) {
+                stations.guide(now, p -> canUseTerminal(p) && !queued(p) && !replay.watching(p)
+                        && p.getOpenInventory() == null ? nextStep(p) : null);
+            }
             if (now % 900 == 0) {
-                for (Player p : online.values()) if (canUseTerminal(p) && !queued(p) && p.getOpenInventory() == null) remind(p);
+                for (Player p : online.values()) {
+                    if (!stations.guiding(p) && canUseTerminal(p) && !queued(p) && !replay.watching(p)
+                            && p.getOpenInventory() == null) remind(p);
+                }
             }
             network.tick(now);
             if (now % 400 == 0) online.values().forEach(identity::refresh);
@@ -1257,7 +1285,7 @@ final class Game {
                 session.tick(now);
             } catch (RuntimeException error) {
                 LOG.warn("Practice failed", error);
-                end(session, false, "练习异常结束");
+                end(session, null, "练习异常结束");
             }
         }
     }
@@ -1535,6 +1563,7 @@ final class Game {
         menu.close(player);
         equipment.close(player);
         refreshTab = true;
+        stations.clearGuide(player);
         tab.deploy(player, seat.raid.world(), seat.squad, seat.members);
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
             UUID id = player.getUuid();

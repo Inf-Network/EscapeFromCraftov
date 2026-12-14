@@ -20,6 +20,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)，从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 
+开启指引后，机库会在下一站上方显示仅自己能看到的[金色箭头和距离](docs/migration/guide-waypoint.md)。靠近时右键展台即可进入。用 `/cv guide skip` 关闭提示，`/cv guide start` 恢复。
+
 Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和六种撤离条件。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。使用 `/cv profile` 查看测试行动次数、撤离记录和邮件数量。测试档案单独保存，关服或中断的对局恢复出发前记录并发一封补偿邮件。默认补偿 5,000 块币，环境变量 `CRAFTOV_VOID_MONEY` 可调整。[存档与回归测试](docs/migration/storage.md)。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
 
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手物资和基础掉落表。大厅右键快捷栏第 9 格或输入 `/cv` 打开[战术终端](docs/migration/terminal.md)。点击「开始行动」或输入 `/cv deploy` 查看地图、难度和出发报价。部署页默认三人自动补位，可切换单人或关闭补位。`/cv queue proving NORMAL trio ranked fill` 按排位报名并接受补位，简写命令仍按当前队伍出发。排位按各自报名结算。队伍发生变化后需重新确认。输入 `/cv stash` 可直达仓库，按 `E` 选择并移动物品。局内右键搜箱，使用 `/cv bag` 查看背包，`/cv secure` 存取安全箱。撤离保留配装和携带物资，试用物资不能带出。放弃或超时只保留安全箱。大厅用 `/cv mailbox` 领取暂存物品。详见[仓库、配装与行动背包](docs/migration/cargo.md)。
@@ -35,6 +37,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 输入 `/cv ` 或 `/party ` 后按 Tab 可查看[当前可用的命令和参数](docs/migration/completion.md)。地图只列出本服开放的难度，邀请和移除只列出当前小队可以操作的人。
 
 大厅点击「小队」或输入 `/party` 可查看成员、邀请队友、接受邀请和离队。邀请在 60 秒内有效，聊天中也可直接点击接受。匹配开始后名单固定。详见[小队菜单](docs/migration/party-menu.md)。
+
+单人训练完成、超时或主动退出后，回到机库会显示[训练结算清单](docs/migration/training-summary.md)，列出六课进度、用时和下次练习重点。训练不写入正式战报。
 
 行动结算写入成功后，返回机库会显示本次结果、净收益或损失、经验、排位变化及高价值物资。可打开仓库、查看个人战报或重新部署。观战时会等到返回大厅再显示。详见[行动结算页](docs/migration/settlement-screen.md)。
 
@@ -123,9 +127,11 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 ## INF 客户端（可选，Minecraft Java 1.21.11）
 
-原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.3.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.3.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
+原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.4.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.4.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
 
-INF 1.3.0 在局内按服务器确认的数据绘制[撤离导航、队伍、生命和体力](docs/migration/inf-ui.md)，进度条会平滑过渡。新版本还显示队友生命、倒地和断线状态以及干员技能冷却。大厅和排队时右上角显示当前阶段。按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
+在 INF 1.4.0 中，按 **M** 可打开当前终端，按 **B** 可在大厅打开仓库、在对局中打开行动背包。排队时 B 暂停使用。可在「选项 → 控制 → 按键绑定 → INF · Craftov」修改或取消这两个键位。
+
+INF 1.4.0 在局内按服务器确认的数据绘制[撤离导航、队伍、生命和体力](docs/migration/inf-ui.md)，进度条会平滑过渡。新版本还显示队友生命、倒地和断线状态以及干员技能冷却。大厅和排队时右上角显示当前阶段。按 F1 或打开 F3 调试界面会隐藏状态条。第一人称视野变化会平滑过渡，保留玩家的视野设置。服务器未确认时保持原版表现，断开连接会清空状态。
 
 比赛服独立部署并使用 `competition/minestom-data` 保存档案。玩家在报名地址使用 `/inf register` 主动登记，用 `/inf key` 查看报名行。管理员把报名账号和公钥写入 `CRAFTOV_TOURNAMENT_ROSTER` 指定的名单。比赛连接需要证明持有登记密钥，验证通过后才能读档和进入游戏。此验证无法证明客户端程序未被修改。详见[比赛设备登记](docs/migration/client-event.md)。
 

@@ -55,6 +55,10 @@ Minestom 没有 Bukkit 插件宿主。保留已有 Paper 发行版及其插件�
 
 `tools/minestom/stage-test.sh` 从干净版本上传可执行目录、模板与包到 `~/minecraft/craftov-test/releases/<提交号>`，不会启动或改动其他服。仅在测试服空闲时停它，在该目录的父级 `craftov-test` 切换 `current` 软链接到目标版本，同步 `current/start.sh` 和 `current/server.properties` 后运行 `/usr/bin/python3 ~/.local/bin/mcm ctl start craftov-test --wait`。回滚用同样步骤指回旧目录。使用 Velocity 现代转发文件，启动器只传文件路径。
 
+脚本会在本机临时目录准备一份完整发行内容，首次部署时传输全部文件。后续部署以 `current` 指向的发行目录为参考，按文件内容比对，在接收端独立复制已有文件。旧目录中已经删除的依赖不会带入新目录，两个版本不共享硬链接。传输完成后逐文件校验 SHA-256 和文件总数，并检查启动权限。只有看到「校验通过」才可以切换。遇到同名目录会停止，保留原有文件。`--check-only` 只检查本地地图和资源包是否齐备。
+
+在工作树执行 `python3 -B tools/minestom/test_stage.py` 可用临时目录模拟首次上传、重复发布、内容改变及传输损坏。脚本使用真实 rsync 和本地模拟的接收端，不会连接测试服。
+
 测试后端为 `127.0.0.1:21210`，本机资源包源为 `127.0.0.1:21211`。代理入口需将 `craftov-test` 注册到此后端并由 PackBridge 转发资源包。后端不对公网开放。不要在群组代理上运行离线假人。
 
 ## 物资回归

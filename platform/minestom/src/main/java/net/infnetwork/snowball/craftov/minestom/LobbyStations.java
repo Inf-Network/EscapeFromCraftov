@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -63,7 +64,7 @@ final class LobbyStations implements AutoCloseable {
     }
 
     // Keep Minestom tracking and viewer updates, without integrating velocity on static markers.
-    private static final class Marker extends Entity {
+    static final class Marker extends Entity {
         Marker(EntityType type) {
             super(type);
             setNoGravity(true);
@@ -78,6 +79,7 @@ final class LobbyStations implements AutoCloseable {
     }
 
     private final Instance lobby;
+    private final GuideWaypoints waypoints;
     private final Predicate<Player> loaded;
     private final Supplier<RankIndex.Board> standings;
     private final List<Entity> markers = new ArrayList<>();
@@ -90,6 +92,7 @@ final class LobbyStations implements AutoCloseable {
 
     LobbyStations(Instance lobby, Predicate<Player> loaded, Supplier<RankIndex.Board> standings) {
         this.lobby = lobby;
+        waypoints = new GuideWaypoints(lobby, loaded);
         this.loaded = loaded;
         this.standings = standings;
     }
@@ -178,6 +181,15 @@ final class LobbyStations implements AutoCloseable {
     // Coalesce terminal pack replies on the game thread, after PackService has updated its status.
     void packChanged() { refreshPacks = true; }
 
+    void guide(long now, Function<Player, Guide.@Nullable Step> next) {
+        if (board != null) waypoints.tick(now, next);
+    }
+
+    // The client can unload and re-enter the hangar before the next five-tick refresh.
+    void clearGuide(Player player) { waypoints.update(player, null); }
+
+    boolean guiding(Player player) { return waypoints.guiding(player); }
+
     void tick(long now) {
         if (board == null) return;
         if (refreshPacks) {
@@ -225,6 +237,7 @@ final class LobbyStations implements AutoCloseable {
     }
 
     @Override public void close() {
+        waypoints.close();
         for (Entity marker : markers) if (!marker.isRemoved()) marker.remove();
         markers.clear();
         targets.clear();

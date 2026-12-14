@@ -72,6 +72,15 @@ def launch_glfw(shots, cfg, state, *, fabric=False):
     width, height = cfg.size.split('x')
     game = shots.GAME_DIR
     game.mkdir()
+    control = getattr(shots, 'CONTROL_PORT', CONTROL)
+    if control not in (CONTROL, CONTROL + 1):
+        raise RuntimeError('Unexpected local control port')
+    if getattr(shots, 'EVENT_ROUND', False):
+        if (not fabric or game.parent.name not in ('0', '1') or game.parent.parent.name != 'client-1.21.11'
+                or game.parents[3] != ROOT / 'build/social' or game.name not in ('1', '2', '3')):
+            raise RuntimeError('Expected the disposable tournament instance')
+        prior = game.parent / str(int(game.name) - 1)
+        (prior / 'inf-event').rename(game / 'inf-event')
     if getattr(shots, 'RESTORE_TEST_REGISTRATION', False):
         if not fabric or game.name != 'rejoin-1.21.11' or game.parent.parent != ROOT / 'build/social':
             raise RuntimeError('Expected a fresh local INF competition launch')
@@ -93,7 +102,7 @@ def launch_glfw(shots, cfg, state, *, fabric=False):
     command, token, port_file = shots.start_agent_client(cfg, command)
     settings = shots.AGENT_DIR / 'agent.properties'
     with settings.open('a') as out:
-        out.write(f'listenPort={CONTROL}\n')
+        out.write(f'listenPort={control}\n')
     with (game / 'client-console.log').open('wb') as log:
         child = subprocess.Popen(command, cwd=game, stdin=subprocess.DEVNULL, stdout=log,
                                  stderr=subprocess.STDOUT, start_new_session=False,
@@ -101,7 +110,7 @@ def launch_glfw(shots, cfg, state, *, fabric=False):
     state['child'] = child
     try:
         port = shots.wait_agent_port(port_file, child.pid)
-        assert port == CONTROL and shots.listener_pid(port) == child.pid
+        assert port == control and shots.listener_pid(port) == child.pid
         state['agent'] = {'port': port, 'token': token}
         return child.pid
     except BaseException:
@@ -134,7 +143,7 @@ class Client:
         jar = GAME / 'versions' / self.version / (self.version + '.jar')
         if hashlib.sha1(jar.read_bytes()).hexdigest() != VERSIONS[self.version]:
             raise RuntimeError(f'Unexpected vanilla client build for {self.version}')
-        if self.version not in sdl.VERSIONS and shots.listener_pid(CONTROL):
+        if self.version not in sdl.VERSIONS and shots.listener_pid(getattr(shots, 'CONTROL_PORT', CONTROL)):
             raise RuntimeError('GLFW control port busy')
         self.check_owner()
         cfg = SimpleNamespace(java=str(self.run / 'local-java'), name=self.name, size='1600x900',
@@ -242,14 +251,17 @@ def chat(sender, recipient, label, *, command=None, private=False):
         assert sum(text in s for s in client.messages()) == int(not private or client is sender), client.messages()[-5:]
 
 
-def client_wrapper(run, *, allow_pack, proxy_port=PROXY, pack_port=PACK):
+def client_wrapper(run, *, allow_pack, proxy_port=PROXY, pack_port=PACK, second_control=False):
     # The first-screen probe needs only the proxy. Mixed play also loads a local pack.
     allowed = f'(remote ip "localhost:{proxy_port}")'
     if allow_pack:
         allowed += f' (remote ip "localhost:{pack_port}")'
+    inputs = f'(local ip "localhost:{CONTROL}")'
+    if second_control:
+        inputs += f' (local ip "localhost:{CONTROL + 1}")'
     policy = f'''(version 1)(allow default)(deny network-outbound (remote ip "*:*"))
 (allow network-outbound {allowed})
-(deny network-inbound (local ip "*:*"))(allow network-inbound (local ip "localhost:{CONTROL}"))'''
+(deny network-inbound (local ip "*:*"))(allow network-inbound {inputs})'''
     wrapper = run / 'local-java'
     with wrapper.open('x') as out:
         out.write(f'''#!/bin/sh

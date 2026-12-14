@@ -404,3 +404,72 @@ for invalid in [[info + line for line in (proof,confirmation,hello,lobby)], vali
   const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
   assert.equal(result.status, 0, result.stderr)
 })
+
+test('a two-player competition cannot share a session with any other scenario', () => {
+  for (const arg of ['--inf-match', '--inf-enroll', '--inf-play', '--inf-import-play', '--auth-play', '--mixed', '--limbo-778', '--probe']) {
+    const result = spawnSync(process.execPath, ['social.js', '--inf-match', arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Use --inf-match alone/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('competition reconnect must enter the raid after a new proof and handshake', () => {
+  const code = String.raw`from enroll import check_admission
+info = '12:30:01.100 [Render thread/INFO] [System] [CHAT] '
+debug = '12:30:01.100 [Render thread/DEBUG] '
+start = [debug+'Sent craftov:proof (64 bytes)', info+'比赛设备验证通过。', debug+'Replied to craftov:hello 1']
+raid = debug+'Received craftov:state 2 -> RAID'
+lobby = debug+'Received craftov:state 0 -> LOBBY'
+check_admission('\n'.join(start+[raid]), resume=True)
+for resume, rows in [(True, start+[lobby]), (False, start+[raid]), (True, start[1:]+[raid]),
+                     (True, start+[raid, raid]), (True, start[:2]+[raid, start[2]])]:
+    try:
+        check_admission('\n'.join(rows), resume=resume)
+    except RuntimeError:
+        continue
+    raise AssertionError(rows)`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('competition extraction reconciles the fee, daily reward, report and unique starter items', () => {
+  const code = String.raw`from competition_raid import check_results
+from copy import deepcopy
+from uuid import uuid4
+account = str(uuid4())
+initial = {'money': 20000, 'taskDay': 3, 'tasks': [dict(kind='EXTRACT', target=1, reward=7000),
+    dict(kind='A'), dict(kind='B')], 'loadout': {'a': dict(id='pack_1'), 'b': dict(id='rig_1'),
+    'c': dict(id='helmet_2', uid=str(uuid4())), 'd': dict(id='bandage', amount=2)}}
+settled = deepcopy(initial)
+settled.update(uuid=account, money=26000, reports=[dict(map='试验场', outcome='撤离成功')],
+               stats=dict(raids=1, extracts=1, tasks_done=1))
+settled['tasks'][0].update(done=True, progress=1)
+for key in ('a', 'b'):
+    settled['loadout'][key]['uid'] = str(uuid4())
+check_results(settled, initial, account)
+for patch in [dict(money=19000), dict(money=33000), dict(money=25000), dict(taskDay=4),
+              dict(uuid=str(uuid4())), dict(reports=settled['reports']*2), dict(tasks=initial['tasks']),
+              dict(stats=dict(raids=1, extracts=1, tasks_done=2)), dict(activeRaid=1), dict(secure=['item'])]:
+    try:
+        check_results(dict(settled, **patch), initial, account)
+    except RuntimeError:
+        continue
+    raise AssertionError(patch)
+for slot, patch in [('a', dict(uid=None)), ('b', dict(uid=settled['loadout']['a']['uid'])),
+                    ('c', dict(uid=str(uuid4()))), ('d', dict(uid=str(uuid4()))), ('d', dict(amount=3))]:
+    bad = deepcopy(settled)
+    bad['loadout'][slot].update(patch)
+    try:
+        check_results(bad, initial, account)
+    except RuntimeError:
+        continue
+    raise AssertionError(slot)
+initial['tasks'][0]['target'] = 2
+settled['tasks'][0] = dict(initial['tasks'][0], progress=1)
+settled['money'] = 19000
+settled['stats']['tasks_done'] = 0
+check_results(settled, initial, account)`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})

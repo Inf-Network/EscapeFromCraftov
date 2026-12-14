@@ -67,7 +67,7 @@ def sign_in(client, password, returning):
     return prefix, start
 
 
-def connect(client, password, returning=False, *, competition=False):
+def connect(client, password, returning=False, *, competition=False, resume=False):
     prefix, start = sign_in(client, password, returning)
     game = client.run / 'game/console.log'
     proxy = client.run / 'proxy/console.log'
@@ -81,7 +81,7 @@ def connect(client, password, returning=False, *, competition=False):
     time.sleep(3)
     client.verify_pack()
     client.check_owner()
-    if not returning or competition:
+    if not returning or competition and not resume:
         client.session.key('Escape')
         time.sleep(.5)
         client.session.clear_chat()
@@ -89,7 +89,7 @@ def connect(client, password, returning=False, *, competition=False):
         client.cmd('cv status', '大厅')
     if competition:
         from enroll import check_admission
-        check_admission(client.log.read_text(errors='replace'))
+        check_admission(client.log.read_text(errors='replace'), resume=resume)
     elif client.fabric:
         from inf_fixture import verify
         verify(client, 'RAID' if returning else 'LOBBY')

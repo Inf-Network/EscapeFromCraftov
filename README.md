@@ -38,6 +38,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 报名后，动作栏会显示[个人等待时间、同场人数、预计小队数和出发倒计时](docs/migration/queue-feedback.md)。开局前输入 `/cv cancel` 可以取消本次报名。进入地图准备阶段后名单锁定。
 
+在仓库分类首页或行动背包左下角点击[一键整理](docs/migration/carry-order.md)，可合并半叠并整理胸挂和背包。大厅仓库中对下方随身物资按住 Shift 点击，可批量存入同类物品。仓库放不下的部分会留在身上。
+
 在仓库或行动背包中，把鼠标移到上半部分底排中间的箱子，可以查看[随身负重和估价](docs/migration/load-summary.md)，包括舒适和超载阈值、对移动速度的影响、战备值与独立计算的安全箱价值。
 
 习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。

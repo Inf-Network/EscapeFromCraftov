@@ -1,0 +1,106 @@
+"""Check local packaging without depending on a populated Gradle or Paper directory."""
+import io
+from pathlib import Path
+import stat
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import bundle_release as bundle
+
+
+class BundleTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        change = patch.object(bundle, 'ROOT', self.root)
+        change.start()
+        self.addCleanup(change.stop)
+        self.args = (Path('dist/release'), {'client.jar': b'client'}, 'server.zip', {'craftov/local.sh': b'run'})
+
+    def test_publish_verifies_and_never_replaces_a_release(self):
+        bundle.publish(*self.args)
+        bundle.verify(*self.args)
+        target = self.root / self.args[0]
+        with zipfile.ZipFile(target / 'server.zip') as z:
+            self.assertTrue(z.getinfo('craftov/local.sh').external_attr >> 16 & stat.S_IXUSR)
+        (target / 'client.jar').write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'SHA256SUMS'):
+            bundle.verify(*self.args)
+        with self.assertRaisesRegex(ValueError, '覆盖'):
+            bundle.publish(*self.args)
+        self.assertEqual(b'changed', (target / 'client.jar').read_bytes())
+
+    def test_checks_against_sources_even_if_sums_are_regenerated(self):
+        bundle.publish(*self.args)
+        target = self.root / self.args[0]
+        files = {'client.jar': b'client', 'server.zip': bundle.server_zip({'craftov/local.sh': b'different'})}
+        (target / 'server.zip').write_bytes(files['server.zip'])
+        (target / 'SHA256SUMS').write_bytes(bundle.sums(files))
+        with self.assertRaisesRegex(ValueError, '不匹配'):
+            bundle.verify(*self.args)
+
+    def test_rejects_sensitive_archive_entries_and_unsafe_paths(self):
+        for name in ['minestom-data/players/id.json', 'server.properties', 'plugins/test.jar',
+                     'overrides/inf-event/device.infkey', 'forwarding.secret', 'config/roster.txt',
+                     'bridge.key', 'db.sqlite', 'private.pem', 'dir/.env', 'a/../b', '/absolute', 'x\\y']:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                with bundle.archive(bundle.server_zip({name: b'x'}), 'test'):
+                    self.fail(name)
+        with self.assertRaises(ValueError):
+            with bundle.archive(bundle.server_zip({'a': b'1', 'A': b'2'}), 'test'):
+                self.fail('case collision')
+
+    def test_rejects_zip_links_and_filesystem_links(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as z:
+            link = zipfile.ZipInfo('link')
+            link.external_attr = stat.S_IFLNK << 16
+            z.writestr(link, '../private')
+        with self.assertRaises(ValueError):
+            with bundle.archive(stream.getvalue(), 'test'):
+                self.fail('zip link')
+        (self.root / 'dist').symlink_to(self.root, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            bundle.publish(*self.args)
+        self.assertFalse((self.root / 'release').exists())
+
+    def test_rejects_unexpected_runtime_and_map_files(self):
+        runtime = self.root / bundle.INSTALL
+        for name in ('craftov', 'craftov.bat'):
+            for parent in [runtime / 'bin', self.root / 'platform/minestom/build/scripts']:
+                parent.mkdir(parents=True, exist_ok=True)
+                (parent / name).write_text('CLASSPATH=$APP_HOME/lib/minestom.jar\n-Djava.awt.headless=true')
+        (runtime / 'lib').mkdir()
+        for name in ('minestom.jar', 'stray.jar'):
+            (runtime / 'lib' / name).touch()
+        with self.assertRaisesRegex(ValueError, 'stray.jar'):
+            bundle.backend()
+        content = self.root / 'build/world-content'
+        (content / 'maps').mkdir(parents=True)
+        for key in bundle.MAPS:
+            (content / 'maps' / f'{key}.yml').write_text(
+                f'id: {key}\ntemplate: craftov_tpl_{key}\nspawns: [{{x: 0, z: 0}}]\nextracts: [exit]\n')
+        for world in ['craftov_lobby'] + ['craftov_tpl_' + k for k in bundle.MAPS]:
+            region = content / 'templates' / world / 'region'
+            region.mkdir(parents=True)
+            (region / 'r.0.0.mca').write_bytes(b'X' * 8192)
+        self.assertEqual(len(bundle.worlds()), 9)
+        (content / 'server.properties').touch()
+        with self.assertRaisesRegex(ValueError, 'server.properties'):
+            bundle.worlds()
+        (content / 'server.properties').unlink()
+        (region / 'r.0.0.mca').unlink()
+        with self.assertRaises(ValueError):
+            bundle.worlds()
+
+    def test_failed_verification_leaves_no_release(self):
+        with self.assertRaises(ValueError):
+            bundle.publish(*self.args[:3], {'craftov/minestom-data/players/id.json': b'test'})
+        self.assertFalse((self.root / self.args[0]).exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

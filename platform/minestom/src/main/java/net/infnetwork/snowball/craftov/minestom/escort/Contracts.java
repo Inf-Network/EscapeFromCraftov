@@ -28,7 +28,7 @@ public final class Contracts {
         final long reward;
         final List<UUID> guards = new ArrayList<>();
         final Set<UUID> eligible = new HashSet<>();
-        final Set<UUID> finished = new HashSet<>();
+        final Set<UUID> arrived = new HashSet<>();
         @Nullable String raid;
         boolean writing;
         Job(Edit order) { client = order.client; name = order.name; reward = order.reward; }
@@ -142,18 +142,43 @@ public final class Contracts {
         }
     }
 
-    public synchronized List<UUID> deploymentOrder(List<UUID> roster) {
-        return roster.stream().sorted(java.util.Comparator.comparing(id -> {
-            Job job = members.get(id);
-            return job != null && job.client.equals(id) && job.raid != null;
-        })).toList();
+    /** A saved deployment can precede world transfer by many ticks. Only the first completed
+     * transfer of this seat qualifies. A later disconnect or early extraction keeps the share. */
+    public synchronized void arrived(UUID id, String raid) {
+        Job job = members.get(id);
+        if (job == null || !raid.equals(job.raid)) return;
+        if (job.client.equals(id)) job.arrived.add(id);
+        else if (job.eligible.contains(id) && job.arrived.add(id)) service.put(id, raid);
     }
 
-    public synchronized void deployed(UUID id, String raid, boolean success) {
+    private void unlock(Job job) {
+        for (UUID guard : job.guards) service.remove(guard, job.raid);
+        job.raid = null;
+        job.eligible.clear();
+        job.arrived.clear();
+    }
+
+    /** A failed map launch can have locked clients whose seats were never constructed. */
+    public synchronized void abortLaunch(String raid) {
+        for (Job job : jobs.values()) {
+            if (raid.equals(job.raid) && !job.arrived.contains(job.client)) unlock(job);
+        }
+    }
+
+    /** Discard eligibility on an uncertain write. Disk recovery alone owns the escrow now. */
+    public synchronized void failed(UUID id, String raid) {
+        service.remove(id, raid);
         Job job = members.get(id);
-        if (job == null || !raid.equals(job.raid) || !job.eligible.contains(id)) return;
-        if (success) service.put(id, raid);
-        else job.eligible.remove(id);
+        if (job == null || !raid.equals(job.raid)) return;
+        if (job.client.equals(id)) {
+            unlock(job);
+            remove(job);
+        } else {
+            job.eligible.remove(id);
+            job.arrived.remove(id);
+            job.guards.remove(id);
+            members.remove(id, job);
+        }
     }
 
     public synchronized boolean serving(UUID id, String raid) { return raid.equals(service.get(id)); }
@@ -161,7 +186,8 @@ public final class Contracts {
     public synchronized @Nullable EscortPayment payment(UUID client, String raid, boolean extracted) {
         Job job = members.get(client);
         if (job == null || !client.equals(job.client) || !raid.equals(job.raid)) return null;
-        var paid = job.eligible.stream().filter(id -> serving(id, raid) || job.finished.contains(id)).toList();
+        List<UUID> paid = job.arrived.contains(client)
+                ? job.eligible.stream().filter(job.arrived::contains).toList() : List.of();
         long pool = extracted ? job.reward : Math.round(job.reward * Math.clamp(FAILURE, 0, 1));
         Map<UUID, Long> shares = new LinkedHashMap<>();
         for (UUID id : paid) shares.put(id, pool / paid.size());
@@ -173,14 +199,12 @@ public final class Contracts {
         Job job = members.get(id);
         if (job == null || !raid.equals(job.raid)) return;
         if (!job.client.equals(id)) {
-            if (voided) job.eligible.remove(id);
-            else if (job.eligible.contains(id)) job.finished.add(id);
-        } else if (voided) {
-            job.raid = null;
-            job.eligible.clear();
-            job.finished.clear();
-            for (UUID guard : job.guards) service.remove(guard, raid);
-        } else remove(job);
+            if (voided || !job.arrived.contains(id)) {
+                job.eligible.remove(id);
+                job.arrived.remove(id);
+            }
+        } else if (voided) unlock(job);
+        else remove(job);
     }
 
     public synchronized Map<UUID, Long> outstanding() {

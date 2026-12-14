@@ -74,8 +74,9 @@ final class ContractsTest {
         book.lock("elsewhere", List.of(second));
         assertFalse(book.current(client).locked());
         book.lock("raid", List.of(client, first, UUID.randomUUID()));
-        book.deployed(first, "raid", true);
-        book.deployed(second, "elsewhere", true);
+        book.arrived(client, "raid");
+        book.arrived(first, "raid");
+        book.arrived(second, "elsewhere");
         book.finished(first, "raid", false);
         book.leave(first);
         assertTrue(book.current(first).locked());
@@ -88,10 +89,67 @@ final class ContractsTest {
         assertNull(book.payment(client, "raid", true));
     }
 
+    @Test void launchExceptionBeforeTheClientSeatUnlocksOnlyThatRaidsIncompleteJobs() {
+        join(first, open());
+        var other = new Profile(UUID.randomUUID(), "Other");
+        other.money = 100000;
+        var order = new Contracts.Edit(other.uuid, other.name, 20000, null);
+        book.begin(other, order);
+        book.complete(other, order, true);
+        join(second, book.current(other.uuid).id());
+        book.lock("unrelated", List.of(other.uuid, second));
+        book.lock("broken", List.of(first, client));
+        book.arrived(first, "broken");
+        book.abortLaunch("broken");
+        book.abortLaunch("broken");
+        assertFalse(book.current(client).locked());
+        assertFalse(book.serving(first, "broken"));
+        assertTrue(book.current(other.uuid).locked());
+        assertNull(book.payment(client, "broken", true));
+        assertEquals(50000, profile.escortEscrow);
+        book.lock("next", List.of(client, first));
+        book.arrived(client, "next");
+        book.arrived(first, "next");
+        book.abortLaunch("broken");
+        assertEquals(50000, book.payment(client, "next", true).payouts().get(first));
+    }
+
+    @Test void neverArrivedGuardCannotEarnAShareByTimingOut() {
+        join(first, open());
+        join(second, book.current(client).id());
+        book.lock("r", List.of(client, first, second));
+        book.arrived(client, "r");
+        book.arrived(first, "r");
+        book.arrived(first, "r");
+        book.finished(second, "r", false);
+        book.arrived(second, "r"); // A late callback from the abandoned transfer.
+        assertFalse(book.serving(second, "r"));
+        assertEquals(Map.of(first, 50000L), book.payment(client, "r", true).payouts());
+    }
+
+    @Test void failedClientOutcomeReleasesBothGuardsWithoutIssuingARefund() {
+        join(first, open());
+        join(second, book.current(client).id());
+        book.lock("r", List.of(first, second, client));
+        for (var id : List.of(client, first, second)) book.arrived(id, "r");
+        book.finished(first, "r", false);
+        book.failed(client, "r");
+        book.failed(client, "r");
+        assertNull(book.current(first));
+        assertNull(book.current(second));
+        assertFalse(book.serving(second, "r"));
+        assertNull(book.payment(client, "r", false));
+        assertTrue(book.outstanding().isEmpty());
+        assertEquals(100000, profile.money);
+        assertEquals(50000, profile.escortEscrow);
+        assertNotNull(book.refusal(profile, post));
+    }
+
     @Test void noEscortMeansAFullRefundAndALocalVoidUnlocksTheContract() {
         join(first, open());
         book.lock("r", List.of(client, first));
-        book.deployed(first, "r", false);
+        book.arrived(client, "r");
+        book.finished(first, "r", false);
         assertEquals(50000, book.payment(client, "r", true).refund());
         book.finished(client, "r", true);
         assertFalse(book.current(client).locked());

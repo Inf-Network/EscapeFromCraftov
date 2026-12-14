@@ -362,7 +362,7 @@ final class Accounts {
         RaidRecovery.begin(p, raid, pool.map(), pool.tier(), false, cost.entry(), cost.charged());
         ownership.computeIfAbsent(raid, ignored -> new RaidOwnership(catalog)).begin(id, bag, squad);
         if (cost.charged() > 0) policy.insure(bag, id, raid);
-        return store.save(p).whenComplete((ignored, error) -> contracts.deployed(id, raid, error == null));
+        return store.save(p);
     }
 
     synchronized RaidExits.Access access(UUID id, Cargo bag, boolean packedCursor) {
@@ -407,7 +407,10 @@ final class Accounts {
         if (cancelled) {
             if (exit != null) throw new IllegalArgumentException("Cancelled extraction");
             RaidRecovery.voidRaid(p, compensation);
-            return store.save(p).thenRun(() -> contracts.finished(id, raid, true));
+            return store.save(p).whenComplete((unused, error) -> {
+                if (error == null) contracts.finished(id, raid, true);
+                else contracts.failed(id, raid);
+            });
         }
         if (exit != null && (exit.type() == Type.PAID && p.money < exit.fee()
                 || exit.type() == Type.NO_BACKPACK && access(id, bag, packedCursor).backpack())) return null;
@@ -507,8 +510,10 @@ final class Accounts {
             if (payment != null) payment.release(p);
             var write = store.settle(p, raid, recovered, kept, credits, catalog.luck(), this, payment).whenComplete((ignored, error) -> {
                 synchronized (Accounts.this) {
-                    if (error != null) restore.run();
-                    else {
+                    if (error != null) {
+                        restore.run();
+                        contracts.failed(id, raid);
+                    } else {
                         if (exit == null && field != null) field.lost(id, p.secure, remains, unsettled != null && unsettled.squadOpen);
                         contracts.finished(id, raid, false);
                         receipt.payment = payment;
@@ -524,6 +529,7 @@ final class Accounts {
             return write;
         } catch (RuntimeException error) {
             restore.run();
+            contracts.failed(id, raid);
             return CompletableFuture.failedFuture(error);
         }
     }

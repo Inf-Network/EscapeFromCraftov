@@ -1104,10 +1104,12 @@ final class Game {
             if (!ready.isEmpty()) squads.add(new Team(ready));
         }
         if (squads.isEmpty()) return;
+        String launching = null;
         try {
             var spawns = worlds.spawns(map);
             var exits = new RaidExits(worlds.exits(map), now, ThreadLocalRandom.current());
             var instance = worlds.open(map);
+            launching = instance.getUuid().toString();
             var raid = new Raid(++sequence, instance, launch.pool(), now + 20L * worlds.duration(map), exits,
                     new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>());
             raids.put(raid.world(), raid);
@@ -1124,9 +1126,7 @@ final class Game {
                 List<UUID> members = squads.get(i).members();
                 String key = raid.world().getUuid().toString();
                 accounts.contracts().lock(key, members);
-                // Queue escort snapshots first. The client's ready callback then observes the
-                // final eligible roster even if they leave immediately after deployment.
-                for (UUID id : accounts.contracts().deploymentOrder(members)) {
+                for (UUID id : members) {
                     Seat seat = new Seat(raid, i + 1, spawns.get(i), members, squads.get(i).ranked(id),
                             network.name(online.get(id)),
                             accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now),
@@ -1157,6 +1157,7 @@ final class Game {
                 }
             }
         } catch (RuntimeException error) {
+            if (launching != null) accounts.contracts().abortLaunch(launching);
             LOG.error("Failed to open {}", map, error);
             for (Team squad : squads) for (UUID id : squad.members()) {
                 if (seats.containsKey(id)) finish(id, "地图加载失败，本局作废。", null, true);
@@ -1294,10 +1295,16 @@ final class Game {
         equipment.close(player);
         refreshTab = true;
         transfers.go(player, seat.raid.world(), seat.resume, () -> {
+            UUID id = player.getUuid();
+            if (stopping || online.get(id) != player || seats.get(id) != seat || settling.contains(id)
+                    || player.getInstance() != seat.raid.world() || !player.isOnline() || player.isRemoved()) return;
             if (!seat.life.reconnecting() && seat.luck != null && seat.luck.boostAtDeploy() > 0) {
                 player.sendMessage("补偿局 · 搜索时更容易额外出现金色和红色物资，还剩 " + seat.luck.boostAtDeploy() + " 局。");
             }
-            if (!seat.life.reconnecting()) progress(player, Guide.Step.DEPLOY);
+            if (!seat.life.reconnecting()) {
+                accounts.contracts().arrived(id, seat.raid.world().getUuid().toString());
+                progress(player, Guide.Step.DEPLOY);
+            }
             seat.life.arrived();
             equipment.render(player, seat.bag);
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
@@ -1522,6 +1529,7 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
+        if (error != null) accounts.contracts().failed(id, seat.raid.world().getUuid().toString());
         if (error == null && seat.receipt.payment != null) escorts.paid(seat.receipt.payment, gate != null);
         if (gate == null && error == null && !cancelled && !seat.receipt.remains.isEmpty()) {
             var containers = crates.get(seat.raid.world());

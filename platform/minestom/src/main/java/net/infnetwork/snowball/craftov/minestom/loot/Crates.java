@@ -6,7 +6,6 @@ import net.kyori.adventure.text.Component;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
-import net.minestom.server.coordinate.Pos;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
@@ -18,11 +17,13 @@ import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
@@ -49,6 +50,7 @@ public final class Crates {
     private record Search(String name, CratePoint point, Crate crate) {}
     private final Consumer<UUID> firstSearch;
     private final Map<Entity, Search> points = new HashMap<>();
+    private final List<Drop> targets = new ArrayList<>();
     private final Instance instance;
     private final Map<Entity, Entity> salvage = new HashMap<>();
     private final String tier;
@@ -75,6 +77,21 @@ public final class Crates {
         return add(new CratePoint("airdrop", pos, 1), random);
     }
 
+    /** Only map and event crates enter this raid's route. Looking never generates contents. */
+    public @Nullable Drop nearest(Instance world, Pos from, Set<Drop> visited) {
+        if (world != instance || !world.isRegistered()) return null;
+        Drop nearest = null;
+        double best = 96 * 96;
+        for (Drop candidate : targets) {
+            double distance = from.distanceSquared(candidate.position());
+            if (distance < best && !visited.contains(candidate) && candidate.available(world)) {
+                best = distance;
+                nearest = candidate;
+            }
+        }
+        return nearest;
+    }
+
     /** Move the original pair so pending searches, private offers and the shared revision stay intact. */
     public final class Drop {
         private final Entity hit;
@@ -87,8 +104,19 @@ public final class Crates {
 
         public Pos position() { return hit.getPosition(); }
 
+        public boolean available(Instance world) {
+            return world == instance && instance.isRegistered() && !hit.isRemoved() && hit.getInstance() == instance
+                    && points.containsKey(hit) && !points.get(hit).crate().depleted();
+        }
+
+        public List<ItemRecord> collect(Instance world, Pos from) {
+            if (!available(world) || from.distanceSquared(position()) > 2.8 * 2.8) return List.of();
+            return points.get(hit).crate().takeBest(catalog);
+        }
+
         public void relocate(@Nullable Pos next, Collection<Player> players) {
             if (next == null) {
+                targets.remove(this);
                 points.remove(hit);
                 hit.remove();
                 if (model != null) model.remove();
@@ -105,7 +133,9 @@ public final class Crates {
     private @Nullable Drop add(CratePoint point, RandomGenerator random) {
         var def = catalog.container(point.type());
         if (def == null) return null;
-        return add(point, def, def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(), random)), false);
+        var drop = add(point, def, def.name(), new Crate(() -> catalog.roll(point.type(), tier, point.zone(), random)), false);
+        if (!point.type().equals("body_bag")) targets.add(drop);
+        return drop;
     }
 
     /** A prefilled body is shared and never rolls a second reward or a search objective. */
@@ -136,7 +166,8 @@ public final class Crates {
     }
 
     private boolean nearby(Player p, Entity hit) {
-        return !hit.isRemoved() && hit.getInstance() == p.getInstance() && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
+        return !hit.isRemoved() && hit.getInstance() == instance && p.getInstance() == instance
+                && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
     }
 
     public void cancel(Player player) { pending.remove(player); }

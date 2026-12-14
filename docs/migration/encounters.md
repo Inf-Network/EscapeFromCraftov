@@ -14,4 +14,4 @@
 
 在独立工作区构建 `./gradlew :platform:minestom:installDist`，并在 `tools/bot` 安装锁定依赖。执行 `node tools/minestom/encounter-test.js`，在本机 26188 端口以四人、两队验证同队保护、倒地、救援、撤离、阵亡和安全箱。执行 `node tools/minestom/guards-test.js`，在本机 26189 端口用导出试验场的临时副本验证按距离激活、两局隔离、生命与计分、关局回收。后者需要 `build/world-content`，见[地图导出](minestom.md)。
 
-三张地图上的守卫、首领和护卫沿用地图点位，按玩家距离激活。无模板练习图不生成守卫。目前只有简化的移动和交互，完整寻路、敌方小队搜箱、遗体与保险、全部装备差异及技能仍需继续对照 Paper。此前的[八人基准](../benchmarks/raid-272.md)早于这些交互，不能代表这一版的完整开销。
+三张地图上的守卫、首领和护卫沿用地图点位，按玩家距离激活。无模板练习图不生成守卫。[敌方小队搜箱](npc-loot.md)和[遗留包与保险](salvage.md)已有独立回归。完整寻路、全部装备差异及技能仍需继续对照 Paper。此前的[八人基准](../benchmarks/raid-272.md)早于这些交互，不能代表这一版的完整开销。

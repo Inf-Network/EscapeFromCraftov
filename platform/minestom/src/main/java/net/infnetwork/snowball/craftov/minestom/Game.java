@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
@@ -21,6 +22,7 @@ import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
 import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
+import net.infnetwork.snowball.craftov.storage.RankIndex;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -51,6 +53,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -81,6 +84,8 @@ final class Game {
     private final CrateMenu menu;
     private final CargoMenu equipment;
     private final TerminalMenu terminal;
+    private final RankIndex standings;
+    private final RankPanel rankPanel;
     private final TradeMenu trades;
     private final @Nullable Course course;
     private final Map<UUID, Practice> practice = new HashMap<>();
@@ -208,11 +213,13 @@ final class Game {
             if (boss) credit(user.getUuid(), DailyTasks.Kind.BOSS_KILL);
             user.sendMessage("已击败敌方守卫。");
         }
-        @Override public void remains(Entity npc, String name, String kind, int grade, int baseGrade) {
-            Crates containers = crates.get(world());
-            if (containers == null || npc.getInstance() != world()) return;
-            containers.leave(npc.getPosition(), name + " 的遗物",
-                    catalog.guardLoot(kind, grade, baseGrade, tier(), ThreadLocalRandom.current()));
+        @Override public @Nullable Crates crates() { return crates.get(world()); }
+        @Override public void remains(Entity npc, String name, String kind, int grade, int baseGrade, List<ItemRecord> carried) {
+            Crates containers = crates();
+            if (containers == null || npc.isRemoved() || npc.getInstance() != world()) return;
+            var items = new ArrayList<>(catalog.guardLoot(kind, grade, baseGrade, tier(), ThreadLocalRandom.current()));
+            items.addAll(carried);
+            containers.leave(npc.getPosition(), name + " 的遗物", items);
         }
         @Override public void eliminated(UUID id, @Nullable UUID source, String cause) {
             Seat seat = seats.get(id);
@@ -298,6 +305,9 @@ final class Game {
         parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::rewardPanels, trades);
+        // Match Server.launch's separate tournament profile root. Simulations never start the reader.
+        standings = new RankIndex(Path.of(environment.containsKey("CRAFTOV_TOURNAMENT_ROSTER") ? "competition" : "."));
+        rankPanel = new RankPanel(this, terminal, standings);
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
@@ -318,7 +328,10 @@ final class Game {
         equipment.install();
         trades.install();
         market.install();
+        standings.start();
     }
+
+    RankPanel rankPanel() { return rankPanel; }
 
     String summary() {
         return "在线 " + online.size() + " · 活动对局 " + raids.size() + " · 保留席位 " + seats.size()
@@ -371,6 +384,7 @@ final class Game {
                 return;
             }
             accounts.attach(profile);
+            standings.update(profile);
             enter(player);
         }));
     }
@@ -548,10 +562,17 @@ final class Game {
     }
 
     void party(Player player, String[] args) {
-        if (!links.containsKey(player)) return;
-        if (replay.watching(player)) return;
-        if (practicing(player)) player.sendMessage("练习期间无法操作小队。");
-        else player.sendMessage(parties.command(player, args, now));
+        if (stopping || online.get(player.getUuid()) != player || !links.containsKey(player) || replay.watching(player)) return;
+        if (practicing(player)) {
+            player.sendMessage("练习期间无法操作小队。");
+            return;
+        }
+        // Direct /party invocations can change the roster under an open deployment preview.
+        // Its existing submit button must still revalidate and redraw the changed squad.
+        if (args.length != 0) player.sendMessage(parties.command(player, args, now));
+        else if (!canUseTerminal(player)) player.sendMessage("请先回到大厅，再查看小队。");
+        else new PartyMenu(player, parties, () -> now, page -> terminal.show(player, page, "返回终端",
+                () -> terminal.main(player), () -> canUseTerminal(player) && !replay.watching(player))).open(0);
     }
 
     boolean canUseTerminal(Player player) {
@@ -1050,7 +1071,7 @@ final class Game {
 
     void shutdown() {
         stopping = true;
-        try {
+        try (standings) {
             replay.shutdown();
         } finally {
             accounts.shutdown();
@@ -1677,6 +1698,11 @@ final class Game {
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
         if (!seats.remove(id, seat) || stopping) return;
+        // Include offline settlements before release. Never publish a provisional score.
+        if (error == null && !cancelled) {
+            Profile settled = accounts.lobbyProfile(id);
+            if (settled != null) standings.update(settled);
+        }
         if (error != null) accounts.contracts().failed(id, seat.raid.world().getUuid().toString());
         if (error == null && seat.receipt.payment != null) escorts.paid(seat.receipt.payment, gate != null);
         if (gate == null && error == null && !cancelled && !seat.receipt.remains.isEmpty()) {

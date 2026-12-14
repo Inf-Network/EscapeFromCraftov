@@ -14,6 +14,7 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const port = 26405
+const modelPack = require('./model-pack')(port)
 const tag = 'Feed' + randomBytes(4).toString('hex')
 const online = new Set()
 const opened = new WeakSet()
@@ -105,6 +106,7 @@ async function start () {
   const child = spawn('java', ['-Djava.awt.headless=true', '-Duser.timezone=UTC', '-cp', cp,
     'net.infnetwork.snowball.craftov.minestom.Server'], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', TZ: 'UTC',
+    ...modelPack.env,
     CRAFTOV_CONTENT: 'content', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2',
     CRAFTOV_MAX_SQUADS: '2', CRAFTOV_RECONNECT_SECONDS: '5'
   } })
@@ -133,6 +135,7 @@ async function stop () {
 async function login (suffix) {
   const username = tag + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, auth: 'offline', version: '1.21.11', viewDistance: 'tiny', logErrors: false })
+  const ready = modelPack.attach(bot)
   online.add(bot)
   bot.lines = []
   bot.on('windowOpen', page => opened.add(page))
@@ -146,6 +149,7 @@ async function login (suffix) {
     return bot.lines.slice(from).find(line => line.includes(text))
   }, username + ' ' + text)
   await bot.expect('独立测试档案')
+  await wait(ready, 'negotiated inventory models')
   assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
   bot.saved = () => JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json'), 'utf8'))
   return bot

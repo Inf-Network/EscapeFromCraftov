@@ -142,6 +142,9 @@ final class DeploymentPolicy {
         if (!mark.equals(item.insured) || original == null || !insurable(item) || !original.id.equals(item.id)
                 || !Objects.equals(original.uid, item.uid) || item.uid != null && !counted.add(item.uid)
                 || rng.nextDouble() < lossChance) return;
+        // Legacy non-stackable equipment can lack a UID. Bind both possible outcomes
+        // only after the roll, leaving the original deployment snapshot untouched.
+        if (item.uid == null) item.uid = UUID.randomUUID().toString();
         ItemRecord returned = item.copy();
         returned.contents = null;
         returned.uninsure();

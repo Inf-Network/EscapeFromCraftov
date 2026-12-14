@@ -302,8 +302,13 @@ final class TerminalMenu {
 
     void deploy(Player p) {
         Choice previous = game.queued(p) ? signups.get(p) : choices.get(p);
-        if (previous == null) {
-            String first = CARDS.stream().filter(worlds.maps()::contains).findFirst().orElseGet(() -> worlds.maps().iterator().next());
+        if (previous == null || !game.mayPlay(p, previous.map)) {
+            var maps = game.visibleMaps(p);
+            if (game.queued(p) || maps.isEmpty()) {
+                p.sendMessage(game.queued(p) ? "当前匹配地图不可用，可用 /cv cancel 取消匹配。" : "暂无可报名的地图。");
+                return;
+            }
+            String first = CARDS.stream().filter(maps::contains).findFirst().orElse(maps.getFirst());
             previous = new Choice(first, allowed(first, Tier.NORMAL), new QueueOptions(true, false, true));
         }
         deploy(p, previous);
@@ -314,6 +319,10 @@ final class TerminalMenu {
     }
 
     private void deploy(Player p, Choice requested, boolean changed) {
+        if (!game.mayPlay(p, requested.map)) {
+            deploy(p);
+            return;
+        }
         var party = game.terminalParty(p);
         List<UUID> roster = party.members();
         int members = roster.size();
@@ -331,7 +340,12 @@ final class TerminalMenu {
         boolean training = !queued && game.trainingOffered(p);
         page.tile("training", "训练行动", training ? "normal" : "dim", training ? "单人训练，装备原样归还" : "暂不可选",
                 training ? () -> game.command(p, new String[]{"training"}) : null);
-        for (String id : worlds.maps().stream().sorted().toList()) {
+        var visible = game.visibleMaps(p);
+        if (painted && page.chest() == null) {
+            // A dim tile still paints its baked-in name. Hide every unavailable map glyph.
+            for (String card : CARDS) if (!visible.contains(card)) page.tile(card, "", "hidden", "", null);
+        }
+        for (String id : visible.stream().sorted().toList()) {
             String name = worlds.name(id);
             Runnable select = () -> deploy(p, new Choice(id, allowed(id, choice.tier), requested.options));
             boolean selected = choice.map.equals(id);
@@ -370,12 +384,12 @@ final class TerminalMenu {
                     game.command(p, new String[]{"insurance", quote.insured() ? "off" : "on"});
                     deploy(p, requested);
                 });
-        var check = queued || members == 1 ? null : game.readiness(p.getUuid(), roster, choice.tier.name(), options.ranked());
+        var check = queued || members == 1 ? null : game.readiness(p.getUuid(), roster, choice.map, choice.tier.name(), options.ranked());
         String hint = check == null ? quote.summary() : check.details() + "\n" + quote.summary();
         page.info(summary(members, quote, check), hint, queued ? null : () -> {
             game.command(p, new String[]{"quote", choice.tier.name()});
             if (check != null && !game.queued(p)) {
-                var own = game.readiness(p.getUuid(), List.of(p.getUuid()), choice.tier.name(), options.ranked());
+                var own = game.readiness(p.getUuid(), List.of(p.getUuid()), choice.map, choice.tier.name(), options.ranked());
                 p.sendMessage(choice.tier.label + (options.ranked() ? " · 排位" : " · 普通") + " · " + own.details());
             }
         });

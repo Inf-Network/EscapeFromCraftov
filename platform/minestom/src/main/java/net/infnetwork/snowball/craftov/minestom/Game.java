@@ -133,7 +133,8 @@ final class Game {
     private int sequence;
     private long now;
 
-    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, RaidBlocks blocks, Set<UUID> extracted) {}
+    private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, RaidBlocks blocks,
+                        Set<UUID> extracted, RaidAlerts alerts) {}
 
     private final class Access implements RaidAccess {
         private final Raid raid;
@@ -314,6 +315,7 @@ final class Game {
         final SquadFeed.Link contact = new SquadFeed.Link();
         final Accounts.Receipt receipt = new Accounts.Receipt();
         final RaidExits.Hold hold = new RaidExits.Hold();
+        final RaidAlerts.Personal personalSounds = new RaidAlerts.Personal();
         boolean durable;
         boolean extracting;
         @Nullable Award award;
@@ -1010,7 +1012,7 @@ final class Game {
             }
             case "competition" -> player.sendMessage(System.getenv("CRAFTOV_TOURNAMENT_ROSTER") == null
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
-            default -> player.sendMessage("地图 " + String.join("、", worlds.maps())
+            default -> player.sendMessage("地图 " + String.join("、", visibleMaps(player))
                     + "\n/cv guide 新手指引 · /cv training 训练行动 · /cv range 个人靶场"
                     + "\n/cv tasks 每日任务 · /cv season 赛季通行证 · /cv collection 收藏室"
                     + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
@@ -1158,8 +1160,19 @@ final class Game {
         else player.sendMessage("/cv insurance [on|off] · /cv quote [NORMAL|CONFIDENTIAL|SECRET]");
     }
 
-    PartyReadiness readiness(UUID viewer, List<UUID> roster, String tier, boolean ranked) {
-        return PartyReadiness.check(viewer, roster, ranked, id -> inLobby(id) && !busy(id),
+    // The published map flag is authoritative, including for custom maps. Never cache a
+    // signed permission on a party, menu or queue entry: it can expire before launch.
+    boolean mayPlay(Player player, String map) {
+        return worlds.maps().contains(map) && (!worlds.test(map) || settings.testMaps() || identity.admin(player));
+    }
+
+    List<String> visibleMaps(Player player) {
+        return worlds.maps().stream().filter(map -> mayPlay(player, map)).toList();
+    }
+
+    PartyReadiness readiness(UUID viewer, List<UUID> roster, String map, String tier, boolean ranked) {
+        return PartyReadiness.check(viewer, roster, ranked,
+                id -> inLobby(id) && !busy(id) && mayPlay(online.get(id), map),
                 accounts::level, id -> accounts.quote(id, tier));
     }
 
@@ -1169,7 +1182,7 @@ final class Game {
         String tier = args.length > 2 ? args[2].toUpperCase(Locale.ROOT) : "NORMAL";
         List<UUID> squad = parties.group(id);
         QueueOptions options = QueueOptions.parse(args, squad.size());
-        if (options == null || !worlds.maps().contains(map) || !TIERS.contains(tier) || !worlds.allows(map, tier)) {
+        if (options == null || !mayPlay(player, map) || !TIERS.contains(tier) || !worlds.allows(map, tier)) {
             player.sendMessage("无效地图、难度或排位参数。输入 /cv help 查看用法。");
             return;
         }
@@ -1186,7 +1199,7 @@ final class Game {
             player.sendMessage("队员离线、正在匹配或还未回到大厅。");
             return;
         }
-        var check = readiness(id, squad, tier, ranked);
+        var check = readiness(id, squad, map, tier, ranked);
         if (check.missing() > 0) {
             if (squad.size() == 1) player.sendMessage(check.personal());
             else {
@@ -1365,6 +1378,8 @@ final class Game {
                     }
                 }
                 for (Raid raid : raids.values()) {
+                    // Personal sounds have been sent. Active-seat checks exclude players already settling.
+                    alert(raid);
                     try {
                         ExitView.tick(raid.world(), raid.exits(), raid.blocks(), now, settings.ringRange());
                     } catch (RuntimeException error) {
@@ -1423,6 +1438,22 @@ final class Game {
         }
     }
 
+    private void alert(Raid raid) {
+        var players = raid.world().getPlayers();
+        if (players.isEmpty()) return;
+        var cue = raid.alerts().poll(raid.end() - now);
+        if (cue == null) return;
+        var access = new Access(raid);
+        for (Player player : players) {
+            if (!access.active(player)) continue;
+            try {
+                cue.send(player, packs.loaded(player), seats.get(player.getUuid()).personalSounds.playedAt(now));
+            } catch (RuntimeException error) {
+                LOG.warn("Sending raid alert for {} to {}", raid.number(), player.getUuid(), error);
+            }
+        }
+    }
+
     private boolean closeIfIdle(Raid raid) {
         if (raid.world().getPlayers().stream().anyMatch(Player::isOnline)
                 || seats.values().stream().anyMatch(s -> s.raid == raid)) return false;
@@ -1454,7 +1485,7 @@ final class Game {
             for (Squad signup : team.signups()) {
                 // Rank gates registration only. Recheck availability and fees on each original signup.
                 var members = signup.members();
-                if (readiness(members.getFirst(), members, launch.pool().tier(), false).missing() == 0) ready.add(signup);
+                if (readiness(members.getFirst(), members, map, launch.pool().tier(), false).missing() == 0) ready.add(signup);
                 else {
                     signup.members().forEach(id -> idle(id, "队员状态或费用条件已变化，已取消匹配。"));
                     escorts.withdraw(signup.members());
@@ -1471,7 +1502,7 @@ final class Game {
             var instance = worlds.open(map);
             launching = instance.getUuid().toString();
             var raid = new Raid(++sequence, instance, launch.pool(), now + 20L * worlds.duration(map), exits,
-                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>());
+                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>(), new RaidAlerts());
             raids.put(raid.world(), raid);
             var access = new Access(raid);
             var match = new Actions(access, worlds.guards(map), cooldowns);
@@ -1822,15 +1853,10 @@ final class Game {
         }
         if (step != null && step.blocked() == null) {
             links.get(player).update(player, Phase.EXTRACTING);
+            seat.personalSounds.play(player, packs.loaded(player), step);
             var exit = step.gate().exit;
-            if (step.started()) {
-                player.playSound(Sound.sound(Key.key("craftov:extract.start"), Sound.Source.MASTER, .9f, 1f));
-                if (exit.fee() > 0) {
-                    player.sendMessage("付费撤离：撤离时扣除 ◈" + exit.fee() + "（余额 ◈" + access.balance() + "）");
-                }
-            } else if (step.gate().lever == null && step.ticksLeft() % 20 == 0) {
-                String sound = step.ticksLeft() <= 200 ? "craftov:extract.final" : "craftov:extract.beep";
-                player.playSound(Sound.sound(Key.key(sound), Sound.Source.MASTER, .8f, 1f));
+            if (step.started() && exit.fee() > 0) {
+                player.sendMessage("付费撤离：撤离时扣除 ◈" + exit.fee() + "（余额 ◈" + access.balance() + "）");
             }
         } else {
             links.get(player).update(player, Phase.RAID);

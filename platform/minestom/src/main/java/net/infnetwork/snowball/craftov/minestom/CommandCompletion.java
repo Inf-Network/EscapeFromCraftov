@@ -112,8 +112,9 @@ final class CommandCompletion {
     private List<String> deployment(Player player, List<String> args) {
         var roster = game.terminalRoster(player);
         if (!roster.getFirst().equals(player.getUuid())) return List.of();
-        if (args.size() == 1) return worlds.maps().stream().sorted().toList();
+        if (args.size() == 1) return game.visibleMaps(player).stream().sorted().toList();
         String map = args.get(1);
+        if (!game.mayPlay(player, map)) return List.of();
         if (args.size() == 2) return TIERS.stream().filter(tier -> worlds.allows(map, tier)).toList();
         String tier = args.get(2).toUpperCase(Locale.ROOT);
         if (!TIERS.contains(tier) || !worlds.allows(map, tier)) return List.of();

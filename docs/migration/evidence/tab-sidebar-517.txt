@@ -1,0 +1,31 @@
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents 2.15.1 + VelocityScoreboardAPI 2.1.2 | nickname fixture | six bots | TAB per-server
+run-qeBV8t --tab-sidebar
+velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPI.v2.1.2.jar 8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a
+ViaVersion-5.13.0.jar ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f
+PackBridge-0.1.0.jar f1f8426256a4e7cc07d2bdcb6f7b62aba6707f2c32043d672c24bd2e2d3f0ab7
+Pack SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5
+minestom.jar 6f704d11e4cb31906debb8fb9d3ea17edaee9fbabc95cfd870db3860a517f231
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+Meta protocol fixture
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+PASS PacketEvents 2.15.1 loaded
+PASS VelocityScoreboardAPI 2.1.2 injected
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PEER LOGOUT sameWorldAtEvent=true sameWorldNextTick=false
+Lobby observer { joins: 1, quits: 1, lateJoins: 0 }
+PASS lobby-only presence
+PASS proxy sidebar and Craftov listed flags in raid, after reconnect, return and two transfers
+Stopped test services and released listeners

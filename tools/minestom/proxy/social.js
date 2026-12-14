@@ -21,7 +21,13 @@ const scoreboardJars = {
   '2.1.2': ['VelocityScoreboardAPI.v2.1.2.jar', '8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a']
 }
 const args = process.argv.slice(2)
-const supported = ['--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
+const sidebar = args.includes('--tab-sidebar')
+if (sidebar && (args.length !== 1 || process.env.CRAFTOV_STATUS_PANEL === 'true')) {
+  console.error('Use --tab-sidebar alone with the backend sidebar disabled')
+  process.exit(2)
+}
+if (sidebar) args.push('--craftov-tab', '--packetevents=2.15.1', '--scoreboard=2.1.2')
+const supported = ['--tab-sidebar', '--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
 const clients = ['26.3', '26.4', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
 const limbo = args.find(arg => /^--limbo(?:-778)?(?:=|$)/.test(arg))
 const solo = args.find(arg => /^--auth-solo(?:=|$)/.test(arg))
@@ -216,7 +222,7 @@ ${craftovDesign}    default:
       header: ['SOCIAL-TAB']
       footer: ['Local fixture']
 `)
-  write(plugins, 'tab/config.yml', config)
+  write(plugins, 'tab/config.yml', sidebar ? require('./tab-sidebar').configure(config) : config)
   write(plugins, 'trchat/settings.yml', defaults(trchat, 'settings.yml').replace('Check-Update: true', 'Check-Update: false'))
   write(proxy, 'velocity.toml', `config-version = "2.9"
 bind = "${host}:${port.proxy}"
@@ -355,6 +361,7 @@ async function main () {
         ...(combined ? { CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin) } : {}),
         // Opt into the private sidebar only on this backend, where the proxy has no scoreboard layout.
         ...(process.env.CRAFTOV_STATUS_PANEL === 'true' ? { CRAFTOV_STATUS_PANEL: 'true' } : {}),
+        CRAFTOV_TEST_MAPS: 'true',
         ...forward, ...channel, ...extra, CRAFTOV_PORT: String(port.game), CRAFTOV_WAIT_SECONDS: '3', CRAFTOV_MAX_SQUADS: '2'
       }, port.game, /Done .*Craftov 1.21.11/)
       game = await startGame()
@@ -468,7 +475,7 @@ async function main () {
     }
     if (!probe) {
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)
-      await require('./social-clients')({ gateway, game, peer, withMeta, host, port, wait, tabProfile })
+      await require('./social-clients')({ gateway, game, peer, withMeta, host, port, wait, tabProfile, sidebar })
       if (mixed) {
         const python = process.env.SHOTS_PYTHON || 'python3'
         const args = ['-B', path.join(__dirname, 'mixed.py'), run, String(gateway.child.pid), String(game.child.pid), withMeta ? 'nickname' : 'fallback']

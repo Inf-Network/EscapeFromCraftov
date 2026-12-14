@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export CRAFTOV_AUTH=velocity
+# This wrapper belongs only to the dedicated craftov-test backend.
+export CRAFTOV_TEST_MAPS="${CRAFTOV_TEST_MAPS-true}"
 export CRAFTOV_FORWARDING_FILE="${CRAFTOV_FORWARDING_FILE:-$HOME/minecraft/velocity/forwarding.secret}"
 export CRAFTOV_PORT=21210 CRAFTOV_PACK_PORT=21211 CRAFTOV_WAIT_SECONDS=5
 export CRAFTOV_CONTENT="$PWD/current/content" CRAFTOV_PACK_FILE="$PWD/current/craftov.zip"

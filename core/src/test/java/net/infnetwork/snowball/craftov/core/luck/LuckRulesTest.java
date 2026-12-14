@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.core.luck;
 
 import net.infnetwork.snowball.craftov.profile.Profile.Luck;
+import net.infnetwork.snowball.craftov.profile.Profile.PendingLuck;
 import net.infnetwork.snowball.craftov.profile.Profile.LuckRaid;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +23,49 @@ final class LuckRulesTest {
         line.tier = tier;
         line.net = net;
         return line;
+    }
+
+    @Test void partialRevocationWaitsForTheFinalLossAndDoesNotSpendAnUnrelatedWindow() {
+        var first = line("first", "NORMAL", -100000);
+        first.pending = new PendingLuck();
+        first.pending.beforeInsurance = -360000;
+        first.pending.returns.putAll(Map.of("a", 180000L, "b", 80000L));
+        luck.raids.add(first);
+        rules.recovered(luck, first, Set.of("a"), Set.of(), NOW);
+        assertEquals(-280000, first.net);
+        assertEquals(0, rules.lossScore(luck, NOW));
+        assertEquals(0, luck.boostRaids);
+        rules.finish(luck, line("second", "NORMAL", -220000), 0, 0, 0, false, List.of(), Set.of());
+        assertEquals(3, luck.boostRaids);
+        assertFalse(first.compensated);
+        luck.boostRaids = 0;
+        assertTrue(rules.close(luck, first, NOW));
+        assertEquals(3, luck.boostRaids);
+        assertTrue(first.compensated);
+        luck.boostRaids = 0;
+        assertFalse(rules.close(luck, first, NOW));
+        assertEquals(0, rules.lossScore(luck, NOW));
+        assertEquals(0, luck.boostRaids);
+    }
+
+    @Test void deferredWageUsesRevisedLossExactlyOnceAtClose() {
+        var raid = line("r", "NORMAL", -35200);
+        raid.pending = new PendingLuck();
+        raid.pending.beforeInsurance = -255200;
+        raid.pending.returns.put("gear", 220000L);
+        rules.finish(luck, raid, 0, 240, 3, false, List.of(), Set.of());
+        assertEquals(0, luck.quota);
+        assertTrue(raid.pending.wageDue);
+        rules.recovered(luck, raid, Set.of("gear"), Set.of(), NOW);
+        assertEquals(-255200, raid.net);
+        assertEquals(0, luck.quota);
+        assertTrue(rules.close(luck, raid, NOW));
+        long pay = rules.income("NORMAL", 0, 240, 3, rules.multiplier(luck));
+        assertEquals(pay, luck.quota);
+        assertFalse(rules.close(luck, raid, NOW));
+        assertEquals(pay, luck.quota);
+        raid.net = -35200;
+        assertNotEquals(pay, rules.income("NORMAL", 0, 240, 3, rules.multiplier(luck)));
     }
 
     @Test void hardAndSoftBoundaries() {

@@ -55,6 +55,7 @@ public final class LootCatalog {
 
     private final Map<String, Item> items = new LinkedHashMap<>();
     private final Map<String, List<String>> fills = new HashMap<>();
+    private final Map<String, List<String>> guardSupplies = new HashMap<>();
     private final Map<Category, Map<Rarity, List<Item>>> stock = new EnumMap<>(Category.class);
     private final Map<String, Double> jackpots = new LinkedHashMap<>();
     private final Map<String, Table> containers = new HashMap<>();
@@ -75,6 +76,9 @@ public final class LootCatalog {
             if (definitions.containsKey(id)) jackpots.put(id, Math.max(0, ((Number) chance).doubleValue()));
         });
         for (String id : definitions.keySet()) addItem(id, section(definitions, id));
+        // Sort a separate copy for NPC grade selection. The crate roll order is unchanged.
+        fills.forEach((group, ids) -> guardSupplies.put(group, ids.stream().sorted(java.util.Comparator.comparingInt(id ->
+                number(section(section(definitions, id), "ammo"), "pen", 0).intValue())).toList()));
         // Missing rarities only inherit from below. Empty lower tiers must stay empty.
         for (Category category : Category.values()) {
             var pool = stock.computeIfAbsent(category, ignored -> new EnumMap<>(Rarity.class));
@@ -231,6 +235,55 @@ public final class LootCatalog {
             });
         }
         return out;
+    }
+
+    /** Paper's NPC inventory is virtual here. Roll it once when the resident is retired. */
+    public List<ItemRecord> guardLoot(String kind, int grade, int baseGrade, String tier, RandomGenerator rng) {
+        boolean boss = kind.equals("boss");
+        List<String> pool = switch (kind) {
+            case "boss" -> List.of("kl7", "scr");
+            case "sniper" -> grade >= 2 ? List.of("dm14", "awr") : List.of("dm14");
+            case "shield" -> grade >= 2 ? List.of("d50", "p18") : List.of("p18");
+            default -> switch (grade) {
+                case 0 -> List.of("p18", "sv9", "r12", "k47", "sv9");
+                case 1 -> List.of("k47", "m4c", "sv9", "r12", "k47");
+                case 2 -> List.of("m4c", "scr", "v57", "kl7", "dm14");
+                default -> List.of("scr", "kl7", "m4c", "v57");
+            };
+        };
+        var out = new ArrayList<ItemRecord>();
+        var config = section(section(ContentTables.CONFIG, "ai"), "drop");
+        var chances = list(config, "gun-chance");
+        double chance = chances.isEmpty() ? .6 : ((Number) chances.get(Math.min(baseGrade, chances.size() - 1))).doubleValue();
+        Item main = items.get(pool.get(rng.nextInt(pool.size())));
+        if (main != null) {
+            var options = guardSupplies.getOrDefault(main.group, List.of());
+            String supply = options.isEmpty() ? null : options.get(boss ? options.size() - 1
+                    : Math.clamp(grade - 1 + rng.nextInt(2), 0, options.size() - 1));
+            if (boss || rng.nextDouble() < chance) {
+                var item = main.create(1, supply);
+                item.ammo = rng.nextInt(main.capacity / 2 + 1);
+                out.add(item);
+            }
+            if (supply != null) out.add(create(supply, rng.nextInt(10, 40)));
+        }
+        int level = Math.clamp((boss ? 5 : grade + (kind.equals("operator") ? 2 : 1)) + rng.nextInt(-1, 2), 0, 6);
+        if (level > 0) {
+            var wear = list(config, "armor-durability");
+            double low = wear.isEmpty() ? .3 : ((Number) wear.getFirst()).doubleValue();
+            double high = wear.size() < 2 ? .7 : Math.max(low, ((Number) wear.get(1)).doubleValue());
+            for (String id : List.of("helmet_" + Math.max(1, level - rng.nextInt(2)), "armor_" + level)) {
+                if (!known(id) || id.startsWith("helmet_") && rng.nextDouble() >= .8 || rng.nextDouble() >= .45) continue;
+                var item = create(id, 1);
+                item.dura = Math.max(1, durability(id) * Math.min(1, low + rng.nextDouble() * (high - low)));
+                out.add(item);
+            }
+        }
+        out.addAll(roll(boss ? "vault" : "parcel", tier, boss ? 1 : 0, rng));
+        var meds = stock.get(Category.MEDICAL).get(Rarity.GREEN);
+        if (rng.nextDouble() < .35 && !meds.isEmpty()) out.add(meds.get(rng.nextInt(meds.size())).create(1, null));
+        if (boss && rng.nextDouble() < .4 && known("key_hq")) out.add(create("key_hq", 1));
+        return List.copyOf(out);
     }
 
     private static Map<Rarity, Double> shifted(Table table, int shift) {

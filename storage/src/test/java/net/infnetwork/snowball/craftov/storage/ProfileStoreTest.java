@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.storage;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.core.luck.LuckRules;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -50,6 +52,38 @@ final class ProfileStoreTest {
             assertEquals("current", stored.activeRaid);
             assertNull(stored.claims.getFirst().waitingFor);
             assertEquals(45678, stored.claims.getFirst().readyAt);
+        }
+    }
+
+    @Test
+    void queuedReconnectSaveReplaysDeadlineWithNoLuckRecord() throws Exception {
+        try (var store = open()) {
+            var profile = store.load(id, "Test").join();
+            var old = new Profile.Claim(new ItemRecord("pack_1", 1), 1);
+            old.waitingFor = "old";
+            var other = new Profile.Claim(new ItemRecord("pack_1", 1), 2);
+            other.waitingFor = "other";
+            profile.claims.addAll(List.of(old, other));
+            store.save(profile).join();
+            var joining = store.load(id, "Test").join();
+            var monitor = new Object();
+            CompletableFuture<Void> close, save;
+            synchronized (monitor) {
+                close = store.closeClaims(id, "old", 45678, new LuckRules(Map.of()), monitor);
+                // Capture an immutable save before the writer can merge the closing revision.
+                joining.money = 12345;
+                save = store.save(joining);
+            }
+            close.join();
+            save.join();
+            store.closeClaims(id, "old", 99999).join();
+            for (var p : List.of(joining, ProfileJson.read(id, Files.readString(path())))) {
+                assertNull(p.claims.getFirst().waitingFor);
+                assertEquals(45678, p.claims.getFirst().readyAt);
+                assertEquals("other", p.claims.getLast().waitingFor);
+                assertEquals(2, p.claims.getLast().readyAt);
+                assertEquals(12345, p.money);
+            }
         }
     }
 

@@ -28,6 +28,7 @@ final class MarketJournal {
     private boolean interrupted;
 
     private static final class Batch extends ProfileRecord {
+        public boolean profilesOnly;
         public String previous;
         public String book;
         public Map<UUID, String> before = new LinkedHashMap<>();
@@ -71,6 +72,17 @@ final class MarketJournal {
         Batch batch = new Batch();
         batch.previous = hash(original);
         batch.book = ProfileJson.write(book);
+        publish(batch, before, parties);
+    }
+
+    /** The same writer and recovery barrier cover extractions with several insurance owners. */
+    void settle(Map<UUID, String> before, Map<UUID, Profile> parties) throws IOException {
+        Batch batch = new Batch();
+        batch.profilesOnly = true;
+        publish(batch, before, parties);
+    }
+
+    private void publish(Batch batch, Map<UUID, String> before, Map<UUID, Profile> parties) throws IOException {
         before.forEach((id, json) -> batch.before.put(id, hash(json)));
         parties.forEach((id, profile) -> batch.after.put(id, ProfileJson.write(profile)));
         validate(batch);
@@ -87,11 +99,17 @@ final class MarketJournal {
     }
 
     private void validate(Batch batch) throws IOException {
-        if (batch.book == null || batch.after.isEmpty() || batch.after.size() > 2
-                || !batch.before.keySet().equals(batch.after.keySet())) throw new IOException("Invalid market batch");
-        MarketBook.decode(batch.book);
-        String existing = current();
-        if (!existing.equals(batch.book) && !hash(existing).equals(batch.previous)) throw new IOException("Market conflict");
+        if (batch.after.isEmpty() || !batch.before.keySet().equals(batch.after.keySet())) {
+            throw new IOException("Invalid profile batch");
+        }
+        if (batch.profilesOnly) {
+            if (batch.book != null || batch.previous != null) throw new IOException("Unexpected market data");
+        } else {
+            if (batch.book == null || batch.after.size() > 2) throw new IOException("Invalid market batch");
+            MarketBook.decode(batch.book);
+            String existing = current();
+            if (!existing.equals(batch.book) && !hash(existing).equals(batch.previous)) throw new IOException("Market conflict");
+        }
         for (var entry : batch.after.entrySet()) {
             UUID id = entry.getKey();
             ProfileJson.read(id, entry.getValue());
@@ -110,9 +128,11 @@ final class MarketJournal {
             checkpoint.accept(++step);
         }
         sync(files.data().resolve("players"));
-        ProfileFiles.replace(market, batch.book);
-        sync(files.data());
-        checkpoint.accept(++step);
+        if (!batch.profilesOnly) {
+            ProfileFiles.replace(market, batch.book);
+            sync(files.data());
+            checkpoint.accept(++step);
+        }
         Files.delete(pending);
         sync(files.data());
     }

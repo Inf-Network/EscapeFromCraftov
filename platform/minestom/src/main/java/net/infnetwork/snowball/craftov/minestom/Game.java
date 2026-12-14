@@ -53,6 +53,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -86,6 +87,7 @@ final class Game {
     private final TerminalMenu terminal;
     private final RankIndex standings;
     private final RankPanel rankPanel;
+    private final LobbyStations stations;
     private final TradeMenu trades;
     private final @Nullable Course course;
     private final Map<UUID, Practice> practice = new HashMap<>();
@@ -308,6 +310,7 @@ final class Game {
         // Match Server.launch's separate tournament profile root. Simulations never start the reader.
         standings = new RankIndex(Path.of(environment.containsKey("CRAFTOV_TOURNAMENT_ROSTER") ? "competition" : "."));
         rankPanel = new RankPanel(this, terminal, standings);
+        stations = new LobbyStations(worlds.lobby(), packs::loaded, standings::board);
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
@@ -329,6 +332,21 @@ final class Game {
         trades.install();
         market.install();
         standings.start();
+        if (Files.isDirectory(settings.content().resolve("templates/craftov_lobby/region"))) stations.install(catalog);
+    }
+
+    void lobbyPackChanged() { stations.packChanged(); }
+
+    void lobbyStation(Player player, Entity target) {
+        if (!canUseTerminal(player) || replay.watching(player)) return;
+        var station = stations.interact(player, target, now);
+        if (station == null) return;
+        if (queued(player) && station != LobbyStations.Station.DEPLOY) {
+            player.sendMessage("请先取消匹配再使用此站点。");
+        } else if (station == LobbyStations.Station.RANK) {
+            terminal.close(player);
+            rankPanel.open(player);
+        } else command(player, new String[]{station.command});
     }
 
     RankPanel rankPanel() { return rankPanel; }
@@ -1102,7 +1120,7 @@ final class Game {
 
     void shutdown() {
         stopping = true;
-        try (standings) {
+        try (standings; stations) {
             replay.shutdown();
         } finally {
             accounts.shutdown();
@@ -1114,6 +1132,7 @@ final class Game {
         // Minestom unschedules a repeating task if an exception escapes the callback.
         try {
             now++;
+            stations.tick(now);
             if (now % 200 == 0) market.tick();
             // Drain the previous input phase before the clock advances any exit. A valid down
             // or elimination must win over a simultaneous extraction deadline.

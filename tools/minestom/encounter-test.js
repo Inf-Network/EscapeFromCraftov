@@ -195,7 +195,12 @@ async function settled (bot, extracted) {
     assert.deepEqual(saved.secure, bot.start.secure)
   } else {
     assert.deepEqual(saved.loadout, {})
-    assert.deepEqual(saved.secure, [...bot.start.secure, bot.start.loadout[4]])
+    // RaidOwnership assigns an identity to unstackable items in the in-memory bag after
+    // the durable deployment snapshot. Preserve every original field and any prior UID.
+    const carried = bot.start.loadout[4]
+    const uid = carried.uid ?? saved.secure.at(-1)?.uid
+    assert.match(uid, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i)
+    assert.deepEqual(saved.secure, [...bot.start.secure, { ...carried, uid }])
   }
   bot.result = saved
 }
@@ -296,6 +301,12 @@ async function exercise () {
   active(c)
   await extract(c, 9.65, 8.75)
   assert.equal(profile(c).stats.kills, 1, 'exactly one confirmed opposing elimination')
+  const protectedId = b.result.secure.at(-1).uid
+  const copies = clients.flatMap(player => {
+    const p = profile(player)
+    return [...p.secure, ...p.stash, ...p.mailbox, ...Object.values(p.loadout)]
+  }).filter(item => item.uid === protectedId)
+  assert.equal(copies.length, 1, 'protected item must remain with its owner exactly once')
   for (const player of clients) assert.deepEqual(profile(player), player.result, `${player.username} settled twice`)
   console.log('PASS three separate extractions, one elimination, protected item retained only by its owner')
 }

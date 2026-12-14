@@ -1,0 +1,271 @@
+"""Offline diagnostics against synthetic files, including negative and privacy cases."""
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import inf_check as check
+from test_inf_update import archive, digest, mod
+
+TOOLS = Path(__file__).resolve().parent
+MC = '1.21.11'
+LOADER = '0.20.1'
+API = '0.141.7+1.21.11'
+MANUAL = ['--minecraft', MC, '--loader', LOADER, '--java', '21']
+
+
+def client(**kwargs):
+    with zipfile.ZipFile(io.BytesIO(mod(version='1.5.0', **kwargs))) as jar:
+        files = {n: jar.read(n) for n in jar.namelist()}
+    descriptor = (TOOLS.parent / 'src/main/resources/inf-client.mixins.json').read_bytes()
+    files['inf-client.mixins.json'] = descriptor
+    for name in json.loads(descriptor)['client']:
+        files['net/infnetwork/snowball/craftov/client/mixin/' + name + '.class'] = b'\xca\xfe\xba\xbe'
+    return archive(files)
+
+
+def api(version=API, **kwargs):
+    kwargs.setdefault('jars', [{'file': 'META-INF/jars/example.jar'}])
+    return archive({'fabric.mod.json': json.dumps(dict(id='fabric-api', version=version, **kwargs)),
+                    'META-INF/jars/example.jar': archive({'fabric.mod.json': '{"id":"example"}'})})
+
+
+def fingerprint(root):
+    result = {}
+    for f in [root, *root.rglob('*')]:
+        st = f.lstat()
+        content = digest(f.read_bytes()) if f.is_file() and not f.is_symlink() else None
+        result[f.relative_to(root)] = st.st_ino, st.st_mode, st.st_mtime_ns, content
+    return result
+
+
+class CheckTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=TOOLS, prefix='.check-test-')
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.game = self.root / '实例 A'
+        self.mods = self.game / 'mods'
+        self.mods.mkdir(parents=True)
+        self.active = self.mods / '改名后的 INF.jar'
+        self.active.write_bytes(client())
+        self.fabric = self.mods / 'api.jar'
+        self.fabric.write_bytes(api())
+        self.dist = self.root / 'release'
+        self.dist.mkdir()
+        self.jar = self.dist / 'inf-client-1.21.11-1.5.0.jar'
+        self.jar.write_bytes(client())
+        self.pack = self.jar.with_suffix('.mrpack')
+        self.index = {'game': 'minecraft', 'formatVersion': 1, 'versionId': '1.5.0',
+                      'dependencies': {'minecraft': MC, 'fabric-loader': LOADER},
+                      'files': [{'path': 'mods/fabric-api-' + API + '.jar', 'fileSize': len(api()),
+                                 'env': {'client': 'required'}, 'downloads': ['https://example.invalid/api.jar'],
+                                 'hashes': {'sha1': hashlib.sha1(api()).hexdigest(),
+                                            'sha512': hashlib.sha512(api()).hexdigest()}}]}
+        self.publish()
+
+    def publish(self):
+        self.pack.write_bytes(archive({'modrinth.index.json': json.dumps(self.index),
+                                       'overrides/mods/' + self.jar.name: self.jar.read_bytes()}))
+        (self.dist / 'SHA256SUMS').write_text(''.join(f'{digest(f.read_bytes())}  {f.name}\n'
+                                                     for f in [self.jar, self.pack]))
+
+    def run_check(self, *args, code=0, game=True):
+        before = fingerprint(self.root)
+        argv = ['--instance', str(self.game)] if game else []
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            result = check.main(argv + list(map(str, args)))
+        self.assertEqual(result, code, output.getvalue())
+        self.assertEqual(fingerprint(self.root), before)
+        return output.getvalue()
+
+    def prism(self, mc=MC, loader=LOADER):
+        parts = [{'uid': 'net.minecraft', 'version': mc}, {'uid': 'net.fabricmc.fabric-loader', 'version': loader}]
+        (self.game / 'mmc-pack.json').write_text(json.dumps({'components': parts}))
+
+    def profile(self, **kwargs):
+        folder = self.game / 'versions' / 'client'
+        folder.mkdir(parents=True, exist_ok=True)
+        descriptor = dict(id='client', inheritsFrom=MC, mainClass='net.fabricmc.loader.impl.launch.knot.KnotClient',
+                          libraries=[{'name': 'net.fabricmc:fabric-loader:' + LOADER},
+                                     {'name': 'net.fabricmc:intermediary:' + MC}])
+        descriptor.update(kwargs)
+        (folder / 'client.json').write_text(json.dumps(descriptor))
+
+    def test_renamed_mod_release_and_api_pins(self):
+        output = self.run_check(*MANUAL, '--release', self.dist)
+        self.assertIn(self.active.name, output)
+        self.assertIn('SHA-512', output)
+        self.assertIn('SHA256SUMS', output)
+
+    def test_jar_and_pack_independent_of_launcher(self):
+        for flag, path in [('--jar', self.jar), ('--mrpack', self.pack)]:
+            self.assertIn('1.5.0', self.run_check(flag, path, '--sha256', digest(client()), game=False))
+            self.run_check(flag, path, '--sha256', 'a' * 64, game=False, code=1)
+
+    def test_prism_component_and_game_directory(self):
+        self.prism()
+        self.run_check('--java', '21')
+        target = self.game / '.minecraft'
+        target.mkdir()
+        self.mods.rename(target / 'mods')
+        self.run_check('--java', '25', '--mrpack', self.pack)
+        target.rename(self.game / 'minecraft')
+        self.run_check('--java', '25')
+        self.mods.mkdir()
+        self.run_check('--java', '25', code=1)
+
+    def test_no_unverified_success_or_inference_from_package(self):
+        output = self.run_check('--mrpack', self.pack, code=3)
+        for flag in ['--minecraft', '--loader', '--java']:
+            self.assertIn(flag, output)
+        self.assertNotIn('只读检查通过', output)
+
+    def test_prism_conflict_and_numeric_comparison(self):
+        self.prism('1.21.10', '0.9.10')
+        output = self.run_check('--minecraft', MC, '--java', '17', code=1)
+        for reason in ('版本冲突', '游戏版本不符', 'Java 版本过低', 'Loader 版本过低'):
+            self.assertIn(reason, output)
+        self.prism(loader='0.100.0')
+        self.run_check('--java', '21')
+
+    def test_selected_version_only_and_vanilla_rejected(self):
+        self.profile()
+        self.run_check('--version-id', 'client', '--java', '21')
+        self.profile(inheritsFrom='1.21.9')
+        self.assertIn('版本冲突', self.run_check('--version-id', 'client', '--java', '21', code=1))
+        self.profile(libraries=[], mainClass='net.minecraft.client.main.Main')
+        self.assertIn('缺少或重复声明', self.run_check('--version-id', 'client', *MANUAL, code=1))
+
+    def test_missing_and_misplaced_modpack(self):
+        self.active.unlink()
+        self.fabric.unlink()
+        (self.mods / 'wrong.mrpack').write_bytes(self.pack.read_bytes())
+        output = self.run_check(*MANUAL, code=1)
+        for text in ['缺少 INF', '缺少 Fabric API', '用启动器导入']:
+            self.assertIn(text, output)
+
+    def test_duplicates_and_disabled_mods(self):
+        for name in ['.hidden.jar', 'duplicate.jar.disabled', 'notes.txt']:
+            (self.mods / name).write_bytes(client())
+        self.run_check(*MANUAL)
+        (self.mods / 'dup.JAR').write_bytes(client())
+        (self.mods / 'dedupe.jar').write_bytes(api())
+        output = self.run_check(*MANUAL, code=1)
+        for text in ['重复安装 INF', '重复安装 Fabric API', 'dup.JAR', self.active.name, 'dedupe.jar']:
+            self.assertIn(text, output)
+
+    def test_wrong_api_old_and_newer_versions(self):
+        for value in ('0.141.6+1.21.11', '0.141.8+1.21.10', '0.9.12+1.21.11'):
+            self.fabric.write_bytes(api(value))
+            self.assertIn('Fabric API 版本过低或游戏版本不符', self.run_check(*MANUAL, code=1))
+        self.fabric.write_bytes(api('0.141.10+1.21.11'))
+        self.run_check(*MANUAL)
+        self.fabric.write_bytes(api('0.141.7'))
+        self.run_check(*MANUAL, code=3)
+
+    def test_fake_api_same_version_and_incomplete_jar(self):
+        self.fabric.write_bytes(api(extra='different'))
+        self.assertIn('摘要或大小不符', self.run_check(*MANUAL, '--mrpack', self.pack, code=1))
+        self.fabric.write_bytes(api(jars=[{'file': 'gone.jar'}]))
+        self.assertIn('Fabric API 损坏', self.run_check(*MANUAL, code=1))
+
+    def test_broken_inner_module_with_valid_outer_crc(self):
+        with zipfile.ZipFile(io.BytesIO(api())) as original:
+            meta = original.read('fabric.mod.json')
+        self.fabric.write_bytes(archive({'fabric.mod.json': meta, 'META-INF/jars/example.jar': b'broken'}))
+        self.assertIn('Fabric API 损坏', self.run_check(*MANUAL, code=1))
+
+    def test_api_may_require_newer_loader_and_java_than_inf(self):
+        self.fabric.write_bytes(api(depends={'minecraft': '1.21.10', 'java': '>=22', 'fabricloader': '>=0.20.2'}))
+        result = self.run_check(*MANUAL, code=1)
+        for reason in ('内部声明的游戏版本不符', '要求 Java >=22', '要求 Fabric Loader >=0.20.2'):
+            self.assertIn(reason, result)
+        self.fabric.write_bytes(api(depends={'minecraft': ['1.21.11', '1.21.12']}))
+        self.run_check(*MANUAL, code=3)
+
+    def test_corrupt_and_conflicting_installed_files(self):
+        for data in (b'not a zip', client(mc='1.21.10'), client(entry=False), mod(), client(marker=b'different')):
+            self.active.write_bytes(data)
+            self.run_check(*MANUAL, '--jar', self.jar, code=1)
+        self.active.write_bytes(client())
+        (self.mods / 'alias.jar').write_bytes(archive({'fabric.mod.json': '{"id":"other","provides":["inf_client"]}'}))
+        self.assertIn('声明提供', self.run_check(*MANUAL, code=1))
+
+    def test_corrupt_reference_pack_and_manifest(self):
+        self.index['files'][0]['path'] = '../fabric-api.jar'
+        self.publish()
+        self.run_check('--release', self.dist, game=False, code=1)
+        self.pack.write_bytes(b'not a zip')
+        self.run_check('--mrpack', self.pack, game=False, code=1)
+        self.pack.unlink()
+        self.run_check('--release', self.dist, game=False, code=1)
+        self.jar.write_bytes(archive({'../escape': b'file'}))
+        self.run_check('--jar', self.jar, game=False, code=1)
+
+    def test_links_and_interrupted_updates(self):
+        (self.mods / 'linked.jar').symlink_to(self.active)
+        self.assertIn('链接', self.run_check(*MANUAL, code=1))
+        (self.mods / 'linked.jar').unlink()
+        pending = self.mods / ('.inf-update-' + 'f' * 32 + '.swap')
+        pending.write_bytes(b'unknown')
+        self.assertIn('交换文件', self.run_check(*MANUAL, code=1))
+        pending.unlink()
+        self.mods.rename(self.game / 'real')
+        self.mods.symlink_to('real', target_is_directory=True)
+        self.run_check(*MANUAL, code=1)
+
+    def test_no_sensitive_reads_network_or_writes(self):
+        self.profile()
+        secret = 'UNRELATED-ACCOUNT-DATA'
+        for path in ['launcher_accounts.json', 'launcher_profiles.json', 'accounts.json', 'options.txt',
+                     'servers.dat', 'logs/latest.log', 'inf-event/player.infkey', 'config/test.json', 'saves/level.dat']:
+            f = self.game / path
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(secret)
+        before = fingerprint(self.game)
+        opened = []
+        original = os.open
+        original_io = io.open
+
+        def fd_only(fd, mode, *args, **kwargs):
+            self.assertIsInstance(fd, int)
+            self.assertEqual(mode, 'rb')
+            return original_io(fd, mode, *args, **kwargs)
+
+        def guard(path, flags, *args, **kwargs):
+            self.assertFalse(flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC))
+            if not flags & os.O_DIRECTORY:
+                opened.append(str(path))
+            return original(path, flags, *args, **kwargs)
+
+        with patch.object(os, 'open', side_effect=guard), patch.object(socket, 'socket', side_effect=AssertionError), \
+                patch.object(subprocess, 'Popen', side_effect=AssertionError), patch('builtins.open', side_effect=AssertionError), \
+                patch('io.open', side_effect=fd_only):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                result = check.main(['--instance', str(self.game), '--version-id', 'client', '--java', '21'])
+        self.assertEqual(result, 0, output.getvalue())
+        self.assertEqual(set(opened), {'client.json', self.active.name, self.fabric.name})
+        self.assertNotIn(secret, output.getvalue())
+        self.assertEqual(fingerprint(self.game), before)
+
+    def test_command_refuses_apply_and_path_traversal(self):
+        for extra in (['--version-id', '../accounts'], ['--apply'], ['--instance', '']):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                check.main(['--instance', str(self.game)] + extra)
+            self.assertEqual(error.exception.code, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

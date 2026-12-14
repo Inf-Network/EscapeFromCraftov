@@ -4,13 +4,21 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 pack=build/minestom/pack/craftov.zip
 content=build/world-content
-[[ -s $content/maps/proving.yml && -s $pack ]] || { echo '缺少试验场或资源包。' >&2; exit 1; }
-# Older three-map bundles still work. Never upload just half of a new course.
-training=$content/templates/craftov_tpl_training
-if [[ -e $content/maps/training.yml || -e $training ]]; then
-  regions=("$training"/region/r.*.*.mca)
-  [[ -s $content/maps/training.yml && -s ${regions[0]} ]] || { echo '训练场地图或区域文件不完整。' >&2; exit 1; }
-fi
+check_content() {
+  local content=$1 pack=$2 training="$1/templates/craftov_tpl_training"
+  local regions
+  [[ -f $content/maps/proving.yml && -s $content/maps/proving.yml && -f $pack && -s $pack ]] || {
+    echo '缺少试验场或资源包。' >&2; exit 1;
+  }
+  # Older three-map bundles still work. Never upload just half of a new course.
+  if [[ -e $content/maps/training.yml || -e $training ]]; then
+    regions=("$training"/region/r.*.*.mca)
+    [[ -f $content/maps/training.yml && -s $content/maps/training.yml && -f ${regions[0]} && -s ${regions[0]} ]] || {
+      echo '训练场地图或区域文件不完整。' >&2; exit 1;
+    }
+  fi
+}
+check_content "$content" "$pack"
 if [[ ${1:-} == --check-only ]]; then echo '本地地图与资源包检查通过。'; exit 0; fi
 [[ $# == 0 ]] || { echo '用法：stage-test.sh [--check-only]' >&2; exit 1; }
 release=$(git rev-parse --short=12 HEAD)
@@ -29,7 +37,8 @@ cp -Rp "$content" "$stage/content"
 cp -Pp "$pack" distribution/minestom/{server.properties,start.sh} "$stage/"
 (
   cd "$stage"
-  [[ -x bin/craftov && -x start.sh && -s lib/minestom.jar ]]
+  check_content content craftov.zip
+  [[ -x bin/craftov && -s bin/craftov && -x start.sh && -s start.sh && -s lib/minestom.jar ]]
   if [[ -n $(find . ! -type f ! -type d -print -quit) ]]; then
     echo '发行目录只能包含普通文件和目录。' >&2
     exit 1
@@ -50,6 +59,7 @@ fi
 rsync "${options[@]}" "$stage/" "inf:$remote/"
 ssh inf "set -eu; cd '$remote'
   test -x bin/craftov && test -x start.sh || exit 1
+  test -s content/maps/proving.yml && test -s craftov.zip && test -s lib/minestom.jar || exit 1
   test -z \"\$(find . ! -type f ! -type d -print -quit)\"
   test \"\$(find . -type f | wc -l)\" -eq '$count'
   sha256sum --check --quiet -" < "$tmp/checksums"

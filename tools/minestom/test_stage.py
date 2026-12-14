@@ -95,6 +95,15 @@ exec /bin/sh -c "$*"''')
         self.assertEqual(b'damaged\n', (self.release / 'lib/minestom.jar').read_bytes())
         self.assertFalse(self.current.is_symlink())
 
+    def test_snapshot_is_checked_again_after_the_build(self):
+        for target in ('build/world-content/maps/proving.yml', 'build/minestom/pack/craftov.zip',
+                       'build/world-content/maps/training.yml'):
+            with self.subTest(target=target):
+                self.write(self.root / 'gradlew', f'#!/bin/sh\n: > {target}\n'.encode(), True)
+                self.stage(success=False)
+                self.assertFalse(self.base.exists())
+                self.write(self.root / target, b'restored')
+
     def test_invalid_content_stays_local(self):
         (self.content / 'link').symlink_to(self.pack)
         self.stage(success=False)

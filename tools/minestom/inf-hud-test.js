@@ -26,7 +26,16 @@ async function login (suffix, mode) {
   bot.samples = []
   bot.phases = []
   bot.nativeBars = new Set()
+  bot.panel = false
+  bot.rows = []
+  bot._client.on('scoreboard_objective', packet => {
+    if (packet.name === 'craftov_status') bot.panel = packet.action !== 1
+  })
+  bot._client.on('scoreboard_score', packet => {
+    if (packet.scoreName === 'craftov_status') bot.rows.push(JSON.stringify(packet))
+  })
   bot.offers = 0
+  bot.stops = 0
   bot.on('error', error => { failure = error })
   bot.on('kicked', reason => { failure = Error(JSON.stringify(reason)) })
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') lines.push(line) })
@@ -41,6 +50,7 @@ async function login (suffix, mode) {
     if (channel === 'craftov:hello' && mode !== 'vanilla') send(channel, 1)
     if (channel === 'craftov:state') bot.phases.push(data[0])
     if (channel === 'craftov:hud_offer') {
+      if (data[0] === 0) { bot.stops++; return }
       bot.offers++
       if (mode === 'current' || mode === 'silent') send('craftov:hud_ack', 1)
     }
@@ -73,6 +83,10 @@ async function run () {
   assert.equal(d.nativeBars.size, 0)
   assert.equal(b.nativeBars.size, 1)
   assert.equal(c.nativeBars.size, 1)
+  assert(!a.panel && !d.panel && b.panel && c.panel)
+  assert(b.rows.some(row => row.includes('生命')))
+  assert(b.rows.some(row => row.includes(a.username)))
+  assert(!c.rows.some(row => row.includes(a.username)))
   assert.equal(c.offers, 0)
   assert.equal(b.offers, 1)
   assert.match(b.strip, new RegExp(a.username))
@@ -93,6 +107,9 @@ async function run () {
   const count = d.samples.length
   const live = a.samples.length
   await sleep(750)
+  assert.equal(d.stops, 1)
+  assert.equal(a.stops, 0)
+  assert(d.panel && !a.panel && again.panel)
   assert.equal(d.samples.length, count)
   assert(a.samples.length > live)
   assert.equal(a.nativeBars.size, 0)
@@ -105,7 +122,7 @@ async function run () {
   await sleep(600)
   assert.equal(a.samples.length, end)
   assert.equal(a.phases.at(-1), 0)
-  assert([again, c, d].every(p => p.nativeBars.size === 0))
+  assert([again, c, d].every(p => p.nativeBars.size === 0 && !p.panel))
   console.log('PASS final phase, no stale samples or boss bars in lobby')
   const offers = d.offers
   await d.ask('/cv queue proving NORMAL', '行动 #')

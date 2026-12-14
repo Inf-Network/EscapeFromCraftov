@@ -217,10 +217,13 @@ def main():
         b.expect('已断线')
         b.session.clear_chat()
         b.session.shot('teammate-offline')
+        # Require both clients to produce observations after the disconnect.
+        if original:
+            reconnect_offset = (game / 'console.log').stat().st_size
         a = enter(0, resume=True)
         a.expect(entries[0])
         verify_trace_state(a, 'RAID')
-        if original and original_route.check_bays(a, b) != starts:
+        if original and original_route.check_bays(a, b, reconnect_offset) != starts:
             raise RuntimeError('Competition rejoin changed the original positions')
         now = snapshot(competition, names)
         for n in names:

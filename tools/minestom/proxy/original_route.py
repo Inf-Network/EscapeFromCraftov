@@ -4,10 +4,10 @@ import re
 import time
 
 
-def latest(client):
+def latest(client, after=0):
     with (client.run / 'game/console.log').open('rb') as records:
         records.seek(0, 2)
-        records.seek(max(0, records.tell() - 16384))
+        records.seek(max(after, records.tell() - 16384))
         # The last printf can be in progress when the observer reads the log.
         row = rb'^ROUTE ' + re.escape(client.name.encode()) + rb' ((?:-?\d+\.\d+ ){3}-?\d+\.\d+)\r?\n'
         rows = re.findall(row, records.read(), re.M)
@@ -19,10 +19,10 @@ def latest(client):
     return x, z
 
 
-def check_bays(a, b):
-    left, right = latest(a), latest(b)
+def check_bays(a, b, after=0):
+    left, right = latest(a, after), latest(b, after)
     for group in range(4):
-        if {left, right} == {(13.5 + 30 * group, 95.5), (15.5 + 30 * group, 96.5)}:
+        if (left, right) == ((13.5 + 30 * group, 95.5), (15.5 + 30 * group, 96.5)):
             print('PASS original Proving Ground group', group + 1, left, right, flush=True)
             return left, right
     raise RuntimeError(f'Unexpected original-map squad starts {left}, {right}')

@@ -29,7 +29,19 @@ with TemporaryDirectory() as d:
         log.write_text('x'*18000+'\n'+old+new+f'ROUTE {a.name} 102.1 65.')
         left, right = check_bays(a, b)
         assert left == (13.5+30*index, 95.5) and right == (15.5+30*index, 96.5)
-    for pair in [old+new.replace('105.5', '45.5'),old+old.replace(a.name, b.name),
+    offset = log.stat().st_size
+    with log.open('a') as output:
+        output.write('\n'+new)
+    try:
+        check_bays(a, b, offset)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError('Accepted a position from before the disconnect')
+    with log.open('a') as output:
+        output.write(old)
+    check_bays(a, b, offset)
+    for pair in [old.replace(a.name, b.name)+new.replace(b.name, a.name),old+new.replace('105.5', '45.5'),old+old.replace(a.name, b.name),
                  old+new.replace('180.0','90.0'),old+new.replace('65.00','67.00'),old]:
         log.write_text(pair)
         try:

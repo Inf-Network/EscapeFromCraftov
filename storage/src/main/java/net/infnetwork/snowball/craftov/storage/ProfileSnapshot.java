@@ -27,7 +27,8 @@ final class ProfileSnapshot implements AutoCloseable {
         Path folder = data.resolve("backups");
         ProfileFiles.requireLocal(data);
         ProfileFiles.requireLocal(folder);
-        Files.createDirectories(folder);
+        if (Files.notExists(folder, LinkOption.NOFOLLOW_LINKS)) Files.createDirectory(folder);
+        if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid backup folder");
         return folder;
     }
 

@@ -1,0 +1,125 @@
+package net.infnetwork.snowball.craftov.storage;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class ProfileBackupsTest {
+    @TempDir Path root;
+    private final UUID id = UUID.randomUUID();
+    private final BackupPolicy policy = new BackupPolicy(true, 10, 24, 2, 1);
+    private Path data() { return root.resolve("minestom-data"); }
+    private Path folder() { return data().resolve("backups"); }
+    private ProfileBackups service(ProfileStore store, long hours) {
+        return new ProfileBackups(store, data(), policy, Clock.fixed(Instant.EPOCH.plusSeconds(3600 * hours), ZoneOffset.UTC));
+    }
+    private List<String> files() throws IOException {
+        try (var paths = Files.list(folder())) { return paths.map(p -> p.getFileName().toString()).sorted().toList(); }
+    }
+
+    @Test void intervalUsesNameAcrossRestartsAndRotationSeparatesReasons() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            store.load(id, "p", p -> p.money = 100).join();
+            service(store, 0).daily();
+            Files.setLastModifiedTime(folder().resolve(files().getFirst()), FileTime.from(Instant.now()));
+        }
+        try (var store = ProfileStore.open(root, 0)) {
+            service(store, 23).daily();
+            assertEquals(1, files().size());
+            service(store, 24).daily();
+            service(store, 24).daily();
+            assertEquals(2, files().size());
+            Files.createFile(folder().resolve("craftov-manual-auto.zip"));
+            service(store, 48).daily();
+            service(store, 48).shutdown();
+            service(store, 48).shutdown();
+            assertEquals(List.of("craftov-19700102-000000-000-auto.zip", "craftov-19700103-000000-000-auto.zip",
+                    "craftov-19700103-000000-001-shutdown.zip", "craftov-manual-auto.zip"), files());
+        }
+    }
+
+    @Test void invalidReplacementPreservesHistoryAndCleansOnlyOwnedTemporaryFiles() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            store.load(id, "p", p -> p.money = 10).join();
+            service(store, 0).shutdown();
+            Path old = folder().resolve(files().getFirst());
+            byte[] original = Files.readAllBytes(old);
+            Path abandoned = Files.createDirectory(folder().resolve(".snapshot-" + UUID.randomUUID()));
+            Files.createFile(abandoned.resolve(id + ".json"));
+            Files.createFile(folder().resolve(".writing-" + UUID.randomUUID() + ".tmp"));
+            Files.createFile(folder().resolve("keep.tmp"));
+            Files.writeString(data().resolve("players/" + id + ".json"), "{}");
+            assertThrows(IOException.class, () -> service(store, 1).shutdown());
+            assertEquals(List.of(old.getFileName().toString(), "keep.tmp"), files());
+            assertArrayEquals(original, Files.readAllBytes(old));
+        }
+    }
+
+    @Test @Timeout(10) void onlineCheckDoesNotWaitOnTickAndShutdownDrainsAllSaves() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var store = ProfileStore.open(root, 0)) {
+            var load = store.load(id, "p", p -> {
+                entered.countDown();
+                try { release.await(); } catch (InterruptedException e) { throw new AssertionError(e); }
+            });
+            try {
+                assertTrue(entered.await(3, TimeUnit.SECONDS));
+                store.startBackups(new BackupPolicy(true, 0, 1, 1, 1));
+                while (!Files.isDirectory(folder())) Thread.sleep(10);
+            } finally { release.countDown(); }
+            var player = load.join();
+            while (files().stream().noneMatch(name -> name.endsWith("-auto.zip"))) Thread.sleep(10);
+            player.money = 100;
+            store.save(player);
+        }
+        assertEquals(2, files().size());
+        Path copy = root.resolve("copy");
+        var last = files().stream().filter(name -> name.endsWith("-shutdown.zip")).findFirst().orElseThrow();
+        RestoreDrill.restore(folder().resolve(last), copy);
+        try (var reopened = ProfileStore.open(root, 0); var drill = ProfileStore.open(copy, 0)) {
+            assertEquals(100, drill.load(id, "p").join().money);
+            assertEquals(100, reopened.load(id, "p").join().money);
+        }
+    }
+
+    @Test void failedSaveBlocksShutdownPublicationButReleasesLock() throws IOException {
+        var store = ProfileStore.open(root, 0);
+        store.startBackups(policy);
+        var p = store.load(id, "p", player -> player.money = 5).join();
+        Files.createFile(data().resolve("players/" + id + ".json.unsaved"));
+        assertThrows(CompletionException.class, () -> store.save(p).join());
+        assertThrows(IOException.class, store::close);
+        assertFalse(Files.exists(folder()));
+        try (var ignored = ProfileStore.open(root, 0)) { assertFalse(Files.exists(folder())); }
+    }
+
+    @Test void disabledOrLinkedBackupFolderNeverReceivesPlayerData() throws IOException {
+        try (var store = ProfileStore.open(root, 0)) {
+            store.startBackups(new BackupPolicy(false, 0, 1, 7, 5));
+        }
+        assertFalse(Files.exists(folder()));
+        var external = Files.createDirectory(root.resolve("other"));
+        Files.createSymbolicLink(folder(), external);
+        var store = ProfileStore.open(root, 0);
+        store.startBackups(policy);
+        assertThrows(IOException.class, store::close);
+        try (var files = Files.list(external)) { assertEquals(0, files.count()); }
+        try (var reopened = ProfileStore.open(root, 0)) { reopened.flush().join(); }
+    }
+}

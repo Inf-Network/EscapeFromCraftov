@@ -8,6 +8,7 @@ import net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardLayout;
 import net.infnetwork.snowball.craftov.minestom.encounter.ai.Guards;
 import net.infnetwork.snowball.craftov.minestom.encounter.items.ItemActions;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Endurance;
+import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
@@ -24,6 +25,7 @@ public final class Actions {
     private final Skills skills;
     private final Guards guards;
     private final Endurance endurance;
+    private final Locomotion locomotion;
     private final ItemActions items;
     private final Map<UUID, Long> lastAction = new HashMap<>();
 
@@ -32,9 +34,13 @@ public final class Actions {
         vitals = new Vitals(access);
         endurance = new Endurance(access);
         items = new ItemActions(access);
+        locomotion = new Locomotion(access, endurance, p -> items.focusing(p) || vitals.blocksSlide(p.getUuid()));
         guards = new Guards(access, layout);
+        guards.hearing(locomotion::heardAt);
         skills = new Skills(access, cooldowns, vitals, guards::owns);
     }
+
+    public void motion(Player player, Locomotion.Input input) { locomotion.input(player, input); }
 
     public Guards guards() { return guards; }
 
@@ -42,6 +48,7 @@ public final class Actions {
         skills.tick(now);
         vitals.tick(now);
         items.tick(now);
+        locomotion.tick(now);
         endurance.tick(now);
         guards.tick(now);
     }
@@ -68,6 +75,7 @@ public final class Actions {
             bag.wearArmor(points, access.operator(id) == Operator.ENGINEER ? .75 : 1);
         }
         vitals.hit(victim, source, points, cause);
+        if (vitals.downed(id)) locomotion.interrupt(id);
     }
 
     private boolean ready(Player user) {
@@ -122,7 +130,7 @@ public final class Actions {
     }
 
     public void assist(Player player, Player target) {
-        if (!ready(player) || !access.active(target) || !access.allies(player.getUuid(), target.getUuid())) return;
+        if (Locomotion.riding(player) || !ready(player) || !access.active(target) || !access.allies(player.getUuid(), target.getUuid())) return;
         vitals.assist(player, target);
     }
 
@@ -130,6 +138,7 @@ public final class Actions {
     public void release(Player player) { items.release(player); }
 
     public void disconnect(UUID id) {
+        locomotion.disconnect(id);
         lastAction.remove(id);
         items.remove(id);
         endurance.remove(id);
@@ -138,6 +147,7 @@ public final class Actions {
     }
 
     public void remove(UUID id) {
+        locomotion.remove(id);
         lastAction.remove(id);
         items.remove(id);
         endurance.remove(id);
@@ -146,6 +156,7 @@ public final class Actions {
     }
 
     public void close() {
+        locomotion.close();
         skills.close();
         guards.close();
         vitals.close();

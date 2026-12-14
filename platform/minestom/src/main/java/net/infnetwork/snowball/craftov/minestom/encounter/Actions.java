@@ -9,6 +9,7 @@ import net.infnetwork.snowball.craftov.minestom.encounter.ai.Guards;
 import net.infnetwork.snowball.craftov.minestom.encounter.items.ItemActions;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Endurance;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.InjuryRecap;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
@@ -65,6 +66,7 @@ public final class Actions {
     public boolean downed(UUID id) { return vitals.downed(id); }
     public @Nullable UUID downedBy(UUID id) { return vitals.downedBy(id); }
     public Vitals.Condition condition(UUID id) { return vitals.condition(id); }
+    public InjuryRecap recap(UUID id) { return vitals.recap(id); }
     public String status(Player player) { return vitals.status(player); }
 
     public void hit(Player victim, @Nullable UUID source, double points, String cause) {

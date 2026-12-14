@@ -28,6 +28,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。
 
+已有 Paper 大厅的菜单或计分板可安装[占位符扩展](docs/migration/paper-bridge.md)。`%craftov_online%`、`%craftov_queued%` 和 `%craftov_raids%` 分别显示在线人数、排队人数和活动局数。两端设置 `CRAFTOV_PUBLIC_DIR` 后启用，比赛服不发布。
+
 可选的 [Velocity 权限适配器](docs/migration/proxy.md) 读取 LuckPerms 群组和聊天前缀。`/cv identity` 显示群组身份，有 `craftov.admin` 权限时可用 `/cv instances` 查询测试服对局数量。
 
 大厅聊天和小队聊天分开。已配置代理适配器的群组服可使用 `/ac`、`/sc`、`/bc` 切换权限频道，`/nc` 回到本地聊天。见[昵称与跨服聊天配置及验证](docs/migration/social-test.md)。

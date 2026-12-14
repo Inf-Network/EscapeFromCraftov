@@ -71,6 +71,7 @@ public final class Server {
         }
         MinecraftServer.getSchedulerManager().buildShutdownTask(game::shutdown);
         game.installMenus();
+        if (roster.isEmpty()) PublicStatus.start(game);
         var events = MinecraftServer.getGlobalEventHandler();
         var competition = new Competition(roster, game, worlds.lobby(), worlds.home());
         events.addListener(AsyncPlayerConfigurationEvent.class, competition::configure);

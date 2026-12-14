@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.storage;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.infnetwork.snowball.craftov.economy.Capacity;
+import net.infnetwork.snowball.craftov.economy.HideoutTable;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -164,6 +165,15 @@ final class PaperImport {
         for (var claim : p.claims) {
             check(claim.waitingFor == null && claim.readyAt >= 0, "理赔未关账或期限无效");
             item(claim.item, true);
+        }
+        // Mirror Hideout.collect without collecting a completed job or charging for it again.
+        for (var entry : p.crafts.entrySet()) {
+            var facility = HideoutTable.facility(entry.getKey());
+            check(facility != null, "生产设施不存在");
+            var job = entry.getValue();
+            check(job.endsAt > 0, "生产结束时间无效");
+            var recipe = HideoutTable.recipe(facility, job.recipe);
+            check(recipe != null && catalog.known(recipe.output()), "生产配方不适用于该设施或产物不存在");
         }
         for (var preset : p.presets) {
             check(preset.slots.keySet().containsAll(preset.amounts.keySet()), "预设数量没有对应物品");

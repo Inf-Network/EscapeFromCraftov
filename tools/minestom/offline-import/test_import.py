@@ -121,6 +121,25 @@ class OfflineImportTest(unittest.TestCase):
         self.migrate('--publish')
         self.assertEqual(contents(self.players), contents(self.target / 'minestom-data/players'))
 
+    def test_invalid_production_cannot_block_a_facility(self):
+        job = dict(recipe='m_bandage', endsAt=123)
+        levels = dict(generator=1, medstation=1)
+        for facility, craft in [('unknown', job), ('generator', job), ('workbench', job),
+                                ('medstation', dict(job, recipe='old')), ('medstation', dict(endsAt=123)),
+                                ('medstation', dict(recipe='m_bandage')), ('medstation', dict(job, endsAt=0)),
+                                ('medstation', dict(job, endsAt=-1))]:
+            with self.subTest(facility=facility, craft=craft):
+                write(self.buyer, dict(self.other, hideout=levels, crafts={facility: craft}))
+                self.rejected(reason='生产')
+
+    def test_completed_and_running_production_stay_intact(self):
+        for name, ends_at in [('complete', 123), ('running', 4102444800000)]:
+            with self.subTest(name=name):
+                job = dict(recipe='m_bandage', endsAt=ends_at, **OPAQUE)
+                write(self.buyer, dict(self.other, hideout=dict(generator=1, medstation=1), crafts={'medstation': job}))
+                self.migrate('--publish', target=self.root / name)
+                self.assertEqual(contents(self.players), contents(self.root / name / 'minestom-data/players'))
+
     def test_identity_shape_and_unsettled_state(self):
         for change in [dict(uuid=BUYER), dict(uuid=None), dict(uuid=SELLER.upper()), dict(name=''), dict(money='1'),
                        dict(money=-1), dict(money=2**63), dict(level=0), dict(version=1), dict(schemaVersion=2),

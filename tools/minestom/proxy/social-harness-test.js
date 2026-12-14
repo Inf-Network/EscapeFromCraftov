@@ -146,3 +146,105 @@ time.sleep(12)`
     }
   } finally { fs.rmSync(cwd, { recursive: true, force: true }) }
 })
+
+test('disposable account play cannot run in combination with any probe or nickname fixture', () => {
+  for (const arg of ['--limbo', '--limbo-778', '--mixed', '--auth-play', '--meta-probe', '--no-fixture', '--probe', '--proxy44']) {
+    const result = spawnSync(process.execPath, ['social.js', '--auth-play', arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /Use --auth-play alone/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('returning players need the original account and deployment with exactly one final report', () => {
+  const code = `from auth_play import check_raid, check_settlement, snapshot
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+
+def rejected(fn, *args):
+    try:
+        fn(*args)
+    except RuntimeError:
+        return
+    raise AssertionError(fn.__name__)
+
+live = dict(name='One', uuid='first', activeRaid='match', deployment={'raid':'match'}, reports=[])
+report = dict(outcome='放弃', map='试验场')
+settled = dict(name='One', uuid='first', reports=[report])
+with TemporaryDirectory() as directory:
+    folder = Path(directory)
+    (folder / 'first.json').write_text(json.dumps(live))
+    assert snapshot(folder, ['One'])['One'] == live
+    rejected(snapshot, folder, ['One', 'Two'])
+    (folder / 'second.json').write_text(json.dumps(dict(live, uuid='second')))
+    rejected(snapshot, folder, ['One'])
+    (folder / 'second.json').write_text(json.dumps(dict(live, name='Two')))
+    rejected(snapshot, folder, ['One', 'Two'])
+check_raid(live, 'first', 'match')
+check_settlement(settled, 'first')
+for change in (dict(uuid='other'), dict(activeRaid='new'), dict(deployment=None),
+               dict(deployment={'raid':'new'}), dict(reports=[report])):
+    rejected(check_raid, dict(live, **change), 'first', 'match')
+for change in (dict(uuid='other'), dict(activeRaid='match'), dict(deployment=live['deployment']),
+               dict(reports=[]), dict(reports=[report,report]), dict(reports=[dict(report, outcome='失踪')]),
+               dict(reports=[dict(report, map='别处')])):
+    rejected(check_settlement, dict(settled, **change), 'first')`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('driver timeout, exit and failed reply never print the submitted command', () => {
+  const code = `import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+import sdl
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    shots = SimpleNamespace(MACOS=True, VERSION='26.4', GAME_DIR=root, Fail=RuntimeError,
+                            AgentLink=object, Session=object)
+    sdl.install(shots)
+    link = object.__new__(shots.AgentLink)
+    link.dir = root
+    marker = 'canary-do-not-print'
+    for reason in ['timeout','exit','reply']:
+        link.child = SimpleNamespace(poll=lambda: 2 if reason == 'exit' else None)
+        if reason == 'reply':
+            (root / 'reply').write_text('err ' + marker)
+        with patch('sdl.time.monotonic', side_effect=[0, 50 if reason == 'timeout' else 1]):
+            try:
+                link.call('cmd login ' + marker)
+            except RuntimeError as exc:
+                assert 'canary' not in str(exc) and 'login' not in str(exc), str(exc)
+            else:
+                raise AssertionError(reason)`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('a failed shutdown or database cleanup cannot strand client history or the pending SDL request', async () => {
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-disposable-'))
+  try {
+    const removed = ['client-26.4/sdl-test/request', 'rejoin-1.21.11/command_history.txt', 'bridge-key',
+      'proxy/forwarding.secret', 'proxy/plugins/example.jar', 'game/minestom-data/players/test.json',
+      'game/minestom-data/backups/archive.zip']
+    for (const file of [...removed, 'pg-data/postmaster.pid', 'shots/test.png']) {
+      fs.mkdirSync(path.dirname(path.join(run, file)), { recursive: true })
+      fs.writeFileSync(path.join(run, file), 'test')
+    }
+    const stopped = []
+    const fail = () => { throw Error('canary-do-not-print') }
+    const cleanup = require('./social-cleanup')
+    await assert.rejects(cleanup({ run, authPlay: true, pg: { stop: fail }, services: [{ name: 'game' }, { name: 'proxy' }],
+      stop: service => { stopped.push(service.name); if (service.name === 'proxy') fail() }, listeners: () => [] }), err => {
+      assert.match(err.message, /proxy shutdown.*PostgreSQL/)
+      assert.doesNotMatch(err.message, /canary/)
+      return true
+    })
+    assert.deepEqual(stopped, ['proxy', 'game'])
+    for (const file of removed) assert(!fs.existsSync(path.join(run, file)), file)
+    assert(fs.existsSync(path.join(run, 'pg-data/postmaster.pid')))
+    assert(fs.existsSync(path.join(run, 'shots/test.png')))
+  } finally { fs.rmSync(run, { recursive: true, force: true }) }
+})

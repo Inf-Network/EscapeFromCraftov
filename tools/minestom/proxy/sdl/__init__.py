@@ -63,15 +63,16 @@ def install(shots):
     def start(cfg, display, state=None):
         if state is None or display or os.getenv('SHOTS_JOIN') or shots.VERSION not in VERSIONS:
             raise shots.Fail('Use a local macOS Session with state and no display or join override')
-        work = Path(tempfile.mkdtemp(prefix='sdl-', dir=ROOT / 'build'))
+        # The outer test process can remove pending input even if Python is killed.
+        game = shots.GAME_DIR.resolve()
+        game.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix='sdl-', dir=game))
         # Each version_client subprocess owns one launch. Keep diagnostics in GAME_DIR.
         atexit.register(shutil.rmtree, work, ignore_errors=True)
         env = dict(os.environ, TMPDIR=str(work), HOME=str(work), SDL_MAC_BACKGROUND_APP='1',
                    SDL_MOUSE_RELATIVE_MODE_WARP='0', SDL_AUDIO_DRIVER='dummy', ALSOFT_DRIVERS='null')
         cp, index = _classpath(shots.MC_DIR, shots.VERSION)
         jar = _build(work, cp, cfg.java, env)
-        game = shots.GAME_DIR.resolve()
-        game.mkdir(parents=True, exist_ok=True)
         address = f'127.0.0.1:{int(cfg.port)}'
         shots.write_servers_dat(address)
         shots.write_options(cfg.lang, cfg.gui_scale)
@@ -116,11 +117,13 @@ def install(shots):
             deadline = time.monotonic() + (120 if line == 'ping' else 30)
             while not reply.exists():
                 if time.monotonic() >= deadline or self.child.poll() is not None:
-                    raise shots.Fail(f'SDL client stopped responding to {line[:24]}, see {shots.GAME_DIR}/client-console.log')
+                    raise shots.Fail(f'SDL client stopped responding to {line.partition(" ")[0]}, see {shots.GAME_DIR}/client-console.log')
                 time.sleep(.05)
             answer = reply.read_text(encoding='utf-8')
             reply.unlink()
             if answer != 'ok' and not answer.startswith('ok '):
+                if line.startswith('cmd '):
+                    raise shots.Fail('SDL command failed')
                 raise shots.Fail('SDL driver: ' + answer)
             if image:
                 shutil.move(self.dir / 'frame.png', image)

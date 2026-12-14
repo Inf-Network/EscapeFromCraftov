@@ -1,0 +1,36 @@
+run-v7QlbN --auth-play
+velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPI.v2.1.2.jar 8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a
+UniversalAuth-778.jar 7489f9eab80861f6b066d75542b94743e0d87dd5a93464c8ae11a12558d8748d
+Meta-5.0.0-SNAPSHOT-all.jar 37424a5f918a2ee7a9540ce30e6a40df832273b6f381e4f00a7b5f02ddcd21b7
+ViaVersion-5.13.0.jar ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f
+PackBridge-0.1.0.jar f1f8426256a4e7cc07d2bdcb6f7b62aba6707f2c32043d672c24bd2e2d3f0ab7
+Pack SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 971a9ed5bd35e9910f312fbff0e5a95f74d98093fe28e3c14d135e887056b8db
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+PASS PacketEvents 2.15.1 loaded
+PASS VelocityScoreboardAPI 2.1.2 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+UniversalAuth enabled. state=READY, Limbo protocols=1.20..26.4
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS 1.21.11 register and backend transfer
+PASS 26.4 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS 26.4 register and backend transfer
+PASS shared raid and squad 行动 #1 · proving · 小队 1
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS 1.21.11 login and backend transfer
+PASS 26.4 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS 26.4 login and backend transfer
+PASS two players restored their original squad and settled once each
+Proxy backend connected count 4
+Proxy backend disconnected count 4
+PASS two temporary accounts after authenticated play
+Stopped test services and released listeners

@@ -63,6 +63,7 @@ public final class Actions {
     public boolean overloaded(UUID id) { return endurance.overloaded(id); }
     public boolean boosted(UUID id) { return vitals.boosted(id); }
     public boolean downed(UUID id) { return vitals.downed(id); }
+    public Vitals.Condition condition(UUID id) { return vitals.condition(id); }
     public String status(Player player) { return vitals.status(player); }
 
     public void hit(Player victim, @Nullable UUID source, double points, String cause) {

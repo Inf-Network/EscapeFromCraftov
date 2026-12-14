@@ -91,7 +91,7 @@ final class TerminalMenu {
         page.rows("wounds", List.of(health, skill, op == null ? "" : state));
         page.rows("squad", squad);
         page.rows("extracts", List.of(location, "查看撤离点情报"));
-        page.tile("health", "生命状态", "normal", health, () -> game.command(p, new String[]{"vitals"}));
+        page.tile("health", "生命状态", "normal", health, () -> game.condition(p));
         page.tile("secure", "安全箱", down ? "dim" : "normal", "", () -> game.command(p, new String[]{"secure"}));
         page.tile("skill", "释放技能", down || left > 0 || op == null ? "dim" : "normal", skill + " · " + state,
                 () -> game.command(p, new String[]{"skill"}));

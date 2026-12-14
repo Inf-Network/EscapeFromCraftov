@@ -258,6 +258,17 @@ final class SalvageTest {
         assertTrue(saved.luck.raids.getLast().compensated);
     }
 
+    @Test void assigningAnInstanceIdDoesNotMakeOwnGearANewRedFind() {
+        owner.loadout.put(3, ITEMS.create("lion_statue", 1));
+        assertNull(owner.loadout.get(3).uid);
+        var session = accounts.personal(owner.uuid, "r", POOL, false, 0);
+        var bag = deploy(owner);
+        assertNotNull(bag.at(3).uid);
+        accounts.settle(owner.uuid, "r", HOME, false, false, bag, null, session, 0, 10).join();
+        assertFalse(owner.luck.raids.getFirst().red);
+        assertEquals(0, owner.reports.getFirst().profit);
+    }
+
     @Test void failedDeathCannotExposeASearchableCopy() throws IOException {
         var bag = deploy(owner);
         var receipt = new Accounts.Receipt();

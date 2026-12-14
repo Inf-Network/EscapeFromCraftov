@@ -467,7 +467,8 @@ final class Accounts {
             }
             if (personal != null) {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
-                        exit == null ? 0 : exit.fee(), alongside, tick, now, pending, remains);
+                        exit == null ? 0 : exit.fee(), alongside, tick, now, pending, remains,
+                        field == null ? Set.of() : field.brought(id));
             }
             var kept = field == null ? Map.<UUID, Set<String>>of() : field.kept(p, mailbox.size());
             var unsettled = personal == null ? null : p.luck.raids.getFirst().pending;

@@ -40,6 +40,11 @@ final class RaidOwnership {
         losses.put(player, kept);
     }
 
+    Set<String> brought(UUID player) {
+        var start = starts.get(player);
+        return start == null ? Set.of() : Set.copyOf(start.ids);
+    }
+
     void register(UUID player, Profile.PendingLuck pending) {
         for (String uid : pending.refunds.keySet()) refundable.put(uid, player);
     }

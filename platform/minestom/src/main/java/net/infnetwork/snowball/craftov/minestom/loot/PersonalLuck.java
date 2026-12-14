@@ -146,8 +146,7 @@ public final class PersonalLuck {
         return true;
     }
 
-    /** Only the actual settlement result counts, including nested items and newly mailed overflow.
-     * Each award belongs to a private view and cannot be transferred to a different seat. */
+    /** Use only the retained inventory, including nested items and newly mailed overflow. */
     public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
                                long exitFee, int alongside, long tick, long now) {
         return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, List.of());
@@ -157,16 +156,18 @@ public final class PersonalLuck {
      * Historical claims and their delivery times do not belong to the current raid's result. */
     public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
                                long exitFee, int alongside, long tick, long now, Collection<Profile.Claim> activeClaims) {
-        return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, activeClaims, List.of());
+        return settle(profile, deployed, oldMail, extracted, exitFee, alongside, tick, now, activeClaims, List.of(), Set.of());
     }
 
     public Profile.Luck settle(Profile profile, Profile.Deployment deployed, int oldMail, boolean extracted,
                                long exitFee, int alongside, long tick, long now, Collection<Profile.Claim> activeClaims,
-                               List<ItemRecord> remains) {
+                               List<ItemRecord> remains, Set<String> startingIds) {
         if (!player.equals(profile.uuid) || !raid.equals(deployed.raid) || !tier.equals(deployed.tier)) {
             throw new IllegalStateException("Wrong luck session for " + profile.uuid);
         }
         var inventory = new InventoryDelta();
+        // Legacy singletons receive a UID on the raid copy after the crash snapshot is taken.
+        inventory.brought.addAll(startingIds);
         inventory.visit(deployed.loadout.values(), false);
         inventory.visit(deployed.secure, false);
         inventory.visit(profile.loadout.values(), true);

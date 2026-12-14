@@ -37,6 +37,7 @@ final class ProfileSnapshotTest {
             var payer = store.load(a, "a", p -> p.money = 50).join();
             store.load(b, "b", p -> p.money = 0).join();
             Files.writeString(data().resolve("players/ignored.json.tmp"), "partial");
+            Files.createFile(data().resolve("players/.DS_Store"));
             payer.money = 100;
             var save = store.save(payer);
             var before = store.snapshot();

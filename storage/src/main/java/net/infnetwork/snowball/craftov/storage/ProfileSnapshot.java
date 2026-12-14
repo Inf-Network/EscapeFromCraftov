@@ -45,7 +45,7 @@ final class ProfileSnapshot implements AutoCloseable {
         try (var paths = Files.newDirectoryStream(players)) {
             for (Path path : paths) {
                 String name = path.getFileName().toString();
-                if (name.endsWith(".tmp")) continue;
+                if (name.endsWith(".tmp") || name.equals(".DS_Store")) continue;
                 if (!player(name)) throw new IOException("Unexpected or pending player file: " + name);
                 snapshot.pin("players/" + name, path);
             }

@@ -1,4 +1,5 @@
 // After :platform:minestom:installDist, use the worktree's own exported terrain and throwaway accounts.
+const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
 const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -198,8 +199,8 @@ function prepare (a, b) {
 async function openBody (bot, filter = () => true) {
   const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' && filter(e)), 'salvage marker')
   await bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
-  const page = await wait(() => opened.has(bot.currentWindow) && bot.currentWindow, 'salvage window')
-  return { hit, items: page.slots.slice(0, page.inventoryStart).filter(Boolean) }
+  const page = await wait(() => opened.has(bot.currentWindow) && lootWindow.revealed(bot.currentWindow), 'salvage window')
+  return { hit, items: lootWindow.stacks(page) }
 }
 
 async function playerTest (crash) {

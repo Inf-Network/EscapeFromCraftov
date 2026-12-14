@@ -82,6 +82,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 终端里的「每日任务」「赛季通行证」「收藏室」也可用 `/cv tasks`、`/cv season`、`/cv collection` 打开。每天 04:00 更新任务。收录、领奖与行动结算共用原有档案。详见[任务和成长奖励](docs/migration/rewards.md)。
 
+搜索普通箱子时，第一件物资出现后就能取走，问号格仍在等待搜索。点击右侧「全部拾取」只收已发现且放得下的物资。Shift 左键点击已发现的物品可以[直接存入安全箱](docs/migration/direct-secure.md)，背包已满也可以使用。所有人关窗后暂停，重新打开继续。详见[逐格搜索](docs/migration/progressive-loot.md)。
+
 公共物资箱仍按原表独立随机。符合条件的玩家还会在自己的搜索窗口看到个人奖励。未带出的奖励按来源处理，保险实际返还也会计入亏损核算，试验场不累计。详见[个人运气与结算](docs/migration/luck.md)。
 
 `/cv rank` 查看等级、段位和排位资格。全队达到 3 级后可以在排队指令末尾加入 `ranked`，仍与普通玩家同池。回到大厅可用 `/cv report [序号]` 查看最近 20 场的个人战报。详见[成长、排位与战报](docs/migration/rank.md)。

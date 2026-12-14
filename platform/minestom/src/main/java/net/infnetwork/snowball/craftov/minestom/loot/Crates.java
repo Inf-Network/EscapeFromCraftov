@@ -56,7 +56,26 @@ public final class Crates {
     private final String tier;
     private final CrateMenu menu;
     private final LootCatalog catalog;
-    private record Pending(Entity hit, SearchClock clock, @Nullable Operator operator, BooleanSupplier active, Runnable open) {}
+    private static final class Pending {
+        final Entity hit;
+        final SearchClock clock;
+        final Crate crate;
+        final @Nullable Operator operator;
+        final BooleanSupplier active;
+        final BooleanSupplier redraw;
+        int displayed = -1;
+        int revision = -1;
+
+        Pending(Entity hit, SearchClock clock, Crate crate, @Nullable Operator operator,
+                BooleanSupplier active, BooleanSupplier redraw) {
+            this.hit = hit;
+            this.clock = clock;
+            this.crate = crate;
+            this.operator = operator;
+            this.active = active;
+            this.redraw = redraw;
+        }
+    }
     private final Map<Player, Pending> pending = new LinkedHashMap<>();
 
     public Crates(Instance instance, List<CratePoint> locations, String tier, LootCatalog catalog, CrateMenu menu,
@@ -124,8 +143,8 @@ public final class Crates {
                 hit.refreshPosition(next);
                 if (model != null) model.refreshPosition(next.add(0, .5, 0));
             }
-            pending.entrySet().removeIf(e -> e.getValue().hit() == hit
-                    && (!nearby(e.getKey(), hit) || !e.getValue().active().getAsBoolean()));
+            pending.entrySet().removeIf(e -> e.getValue().hit == hit
+                    && (!nearby(e.getKey(), hit) || !e.getValue().active.getAsBoolean()));
             for (Player viewer : players) menu.recheck(viewer, hit);
         }
     }
@@ -170,7 +189,10 @@ public final class Crates {
                 && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;
     }
 
-    public void cancel(Player player) { pending.remove(player); }
+    public void cancel(Player player) {
+        var job = pending.remove(player);
+        if (job != null && menu.viewing(player, job.hit)) menu.close(player);
+    }
 
     public void tick(long now) {
         var it = pending.entrySet().iterator();
@@ -178,12 +200,26 @@ public final class Crates {
             var entry = it.next();
             var player = entry.getKey();
             var job = entry.getValue();
-            if (player.getOpenInventory() != null || !job.active().getAsBoolean() || !nearby(player, job.hit())) {
+            boolean looking = menu.viewing(player, job.hit);
+            if (!job.active.getAsBoolean() || !nearby(player, job.hit)) {
                 it.remove();
-            } else if (job.clock().advance(now, job.operator())) {
+                if (looking) menu.close(player);
+                continue;
+            }
+            if (!looking && (job.displayed >= 0 || player.getOpenInventory() != null)) {
                 it.remove();
-                job.open().run();
-            } else if (now % 5 == 0) player.sendActionBar(Component.text(job.clock().status()));
+                continue;
+            }
+            boolean ready = job.clock.advance(now, job.operator);
+            int revealed = job.clock.revealed();
+            // Compare the viewer's last render, not just this call to advance. Another
+            // viewer may already have advanced the shared clock during the same tick.
+            if ((ready || revealed > 0 || looking) && (revealed != job.displayed || job.revision != job.crate.revision())
+                    && !job.redraw.getAsBoolean()) {
+                it.remove();
+                continue;
+            }
+            if (!ready && now % 5 == 0) player.sendActionBar(Component.text(job.clock.status()));
         }
     }
 
@@ -192,46 +228,60 @@ public final class Crates {
         Search search = points.get(hit);
         if (search == null || !active.getAsBoolean() || !nearby(p, hit)) return;
         var clock = search.crate().clock(catalog, search.point().type());
-        Runnable open = () -> show(p, hit, search, bag, luck, active, refresh);
-        pending.remove(p);
-        if (clock.ready()) open.run();
-        else {
-            menu.close(p);
-            pending.put(p, new Pending(hit, clock, operator, active, open));
-            p.sendActionBar(Component.text(clock.status()));
-        }
+        cancel(p);
+        menu.close(p);
+        pending.put(p, new Pending(hit, clock, search.crate(), operator, active,
+                () -> show(p, hit, search, bag, luck, active, refresh, true)));
+        if (clock.ready() || clock.revealed() > 0) {
+            if (!show(p, hit, search, bag, luck, active, refresh, false)) pending.remove(p);
+        } else p.sendActionBar(Component.text(clock.status()));
     }
 
-    private void show(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
-                      BooleanSupplier active, Runnable refresh) {
-        var opened = search.crate().open(luck, search.point().type(), search.point().zone(),
-                ThreadLocalRandom.current(), System.currentTimeMillis(),
-                view -> display(p, hit, search, bag, luck, active, refresh, view));
-        if (opened != null && opened.firstDisplay() && !salvage.containsKey(hit)) firstSearch.accept(p.getUuid());
-    }
-
-    private boolean display(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
-                            BooleanSupplier active, Runnable refresh, Crate.View view) {
-        var contents = view.items();
-        if (contents.isEmpty()) {
-            menu.close(p);
-            Entity model = salvage.remove(hit);
-            if (model != null) {
-                points.remove(hit);
-                hit.remove();
-                model.remove();
+    private boolean show(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,
+                         BooleanSupplier active, Runnable refresh, boolean reveal) {
+        var crate = search.crate();
+        java.util.function.Predicate<Crate.View> display = view -> {
+            if (view.items().isEmpty() && view.hidden() == 0) {
+                menu.close(p);
+                Entity model = salvage.remove(hit);
+                if (model != null) {
+                    points.remove(hit);
+                    hit.remove();
+                    model.remove();
+                }
+                p.sendMessage("箱子已空。");
+                return true;
             }
-            p.sendMessage("箱子已空。");
-            return true;
-        }
-        return menu.show(p, search.name(), contents, hit, () -> nearby(p, hit) && active.getAsBoolean(), index -> {
-            if (view.stale()) {
-                p.sendMessage("箱内物品已变化，请重新选择。");
-            } else if (view.transfer(index, item -> bag.accept(item, p.getHeldSlot()))) {
-                refresh.run();
-                p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
-            } else p.sendMessage("没有合适的空位，物资仍在箱内。");
-            show(p, hit, search, bag, luck, active, refresh);
-        });
+            CrateMenu.Transfer select = (slot, mode) -> {
+                if (view.stale()) {
+                    p.sendMessage("箱内物品已变化，请重新选择。");
+                } else {
+                    boolean secure = mode == CrateMenu.Pickup.SECURE;
+                    int moved = view.collect(slot, mode == CrateMenu.Pickup.ALL,
+                            secure ? bag::protectFromCrate : item -> bag.pickUp(item, p.getHeldSlot()));
+                    if (moved > 0) {
+                        refresh.run();
+                        if (secure) p.sendMessage("已放入安全箱，已用 " + bag.secureUsed() + "/" + bag.secureLimit() + " 格。");
+                        else p.sendMessage("已放入行动背包，已用 " + bag.used() + "/" + bag.capacity() + " 格。");
+                    } else if (secure) p.sendMessage("无法存入安全箱，请检查物品类型和剩余容量。");
+                    else if (view.items().isEmpty()) p.sendMessage("还没有发现物资。");
+                    else p.sendMessage("没有合适的空位，物资仍在箱内。");
+                }
+                show(p, hit, search, bag, luck, active, refresh, false);
+            };
+            return menu.loot(p, search.name(), view, hit, () -> nearby(p, hit) && active.getAsBoolean(),
+                    select, reveal);
+        };
+        var job = pending.get(p);
+        if (job == null || job.hit != hit) return false;
+        var opened = job.clock.ready()
+                ? crate.open(luck, search.point().type(), search.point().zone(),
+                        ThreadLocalRandom.current(), System.currentTimeMillis(), display)
+                : crate.preview(luck, display);
+        if (opened == null) return false;
+        job.displayed = job.clock.revealed();
+        job.revision = crate.revision();
+        if (opened.firstDisplay() && !salvage.containsKey(hit)) firstSearch.accept(p.getUuid());
+        return menu.viewing(p, hit);
     }
 }

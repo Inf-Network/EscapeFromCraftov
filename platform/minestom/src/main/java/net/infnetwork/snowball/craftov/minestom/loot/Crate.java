@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import java.util.random.RandomGenerator;
 
 /** Rerender stale searches instead of letting two players take the same entry. */
@@ -72,6 +73,7 @@ public final class Crate {
     /** A private reward is never inserted into the mutable list shared by the whole match. */
     public final class View {
         private final int expected = revision;
+        private final int hidden = clock == null ? 0 : clock.hidden();
         private final boolean first;
         private boolean displayed;
         private final @Nullable PersonalLuck owner;
@@ -91,6 +93,7 @@ public final class Crate {
         }
 
         public List<ItemRecord> items() { return items; }
+        int hidden() { return hidden; }
         boolean firstDisplay() { return displayed && first; }
         public boolean stale() { return expected != revision; }
 
@@ -100,10 +103,57 @@ public final class Crate {
             if (owner != null && selected == personal) return owner.take(Crate.this, selected, accept);
             return Crate.this.transfer(expected, index, accept);
         }
+
+        /** Walk only this page's revealed snapshot. A successful removal shifts the next
+         * shared index left, whereas a partial pickup replaces just the original entry. */
+        int collect(int index, boolean all, ToIntFunction<ItemRecord> receiver) {
+            if (!displayed || stale() || index < 0 || index >= items.size()) return 0;
+            int moved = 0, removed = 0;
+            for (int i = index; i < (all ? items.size() : index + 1); i++) {
+                ItemRecord item = items.get(i);
+                if (item == personal && owner != null) {
+                    // Private awards are always individual, uniquely identified records.
+                    if (owner.take(Crate.this, item, record -> record.amount == 1 && receiver.applyAsInt(record) == 1)) moved++;
+                    continue;
+                }
+                int slot = i - removed;
+                if (contents == null || slot >= contents.size() || contents.get(slot) != item) break;
+                int count = receiver.applyAsInt(item);
+                if (count == 0) continue;
+                if (count < 0 || count > item.amount) throw new IllegalStateException("Invalid transferred quantity");
+                if (count == item.amount) {
+                    contents.remove(slot);
+                    if (clock != null) clock.remove(slot);
+                    removed++;
+                } else {
+                    var rest = item.copy();
+                    rest.amount -= count;
+                    contents.set(slot, rest);
+                }
+                revision++;
+                moved++;
+            }
+            return moved;
+        }
     }
 
     public View view(@Nullable PersonalLuck owner, String type, int zone, RandomGenerator random, long now) {
         return java.util.Objects.requireNonNull(open(owner, type, zone, random, now, view -> true));
+    }
+
+    /** Credit the first actual reveal, but draw the private offer only on completion.
+     * Preview snapshots never contain an unrevealed record, even in a queued click. */
+    @Nullable View preview(@Nullable PersonalLuck owner, Predicate<View> display) {
+        if (clock == null || clock.ready()) return null;
+        var visible = List.copyOf(generated().subList(0, clock.revealed()));
+        var view = new View(!presented && !visible.isEmpty(), visible, null, null);
+        if (!display.test(view)) return null;
+        view.displayed = true;
+        if (!visible.isEmpty()) {
+            presented = true;
+            if (owner != null) owner.observe(this, visible);
+        }
+        return view;
     }
 
     /** The search clock can roll contents long before any player sees a result. */

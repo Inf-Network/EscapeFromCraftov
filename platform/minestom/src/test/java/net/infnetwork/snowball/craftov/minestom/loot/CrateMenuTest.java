@@ -92,6 +92,48 @@ final class CrateMenuTest {
         assertEquals(List.of(53, 0), takes);
     }
 
+    @Test void sameLengthAfterRemovingAnEntryAndAddingAPrivateAwardStillInvalidatesTheWindow() {
+        var crate = new Crate(() -> List.of(bandage, new ItemRecord("screws", 1)));
+        var catalog = new LootCatalog();
+        var clock = crate.clock(catalog, "crate");
+        int tick = 0;
+        while (clock.revealed() == 0) clock.advance(++tick, null);
+        var source = new net.minestom.server.entity.Entity(net.minestom.server.entity.EntityType.INTERACTION);
+        var preview = crate.preview(null, v -> menu.loot(player, "物资", v, source, () -> true, (i, mode) -> takes.add(i), true));
+        int old = window();
+        click(1);
+        tick();
+        assertTrue(takes.isEmpty());
+        assertEquals(1, preview.collect(0, false, item -> item.amount));
+        while (!clock.ready()) clock.advance(++tick, null);
+        var id = UUID.randomUUID();
+        var luck = new net.infnetwork.snowball.craftov.profile.Profile(id, "Ada").luck;
+        luck.jackpots.put("master_chip", 1000);
+        var personal = new PersonalLuck(catalog, id, "test", "NORMAL", 0, luck);
+        var complete = crate.open(personal, "crate", 0, new java.util.Random(1), 0,
+                v -> menu.loot(player, "物资", v, source, () -> true, (i, mode) -> takes.add(i), true));
+        assertEquals(2, complete.items().size());
+        assertNotEquals(old, window());
+        assertEquals("craftov:screws", item(0).get(DataComponents.ITEM_MODEL));
+        menu.close(player);
+    }
+
+    @Test void onlyShiftLeftOnARevealedLootCellSelectsSecureStorage() {
+        var box = new Crate(() -> List.of(bandage, new ItemRecord("screws", 1)));
+        var modes = new ArrayList<CrateMenu.Pickup>();
+        var source = new net.minestom.server.entity.Entity(net.minestom.server.entity.EntityType.INTERACTION);
+        var view = box.view(null, "crate", 0, new java.util.Random(1), 0);
+        menu.loot(player, "物资", view, source, () -> true, (i, mode) -> modes.add(mode), false);
+        send(window(), 8, QUICK_MOVE, 0);
+        send(window(), 0, QUICK_MOVE, 1);
+        send(window(), 1, QUICK_MOVE, 0);
+        tick();
+        assertEquals(List.of(CrateMenu.Pickup.SECURE), modes);
+        assertFalse(item(0).isAir());
+        assertFalse(item(8).isAir());
+        menu.close(player);
+    }
+
     @Test
     void emptyPreviewHasNoSelectableItems() {
         menu.preview(player, "仓库", List.of());

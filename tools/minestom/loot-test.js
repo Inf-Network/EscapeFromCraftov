@@ -1,5 +1,6 @@
 // node tools/minestom/loot-test.js after :platform:minestom:installDist. Requires Python 3 and PyYAML.
 // Use the bundled proving ground and a fresh account. Only Minestom writes the profile.
+const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -156,7 +157,7 @@ function readItem (item) {
 
 function contents (window, title) {
   assert.equal(text(window.title), title, JSON.stringify(window.title))
-  return window.slots.slice(0, window.inventoryStart).filter(Boolean).map(readItem)
+  return lootWindow.stacks(window).map(readItem)
 }
 
 // A roll can top up an existing stack or split across cells. Compare units by model, not slot count.
@@ -238,7 +239,7 @@ async function take (dx, title, limit = Infinity) {
   const from = bot.lines.length
   await click()
   const empty = () => bot.lines.slice(from).some(line => line.includes('箱子已空'))
-  await wait(() => freshWindow(null) || empty(), `opening ${title}`)
+  await wait(() => lootWindow.revealed(freshWindow(null)) || empty(), `opening ${title}`)
   if (empty()) return []
   const items = contents(bot.currentWindow, title)
   assert(items.length > 0, `Empty menu for ${title}`)
@@ -370,7 +371,20 @@ async function raid (before, bringHome) {
     assert(!JSON.stringify(saved).includes('"test":true'), 'trial item persisted')
     assert.deepEqual(counts(icons(Object.values(saved.loadout))), success ? counts([...original, ...real]) : {})
     if (success) {
-      for (const slot of [0, 1, 36, 37, 38, 39]) assert.deepEqual(saved.loadout[slot], before.loadout[slot])
+      const ids = new Set()
+      for (const slot of [0, 1, 36, 37, 38, 39]) {
+        const original = before.loadout[slot]
+        const kept = saved.loadout[slot]
+        if (original && original.uid == null && (definitions[original.id].stack ?? 1) === 1) {
+          // RaidOwnership.begin tags previously unnumbered single items on the detached bag.
+          assert.match(kept.uid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+          assert.deepEqual(kept, { ...original, uid: kept.uid })
+        } else assert.deepEqual(kept, original)
+        if (kept?.uid) {
+          assert(!ids.has(kept.uid), 'duplicate equipment identity')
+          ids.add(kept.uid)
+        }
+      }
     }
     await lobby(saved)
     if (real.length) {

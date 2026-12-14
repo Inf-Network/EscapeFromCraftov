@@ -182,6 +182,7 @@ final class Game {
         }
         @Override public void guardHit(Player victim, Entity guard, double points, String name) {
             if (active(victim) && guard.getInstance() == world()) {
+                if (points > 0 && Double.isFinite(points)) seats.get(victim.getUuid()).avatar.received(now, null);
                 replay.hit(world(), now, guard.getUuid(), victim.getUuid(), name);
                 hit(victim, null, points, name);
             }
@@ -190,6 +191,11 @@ final class Game {
             Actions match = actions.get(world());
             if (match == null || !active(victim)) return;
             if (source != null && !allies(source, victim.getUuid())) {
+                Seat other = seats.get(source);
+                if (other != null && other.raid == raid && points > 0 && Double.isFinite(points)) {
+                    other.avatar.engaged(now);
+                    seats.get(victim.getUuid()).avatar.received(now, source);
+                }
                 replay.hit(world(), now, source, victim.getUuid(), null);
             }
             match.hit(victim, source, points, cause);
@@ -206,6 +212,9 @@ final class Game {
         }
         @Override public void rescued(Player helper) {
             if (active(helper)) accounts.score(helper.getUuid(), "revives");
+        }
+        @Override public void guardContact(Player player) {
+            if (active(player)) seats.get(player.getUuid()).avatar.engaged(now);
         }
         @Override public void defeated(Player user, Entity npc) { defeated(user, npc, false); }
         @Override public void defeated(Player user, Entity npc, boolean boss) {
@@ -236,8 +245,9 @@ final class Game {
                 var mark = killer != null && active(killer) ? accounts.mark(id, false, seat.ranked, seat.gear) : null;
                 seat.award = new Award(source, scorer, mark);
             }
-            Player viewer = online.get(id);
-            finish(id, "行动中阵亡 · " + cause + "。仅保留安全箱。");
+            Player viewer = seat.avatar.detached() ? null : online.get(id);
+            String outcome = seat.avatar.detached() ? "断线后阵亡 · " : "行动中阵亡 · ";
+            finish(id, outcome + cause + "。仅保留安全箱。");
             if (viewer != null && settling.contains(id)) {
                 replay.begin(viewer, this, seat.members, source, cause, now);
                 refreshTab = true;
@@ -259,6 +269,7 @@ final class Game {
         String name;
         Pos resume;
         final SeatLifecycle life = new SeatLifecycle();
+        final DisconnectAvatar avatar = new DisconnectAvatar();
         final Accounts.Receipt receipt = new Accounts.Receipt();
         final RaidExits.Hold hold = new RaidExits.Hold();
         boolean durable;
@@ -561,12 +572,6 @@ final class Game {
         if (online.get(id) != player) return;
         var session = practice.remove(id);
         if (session != null) session.close();
-        Seat beforeQuit = seats.get(id);
-        if (beforeQuit != null) {
-            if (player.getInstance() == beforeQuit.raid.world()) beforeQuit.resume = player.getPosition();
-            Actions match = actions.get(beforeQuit.raid.world());
-            if (match != null) match.disconnect(id);
-        }
         online.remove(id, player);
         lobby.remove(id);
         cancel(id);
@@ -574,10 +579,31 @@ final class Game {
         if (seat == null) {
             parties.leave(id);
             if (!settling.contains(id) && !exchanging.contains(id)) accounts.release(id);
-        } else {
-            seat.life.disconnect(now, settings.reconnectSeconds());
-            seat.hold.reset();
+            return;
         }
+        // A terminal write or a replay already owns this outcome. Old connections cannot
+        // publish another model or reset a replacement's transfer deadline.
+        if (stopping || settling.contains(id) || seat.life.waiting()) return;
+        Actions match = actions.get(seat.raid.world());
+        boolean downed = match != null && match.downed(id);
+        UUID source = downed ? match.downedBy(id) : null;
+        if (match != null) match.disconnect(id);
+        seat.hold.reset();
+        seat.life.disconnect(now, settings.reconnectSeconds());
+        if (seat.avatar.detached()) return;
+        if (seat.life.reconnecting()) {
+            // Minestom has already cleared the instance by the time the quit task runs.
+            Pos last = player.getPosition();
+            if ((player.getInstance() == null || player.getInstance() == seat.raid.world())
+                    && last.y() >= -32 && worlds.inside(seat.raid.pool().map(), last)) seat.resume = last;
+            var loss = seat.avatar.loss(now, DisconnectAvatar.COMBAT_TICKS, downed, source);
+            if (loss != null) {
+                new Access(seat.raid).eliminated(id, loss.credit(), loss.reason());
+                return;
+            }
+        }
+        seat.avatar.detach(player, seat.name);
+        if (seat.durable && !seat.life.expired(now) && now < seat.raid.end()) seat.avatar.show(seat.raid.world(), seat.resume);
     }
 
     void party(Player player, String[] args) {
@@ -1122,6 +1148,7 @@ final class Game {
     void shutdown() {
         stopping = true;
         try (standings; stations) {
+            for (Seat seat : List.copyOf(seats.values())) seat.avatar.clear();
             replay.shutdown();
         } finally {
             accounts.shutdown();
@@ -1298,6 +1325,9 @@ final class Game {
                             return;
                         }
                         seat.durable = true;
+                        if (seat.avatar.detached() && !seat.life.expired(now) && now < seat.raid.end()) {
+                            seat.avatar.show(seat.raid.world(), seat.resume);
+                        }
                         Player current = online.get(id);
                         if (current != null && current.isOnline()) {
                             if (quote.entry() > 0 || quote.insured()) {
@@ -1508,6 +1538,7 @@ final class Game {
                 progress(player, Guide.Step.DEPLOY);
                 briefBounties(player, seat);
             }
+            seat.avatar.clear();
             seat.life.arrived();
             equipment.render(player, seat.bag);
             player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
@@ -1515,7 +1546,7 @@ final class Game {
             links.get(player).update(player, Phase.RAID);
         }, error -> {
             LOG.warn("Deployment failed", error);
-            if (seat.life.reconnecting()) {
+            if (seat.avatar.detached()) {
                 // A failed reconnect is not a void raid. Retain the original disconnect deadline.
                 player.kick(Component.text("重连加载失败，请在原剩余时间内重试。"));
             } else finish(player.getUuid(), "部署失败，返回大厅。", null, true);
@@ -1526,8 +1557,9 @@ final class Game {
         if (settling.contains(id) || seat.life.waiting()) return;
         Raid raid = seat.raid;
         if (now >= raid.end() || seat.life.expired(now)) {
-            seat.missing = seat.life.expired(now) || !online.containsKey(id);
-            finish(id, seat.missing ? "失踪（断线超时）" : "行动超时。");
+            seat.missing = seat.life.expired(now) || seat.avatar.detached() || !online.containsKey(id);
+            String reason = seat.life.expired(now) ? "断线超时" : "行动超时";
+            finish(id, seat.missing ? "失踪（" + reason + "）" : "行动超时。");
             return;
         }
         Player player = online.get(id);
@@ -1729,6 +1761,7 @@ final class Game {
             }
             return;
         }
+        seat.avatar.clear();
         seat.extracting = gate != null;
         Actions match = actions.get(seat.raid.world());
         if (match != null) match.remove(id);
@@ -1749,7 +1782,9 @@ final class Game {
     }
 
     private void settled(UUID id, Seat seat, RaidExits.@Nullable Gate gate, String message, boolean cancelled, @Nullable Throwable error) {
-        if (!seats.remove(id, seat) || stopping) return;
+        if (!seats.remove(id, seat)) return;
+        seat.avatar.clear();
+        if (stopping) return;
         // Include offline settlements before release. Never publish a provisional score.
         if (error == null && !cancelled) {
             Profile settled = accounts.lobbyProfile(id);

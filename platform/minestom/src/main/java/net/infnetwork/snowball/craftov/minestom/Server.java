@@ -17,11 +17,13 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.*;
 import net.minestom.server.event.entity.EntityAttackEvent;
 import net.minestom.server.event.entity.EntityDamageEvent;
+import net.minestom.server.network.packet.client.play.ClientTabCompletePacket;
 import net.minestom.server.network.packet.client.play.ClientPlayerActionPacket;
 import net.minestom.server.network.packet.client.play.ClientVehicleMovePacket;
 import net.minestom.server.network.packet.client.play.ClientPlayerPositionPacket;
 import net.minestom.server.network.packet.client.play.ClientPlayerPositionAndRotationPacket;
 import net.minestom.server.timer.TaskSchedule;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -79,6 +81,7 @@ public final class Server {
         game.installMenus();
         if (roster.isEmpty()) PublicStatus.start(game);
         var events = MinecraftServer.getGlobalEventHandler();
+        var completion = new CommandCompletion(game, worlds);
         var competition = new Competition(roster, game, worlds.lobby(), worlds.home());
         events.addListener(AsyncPlayerConfigurationEvent.class, competition::configure);
         events.addListener(PlayerSpawnEvent.class, event -> {
@@ -139,6 +142,10 @@ public final class Server {
         // Cargo cancels the vanilla drop. Observe the key intent before any inventory handler,
         // without changing the authoritative server-side contents of the selected slot.
         events.addListener(PlayerPacketEvent.class, event -> {
+            if (event.getPacket() instanceof ClientTabCompletePacket request && completion.request(event.getPlayer(), request)) {
+                event.setCancelled(true);
+                return;
+            }
             // Display seats are driven only by the raid clock. Look-only and input packets
             // still reach Minestom, including jump and the steering keys.
             if (Locomotion.riding(event.getPlayer()) && (event.getPacket() instanceof ClientVehicleMovePacket
@@ -188,8 +195,8 @@ public final class Server {
                 else game.search(player, target);
             });
         });
-        command(new Command("craftov", "cv", "sdz"), game::command);
-        command(new Command("party", "squad"), game::party);
+        command(new Command("craftov", "cv", "sdz"), game::command, completion);
+        command(new Command("party", "squad"), game::party, completion);
         command(new Command("ac", "admin"), (p, args) -> game.channel(p, IdentityWire.Channel.ADMIN, args));
         command(new Command("sc", "staff"), (p, args) -> game.channel(p, IdentityWire.Channel.STAFF, args));
         command(new Command("bc", "build"), (p, args) -> game.channel(p, IdentityWire.Channel.BUILD, args));
@@ -220,7 +227,12 @@ public final class Server {
     }
 
     private static void command(Command cmd, BiConsumer<Player, String[]> handler) {
+        command(cmd, handler, null);
+    }
+
+    private static void command(Command cmd, BiConsumer<Player, String[]> handler, @Nullable CommandCompletion completion) {
         var rest = new ArgumentStringArray("args");
+        if (completion != null) completion.declare(cmd, rest);
         cmd.setDefaultExecutor((sender, context) -> {
             if (sender instanceof Player player) dispatch(player, handler, new String[0]);
         });

@@ -46,6 +46,8 @@ public interface RaidAccess {
     }
     void cast(Player user, double points, double range);
     default void rescued(Player helper) {}
+    /** Notify the seat's logout clock of a confirmed guard encounter. */
+    default void guardContact(Player player) {}
     void defeated(Player user, Entity npc);
     default void defeated(Player user, Entity npc, boolean boss) { defeated(user, npc); }
     default @Nullable Crates crates() { return null; }

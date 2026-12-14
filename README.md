@@ -30,6 +30,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 局内可右键[遗留物资包](docs/migration/salvage.md)，多人共享同一份物品，取空后消失。安全箱、外观和试用品不会掉进遗留包。其他人成功带出已投保的物品会撤销对应理赔，队友帮忙带回的出发装备按开局队伍核算，不重复计入收益。
 
+冲刺中快速连按两次潜行键可以[滑铲](docs/migration/locomotion.md)，按 A、D 微调方向，跳跃提前结束。其他玩家的脚步会随地面材质、距离和遮挡变化，潜行时保持安静。
+
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。
 
 已有 Paper 大厅的菜单或计分板可安装[占位符扩展](docs/migration/paper-bridge.md)。`%craftov_online%`、`%craftov_queued%` 和 `%craftov_raids%` 分别显示在线人数、排队人数和活动局数。两端设置 `CRAFTOV_PUBLIC_DIR` 后启用，比赛服不发布。

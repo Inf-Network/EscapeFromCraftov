@@ -1,0 +1,174 @@
+package net.infnetwork.snowball.craftov.minestom.loot;
+
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
+import net.kyori.adventure.text.Component;
+import net.minestom.server.component.DataComponents;
+import net.minestom.server.entity.ItemEntity;
+import net.minestom.server.entity.Player;
+import net.minestom.server.event.EventListener;
+import net.minestom.server.event.item.PickupItemEvent;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.item.Material;
+import net.minestom.server.network.packet.server.play.CollectItemPacket;
+import org.jspecify.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/** A raid's public ground stacks. Only the tick thread transfers ownership between records and bags. */
+public final class GroundHandoff {
+    private static final System.Logger LOG = System.getLogger(GroundHandoff.class.getName());
+    private static final int DELAY = 20, LIFETIME = 6000;
+    private final EventListener<PickupItemEvent> listener = EventListener.of(PickupItemEvent.class, this::pickup);
+    private final RaidAccess access;
+    private final Consumer<Runnable> next;
+    private final Map<Drop, Parcel> ground = new IdentityHashMap<>();
+    private final Map<UUID, Long> hints = new HashMap<>();
+    private long now;
+    private boolean closed;
+
+    private record Parcel(ItemRecord stock, long created) {}
+
+    // Vanilla merging or collection would silently discard the server-side source of a stack.
+    private static final class Drop extends ItemEntity {
+        Drop(ItemStack icon) {
+            super(icon);
+            setPickable(false);
+            setMergeable(false);
+        }
+    }
+
+    public GroundHandoff(RaidAccess access, Consumer<Runnable> next) {
+        this.access = access;
+        this.next = next;
+        access.world().eventNode().addListener(listener);
+    }
+
+    private @Nullable Cargo inventory(Player player) {
+        if (closed || player.getInstance() != access.world() || !access.active(player) || access.downed(player.getUuid())
+                || player.getOpenInventory() != null || !player.getInventory().getCursorItem().isAir()
+                || !access.inside(player.getPosition())) return null;
+        return access.inventory(player.getUuid());
+    }
+
+    public static boolean transferable(Cargo bag, int slot) {
+        return bag.shareable(slot, bag.at(slot));
+    }
+
+    public void drop(Player player, int slot, boolean all) {
+        Cargo bag = inventory(player);
+        if (bag == null) return;
+        var item = bag.at(slot);
+        if (item == null) return;
+        if (!transferable(bag, slot) || !all && item.amount > 1 && item.dura != null) {
+            player.sendMessage("只能丢下本局新取得、可转交的普通物资。出发存量和受保护物资不可丢弃。");
+            return;
+        }
+        int before = item.amount;
+        ItemRecord stock = item.copy();
+        if (!all) stock.amount = 1;
+        var catalog = access.catalog();
+        var icon = ItemStack.builder(Material.PAPER).maxStackSize(catalog.stack(stock.id)).amount(stock.amount)
+                .set(DataComponents.ITEM_MODEL, catalog.model(stock.id)).customName(Component.text(catalog.name(stock.id))).build();
+        Drop drop = new Drop(icon);
+        // Publish an inert entity first. A cancelled or delayed registration must leave the bag intact.
+        var at = player.getPosition().add(0, player.getEyeHeight() - .3, 0);
+        boolean committed = false;
+        boolean pending = false;
+        try {
+            if (!access.world().isChunkLoaded(at)) return;
+            var added = drop.setInstance(access.world(), at);
+            if (added == null) return;
+            if (!added.isDone()) {
+                pending = true;
+                added.whenComplete((unused, error) -> next.accept(drop::remove));
+                return;
+            }
+            added.getNow(null);
+            if (drop.isRemoved() || access.world().getEntityById(drop.getEntityId()) != drop) return;
+            drop.setVelocity(at.direction().mul(6).add(0, 2, 0));
+            if (inventory(player) != bag || !bag.shareable(slot, item) || item.amount != before
+                    || !stock.id.equals(item.id) || !Objects.equals(stock.dura, item.dura)
+                    || !bag.consume(slot, item, stock.amount)) return;
+            ground.put(drop, new Parcel(stock, now));
+            committed = true;
+        } catch (RuntimeException error) {
+            LOG.log(System.Logger.Level.WARNING, "Cannot spawn ground handoff", error);
+        } finally {
+            if (!committed) {
+                if (!pending && drop.getChunk() != null && !drop.isRemoved()) drop.remove();
+                player.sendMessage("当前位置无法丢下物资，物品仍在原格。");
+            }
+        }
+        access.sync(player);
+        player.sendMessage("已丢下「" + catalog.name(stock.id) + "」×" + stock.amount + "，本局其他玩家也可拾取。");
+    }
+
+    private void pickup(PickupItemEvent event) {
+        if (!(event.getItemEntity() instanceof Drop drop)) return;
+        event.setCancelled(true);
+        if (event.getLivingEntity() instanceof Player p) next.accept(() -> take(p, drop));
+    }
+
+    private void take(Player player, Drop drop) {
+        Parcel parcel = ground.get(drop);
+        if (parcel == null || drop.isRemoved() || !drop.isPickable() || drop.getInstance() != access.world()
+                || !player.getBoundingBox().growSymmetrically(1, .5, 1).intersectEntity(player.getPosition(), drop)) return;
+        Cargo bag = inventory(player);
+        if (bag == null) return;
+        var blocks = access.blocks();
+        if (blocks != null && !blocks.reachable(player.getPosition().add(0, player.getEyeHeight(), 0),
+                drop.getPosition().add(0, .125, 0))) return;
+        ItemRecord stock = parcel.stock();
+        int taken = bag.pickUp(stock, player.getHeldSlot());
+        if (taken == 0) {
+            if (now >= hints.getOrDefault(player.getUuid(), 0L)) {
+                hints.put(player.getUuid(), now + 40);
+                player.sendMessage("没有合适的空位，物资仍在地上。");
+            }
+            return;
+        }
+        // No callbacks before the debit. Another queued contact can take only the remainder.
+        stock.amount -= taken;
+        if (stock.amount == 0) {
+            ground.remove(drop);
+            drop.sendPacketToViewers(new CollectItemPacket(drop.getEntityId(), player.getEntityId(), taken));
+            drop.remove();
+        } else drop.setItemStack(drop.getItemStack().withAmount(stock.amount));
+        access.sync(player);
+        player.sendMessage("已拾取「" + access.catalog().name(stock.id) + "」×" + taken
+                + (stock.amount > 0 ? "，地面还剩 " + stock.amount + " 件。" : "。"));
+        player.playSound(Sound.sound(Key.key("minecraft:entity.item.pickup"), Sound.Source.PLAYER, .2f, 1.5f));
+    }
+
+    public void tick(long now) {
+        this.now = now;
+        ground.entrySet().removeIf(entry -> {
+            var drop = entry.getKey();
+            if (drop.isRemoved()) return true;
+            long age = now - entry.getValue().created();
+            if (age >= LIFETIME || drop.getPosition().y() < -32) {
+                drop.remove();
+                return true;
+            }
+            if (age >= DELAY && !drop.isPickable()) drop.setPickable(true);
+            return false;
+        });
+    }
+
+    public void close() {
+        if (closed) return;
+        closed = true;
+        access.world().eventNode().removeListener(listener);
+        for (var drop : ground.keySet()) if (!drop.isRemoved()) drop.remove();
+        ground.clear();
+        hints.clear();
+    }
+}

@@ -25,6 +25,7 @@ import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.storage.RankIndex;
 import net.infnetwork.snowball.craftov.minestom.loot.CrateMenu;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
+import net.infnetwork.snowball.craftov.minestom.loot.GroundHandoff;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.LootPickups;
 import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
@@ -105,6 +106,7 @@ final class Game {
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
     private final Map<Instance, Crates> crates = new HashMap<>();
+    private final Map<Instance, GroundHandoff> ground = new HashMap<>();
     private final Map<Instance, RaidEvents> events = new HashMap<>();
     private record Login(Player player) {}
     private final Map<UUID, Login> loading = new HashMap<>();
@@ -352,6 +354,7 @@ final class Game {
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
         cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
+        equipment.ground(ground::get);
         equipment.appearance(p -> command(p, new String[]{"skins"}));
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
         equipment.connect(trades, hideout);
@@ -1276,6 +1279,8 @@ final class Game {
         stopping = true;
         try (standings; stations) {
             for (Seat seat : List.copyOf(seats.values())) seat.avatar.clear();
+            ground.values().forEach(GroundHandoff::close);
+            ground.clear();
             replay.shutdown();
         } finally {
             accounts.shutdown();
@@ -1303,6 +1308,7 @@ final class Game {
             for (var entry : actions.entrySet()) {
                 try {
                     entry.getValue().tick(now);
+                    ground.get(entry.getKey()).tick(now);
                     crates.get(entry.getKey()).tick(now);
                     var running = events.get(entry.getKey());
                     if (running != null) running.tick(now);
@@ -1391,6 +1397,8 @@ final class Game {
             replay.forget(raid.world());
             var running = events.remove(raid.world());
             if (running != null) running.close();
+            var drops = ground.remove(raid.world());
+            if (drops != null) drops.close();
             Actions match = actions.remove(raid.world());
             if (match != null) match.close();
             worlds.close(raid.world());
@@ -1431,6 +1439,7 @@ final class Game {
             raids.put(raid.world(), raid);
             var access = new Access(raid);
             var match = new Actions(access, worlds.guards(map), cooldowns);
+            ground.put(instance, new GroundHandoff(access, Server::next));
             actions.put(raid.world(), match);
             crates.put(raid.world(), new Crates(raid.world(), worlds.crates(map), launch.pool().tier(), catalog, menu,
                     id -> credit(id, DailyTasks.Kind.SEARCH), squadFinds(access)));

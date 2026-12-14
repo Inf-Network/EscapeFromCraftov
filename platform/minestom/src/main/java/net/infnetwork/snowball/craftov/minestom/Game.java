@@ -618,6 +618,17 @@ final class Game {
                 () -> seats.get(id) == seat && canUseRaidTerminal(player));
     }
 
+    void condition(Player player) {
+        if (!canUseRaidTerminal(player)) return;
+        Actions match = actions.get(player.getInstance());
+        if (match == null) return;
+        UUID id = player.getUuid();
+        var page = ConditionMenu.page(match.condition(id), match.stamina(id), match.exhausted(id), match.overloaded(id),
+                () -> condition(player));
+        terminal.show(player, page, "‹ 返回行动终端", () -> raidTerminal(player),
+                () -> canUseRaidTerminal(player) && actions.get(player.getInstance()) == match);
+    }
+
     private void raidTerminal(Player player) {
         UUID id = player.getUuid();
         Seat seat = seats.get(id);

@@ -10,10 +10,14 @@ const path = require('node:path')
 const { setTimeout: sleep } = require('node:timers/promises')
 
 const root = path.resolve(__dirname, '../..')
-const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
+const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
+const mineflayer = fromBot('mineflayer')
+const { simplify } = fromBot('prismarine-nbt')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = Number(process.env.PORT || 26188)
-assert([26188, 26273].includes(port))
+assert(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--condition'), 'Use encounter-test.js [--condition]')
+const port = process.argv.includes('--condition') ? 26299 : Number(process.env.PORT || 26188)
+assert([26188, 26273, 26299].includes(port))
+const condition = port === 26299
 const prefix = 'enc' + randomBytes(4).toString('hex')
 const clients = []
 const opened = new WeakSet()
@@ -63,6 +67,8 @@ async function login (suffix) {
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', username, viewDistance: 'tiny' })
   clients.push(bot)
   bot.lines = []
+  bot.dialogs = []
+  if (condition) bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.on('windowOpen', window => opened.add(window))
   bot.on('error', error => { if (!stopping) failure ??= error })
@@ -95,6 +101,53 @@ async function vitals (bot) {
   assert(hp >= 0 && hp <= 100, line)
   assert.match(line, /倒地|正常/)
   return { hp, down: line.includes('倒地') }
+}
+
+async function page (bot, command, title) {
+  const start = bot.dialogs.length
+  bot.chat(command)
+  const menu = await wait(() => bot.dialogs[start], title)
+  assert.equal(menu.title.text, title)
+  return menu
+}
+
+function button (menu, label) {
+  const cmd = menu.actions.find(a => a.label === label)?.action.command
+  assert(cmd?.startsWith('/cv ui '), `missing ${label}`)
+  return cmd
+}
+
+async function details (bot, down) {
+  const terminal = await page(bot, '/cv', '行动终端')
+  const snapshot = await page(bot, button(terminal, '生命状态'), '伤势详情')
+  assert.equal(snapshot.exit_action.label, '‹ 返回行动终端')
+  assert(snapshot.body.every(row => row.width <= 300))
+  const body = JSON.stringify(snapshot.body)
+  assert(body.includes(down ? '生命 1/100' : '生命 100/100'), body)
+  assert(body.includes(down ? '倒地 · 剩余' : '未倒地'), body)
+  assert(body.includes(down ? '本局倒地 1 次' : '本局倒地 0 次'), body)
+  assert(body.includes('部位伤势') && body.includes('当前效果') && body.includes('体力'))
+  return snapshot
+}
+
+async function conditionChecks (bot, other) {
+  const first = await details(bot, false)
+  const token = button(first, '刷新状态')
+  const start = other.dialogs.length
+  other.chat(token)
+  await vitals(other)
+  assert.equal(other.dialogs.length, start, 'another player reused the refresh')
+  const second = await page(bot, token, '伤势详情')
+  assert.notEqual(button(second, '刷新状态'), token)
+  bot.chat(token)
+  const terminal = await page(bot, second.exit_action.action.command, '行动终端')
+  const hint = await page(bot, button(terminal, '生命状态'), '伤势详情')
+  const count = bot.dialogs.length
+  assert.equal(await bot.ask('/cv vitals', /^生命 100\/100 · 正常$/), '生命 100/100 · 正常')
+  bot.chat(button(hint, '刷新状态'))
+  await vitals(bot)
+  assert.equal(bot.dialogs.length, count, 'the text command opened or retained a dialog')
+  console.log('PASS condition snapshot, owner-only one-shot refresh, return and unchanged text command')
 }
 
 const distance = (pos, x, z) => Math.hypot(pos.x - x, pos.z - z)
@@ -259,6 +312,7 @@ async function rescue (mate, target) {
 async function exercise () {
   const [a, b, c, d] = await Promise.all(['A', 'B', 'C', 'D'].map(login))
   await deploy(a, b, c, d)
+  if (condition) await conditionChecks(a, b)
   // A and B approach from the south. C and D start north of the exit.
   await walk(a, 11.55, 13.5)
   await walk(b, 10.65, 10.4)
@@ -280,6 +334,7 @@ async function exercise () {
   assert.deepEqual(await vitals(d), friendly)
   console.log('PASS same raid, two distinct squads, friendly protection and opposing player downed')
 
+  const before = condition ? await details(a, true) : null
   // A real successful hold by D proves at least one full server-side timer elapsed for A.
   const checkPosition = () => {
     if (!inExit(a.entity.position)) failure ??= Error('Downed player left the exit during the control hold')
@@ -291,9 +346,24 @@ async function exercise () {
     a.off('move', checkPosition)
   }
   assert(inExit((await nearby(b, a)).position), 'teammate sees downed player outside the exit')
+  if (condition) {
+    const current = await page(a, button(before, '刷新状态'), '伤势详情')
+    const seconds = dialog => Number(JSON.stringify(dialog.body).match(/倒地 · 剩余 (\d+) 秒/)[1])
+    assert(seconds(current) < seconds(before), 'refresh retained the old timer')
+    const terminal = await page(a, current.exit_action.action.command, '行动终端')
+    a.chat(terminal.exit_action.action.command)
+    assert.equal(await a.ask('/cv vitals', /^生命 1\/100 · 倒地$/), '生命 1/100 · 倒地')
+    console.log('PASS downed condition page, advancing countdown, return and unchanged downed status')
+  }
   assert((await vitals(a)).down, 'downed player recovered without rescue')
   for (const player of [a, b, c]) active(player)
   await rescue(b, a)
+  if (condition) {
+    const count = a.dialogs.length
+    a.chat(button(before, '刷新状态'))
+    await a.ask('/cv vitals', /请在行动中查看状态/)
+    assert.equal(a.dialogs.length, count, 'stale raid dialog after settlement')
+  }
   console.log('PASS downed player cannot extract, teammate rescue restores extraction')
 
   // B is now the only remaining member of the first squad. Mark B's secure inventory

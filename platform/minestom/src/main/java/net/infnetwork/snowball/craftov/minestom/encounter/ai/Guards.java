@@ -426,6 +426,13 @@ public final class Guards {
             rival.path = RivalPath.find(npc.home, goal, (from, to) -> !to.equals(rival.blocked) && step(from, to),
                     p -> reaches(p, goal, following));
             if (rival.path.isEmpty()) {
+                // A detour excludes a cell that may be the only way through. Give its
+                // occupant time to move before trying the full route again.
+                if (rival.blocked != null) {
+                    rival.blocked = null;
+                    rival.resume = now + 20;
+                    return;
+                }
                 if (!following) rival.visited.add(rival.target);
                 rival.reset(now + (following ? 20 : 4));
                 return;

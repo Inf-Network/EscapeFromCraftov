@@ -143,6 +143,35 @@ final class GuardsTest {
                 .sorted(java.util.Comparator.comparingInt(Entity::getEntityId)).toList();
     }
 
+    private void corridor() {
+        floor(false);
+        for (int x = 0; x < 16; x++) for (int z : new int[]{3, 4, 6, 7}) {
+            for (int y = 65; y <= 67; y++) world.setBlock(x, y, z, Block.STONE);
+        }
+        raid.player.move(POST.add(0, 0, 6));
+    }
+
+    @Test void aFailedDetourAroundASquadmateDoesNotRetireTheCrate() {
+        corridor();
+        var guards = rivals();
+        guards.operators(POST);
+        // Materialize the squad before the crate lands. The forward follower blocks the only route.
+        for (int now = 0; now < 10; now++) guards.tick(now);
+        var leader = operators().getFirst();
+        var blocker = operators().stream().filter(e -> e.getPosition().x() > POST.x()).findFirst().orElseThrow();
+        var drop = raid.crates.drop(POST.add(6, 0, 0), new Random(19));
+        for (int now = 10; now <= 48; now++) guards.tick(now);
+        assertEquals(1, leader.getPosition().distance(blocker.getPosition()));
+        assertTrue(guards.hit(raid.player, blocker, 200));
+        assertTrue(raid.drops.getFirst().isEmpty());
+        for (int now = 49; now <= 220; now++) guards.tick(now);
+        assertTrue(leader.getPosition().distance(drop.position()) <= 2.8, leader.getPosition().toString());
+        assertTrue(guards.hit(raid.player, leader, 200));
+        assertEquals(3, raid.drops.getLast().size());
+        assertEquals(1, world.getChunks().size());
+        guards.close();
+    }
+
     @Test void distantLeaderSearchesOnceAndKeepsActualLootAcrossTwoActivations() {
         floor(false);
         var guards = rivals();

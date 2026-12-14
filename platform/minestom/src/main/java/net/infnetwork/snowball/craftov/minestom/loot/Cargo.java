@@ -412,37 +412,70 @@ public final class Cargo {
 
     public boolean protect(int slot) {
         ItemRecord item = slots.get(slot);
-        if (item == null || item.isTest() || item.hasContents() || wear(item) >= 0
-                || catalog.category(item.id) == Category.WEAPON || secureUsed() > secureLimit) return false;
+        if (item == null) return false;
+        int moved = storeSecure(item);
+        if (moved == 0) return false;
+        if (moved == item.amount) slots.remove(slot);
+        else {
+            ItemRecord remaining = item.copy();
+            remaining.amount -= moved;
+            slots.put(slot, remaining);
+        }
+        return true;
+    }
+
+    /**
+     * Commit the destination side of a validated, revealed raid pickup. The caller must
+     * consume exactly the returned quantity from the same offer on this game tick. The
+     * source is never mutated or retained. Zero leaves both sides unchanged.
+     */
+    public int protectFromCrate(@Nullable ItemRecord source) {
+        if (!raid || source == null) return 0;
+        String uid = source.uid;
+        if (uid != null && (uid.isBlank() || containsUid(secure, uid) || containsUid(slots.values(), uid)
+                || containsUid(mailbox, uid) || containsUid(secureReturns, uid))) return 0;
+        return storeSecure(source);
+    }
+
+    private static boolean containsUid(Iterable<ItemRecord> records, String uid) {
+        for (ItemRecord record : records) {
+            if (uid.equals(record.uid) || record.hasContents() && containsUid(record.contents, uid)) return true;
+        }
+        return false;
+    }
+
+    private int storeSecure(ItemRecord item) {
+        if (item.id == null || !catalog.known(item.id) || item.amount <= 0 || item.isTest() || item.hasContents()
+                || wear(item) >= 0 || catalog.category(item.id) == Category.WEAPON
+                || catalog.category(item.id) == Category.MELEE) return 0;
+        int free = secureLimit - secureUsed();
+        if (free < 0) return 0;
         // Paper fills paid-for cells first, then starts one record per secure stack.
         int unit = catalog.secureStack(item.id);
-        if (item.amount > unit && !divisible(item)) return false;
+        int max = catalog.stack(item.id);
+        // Even an untagged singleton must not become multiple independent items.
+        if (item.amount > unit && (max == 1 || !divisible(item))) return 0;
         int left = item.amount;
         for (int i = 0; i < secure.size() && left > 0; i++) {
             ItemRecord held = secure.get(i);
             if (!canMerge(held, item)) continue;
-            int room = Math.min(catalog.stack(item.id), Math.ceilDiv(held.amount, unit) * unit) - held.amount;
+            int room = Math.min(max, Math.ceilDiv(held.amount, unit) * unit) - held.amount;
             if (room <= 0) continue;
             ItemRecord merged = held.copy();
             merged.amount += Math.min(left, room);
             left -= merged.amount - held.amount;
             secure.set(i, merged);
         }
-        while (left > 0) {
+        while (left > 0 && free > 0) {
             ItemRecord part = item.copy();
             part.amount = Math.min(left, unit);
-            if (secureUsed() + catalog.secureCells(part) > secureLimit) break;
+            int cells = catalog.secureCells(part);
+            if (cells > free) break;
             secure.add(part);
+            free -= cells;
             left -= part.amount;
         }
-        if (left == item.amount) return false;
-        if (left == 0) slots.remove(slot);
-        else {
-            ItemRecord remaining = item.copy();
-            remaining.amount = left;
-            slots.put(slot, remaining);
-        }
-        return true;
+        return item.amount - left;
     }
 
     public boolean unprotect(int index) {

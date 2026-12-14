@@ -1,0 +1,185 @@
+// Offline fixtures only. Exercise the real menu and command packets with no shared listener.
+const assert = require('node:assert/strict')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
+const { randomBytes } = require('node:crypto')
+const { createRequire } = require('node:module')
+const fs = require('node:fs')
+const path = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
+const root = path.resolve(__dirname, '../..')
+const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
+const mineflayer = fromBot('mineflayer')
+const { simplify } = fromBot('prismarine-nbt')
+const host = '127.0.0.1', port = 26974
+const pack = require('./model-pack')(port)
+const prefix = 'ma' + randomBytes(5).toString('hex')
+const clients = new Set()
+let child, closed, cwd, error, log, sequence = 0
+
+function listener () {
+  const r = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (r.error || r.stderr || ![0, 1].includes(r.status)) throw r.error || Error(r.stderr)
+  return r.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+
+async function wait (test, label, timeout = 14000) {
+  const end = Date.now() + timeout
+  while (Date.now() < end) {
+    if (error) throw error
+    if (closed) throw Error('Unexpected exit')
+    const value = test()
+    if (value) return value
+    await sleep(30)
+  }
+  throw Error(`Timeout: ${label}`)
+}
+
+async function start (flag, exported) {
+  assert.deepEqual(listener(), [])
+  log = ''
+  closed = false
+  const env = {
+    PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
+    HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', CRAFTOV_PORT: String(port), CRAFTOV_AUTH: 'local',
+    CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: exported ? 'maps-copy' : 'empty',
+    ...pack.env, CRAFTOV_PACK_COMPACT_V1_SHA1: pack.env.CRAFTOV_PACK_SHA1
+  }
+  if (flag !== undefined) env.CRAFTOV_TEST_MAPS = String(flag)
+  child = spawn(path.join(root, 'platform/minestom/build/install/craftov/bin/craftov'), [], { cwd, env })
+  child.once('close', () => { closed = true })
+  child.on('error', e => { error = e })
+  child.stdin.on('error', e => { error = e })
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { log += text })
+  await wait(() => log.split('\n').some(s => s.startsWith('Done (') && s.includes(`${host}:${port} maps=`)), 'own listener', 45000)
+}
+
+async function stop () {
+  for (const bot of clients) bot.quit()
+  await wait(() => !clients.size, 'logout')
+  child.stdin.write('stop\n')
+  for (let i = 0; !closed && i < 600; i++) await sleep(50)
+  assert(closed && child.exitCode === 0, log.slice(-2000))
+  assert.deepEqual(listener(), [])
+}
+
+async function login (suffix, packed = false) {
+  assert.deepEqual(listener(), [`p${child.pid}`, `n${host}:${port}`])
+  const bot = mineflayer.createBot({ host, port, username: prefix + suffix, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
+  clients.add(bot)
+  if (packed) pack.attach(bot)
+  else bot._client.once('add_resource_pack', p => bot._client.write('resource_pack_receive', { uuid: p.uuid, result: 1 }))
+  const lines = [], replies = new Map()
+  bot.on('messagestr', (s, type) => { if (type !== 'game_info') lines.push(s) })
+  bot.once('end', () => clients.delete(bot))
+  bot.on('error', e => { error = e })
+  bot.on('kicked', e => { error = Error(JSON.stringify(e)) })
+  bot._client.on('show_dialog', p => { bot.page = simplify(p.dialog.data) })
+  bot._client.on('tab_complete', p => replies.set(p.transactionId, p.matches.map(m => m.match).sort()))
+  bot.ask = (cmd, text) => {
+    const from = lines.length
+    bot.chat(cmd)
+    return wait(() => lines.slice(from).find(s => s.includes(text)), cmd + ' → ' + text)
+  }
+  bot.complete = text => {
+    const transactionId = ++sequence
+    bot._client.write('tab_complete', { transactionId, text })
+    return wait(() => replies.get(transactionId), text)
+  }
+  bot.dialog = async () => {
+    const old = bot.page
+    bot.chat('/cv deploy dialog')
+    return wait(() => bot.page && bot.page !== old && bot.page, 'deployment dialog')
+  }
+  bot.profile = () => JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')))
+  await wait(() => lines.some(s => s.includes('独立测试档案')) && log.includes(`player=${bot.username} status=`), 'login')
+  if (packed) await wait(() => log.includes(`player=${bot.username} status=SUCCESSFULLY_LOADED`), 'compact panel')
+  return bot
+}
+
+async function run () {
+  assert(fs.statSync(path.join(root, '.git')).isFile())
+  cwd = fs.mkdtempSync(path.join(root, 'build/map-access-'))
+  execFileSync('python3', ['-B', '-c', `
+from pathlib import Path
+import shutil, sys, yaml
+src = Path(sys.argv[1]); dst = Path('maps-copy')
+shutil.copytree(src / 'maps', dst / 'maps')
+shutil.copytree(src / 'templates', dst / 'templates')
+base = yaml.safe_load((dst / 'maps/proving.yml').read_text())
+for key, label, test, enabled in [('lab','内部地图',True,True), ('draft','未发布',False,False), ('route','普通路线',False,True)]:
+    data = dict(base, id=key, name=label, test=test, enabled=enabled)
+    (dst/'maps'/(key+'.yml')).write_text(yaml.safe_dump(data, allow_unicode=True))
+`, path.join(root, 'build/world-content')], { cwd })
+  await start(false, true)
+  const a = await login('a'), b = await login('b', true)
+  const publicMaps = ['chiyuan', 'route', 'rustport']
+  const help = await a.ask('/cv help', '地图 ')
+  assert.deepEqual(help.split('\n')[0].replace(/^地图 /, '').split('、').sort(), publicMaps)
+  assert.match(help, /\/cv training/)
+  assert.deepEqual(await a.complete('/cv queue '), publicMaps)
+  assert.deepEqual(await a.complete('/cv deploy '), ['chest', 'dialog', ...publicMaps].sort())
+  for (const map of ['proving', 'lab', 'training', 'draft']) {
+    assert.deepEqual(await a.complete(`/cv queue ${map} `), [])
+    assert.deepEqual(await a.complete(`/cv deploy ${map} NORMAL `), [])
+  }
+  assert.deepEqual(await a.complete('/cv queue chiyuan '), ['CONFIDENTIAL', 'SECRET'])
+  const page = JSON.stringify(await a.dialog())
+  assert.match(page, /锈港/)
+  assert.match(page, /普通路线/)
+  assert.doesNotMatch(page, /试验场|内部地图|未发布/)
+  const painted = JSON.stringify(await b.dialog())
+  const tiles = require('../../src/main/resources/ui/compact_deploy.json').tiles
+  assert(painted.includes(tiles.rustport.next))
+  for (const glyph of Object.values(tiles.proving)) assert(!painted.includes(glyph))
+  a.chat('/cv deploy chest')
+  const chest = await wait(() => a.currentWindow && a.currentWindow.slots[10] && a.currentWindow, 'deploy chest')
+  const names = JSON.stringify(chest.slots.slice(9, 18).map(i => i?.components))
+  assert.match(names, /普通路线/)
+  assert.doesNotMatch(names, /试验场|内部地图|未发布/)
+  a.closeWindow(chest)
+  const before = a.profile()
+  for (const cmd of ['queue', 'queue PROVING NORMAL', 'deploy lab NORMAL', 'queue draft', 'queue training', 'queue chiyuan NORMAL']) {
+    await a.ask('/cv ' + cmd, '无效地图')
+  }
+  await a.ask('/cv status', '大厅')
+  assert.deepEqual(a.profile(), before)
+  console.log('PASS hidden cards, help, both completion levels, direct commands and no charge')
+  await a.ask('/party invite ' + b.username, '已发出邀请')
+  await b.ask('/party accept', '已加入小队')
+  await a.ask('/cv queue lab NORMAL', '无效地图')
+  await b.ask('/cv status', '大厅')
+  await a.ask('/cv queue route NORMAL', '已加入匹配')
+  await wait(() => a.profile().activeRaid && a.profile().activeRaid === b.profile().activeRaid, 'same public raid')
+  for (const bot of [a, b]) assert.equal(bot.profile().deployment.map, 'route')
+  console.log('PASS test flag follows map metadata and a normal party deploys')
+  await stop()
+  await start(false, false)
+  const noMaps = await login('c')
+  assert.deepEqual(await noMaps.complete('/cv queue '), [])
+  await noMaps.ask('/cv deploy', '暂无可报名的地图')
+  await noMaps.ask('/cv queue', '无效地图')
+  await stop()
+  await start(undefined, false)
+  const local = await login('d')
+  assert.deepEqual(await local.complete('/cv queue '), ['proving'])
+  await local.ask('/cv queue', '已加入匹配')
+  await local.ask('/cv cancel', '已取消匹配')
+  await stop()
+  await start(true, true)
+  const trial = await login('e')
+  assert.deepEqual(await trial.complete('/cv queue '), [...publicMaps, 'lab', 'proving'].sort())
+  await trial.ask('/cv deploy lab NORMAL', '已加入匹配')
+  await trial.ask('/cv cancel', '已取消匹配')
+  await trial.ask('/cv queue proving NORMAL', '· proving · 小队')
+  await stop()
+  console.log('PASS empty catalog, local default and explicit test host with published test maps')
+}
+
+run().catch(e => { process.exitCode = 1; console.error(e, log?.slice(-1600)) }).finally(async () => {
+  for (const bot of clients) bot.quit()
+  if (child && !closed && child.pid && child.exitCode === null && !child.signalCode) {
+    child.kill('SIGKILL')
+    await new Promise(resolve => child.once('close', resolve))
+  }
+  if (cwd) fs.rmSync(cwd, { recursive: true, force: true })
+})

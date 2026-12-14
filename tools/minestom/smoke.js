@@ -1,6 +1,7 @@
 // Exercise the isolated Minestom host, never the Paper or public server.
 const path = require('node:path')
 const fs = require('node:fs')
+const { execFileSync } = require('node:child_process')
 const { createRequire } = require('node:module')
 const { randomBytes } = require('node:crypto')
 const { setTimeout: sleep } = require('node:timers/promises')
@@ -206,14 +207,83 @@ async function checkTerminal (a, b, c) {
   }
   console.log('PASS leader solo preference after insurance, signup, cancellation and party dissolution')
 }
+// Keep this check in smoke.js so unpacked runs need no checkout or helper scripts.
+function macOwner (port, cwd, lock) {
+  const lsof = (...args) => execFileSync('/usr/sbin/lsof', ['-nP', '-a', '-Fpn', ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
+  }).split('\n')
+  const rows = lsof(`-iTCP:${port}`, '-sTCP:LISTEN')
+  const owners = rows.filter(line => /^p\d+$/.test(line))
+  assert.equal(owners.length, 1, 'Expected one listener PID')
+  assert.deepEqual(rows.filter(line => line.startsWith('n')), [`n127.0.0.1:${port}`], 'Expected one loopback listener')
+  const pid = owners[0].slice(1)
+  const dirs = lsof('-p', pid, '-d', 'cwd').filter(line => line.startsWith('n'))
+  assert.equal(dirs.length, 1, 'Cannot resolve listener cwd')
+  assert.equal(fs.realpathSync(dirs[0].slice(1)), cwd, 'Listener cwd differs from SERVER_DIR')
+  assert(lsof('-p', pid, lock).includes(`p${pid}`), 'Listener does not hold the profile file')
+  return pid
+}
+
+// Linux hosts do not necessarily have lsof. Match the listening socket's inode, including
+// Java's IPv4-mapped IPv6 sockets, to an open descriptor of a process in the server directory.
+function linuxOwner (port, cwd, lock, proc = '/proc') {
+  const sockets = []
+  for (const table of ['tcp', 'tcp6']) {
+    const file = path.join(proc, 'net', table)
+    if (table === 'tcp6' && !fs.existsSync(file)) continue
+    for (const row of fs.readFileSync(file, 'utf8').split('\n').slice(1)) {
+      const fields = row.trim().split(/\s+/)
+      if (fields[3] !== '0A') continue
+      const [address, number] = fields[1].split(':')
+      if (parseInt(number, 16) !== port) continue
+      assert(['0100007F', '0000000000000000FFFF00000100007F'].includes(address), 'Expected loopback listener')
+      assert(/^[1-9]\d*$/.test(fields[9]), 'Missing listener inode')
+      sockets.push(`socket:[${fields[9]}]`)
+    }
+  }
+  assert.equal(sockets.length, 1, 'Expected one listening socket')
+  const owners = []
+  for (const pid of fs.readdirSync(proc).filter(name => /^\d+$/.test(name))) {
+    const dir = path.join(proc, pid)
+    const descriptors = path.join(dir, 'fd')
+    let fds
+    try {
+      if (fs.readlinkSync(path.join(dir, 'cwd')) !== cwd) continue
+      fds = fs.readdirSync(descriptors)
+    } catch { continue } // A process may have exited or be owned by another user.
+    const targets = new Set()
+    for (const fd of fds) {
+      try { targets.add(fs.readlinkSync(path.join(descriptors, fd))) } catch { /* closed concurrently */ }
+    }
+    if (targets.has(sockets[0]) && targets.has(lock)) owners.push(pid)
+  }
+  assert.equal(owners.length, 1, 'Cannot match listener PID, cwd and profiles.lock to SERVER_DIR')
+  return owners[0]
+}
+
+function verifiedPlayers (serverDir, port) {
+  const cwd = fs.realpathSync(serverDir)
+  const data = path.join(cwd, 'minestom-data')
+  const lock = path.join(data, 'profiles.lock')
+  const players = path.join(data, 'players')
+  assert.equal(fs.realpathSync(players), players, 'Refusing linked profile directory')
+  assert(fs.lstatSync(lock).isFile(), 'Missing local profiles.lock')
+  try {
+    const pid = process.platform === 'darwin' ? macOwner(port, cwd, lock) : linuxOwner(port, cwd, lock)
+    console.log(`Verified Minestom PID ${pid} at 127.0.0.1:${port} in ${cwd}`)
+  } catch (error) {
+    throw new Error(`Refusing to seed profiles: cannot verify 127.0.0.1:${port} in SERVER_DIR ${cwd}`, { cause: error })
+  }
+  return players
+}
+
 async function run () {
   // Both members need Lv.3. Seed only brand-new random accounts before their very first login.
-  const data = path.resolve(process.env.SERVER_DIR || process.cwd(), 'minestom-data')
-  assert(fs.existsSync(path.join(data, 'profiles.lock')), 'Set SERVER_DIR to this local Minestom working directory')
+  const players = verifiedPlayers(process.env.SERVER_DIR || process.cwd(), port)
   for (const suffix of ['a', 'b']) {
     const name = root + suffix
     const uuid = nameToMcOfflineUUID(name)
-    fs.writeFileSync(path.join(data, 'players', uuid + '.json'), JSON.stringify({ uuid, name, level: 3 }), { flag: 'wx' })
+    fs.writeFileSync(path.join(players, uuid + '.json'), JSON.stringify({ uuid, name, level: 3 }), { flag: 'wx' })
   }
   const a = await login('a', true)
   const b = await login('b', false)
@@ -287,4 +357,6 @@ async function run () {
   await sleep(1500)
   console.log('PASS vanilla fallback and lobby return')
 }
-run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => clients.forEach(bot => bot.quit()))
+if (require.main === module) {
+  run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => clients.forEach(bot => bot.quit()))
+} else module.exports = { verifiedPlayers, linuxOwner }

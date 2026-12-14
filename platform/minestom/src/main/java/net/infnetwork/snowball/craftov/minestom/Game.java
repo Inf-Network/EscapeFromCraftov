@@ -1222,8 +1222,15 @@ final class Game {
                     }
                 }
             }
+            if (now % 5 == 0) {
+                stations.guide(now, p -> canUseTerminal(p) && !queued(p) && !replay.watching(p)
+                        && p.getOpenInventory() == null ? nextStep(p) : null);
+            }
             if (now % 900 == 0) {
-                for (Player p : online.values()) if (canUseTerminal(p) && !queued(p) && p.getOpenInventory() == null) remind(p);
+                for (Player p : online.values()) {
+                    if (!stations.guiding(p) && canUseTerminal(p) && !queued(p) && !replay.watching(p)
+                            && p.getOpenInventory() == null) remind(p);
+                }
             }
             network.tick(now);
             if (now % 400 == 0) online.values().forEach(identity::refresh);

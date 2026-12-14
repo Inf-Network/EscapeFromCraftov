@@ -13,6 +13,7 @@ final class ClientLink {
 
     private boolean enhanced;
     private boolean hudEnabled;
+    private boolean detailed;
     private boolean retryOnDeploy;
     private long deadline;
     private Phase phase = Phase.LOBBY;
@@ -36,10 +37,17 @@ final class ClientLink {
     void acknowledge(int version, long now) {
         if (!enhanced || retryOnDeploy) return;
         hudEnabled = version == HudFrame.VERSION;
+        if (!hudEnabled) detailed = false;
         retryOnDeploy = false;
         deadline = 0;
         if (hudEnabled && inRaid()) deadline = now + 60;
     }
+
+    void capabilities(int version) {
+        if (enhanced && hudEnabled) detailed = version == HudFrame.DETAILED;
+    }
+
+    boolean detailed() { return hudEnabled && detailed; }
 
     private boolean inRaid() {
         return phase == Phase.RAID || phase == Phase.EXTRACTING;
@@ -55,6 +63,7 @@ final class ClientLink {
     void stopHud(Player player) {
         if (!hudEnabled) return;
         hudEnabled = false;
+        detailed = false;
         retryOnDeploy = true;
         // The v1 client clears its last frame on an unsupported offer, without acknowledging it.
         player.sendPluginMessage("craftov:hud_offer", new byte[]{0});

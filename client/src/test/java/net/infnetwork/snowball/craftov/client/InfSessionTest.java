@@ -8,6 +8,35 @@ import static org.junit.jupiter.api.Assertions.*;
 final class InfSessionTest {
     private final InfSession session = new InfSession();
 
+    @Test void aReversalNeverCarriesTheCameraPastEitherTarget() {
+        session.hello(1);
+        session.state(2);
+        float last = session.smooth(1, true, 1);
+        for (int i = 1; i <= 10; i++) {
+            float current = session.smooth(.5f, true, i * 4_000_000L + 1);
+            assertTrue(current >= .5f && current < last);
+            last = current;
+        }
+        for (int i = 11; i <= 70; i++) {
+            float current = session.smooth(1, true, i * 4_000_000L + 1);
+            assertTrue(current <= 1 && current >= last);
+            last = current;
+        }
+        assertEquals(1, last, .0001);
+    }
+
+    @Test void stableTimeAcrossThirtySixtyAndHighRefreshDisplays() {
+        for (int hz : new int[]{30, 60, 120, 240}) {
+            session.hello(1);
+            session.state(2);
+            session.smooth(1, true, 1);
+            for (int step = 1; step <= hz / 10; step++) {
+                float shown = session.smooth(.6f, true, 1 + Math.round(1e9 * step / hz));
+                if (step == hz / 10) assertEquals(.6 + .4 * (1 + 6.6) * Math.exp(-6.6), shown, .00001);
+            }
+        }
+    }
+
     @Test
     void requiresTheCurrentServersHelloAndConfirmation() {
         for (int version : new int[] {-1, 0, 2, 255}) {

@@ -1,6 +1,7 @@
 // Exercise the isolated Minestom host, never the Paper or public server.
 const path = require('node:path')
 const fs = require('node:fs')
+const { execFileSync } = require('node:child_process')
 const { createRequire } = require('node:module')
 const { randomBytes } = require('node:crypto')
 const { setTimeout: sleep } = require('node:timers/promises')
@@ -118,7 +119,7 @@ async function checkTerminal (a, b, c) {
   await b.ask('/cv cancel', '已取消匹配')
   console.log('PASS terminal, deployment selection, stale and foreign dialog clicks')
 
-  // Keep the original INF participant's state sequence untouched. B is a separate Lv.3 leader.
+  // B leads the party preview. A will join one signup and cancel it before the actual match.
   let preview = await page(b, '/cv deploy', '试验场')
   preview = await select(b, preview, '开启自动投保')
   assert(body(preview).includes('自动投保'))
@@ -149,6 +150,11 @@ async function checkTerminal (a, b, c) {
   await c.ask('/party leave', '已离开小队')
   await select(a, await page(a, '/cv deploy', '部署行动'), '单人行动')
   await invite(a)
+  // The party forces a trio preview, but insurance must not change A's own solo choice.
+  const forced = await page(a, '/cv deploy', '部署行动')
+  assert(button(forced, '✔ 三人小队') && !button(forced, '单人行动'))
+  const insured = await select(a, forced, '开启自动投保')
+  assert(button(insured, '✔ 三人小队') && button(insured, '✔ 关闭自动投保'))
   preview = await changed(preview)
   assert(body(preview).includes(a.username) && !body(preview).includes(c.username))
   await b.ask('/cv queue proving NORMAL trio ranked fill', '自动补位')
@@ -158,7 +164,10 @@ async function checkTerminal (a, b, c) {
   preview = await page(b, '/cv deploy', '排位')
   await a.ask('/party leave', '已离开小队')
   const personal = await page(a, '/cv deploy', '部署行动')
-  assert(button(personal, '✔ 单人行动') && button(personal, '排位赛'))
+  assert(button(personal, '✔ 单人行动') && button(personal, '排位赛'), 'party insurance overwrote solo preference')
+  const reset = await select(a, personal, '✔ 关闭自动投保')
+  assert(button(reset, '✔ 单人行动') && button(reset, '开启自动投保'))
+  console.log('PASS party insurance redraw preserves solo preference after leaving')
   preview = await changed(preview)
   assert(!body(preview).includes(a.username))
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -171,21 +180,117 @@ async function checkTerminal (a, b, c) {
     if (!attempt) preview = await page(b, '/cv deploy', '排位')
   }
   console.log('PASS insurance and rank toggles, join, equal-size replacement, departure, low-level block and requeue')
+
+  // Repeat from the leader's side. Only the effective signup may inherit the forced trio.
+  const ranked = await page(b, '/cv deploy', '排位')
+  const casual = await select(b, ranked, '✔ 取消排位')
+  const solo = button(casual, '✔ 单人行动') ? casual : await select(b, casual, '单人行动')
+  assert(button(solo, '✔ 单人行动'))
+  await invite(c)
+  const party = await select(b, await page(b, '/cv deploy', '试验场'), '开启自动投保')
+  assert(button(party, '✔ 三人小队') && button(party, '✔ 关闭自动投保'))
+  await b.ask(submit(party), '已加入匹配 proving · NORMAL · 普通')
+  const actual = await page(b, '/cv deploy', '三人 · 不补位')
+  await b.ask(button(actual, '取消匹配'), '已取消匹配')
+  await b.ask('/party leave', '已离开小队')
+  const restored = await page(b, '/cv deploy', '试验场')
+  assert(button(restored, '✔ 单人行动'), 'leader signup overwrote solo preference')
+  const uninsured = await select(b, restored, '✔ 关闭自动投保')
+  if (!practice) {
+    await select(b, uninsured, '锈港', '锈港')
+    await invite(c)
+    await b.ask('/cv queue proving NORMAL', '已加入匹配 proving · NORMAL')
+    await b.ask('/cv cancel', '已取消匹配')
+    await b.ask('/party leave', '已离开小队')
+    const compact = await page(b, '/cv deploy', '试验场')
+    assert(button(compact, '✔ 单人行动'), 'compact command lost the personal mode')
+  }
+  console.log('PASS leader solo preference after insurance, signup, cancellation and party dissolution')
 }
+// Keep this check in smoke.js so unpacked runs need no checkout or helper scripts.
+function macOwner (port, cwd, lock) {
+  const lsof = (...args) => execFileSync('/usr/sbin/lsof', ['-nP', '-a', '-Fpn', ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
+  }).split('\n')
+  const rows = lsof(`-iTCP:${port}`, '-sTCP:LISTEN')
+  const owners = rows.filter(line => /^p\d+$/.test(line))
+  assert.equal(owners.length, 1, 'Expected one listener PID')
+  assert.deepEqual(rows.filter(line => line.startsWith('n')), [`n127.0.0.1:${port}`], 'Expected one loopback listener')
+  const pid = owners[0].slice(1)
+  const dirs = lsof('-p', pid, '-d', 'cwd').filter(line => line.startsWith('n'))
+  assert.equal(dirs.length, 1, 'Cannot resolve listener cwd')
+  assert.equal(fs.realpathSync(dirs[0].slice(1)), cwd, 'Listener cwd differs from SERVER_DIR')
+  assert(lsof('-p', pid, lock).includes(`p${pid}`), 'Listener does not hold the profile file')
+  return pid
+}
+
+// Linux hosts do not necessarily have lsof. Match the listening socket's inode, including
+// Java's IPv4-mapped IPv6 sockets, to an open descriptor of a process in the server directory.
+function linuxOwner (port, cwd, lock, proc = '/proc') {
+  const sockets = []
+  for (const table of ['tcp', 'tcp6']) {
+    const file = path.join(proc, 'net', table)
+    if (table === 'tcp6' && !fs.existsSync(file)) continue
+    for (const row of fs.readFileSync(file, 'utf8').split('\n').slice(1)) {
+      const fields = row.trim().split(/\s+/)
+      if (fields[3] !== '0A') continue
+      const [address, number] = fields[1].split(':')
+      if (parseInt(number, 16) !== port) continue
+      assert(['0100007F', '0000000000000000FFFF00000100007F'].includes(address), 'Expected loopback listener')
+      assert(/^[1-9]\d*$/.test(fields[9]), 'Missing listener inode')
+      sockets.push(`socket:[${fields[9]}]`)
+    }
+  }
+  assert.equal(sockets.length, 1, 'Expected one listening socket')
+  const owners = []
+  for (const pid of fs.readdirSync(proc).filter(name => /^\d+$/.test(name))) {
+    const dir = path.join(proc, pid)
+    const descriptors = path.join(dir, 'fd')
+    let fds
+    try {
+      if (fs.readlinkSync(path.join(dir, 'cwd')) !== cwd) continue
+      fds = fs.readdirSync(descriptors)
+    } catch { continue } // A process may have exited or be owned by another user.
+    const targets = new Set()
+    for (const fd of fds) {
+      try { targets.add(fs.readlinkSync(path.join(descriptors, fd))) } catch { /* closed concurrently */ }
+    }
+    if (targets.has(sockets[0]) && targets.has(lock)) owners.push(pid)
+  }
+  assert.equal(owners.length, 1, 'Cannot match listener PID, cwd and profiles.lock to SERVER_DIR')
+  return owners[0]
+}
+
+function verifiedPlayers (serverDir, port) {
+  const cwd = fs.realpathSync(serverDir)
+  const data = path.join(cwd, 'minestom-data')
+  const lock = path.join(data, 'profiles.lock')
+  const players = path.join(data, 'players')
+  assert.equal(fs.realpathSync(players), players, 'Refusing linked profile directory')
+  assert(fs.lstatSync(lock).isFile(), 'Missing local profiles.lock')
+  try {
+    const pid = process.platform === 'darwin' ? macOwner(port, cwd, lock) : linuxOwner(port, cwd, lock)
+    console.log(`Verified Minestom PID ${pid} at 127.0.0.1:${port} in ${cwd}`)
+  } catch (error) {
+    throw new Error(`Refusing to seed profiles: cannot verify 127.0.0.1:${port} in SERVER_DIR ${cwd}`, { cause: error })
+  }
+  return players
+}
+
 async function run () {
   // Both members need Lv.3. Seed only brand-new random accounts before their very first login.
-  const data = path.resolve(process.env.SERVER_DIR || process.cwd(), 'minestom-data')
-  assert(fs.existsSync(path.join(data, 'profiles.lock')), 'Set SERVER_DIR to this local Minestom working directory')
+  const players = verifiedPlayers(process.env.SERVER_DIR || process.cwd(), port)
   for (const suffix of ['a', 'b']) {
     const name = root + suffix
     const uuid = nameToMcOfflineUUID(name)
-    fs.writeFileSync(path.join(data, 'players', uuid + '.json'), JSON.stringify({ uuid, name, level: 3 }), { flag: 'wx' })
+    fs.writeFileSync(path.join(players, uuid + '.json'), JSON.stringify({ uuid, name, level: 3 }), { flag: 'wx' })
   }
   const a = await login('a', true)
   const b = await login('b', false)
   const c = await login('c', false)
   await wait(() => a.states[0] === 0, 'INF handshake')
   await checkTerminal(a, b, c)
+  assert.deepEqual(a.states, [0, 1, 0], 'terminal signup and cancellation')
   await a.ask('/cv competition', '比赛尚未开放')
   await a.ask('/cv queue proving unknown', '无效地图')
   await a.ask(`/party invite ${b.username}`, '已发出邀请')
@@ -223,7 +328,7 @@ async function run () {
     a.clearControlStates()
     await a.expect('撤离成功')
     await wait(() => a.states.at(-1) === 0, 'lobby after extraction')
-    assert.deepEqual(a.states, [0, 1, 0, 1, 2, 3, 0])
+    assert.deepEqual(a.states, [0, 1, 0, 1, 0, 1, 2, 3, 0])
     console.log('PASS timed extraction and INF state sequence', a.states)
   } else {
     await a.ask('/cv leave', '已放弃')
@@ -252,4 +357,6 @@ async function run () {
   await sleep(1500)
   console.log('PASS vanilla fallback and lobby return')
 }
-run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => clients.forEach(bot => bot.quit()))
+if (require.main === module) {
+  run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => clients.forEach(bot => bot.quit()))
+} else module.exports = { verifiedPlayers, linuxOwner }

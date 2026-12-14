@@ -14,7 +14,6 @@ import net.minestom.server.instance.palette.Palette;
 import net.minestom.server.registry.RegistryKey;
 import net.minestom.server.world.biome.Biome;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
@@ -98,6 +97,7 @@ interface Terrain extends ChunkLoader {
 
     static Terrain regions(Path dir) {
         if (!Files.isDirectory(dir)) throw new IllegalArgumentException("Missing region directory " + dir);
+        var tags = new RegionTags();
         return chunk -> {
             int x = chunk.getChunkX(), z = chunk.getChunkZ();
             Path path = dir.resolve("r." + (x >> 5) + "." + (z >> 5) + ".mca");
@@ -119,7 +119,8 @@ interface Terrain extends ChunkLoader {
                 };
                 byte[] bytes = new byte[length - 1];
                 file.readFully(bytes);
-                decode(chunk, BinaryTagIO.reader(8 << 20).read(new ByteArrayInputStream(bytes), compression));
+                var data = tags.read(bytes, compression);
+                if (data != null) decode(chunk, data);
             }
         };
     }

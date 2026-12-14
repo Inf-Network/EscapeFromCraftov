@@ -48,6 +48,7 @@ final class Accounts {
     private final DeploymentPolicy policy;
     private final CollectionBook book;
     private final DailyTasks daily;
+    private final Map<String, RaidOwnership> ownership = new HashMap<>();
     private final Map<String, Set<UUID>> insured = new HashMap<>();
     private record PendingReturn(UUID owner, String raid) {}
     private final Map<PendingReturn, Long> deadlines = new HashMap<>();
@@ -83,7 +84,7 @@ final class Accounts {
         return store.load(id, name, p -> {
             catalog.starter(p);
             new Cargo(catalog, p, false).saveLobby(p);
-        }).thenApply(LegacyLooks::migrate);
+        }, catalog.luck()).thenApply(LegacyLooks::migrate);
     }
 
     synchronized void attach(Profile profile) {
@@ -271,6 +272,7 @@ final class Accounts {
     }
 
     synchronized void closeRaid(String raid) {
+        ownership.remove(raid);
         Set<UUID> owners = insured.remove(raid);
         if (owners == null) return;
         long now = System.currentTimeMillis();
@@ -285,7 +287,7 @@ final class Accounts {
 
     private void submitDeadline(PendingReturn key) {
         if (!submitting.add(key)) return;
-        store.closeClaims(key.owner(), key.raid(), policy.deadline(deadlines.get(key))).whenComplete((ignored, error) -> {
+        store.closeClaims(key.owner(), key.raid(), policy.deadline(deadlines.get(key)), catalog.luck(), this).whenComplete((ignored, error) -> {
             synchronized (Accounts.this) {
                 submitting.remove(key);
                 if (error == null) deadlines.remove(key);
@@ -329,12 +331,17 @@ final class Accounts {
     }
 
     synchronized CompletableFuture<Void> begin(UUID id, String raid, Pool pool, Cargo bag) {
+        return begin(id, raid, pool, bag, 0);
+    }
+
+    synchronized CompletableFuture<Void> begin(UUID id, String raid, Pool pool, Cargo bag, int squad) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Stopping"));
         Profile p = profiles.get(id);
         var cost = policy.quote(p, pool.tier());
         if (cost.rejection() != null) throw new IllegalStateException(cost.rejection());
         prepareRewards(id);
         RaidRecovery.begin(p, raid, pool.map(), pool.tier(), false, cost.entry(), cost.charged());
+        ownership.computeIfAbsent(raid, ignored -> new RaidOwnership(catalog)).begin(id, bag, squad);
         if (cost.charged() > 0) policy.insure(bag, id, raid);
         return store.save(p);
     }
@@ -366,6 +373,7 @@ final class Accounts {
     static final class Receipt {
         final List<String> messages = new ArrayList<>();
         List<String> found = List.of();
+        List<ItemRecord> remains = List.of();
     }
 
     synchronized @Nullable CompletableFuture<Void> settle(UUID id, String raid, @Nullable Exit exit,
@@ -405,7 +413,10 @@ final class Accounts {
         long taskDay = p.taskDay;
         var collected = p.collected;
         var milestones = p.collectionRewards;
+        var field = ownership.get(raid);
+        var allocation = field == null ? null : field.new Allocation(id);
         Runnable restore = () -> {
+            if (allocation != null) allocation.release();
             p.money = money;
             p.level = level;
             p.xp = xp;
@@ -438,6 +449,8 @@ final class Accounts {
             // Roll once. Only the new returns offset this loss, never previously pending claims.
             List<Profile.Claim> pending = exit == null && deployment.premium > 0
                     ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current()) : List.of();
+            var remains = exit == null ? Salvage.remains(catalog, bag, id, raid, pending) : List.<ItemRecord>of();
+            var recovered = Salvage.recovered(bag, id, raid, exit != null);
             boolean returns = !pending.isEmpty();
             if (returns) {
                 p.claims = new ArrayList<>(claims);
@@ -448,7 +461,8 @@ final class Accounts {
             if (exit != null && Guide.RULES.advance(p, Guide.Step.DEPLOY, Guide.Step.EXTRACT) && p.tutorialDone) {
                 receipt.messages.add("新手指引完成！奖励 ◈" + Guide.RULES.reward);
             }
-            var haul = bag.settle(p, exit != null);
+            var haul = bag.settle(p, exit != null, () -> allocation == null ? 0 : allocation.handed(p, mailbox.size()));
+            if (exit == null && allocation != null) allocation.handed(p, mailbox.size()); // Protected cells only.
             var progress = result != null ? result : new RaidProgress(deployment.map,
                     exit == null ? "行动失败" : "撤离成功 · " + exit.name(), false, false, 0);
             progress.settle(p, deployment, haul, exit != null);
@@ -461,14 +475,28 @@ final class Accounts {
             }
             if (personal != null) {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
-                        exit == null ? 0 : exit.fee(), alongside, tick, now, pending);
+                        exit == null ? 0 : exit.fee(), alongside, tick, now, pending, remains,
+                        field == null ? Set.of() : field.brought(id), allocation == null ? 0 : allocation.fromSquad(),
+                        exit == null && field != null && field.hasSquad(id) && !remains.isEmpty());
             }
-            return store.save(p).whenComplete((ignored, error) -> {
+            var kept = field == null ? Map.<UUID, Set<String>>of() : field.kept(p, mailbox.size());
+            var unsettled = personal == null ? null : p.luck.raids.getFirst().pending;
+            var credits = allocation == null ? Map.<UUID, Long>of() : allocation.credits();
+            var write = store.settle(p, raid, recovered, kept, credits, catalog.luck(), this).whenComplete((ignored, error) -> {
                 synchronized (Accounts.this) {
                     if (error != null) restore.run();
-                    else if (returns && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
+                    else {
+                        if (exit == null && field != null) field.lost(id, p.secure, remains, unsettled != null && unsettled.squadOpen);
+                        receipt.remains = remains;
+                        if (unsettled != null && field != null) field.register(id, unsettled);
+                        if ((returns || unsettled != null) && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
+                    }
                 }
             });
+            // Only foreign claims need to merge before closing the owners' next deployments.
+            // Ordinary writes drain through store.close(), outside the account lock.
+            if (!recovered.isEmpty() || !kept.isEmpty() || !credits.isEmpty()) lastExchange = write.handle((ignored, error) -> null);
+            return write;
         } catch (RuntimeException error) {
             restore.run();
             return CompletableFuture.failedFuture(error);

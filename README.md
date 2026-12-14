@@ -8,6 +8,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 独立服使用 1.21.11 协议。隔离的 Velocity 4.4.0 与 ViaVersion 5.13.0 已验证原版 1.21.11、26.1、26.1.1、26.1.2、26.2、26.3、26.4 的部署与结算。详见[跨版本配置与实机回归](docs/migration/versions.md)。共享代理仍保持原配置。INF 增强客户端当前对应 1.21.11。
 
+按[本地发行说明](tools/minestom/release.md)生成带地图与资源包的服务端 ZIP、INF 整合包、Fabric 模组、两个可选的群组插件和 SHA-256 校验清单。解压服务端后进入 `craftov` 目录，在 macOS 和 Linux 运行 `sh local.sh`，Windows 运行 `local.bat`。本地试运行仅监听 `127.0.0.1:26142`，需要 JDK 25。
+
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)，从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 
 Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和六种撤离条件。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue proving NORMAL` 排队，`/cv status` 查看撤离位置。使用 `/cv profile` 查看测试行动次数、撤离记录和邮件数量。测试档案单独保存，关服或中断的对局恢复出发前记录并发一封补偿邮件。默认补偿 5,000 块币，环境变量 `CRAFTOV_VOID_MONEY` 可调整。[存档与回归测试](docs/migration/storage.md)。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。
@@ -24,7 +26,11 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 [地图门禁与局内事件](docs/migration/mapplay.md)沿用原地图。用对应钥匙右键开门，第一次解锁消耗一次使用次数，优先用试用品。同一张地图的不同对局独立记录门、玻璃和电闸，重连会恢复本局状态。夜间、断电、增援和空投等事件仅影响所在对局。
 
+局内可右键[遗留物资包](docs/migration/salvage.md)，多人共享同一份物品，取空后消失。安全箱、外观和试用品不会掉进遗留包。其他人成功带出已投保的物品会撤销对应理赔，队友帮忙带回的出发装备按开局队伍核算，不重复计入收益。
+
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。
+
+已有 Paper 大厅的菜单或计分板可安装[占位符扩展](docs/migration/paper-bridge.md)。`%craftov_online%`、`%craftov_queued%` 和 `%craftov_raids%` 分别显示在线人数、排队人数和活动局数。两端设置 `CRAFTOV_PUBLIC_DIR` 后启用，比赛服不发布。
 
 可选的 [Velocity 权限适配器](docs/migration/proxy.md) 读取 LuckPerms 群组和聊天前缀。`/cv identity` 显示群组身份，有 `craftov.admin` 权限时可用 `/cv instances` 查询测试服对局数量。
 

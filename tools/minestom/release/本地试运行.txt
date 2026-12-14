@@ -1,0 +1,11 @@
+Craftov 本地试运行 · Minecraft Java 版 1.21.11
+
+1. 安装 JDK 25，确认 java -version 显示 25。将整个服务端 ZIP 解压到新的可写目录，保留内层的 craftov.zip 资源包。
+2. 进入解压后的 craftov 目录。macOS 或 Linux 在终端执行 sh local.sh，Windows 双击 local.bat。等控制台显示 Done。
+3. 在原版 1.21.11 客户端中直连 127.0.0.1:26142，选择接受资源包。首次加载请等待贴图重载结束。
+4. 输入 /cv 或右键快捷栏第九格打开终端。/cv training 进入单人训练，/cv leave 返回大厅。
+5. 在服务端控制台输入 stop 正常停服。档案保存在当前目录的 minestom-data 中，勿覆盖或对外分发。
+
+本地模式仅监听回环地址。游戏占用 26142，资源包占用 26211。若端口被占用，请停止本次启动。离线模式不校验正版身份，请勿映射至公网。
+
+可选的 INF 1.2.0 增强客户端可用支持 Modrinth 格式的启动器导入发行目录里的 .mrpack，首次安装需要联网。已有 Fabric 1.21.11 和 Fabric API 的玩家可单独安装 INF JAR，两种方式任选其一。Velocity 适配器供代理服另行配置，本地试运行无需安装。

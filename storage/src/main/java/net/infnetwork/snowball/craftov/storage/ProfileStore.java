@@ -1,6 +1,9 @@
 package net.infnetwork.snowball.craftov.storage;
 
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.core.luck.LuckRules;
+import java.util.ArrayList;
+import java.util.List;
 
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -10,6 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.function.IntConsumer;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.WeakHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -40,6 +45,43 @@ public final class ProfileStore implements AutoCloseable {
     // even an in-place market credit invalidates snapshots taken before the credit.
     private final Map<UUID, WeakReference<Profile>> loaded = new ConcurrentHashMap<>();
     private final Map<UUID, IOException> failed = new HashMap<>();
+    // A queued save may still contain a claim cancelled by an earlier extraction. Keep the
+    // fence only for the lifetime of that session, including a load awaiting tick attachment.
+    private record Revision(String raid, Set<String> claims, Set<String> kept, String carrier, long credit,
+                            long now, LuckRules rules, @Nullable Long readyAt) {
+        boolean apply(Profile p) {
+            boolean changed = false;
+            if (readyAt != null) {
+                // Apply the original close deadline even to a snapshot taken before attachment.
+                for (var claim : p.claims) {
+                    if (!raid.equals(claim.waitingFor)) continue;
+                    claim.waitingFor = null;
+                    claim.readyAt = readyAt;
+                    changed = true;
+                }
+            } else if (!claims.isEmpty()) {
+                changed = p.claims.removeIf(c -> raid.equals(c.waitingFor) && c.item.uid != null && claims.contains(c.item.uid));
+            }
+            for (var line : p.luck.raids) {
+                if (!raid.equals(line.raid) || line.pending == null) continue;
+                if (readyAt != null) changed |= rules.close(p.luck, line, now);
+                else {
+                    rules.recovered(p.luck, line, claims, kept, now, carrier, credit);
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+    }
+    private final Map<Profile, List<Revision>> revisions = new WeakHashMap<>();
+
+    private void merge(UUID id, Revision revision) {
+        var ref = loaded.get(id);
+        Profile live = ref == null ? null : ref.get();
+        if (live == null) return;
+        revisions.computeIfAbsent(live, unused -> new ArrayList<>()).add(revision);
+        revision.apply(live);
+    }
 
     ProfileStore(Path root, long compensation, IntConsumer checkpoint) throws IOException {
         files = new ProfileFiles(root);
@@ -67,6 +109,10 @@ public final class ProfileStore implements AutoCloseable {
 
     /** Only an absent file qualifies for the initial grant. A legacy profile may lack its flag. */
     public CompletableFuture<Profile> load(UUID uuid, String name, @Nullable Consumer<Profile> onCreate) {
+        return load(uuid, name, onCreate, new LuckRules(Map.of()));
+    }
+
+    public CompletableFuture<Profile> load(UUID uuid, String name, @Nullable Consumer<Profile> onCreate, LuckRules rules) {
         Objects.requireNonNull(uuid);
         Objects.requireNonNull(name);
         return submit(() -> {
@@ -80,8 +126,11 @@ public final class ProfileStore implements AutoCloseable {
                 }
             }
             profile.name = name;
-            if (!loaded.containsKey(uuid) && RaidRecovery.voidRaid(profile, compensation)) {
-                files.write(uuid, ProfileJson.write(profile));
+            if (!loaded.containsKey(uuid)) {
+                boolean changed = RaidRecovery.voidRaid(profile, compensation);
+                // After redo replay no seat from a previous process can extract another UID.
+                for (var line : profile.luck.raids) changed |= rules.close(profile.luck, line, System.currentTimeMillis());
+                if (changed) files.write(uuid, ProfileJson.write(profile));
             }
             loaded.put(uuid, new WeakReference<>(profile));
             return profile;
@@ -98,11 +147,97 @@ public final class ProfileStore implements AutoCloseable {
                 throw new IllegalStateException("Unknown or superseded profile: " + uuid);
             }
             try {
-                files.write(uuid, json);
+                if (revisions.containsKey(profile)) {
+                    Profile snapshot = ProfileJson.read(uuid, json);
+                    for (var change : revisions.get(profile)) change.apply(snapshot);
+                    files.write(uuid, ProfileJson.write(snapshot));
+                } else files.write(uuid, json);
                 failed.remove(uuid);
             } catch (IOException ex) {
                 failed.put(uuid, ex);
                 throw ex;
+            }
+            return null;
+        });
+    }
+
+    /** A death becomes searchable only after the loss is durable. On extraction retire each
+     * matching return in the very same commit as the new owner's inventory and raid result. */
+    public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered, Object monitor) {
+        return settle(player, raid, recovered, Map.of(), new LuckRules(Map.of()), monitor);
+    }
+
+    public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered,
+                                          Map<UUID, Set<String>> kept, LuckRules rules, Object monitor) {
+        return settle(player, raid, recovered, kept, Map.of(), rules, monitor);
+    }
+
+    public CompletableFuture<Void> settle(Profile player, String raid, Map<UUID, Set<String>> recovered,
+                                          Map<UUID, Set<String>> kept, Map<UUID, Long> squadCredits,
+                                          LuckRules rules, Object monitor) {
+        UUID id = player.uuid;
+        var generation = loaded.get(id);
+        String json = ProfileJson.write(player);
+        var changes = new LinkedHashMap<UUID, Revision>();
+        var owners = new HashSet<>(recovered.keySet());
+        owners.addAll(kept.keySet());
+        owners.addAll(squadCredits.keySet());
+        long now = System.currentTimeMillis();
+        for (var owner : owners) changes.put(owner, new Revision(raid, Set.copyOf(recovered.getOrDefault(owner, Set.of())),
+                Set.copyOf(kept.getOrDefault(owner, Set.of())), id.toString(), squadCredits.getOrDefault(owner, 0L), now, rules, null));
+        return submit(() -> {
+            if (generation == null || generation != loaded.get(id) || !generation.refersTo(player)) {
+                throw new IOException("Superseded raid session: " + id);
+            }
+            try {
+                var before = new LinkedHashMap<UUID, String>();
+                var after = new LinkedHashMap<UUID, Profile>();
+                if (failed.containsKey(id)) throw new IOException("Unsaved raid session: " + id);
+                String current = Files.readString(files.file(id));
+                Profile deployed = ProfileJson.read(id, current);
+                Profile result = ProfileJson.read(id, json);
+                if (!raid.equals(deployed.activeRaid) || deployed.deployment == null || !raid.equals(deployed.deployment.raid)
+                        || result.activeRaid != null || result.deployment != null || changes.containsKey(id)) {
+                    throw new IOException("Invalid raid settlement: " + id);
+                }
+                for (var change : revisions.getOrDefault(player, List.of())) change.apply(result);
+                before.put(id, current);
+                after.put(id, result);
+                for (var entry : changes.entrySet()) {
+                    UUID owner = entry.getKey();
+                    if (failed.containsKey(owner)) throw new IOException("Unsaved claim owner: " + owner);
+                    String original = Files.readString(files.file(owner));
+                    Profile draft = ProfileJson.read(owner, original);
+                    if (raid.equals(draft.activeRaid)) throw new IOException("Unsettled claim owner: " + owner);
+                    var change = entry.getValue();
+                    var missing = new HashSet<>(change.claims);
+                    for (var c : draft.claims) {
+                        if (raid.equals(c.waitingFor) && c.item.uid != null && change.claims.contains(c.item.uid)
+                                && !missing.remove(c.item.uid)) throw new IOException("Duplicate return: " + owner);
+                    }
+                    if (!missing.isEmpty()) throw new IOException("Missing return: " + owner);
+                    if (!change.kept.isEmpty() && draft.luck.raids.stream().noneMatch(line -> raid.equals(line.raid)
+                            && line.pending != null && line.pending.refunds.keySet().containsAll(change.kept))) {
+                        throw new IOException("Missing payout origin: " + owner);
+                    }
+                    if (change.credit > 0 && draft.luck.raids.stream().noneMatch(line -> raid.equals(line.raid)
+                            && line.pending != null && line.pending.squadOpen
+                            && !line.pending.squadCredits.containsKey(change.carrier))) {
+                        throw new IOException("Missing or settled squad loss: " + owner);
+                    }
+                    change.apply(draft);
+                    before.put(owner, original);
+                    after.put(owner, draft);
+                }
+                market.settle(before, after);
+                synchronized (monitor) {
+                    // A snapshot taken before settlement cannot put the raid marker back.
+                    loaded.put(id, new WeakReference<>(player));
+                    changes.forEach(this::merge);
+                }
+            } catch (IOException error) {
+                failed.put(id, error);
+                throw error;
             }
             return null;
         });
@@ -114,17 +249,18 @@ public final class ProfileStore implements AutoCloseable {
      * on the same writer that orders settlement, disconnect and the next load.
      */
     public CompletableFuture<Void> closeClaims(UUID uuid, String raid, long readyAt) {
+        return closeClaims(uuid, raid, readyAt, new LuckRules(Map.of()), this);
+    }
+
+    public CompletableFuture<Void> closeClaims(UUID uuid, String raid, long readyAt, LuckRules rules, Object monitor) {
         return submit(() -> {
             Profile committed = files.read(uuid);
             if (committed == null) throw new IOException("No committed claim owner: " + uuid);
-            boolean changed = false;
-            for (var claim : committed.claims) {
-                if (!raid.equals(claim.waitingFor)) continue;
-                claim.waitingFor = null;
-                claim.readyAt = readyAt;
-                changed = true;
+            var close = new Revision(raid, Set.of(), Set.of(), "", 0, System.currentTimeMillis(), rules, readyAt);
+            if (close.apply(committed)) {
+                files.write(uuid, ProfileJson.write(committed));
+                synchronized (monitor) { merge(uuid, close); }
             }
-            if (changed) files.write(uuid, ProfileJson.write(committed));
             return null;
         });
     }

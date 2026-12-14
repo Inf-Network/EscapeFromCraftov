@@ -48,7 +48,7 @@ Minestom 没有 Bukkit 插件宿主。保留已有 Paper 发行版及其插件�
 | CraftEngine、BetterHud | 继续在 Paper 导出原资源包，客户端已验证字体和素材。动态占位符、完整罗盘与界面还需适配。 |
 | LuckPerms、LiteBans | 独立代理已验证 LuckPerms 群组前缀和管理权限刷新，参见[适配器](proxy.md)。全网封禁和分服配置尚待联调。 |
 | TrChat、TAB-Bridge | 已有 Velocity 的 TrChat 与 TAB。新服按实例和队伍隔离本地聊天与列表，独立代理已验证[TrChat 双向频道与 TAB 名单隔离](social-test.md)。TAB-Bridge 和完整线上设置待联调。 |
-| PlaceholderAPI、VaultUnlocked | 保留在 Paper，需要逐个迁移实际被读取的占位符和权限、经济查询。 |
+| PlaceholderAPI、VaultUnlocked | 保留在 Paper。[PlaceholderAPI 只读扩展](paper-bridge.md)已实测在线、排队、练习和局数等公开状态。VaultUnlocked 的权限与经济查询仍在原宿主。 |
 | Meta、packetevents、JoinMessage | 代理侧现有 Meta 和 packetevents 继续运行。已用独立昵称协议测试和大厅进退提示回归。真实账户服务与皮肤切换尚未验证。 |
 
 ## inf 独立部署

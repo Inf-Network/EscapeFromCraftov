@@ -108,7 +108,9 @@ public final class Agent {
         targetHeight = Integer.parseInt(size[1]);
         inst.addTransformer(new Patcher());
 
-        ServerSocket server = new ServerSocket(0, 4, InetAddress.getLoopbackAddress());
+        // A sandboxed local regression can reserve one loopback port instead of an ephemeral port.
+        int port = Integer.parseInt(config.getProperty("listenPort", "0"));
+        ServerSocket server = new ServerSocket(port, 4, InetAddress.getLoopbackAddress());
         Path portFile = Path.of(config.getProperty("portfile"));
         Path tmp = portFile.resolveSibling(portFile.getFileName() + ".tmp");
         Files.writeString(tmp, Integer.toString(server.getLocalPort()));

@@ -1,0 +1,183 @@
+#320   2026-12-14   macOS arm64   Velocity 4.4.0-1 + ViaVersion 5.13.0
+Selected local logs. Mixed runs use offline players and a nickname fixture.
+Meta probes load the real plugins against a temporary empty PostgreSQL cluster with no clients.
+
+GitHub release assets checked against the API response, ZIP CRCs and velocity-plugin.json
+https://github.com/retrooper/packetevents/releases/download/v2.15.1/packetevents-velocity-2.15.1.jar
+asset 871677412   5770628 bytes   packetevents 2.15.1   sha256:c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+https://github.com/NEZNAMY/VelocityScoreboardAPI/releases/download/2.1.2/VelocityScoreboardAPI.v2.1.2.jar
+asset 851463883   642590 bytes   velocity-scoreboard-api 2.1.2   sha256:8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a
+
+Shared mixed inputs (JAR SHA-256)
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+Pack SHA-1 59d99de1896bbad4ba687319bf377559bd99d416
+PackBridge-0.1.0.jar f1f8426256a4e7cc07d2bdcb6f7b62aba6707f2c32043d672c24bd2e2d3f0ab7
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+ViaVersion-5.13.0.jar ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f
+craftov-velocity.jar 0de2dca19c0e2f9588d58dee3e648d6e6a5695a63e83b4c7afbbc138d70e1826
+minestom.jar 01fccc7facc50ca629470886ba1b0481c9afb8c7147c106ed62daa4cd26e6281
+velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
+
+--- run-mL8pw8   exit 1   node tools/minestom/proxy/social.js --mixed --craftov-tab --packetevents=2.14.0 --scoreboard=2.1.1
+packetevents-velocity-2.14.0.jar 0772f64b51aaf79132c76bb1503707ea0d35433713d5312e67401eaa599d271b
+VelocityScoreboardAPIv.2.1.1.jar 1235ec12f52796ea14520c4d7781c32532ddf9e8ee2ef0e39333b162eda560ce
+[09:50:17 INFO]: Loaded plugin velocity-scoreboard-api 2.1.1 by William278, NEZNAMY
+[09:50:20 INFO] [packetevents]: Loading block mappings for V_26_3/23...
+[09:50:21 INFO] [packetevents]: Loaded packetevents v2.14.0
+[09:50:21 ERROR] [VelocityScoreboardAPI]: Your Velocity build supports MC version 26.4, but this plugin version only supports up to 26.3.
+[09:50:21 INFO] [VelocityScoreboardAPI]: Successfully injected Scoreboard API.
+Velocity ERROR lines including version banner = 6
+PASS lobby-only presence
+PASS 1.21.11 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+[09:51:09 INFO]: [connected player] New80c4064e (/127.0.0.1:58991) has connected
+[09:51:09 INFO]: [connected player] New80c4064e (/127.0.0.1:58991) has disconnected
+INFO: Craftov pack player=Old80c4064e status=SUCCESSFULLY_LOADED
+1.21.11  [09:50:59] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+[26.4 screen, transcribed] Internal Exception: io.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:login_finished'
+[09:51:13 ERROR]: [connected player] Old80c4064e (/127.0.0.1:58966): exception encountered in com.velocitypowered.proxy.connection.client.ClientPlaySessionHandler@65d783c
+io.netty.channel.unix.Errors$NativeIoException: readAddress(..) failed with error(-54): Connection reset by peer
+Stopped test services and released listeners
+
+--- run-PCRY77   exit 0   node tools/minestom/proxy/social.js --mixed --craftov-tab --packetevents=2.15.1 --scoreboard
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPIv.2.1.1.jar 1235ec12f52796ea14520c4d7781c32532ddf9e8ee2ef0e39333b162eda560ce
+[09:45:36 INFO]: Loaded plugin velocity-scoreboard-api 2.1.1 by William278, NEZNAMY
+[09:45:39 INFO] [packetevents]: Loading block mappings for V_26_4/24...
+[09:45:40 INFO] [packetevents]: Loaded packetevents v2.15.1
+[09:45:40 ERROR] [VelocityScoreboardAPI]: Your Velocity build supports MC version 26.4, but this plugin version only supports up to 26.3.
+[09:45:40 INFO] [VelocityScoreboardAPI]: Successfully injected Scoreboard API.
+Velocity ERROR lines including version banner = 5
+PASS lobby-only presence
+PASS 1.21.11 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 26.4 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS simultaneous vanilla lobby, both directions and staff
+PASS opposing squads ('2', '1') ('2', '2')
+PASS mixed-version party and private squad chat [('3', '1'), ('3', '1')]
+PASS settlement, lobby restored, join and quit exactly once
+[09:46:30 INFO]: [connected player] New3363cbdb (/127.0.0.1:58220) has connected
+[09:46:30 INFO]: [server connection] New3363cbdb -> craftov-test has connected
+[09:47:30 INFO]: [connected player] New3363cbdb (/127.0.0.1:58220) has disconnected
+[09:47:30 INFO]: [server connection] New3363cbdb -> craftov-test has disconnected
+INFO: Craftov pack player=Old3363cbdb status=SUCCESSFULLY_LOADED
+INFO: Craftov pack player=New3363cbdb status=SUCCESSFULLY_LOADED
+1.21.11  [09:46:21] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+26.4  [09:46:39] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+Stopped test services and released listeners
+
+--- run-qoFez2   exit 0   node tools/minestom/proxy/social.js --mixed --craftov-tab --packetevents --scoreboard
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPIv.2.1.1.jar 1235ec12f52796ea14520c4d7781c32532ddf9e8ee2ef0e39333b162eda560ce
+[09:51:37 INFO]: Loaded plugin velocity-scoreboard-api 2.1.1 by William278, NEZNAMY
+[09:51:40 INFO] [packetevents]: Loading block mappings for V_26_4/24...
+[09:51:40 INFO] [packetevents]: Loaded packetevents v2.15.1
+[09:51:40 ERROR] [VelocityScoreboardAPI]: Your Velocity build supports MC version 26.4, but this plugin version only supports up to 26.3.
+[09:51:40 INFO] [VelocityScoreboardAPI]: Successfully injected Scoreboard API.
+Velocity ERROR lines including version banner = 5
+PASS lobby-only presence
+PASS 1.21.11 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 26.4 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS simultaneous vanilla lobby, both directions and staff
+PASS opposing squads ('2', '1') ('2', '2')
+PASS mixed-version party and private squad chat [('3', '1'), ('3', '1')]
+PASS settlement, lobby restored, join and quit exactly once
+[09:52:28 INFO]: [connected player] Newdffb03e6 (/127.0.0.1:59196) has connected
+[09:52:28 INFO]: [server connection] Newdffb03e6 -> craftov-test has connected
+[09:53:27 INFO]: [connected player] Newdffb03e6 (/127.0.0.1:59196) has disconnected
+[09:53:27 INFO]: [server connection] Newdffb03e6 -> craftov-test has disconnected
+INFO: Craftov pack player=Olddffb03e6 status=SUCCESSFULLY_LOADED
+INFO: Craftov pack player=Newdffb03e6 status=SUCCESSFULLY_LOADED
+1.21.11  [09:52:19] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+26.4  [09:52:37] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+Stopped test services and released listeners
+
+--- run-LvKqWv   exit 0   node tools/minestom/proxy/social.js --mixed --craftov-tab --packetevents=2.15.1 --scoreboard=2.1.2
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPI.v2.1.2.jar 8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a
+[09:48:01 INFO]: Loaded plugin velocity-scoreboard-api 2.1.2 by William278, NEZNAMY
+[09:48:03 INFO] [packetevents]: Loading block mappings for V_26_4/24...
+[09:48:04 INFO] [packetevents]: Loaded packetevents v2.15.1
+[09:48:04 INFO] [VelocityScoreboardAPI]: Successfully injected Scoreboard API.
+Velocity ERROR lines including version banner = 0
+PASS lobby-only presence
+PASS 1.21.11 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS 26.4 PackBridge 28138849 59d99de1896bbad4ba687319bf377559bd99d416
+PASS simultaneous vanilla lobby, both directions and staff
+PASS opposing squads ('2', '1') ('2', '2')
+PASS mixed-version party and private squad chat [('3', '1'), ('3', '1')]
+PASS settlement, lobby restored, join and quit exactly once
+[09:48:52 INFO]: [connected player] New03c9cd8f (/127.0.0.1:58466) has connected
+[09:48:52 INFO]: [server connection] New03c9cd8f -> craftov-test has connected
+[09:49:52 INFO]: [connected player] New03c9cd8f (/127.0.0.1:58466) has disconnected
+[09:49:52 INFO]: [server connection] New03c9cd8f -> craftov-test has disconnected
+INFO: Craftov pack player=Old03c9cd8f status=SUCCESSFULLY_LOADED
+INFO: Craftov pack player=New03c9cd8f status=SUCCESSFULLY_LOADED
+1.21.11  [09:48:43] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+26.4  [09:49:01] [Render thread/INFO]: [System] [CHAT] 群组身份 · default · 普通玩家
+Stopped test services and released listeners
+
+Shared Meta inputs (JAR SHA-256)
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+Meta-5.0.0-SNAPSHOT-all.jar 37424a5f918a2ee7a9540ce30e6a40df832273b6f381e4f00a7b5f02ddcd21b7
+Pack SHA-1 59d99de1896bbad4ba687319bf377559bd99d416
+PackBridge-0.1.0.jar f1f8426256a4e7cc07d2bdcb6f7b62aba6707f2c32043d672c24bd2e2d3f0ab7
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+UniversalAuth-1.0-SNAPSHOT-all.jar 2b0f4f861c2a21490ee8e9d6691cdb4a52cf2981975854a9b889537370eba970
+ViaVersion-5.13.0.jar ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f
+craftov-velocity.jar 0de2dca19c0e2f9588d58dee3e648d6e6a5695a63e83b4c7afbbc138d70e1826
+velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
+
+--- run-UekbN1   exit 0   node tools/minestom/proxy/social.js --meta-probe
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPIv.2.1.1.jar 1235ec12f52796ea14520c4d7781c32532ddf9e8ee2ef0e39333b162eda560ce
+[09:50:09 INFO]: Loaded plugin velocity-scoreboard-api 2.1.1 by William278, NEZNAMY
+[09:50:12 ERROR] [VelocityScoreboardAPI]: Your Velocity build supports MC version 26.4, but this plugin version only supports up to 26.3.
+[09:50:12 INFO] [VelocityScoreboardAPI]: Successfully injected Scoreboard API.
+[09:50:12 INFO] [packetevents]: Loading block mappings for V_26_4/24...
+[09:50:13 INFO] [packetevents]: Loaded packetevents v2.15.1
+[09:50:13 INFO] [org.flywaydb.core.internal.command.DbMigrate]: Successfully applied 4 migrations to schema "public", now at version v4 (execution time 00:00.009s)
+[09:50:13 INFO] [meta]: Meta is managing nicknames through UniversalAuth
+[09:50:13 INFO] [com.zaxxer.hikari.HikariDataSource]: UniversalAuth-PostgreSQL - Shutdown completed.
+Velocity ERROR lines including version banner = 5
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+UniversalAuth enabled. state=READY, Limbo protocols=1.20..26.3
+PASS Meta loaded (no real accounts)
+2026-12-14 09:50:08.686 CST [38386] LOG:  listening on IPv4 address "127.0.0.1", port 26177
+2026-12-14 09:50:14.223 CST [38386] LOG:  database system is shut down
+Stopped test services and released listeners
+
+--- run-s76yzF   exit 0   node tools/minestom/proxy/social.js --meta-probe --packetevents=2.15.1 --scoreboard=2.1.2
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPI.v2.1.2.jar 8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a
+[09:47:53 INFO]: Loaded plugin velocity-scoreboard-api 2.1.2 by William278, NEZNAMY
+[09:47:55 INFO] [packetevents]: Loading block mappings for V_26_4/24...
+[09:47:56 INFO] [packetevents]: Loaded packetevents v2.15.1
+[09:47:56 INFO] [VelocityScoreboardAPI]: Successfully injected Scoreboard API.
+[09:47:56 INFO] [org.flywaydb.core.internal.command.DbMigrate]: Successfully applied 4 migrations to schema "public", now at version v4 (execution time 00:00.009s)
+[09:47:56 INFO] [meta]: Meta is managing nicknames through UniversalAuth
+[09:47:57 INFO] [com.zaxxer.hikari.HikariDataSource]: UniversalAuth-PostgreSQL - Shutdown completed.
+Velocity ERROR lines including version banner = 0
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+UniversalAuth enabled. state=READY, Limbo protocols=1.20..26.3
+PASS Meta loaded (no real accounts)
+2026-12-14 09:47:51.829 CST [25439] LOG:  listening on IPv4 address "127.0.0.1", port 26177
+2026-12-14 09:47:57.564 CST [25439] LOG:  database system is shut down
+Stopped test services and released listeners
+
+--- node --test tools/minestom/proxy/social-harness-test.js   exit 0
+✔ reject a mistyped combination before creating a fixture (21.089917ms)
+✔ probe combinations cannot silently skip requested clients or modes (61.452541ms)
+✔ unverified and conflicting plugin versions never start a run (81.009875ms)
+✔ only the exact expected identity is accepted (39.5795ms)
+✔ a timed-out Python runner and its TERM-resistant worker exit within the deadline (1370.270708ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1606.016959

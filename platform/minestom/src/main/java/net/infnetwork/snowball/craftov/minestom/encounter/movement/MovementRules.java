@@ -11,6 +11,57 @@ import java.util.Map;
 final class MovementRules {
     static final MovementRules INSTANCE = new MovementRules();
 
+    final Slide slide = new Slide(section(ContentTables.CONFIG, "slide"));
+    final Steps steps = new Steps(section(ContentTables.CONFIG, "footsteps"));
+
+    static final class Slide {
+        final boolean enabled;
+        final long window, hold, grace, cooldown, sprintTicks, duration;
+        final double minimum, stamina, cost, drain, boost, pace, max, flat, down, up, stop, steer, step, drop;
+
+        Slide(Map<?, ?> cfg) {
+            enabled = !Boolean.FALSE.equals(cfg.get("enabled"));
+            window = (long) (number(cfg, "double-tap-ms", 300) * 1_000_000);
+            hold = (long) (number(cfg, "first-hold-ms", 200) * 1_000_000);
+            grace = (long) (number(cfg, "sprint-grace-ms", 150) * 1_000_000);
+            cooldown = (long) number(cfg, "cooldown-ticks", 30);
+            sprintTicks = (long) number(cfg, "sprint-ticks", 10);
+            duration = (long) number(cfg, "max-ticks", 20);
+            minimum = number(cfg, "min-speed", .2);
+            stamina = number(cfg, "min-stamina", 15);
+            cost = number(cfg, "start-cost", 0);
+            drain = number(cfg, "stamina-multiplier", 2);
+            boost = number(cfg, "boost", 1.4);
+            pace = number(cfg, "min-start-speed", .286);
+            max = number(cfg, "max-speed", .45);
+            flat = number(cfg, "friction", .93);
+            down = number(cfg, "friction-downhill", .965);
+            up = number(cfg, "friction-uphill", .85);
+            stop = number(cfg, "stop-speed", .12);
+            steer = number(cfg, "steer-degrees", 1.5);
+            step = number(cfg, "step-up", .5);
+            drop = number(cfg, "max-drop", 1);
+        }
+    }
+
+    static final class Steps {
+        final boolean enabled;
+        final double stride, walk, sprint, sneak, slide, land, fall, wall, speed;
+
+        Steps(Map<?, ?> cfg) {
+            enabled = !Boolean.FALSE.equals(cfg.get("enabled"));
+            stride = Math.max(.5, number(cfg, "stride", 1.6));
+            walk = number(cfg, "walk-range", 16);
+            sprint = number(cfg, "sprint-range", 32);
+            sneak = number(cfg, "sneak-range", 0);
+            slide = number(cfg, "slide-range", 24);
+            land = number(cfg, "land-range", 24);
+            fall = number(cfg, "land-min-fall", 1.5);
+            wall = Math.min(1, number(cfg, "wall-share", .5));
+            speed = Math.min(1, number(cfg, "sneak-speed", .45));
+        }
+    }
+
     private final Map<String, Double> weights;
     final double sprintDrain, jumpCost, regen, sneakingRegen, recoverAt;
     final long regenDelay;

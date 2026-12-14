@@ -91,6 +91,13 @@ public final class Vitals {
         return state != null && now < state.adrenalineUntil;
     }
 
+    public boolean blocksSlide(UUID id) {
+        State s = states.get(id);
+        if (s != null && (s.downTicks > 0 || s.use != null || now >= s.painkillerUntil && s.wounds.legs() > 0)) return true;
+        for (State patient : states.values()) if (patient.rescue != null && patient.rescue.helper().equals(id)) return true;
+        return false;
+    }
+
     public boolean downed(UUID id) {
         State s = states.get(id);
         return s != null && s.downTicks > 0;

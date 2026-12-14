@@ -7,6 +7,7 @@ import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.player.PlayerMoveEvent;
+import net.minestom.server.event.instance.AddEntityToInstanceEvent;
 import net.minestom.server.instance.Chunk;
 import net.minestom.server.instance.ChunkLoader;
 import net.minestom.server.instance.Instance;
@@ -111,6 +112,11 @@ public final class Worlds {
     public int holdSeconds(String map) { return require(map).holdSeconds(); }
     public int duration(String map) { return require(map).duration(); }
 
+    public boolean inside(String map, Pos point) {
+        var bounds = require(map).bounds();
+        return bounds == null || bounds.contains(point);
+    }
+
     public boolean allows(String map, String tier) {
         RaidMap def = maps.get(map);
         return def != null && (def.tiers().isEmpty() || def.tiers().contains(tier.strip().toUpperCase(Locale.ROOT)));
@@ -119,6 +125,12 @@ public final class Worlds {
     public Instance open(String map) {
         RaidMap def = require(map);
         SharedInstance raid = manager.registerSharedInstance(templates.get(def.template()).newRaid());
+        // Minestom batches predictable movement by chunk. A shared chunk includes viewers
+        // from every linked raid. An explicit rule routes updates to actual entity viewers.
+        raid.eventNode().addListener(AddEntityToInstanceEvent.class, event -> {
+            var entity = event.getEntity();
+            entity.updateViewableRule(viewer -> viewer.getInstance() == entity.getInstance());
+        });
         MapBounds bounds = def.bounds();
         raid.eventNode().addListener(PlayerMoveEvent.class, bounds == null ? MapBounds::checkTerrain : bounds::check);
         raid.setTimeRate(0);

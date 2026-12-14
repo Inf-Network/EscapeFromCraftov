@@ -33,7 +33,7 @@ final class EscortPaymentTest {
     }
 
     private void settle(ProfileStore store, Profile p) {
-        store.settle(p, "raid", Map.of(), Map.of(), Map.of(), new LuckRules(Map.of()), this, pay).join();
+        store.settle(p, "raid", Map.of(), Map.of(), Map.of(), new LuckRules(Map.of()), this, Map.of(), pay).join();
     }
 
     @ParameterizedTest @ValueSource(ints = {0, 1, 2, 3})
@@ -53,6 +53,35 @@ final class EscortPaymentTest {
                 var paid = back.load(guard, "Guard").join();
                 assertEquals(3100, paid.money);
                 assertEquals(3000, paid.stat("escort_income"));
+            }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(ints = {0, 1, 2, 3, 4})
+    void escortAndBountyUseOneRecoveryRecord(int phase) throws IOException {
+        var store = new ProfileStore(root, 5000, step -> {
+            if (step == phase) throw new IllegalStateException("interrupted");
+        });
+        UUID rival = UUID.randomUUID();
+        var p = start(store);
+        store.load(rival, "Rival", x -> x.bounty = 13000).join();
+        p.money += 30000;
+        assertThrows(CompletionException.class, () -> store.settle(p, "raid", Map.of(), Map.of(), Map.of(),
+                new LuckRules(Map.of()), this, Map.of(rival, new BountyDebit(10000, 5)), pay).join());
+        assertThrows(IOException.class, store::close);
+        for (int restart = 0; restart < 2; restart++) try (var restored = ProfileStore.open(root, 5000)) {
+            var owner = restored.load(client, "Client").join();
+            assertEquals(124000, owner.money);
+            assertEquals(0, owner.escortEscrow);
+            assertNull(owner.activeRaid);
+            assertTrue(owner.mail.isEmpty());
+            var target = restored.load(rival, "Rival").join();
+            assertEquals(3000, target.bounty);
+            assertEquals(5, target.houseBountyDay);
+            for (UUID guard : pay.payouts().keySet()) {
+                var recipient = restored.load(guard, "Guard").join();
+                assertEquals(3100, recipient.money);
+                assertEquals(3000, recipient.stat("escort_income"));
             }
         }
     }
@@ -80,7 +109,7 @@ final class EscortPaymentTest {
             RaidRecovery.begin(guard, "raid", "map", "NORMAL", false, 0, 0);
             store.save(guard).join();
             synchronized (this) {
-                store.settle(p, "raid", Map.of(), Map.of(), Map.of(), new LuckRules(Map.of()), this, pay);
+                store.settle(p, "raid", Map.of(), Map.of(), Map.of(), new LuckRules(Map.of()), this, Map.of(), pay);
                 guard.money += 17;
                 store.save(guard);
             }

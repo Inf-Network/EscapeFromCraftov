@@ -87,6 +87,11 @@ public final class ItemActions implements AutoCloseable {
         return true;
     }
 
+    public boolean focusing(Player user) {
+        Hand hand = hands.get(user.getUuid());
+        return hand != null && hand.player == user && hand.focused;
+    }
+
     /** Training only credits a cast after the focus animation has completed. */
     public boolean focused(Player user) {
         Hand hand = hands.get(user.getUuid());

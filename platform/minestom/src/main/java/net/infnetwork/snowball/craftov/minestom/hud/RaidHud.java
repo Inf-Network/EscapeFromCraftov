@@ -39,7 +39,11 @@ public final class RaidHud {
     }
 
     /** Only members of the viewer's raid squad. A disconnected member has no live position. */
-    public record Mate(String name, @Nullable Pos position) {}
+    public record Mate(String name, @Nullable Pos position, int health, boolean down) {
+        public Mate(String name, @Nullable Pos position) { this(name, position, 100, false); }
+    }
+
+    public record Status(int health, int stamina, int flags, String skill, int cooldown) {}
 
     /** Tick-thread snapshot. A null target leaves the clock visible when no exit is available. */
     public record View(String map, Pos position, long ticksLeft, long durationTicks, @Nullable Target target,
@@ -54,15 +58,22 @@ public final class RaidHud {
     record Frame(Component title, BossBar.Color color, float progress, Component strip) {}
 
     private final PackService packs;
+    private final boolean statusPanel;
+    private final Map<Player, StatusPanel> panels = new IdentityHashMap<>();
     // A delayed quit must only remove the old connection's display.
     private final Map<Player, BossBar> bars = new IdentityHashMap<>();
 
-    public RaidHud(PackService packs) {
+    public RaidHud(PackService packs, boolean statusPanel) {
+        this.statusPanel = statusPanel;
         this.packs = packs;
     }
 
     /** Call on the game tick while the viewer is in the raid instance. */
-    public void update(Player viewer, View view) {
+    public void update(Player viewer, View view, @Nullable Status status) {
+        if (statusPanel && status != null) {
+            panels.computeIfAbsent(viewer, ignored -> new StatusPanel())
+                    .update(viewer::sendPacket, status, view.mates(), packs.loaded(viewer));
+        }
         Frame frame = render(view, packs.loaded(viewer));
         BossBar bar = bars.get(viewer);
         if (bar == null) {
@@ -77,6 +88,8 @@ public final class RaidHud {
 
     /** Clear both surfaces before the lobby transfer, including when settlement still has to save. */
     public void clear(Player viewer) {
+        StatusPanel panel = panels.remove(viewer);
+        if (panel != null && viewer.isOnline()) panel.close(viewer::sendPacket);
         BossBar bar = bars.remove(viewer);
         if (bar == null) return;
         // Hiding the last viewer alone leaves the Minestom manager holding the bar.
@@ -176,7 +189,7 @@ public final class RaidHud {
         return (seconds < 600 ? "0" : "") + seconds / 60 + (seconds % 60 < 10 ? ":0" : ":") + seconds % 60;
     }
 
-    private static String shorten(String text, int limit) {
+    static String shorten(String text, int limit) {
         return text.codePointCount(0, text.length()) <= limit ? text : text.substring(0, text.offsetByCodePoints(0, limit - 1)) + "…";
     }
 }

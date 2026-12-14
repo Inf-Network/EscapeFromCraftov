@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.minestom.pack.PackService;
 import net.infnetwork.snowball.craftov.minestom.pack.PackOrigin;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
@@ -17,6 +18,9 @@ import net.minestom.server.event.player.*;
 import net.minestom.server.event.entity.EntityAttackEvent;
 import net.minestom.server.event.entity.EntityDamageEvent;
 import net.minestom.server.network.packet.client.play.ClientPlayerActionPacket;
+import net.minestom.server.network.packet.client.play.ClientVehicleMovePacket;
+import net.minestom.server.network.packet.client.play.ClientPlayerPositionPacket;
+import net.minestom.server.network.packet.client.play.ClientPlayerPositionAndRotationPacket;
 import net.minestom.server.timer.TaskSchedule;
 
 import java.io.BufferedReader;
@@ -60,8 +64,8 @@ public final class Server {
         Path dataRoot = roster.isEmpty() ? Path.of(".") : Path.of("competition");
         long compensation = Long.parseLong(System.getenv().getOrDefault("CRAFTOV_VOID_MONEY", "5000"));
         var daily = DailyTasks.forWorlds(worlds);
-        Accounts accounts = new Accounts(ProfileStore.open(dataRoot, compensation), compensation, catalog,
-                new DeploymentPolicy(catalog), daily);
+        var policy = new DeploymentPolicy(catalog);
+        Accounts accounts = new Accounts(ProfileStore.open(dataRoot, compensation), compensation, catalog, policy, daily);
         Game game;
         try {
             game = new Game(settings, worlds, packs, accounts, catalog);
@@ -77,6 +81,12 @@ public final class Server {
         events.addListener(AsyncPlayerConfigurationEvent.class, competition::configure);
         events.addListener(PlayerSpawnEvent.class, event -> {
             if (event.isFirstSpawn()) next(() -> competition.join(event.getPlayer()));
+        });
+        events.addListener(PlayerInputEvent.class, event -> {
+            if (!event.hasPressedShiftKey()) return;
+            Player player = event.getPlayer();
+            var source = player.getInstance();
+            next(() -> game.sneak(player, source));
         });
         events.addListener(PlayerDisconnectEvent.class, event -> next(() -> competition.quit(event.getPlayer())));
         events.addListener(PlayerPluginMessageEvent.class, event -> {
@@ -117,9 +127,21 @@ public final class Server {
                 next(() -> game.useTerminal(p, source));
             } else input(game, p, Game.Input.SECONDARY);
         });
+        events.addListener(PlayerInputEvent.class, event -> {
+            if (event.hasPressedShiftKey() || event.hasReleasedShiftKey()) motion(game, event.getPlayer(), false);
+        });
+        events.addListener(PlayerStopSprintingEvent.class, event -> motion(game, event.getPlayer(), true));
         // Cargo cancels the vanilla drop. Observe the key intent before any inventory handler,
         // without changing the authoritative server-side contents of the selected slot.
         events.addListener(PlayerPacketEvent.class, event -> {
+            // Display seats are driven only by the raid clock. Look-only and input packets
+            // still reach Minestom, including jump and the steering keys.
+            if (Locomotion.riding(event.getPlayer()) && (event.getPacket() instanceof ClientVehicleMovePacket
+                    || event.getPacket() instanceof ClientPlayerPositionPacket
+                    || event.getPacket() instanceof ClientPlayerPositionAndRotationPacket)) {
+                event.setCancelled(true);
+                return;
+            }
             if (event.getPacket() instanceof ClientPlayerActionPacket packet) {
                 switch (packet.status()) {
                     case SWAP_ITEM_HAND -> {
@@ -197,6 +219,12 @@ public final class Server {
         next(() -> {
             if (player.getInstance() == source) handler.accept(player, args);
         });
+    }
+
+    private static void motion(Game game, Player player, boolean stop) {
+        var source = player.getInstance();
+        var input = Locomotion.Input.of(player, stop);
+        next(() -> game.motion(player, source, input));
     }
 
     private static void input(Game game, Player player, Game.Input input) {

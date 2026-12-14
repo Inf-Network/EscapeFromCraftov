@@ -34,7 +34,7 @@ final class ClientLink {
     }
 
     void acknowledge(int version, long now) {
-        if (!enhanced) return;
+        if (!enhanced || retryOnDeploy) return;
         hudEnabled = version == HudFrame.VERSION;
         retryOnDeploy = false;
         deadline = 0;
@@ -45,14 +45,19 @@ final class ClientLink {
         return phase == Phase.RAID || phase == Phase.EXTRACTING;
     }
 
-    boolean drawsHud(long now) {
+    boolean drawsHud(Player player, long now) {
         if (!hudEnabled || !inRaid()) return false;
         if (deadline == 0) deadline = now + 60;
-        if (now >= deadline) {
-            hudEnabled = false;
-            retryOnDeploy = true;
-        }
+        if (now >= deadline) stopHud(player);
         return hudEnabled;
+    }
+
+    void stopHud(Player player) {
+        if (!hudEnabled) return;
+        hudEnabled = false;
+        retryOnDeploy = true;
+        // The v1 client clears its last frame on an unsupported offer, without acknowledging it.
+        player.sendPluginMessage("craftov:hud_offer", new byte[]{0});
     }
 
     void update(Player player, Phase next) {
@@ -60,6 +65,7 @@ final class ClientLink {
         boolean entering = !inRaid() && next == Phase.RAID;
         phase = next;
         if (entering && retryOnDeploy && enhanced) {
+            retryOnDeploy = false;
             // Do not leave an entire session in fallback after a single missed renewal.
             player.sendPluginMessage("craftov:hud_offer", new byte[]{HudFrame.VERSION});
         }

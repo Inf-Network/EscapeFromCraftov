@@ -12,7 +12,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26188
+const port = Number(process.env.PORT || 26188)
+assert([26188, 26273].includes(port))
 const prefix = 'enc' + randomBytes(4).toString('hex')
 const clients = []
 const opened = new WeakSet()
@@ -50,7 +51,7 @@ async function start () {
     })
   }
   // A port collision must fail before any client connects.
-  await wait(() => /^Done \(.*\)! Craftov .* 127\.0\.0\.1:26188 maps=\[proving\]/m.test(stdout), 'own practice server', 45000)
+  await wait(() => stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=[proving]`)), 'own practice server', 45000)
 }
 
 function message (bot, pattern, from = 0) {
@@ -195,7 +196,15 @@ async function settled (bot, extracted) {
     assert.deepEqual(saved.secure, bot.start.secure)
   } else {
     assert.deepEqual(saved.loadout, {})
-    assert.deepEqual(saved.secure, [...bot.start.secure, bot.start.loadout[4]])
+    // RaidOwnership stamps unstackable items on deployment after the recovery snapshot.
+    const protectedItem = { ...bot.start.loadout[4] }
+    if (protectedItem.uid == null) {
+      const uid = saved.secure.at(-1).uid
+      assert.match(uid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      assert(!Object.values(bot.start.loadout).some(item => item.uid === uid))
+      protectedItem.uid = uid
+    }
+    assert.deepEqual(saved.secure, [...bot.start.secure, protectedItem])
   }
   bot.result = saved
 }
@@ -296,6 +305,12 @@ async function exercise () {
   active(c)
   await extract(c, 9.65, 8.75)
   assert.equal(profile(c).stats.kills, 1, 'exactly one confirmed opposing elimination')
+  const protectedId = b.result.secure.at(-1).uid
+  const copies = clients.flatMap(player => {
+    const p = profile(player)
+    return [...p.secure, ...p.stash, ...p.mailbox, ...Object.values(p.loadout)]
+  }).filter(item => item.uid === protectedId)
+  assert.equal(copies.length, 1, 'protected item must remain with its owner exactly once')
   for (const player of clients) assert.deepEqual(profile(player), player.result, `${player.username} settled twice`)
   console.log('PASS three separate extractions, one elimination, protected item retained only by its owner')
 }

@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.encounter.items.ItemActions;
@@ -40,6 +41,7 @@ final class Practice implements RaidAccess {
     private final LootCatalog catalog;
     private final Looks.Display look;
     private final CargoMenu equipment;
+    private final @Nullable Locomotion movement;
     private final ItemActions items = new ItemActions(this);
     private final Set<Target> targets = new HashSet<>();
     private final long deadline;
@@ -60,6 +62,7 @@ final class Practice implements RaidAccess {
         deadline = course == null ? Long.MAX_VALUE : now + 20L * course.seconds();
         kit(false);
         world = new PracticeWorld(course);
+        movement = course == null ? new Locomotion(this, null, p -> visible != null || items.focusing(p)) : null;
     }
 
     private void kit(boolean alternate) {
@@ -127,6 +130,10 @@ final class Practice implements RaidAccess {
     }
     private void hint() { owner.sendMessage(name() + " · " + objective()); }
 
+    void motion(Locomotion.Input input) {
+        if (movement != null && visible == null) movement.input(owner, input);
+    }
+
     void tick(long tick) {
         now = tick;
         if (!active(owner)) return;
@@ -135,6 +142,7 @@ final class Practice implements RaidAccess {
             return;
         }
         if (visible == null) items.tick(now);
+        if (movement != null) movement.tick(now);
         if (course == null) {
             for (Target target : targets) target.advance(now);
         } else if (hits == 3 && refilled && !injured && owner.getPosition().x() >= 51) {
@@ -281,6 +289,7 @@ final class Practice implements RaidAccess {
         ready = false;
         try {
             hide();
+            if (movement != null) movement.close();
             items.close();
             if (owner.isOnline()) owner.sendActionBar(Component.empty());
         } finally {
@@ -288,6 +297,7 @@ final class Practice implements RaidAccess {
         }
     }
 
+    @Override public boolean inside(Pos pos) { return world.inside(pos); }
     @Override public PracticeWorld world() { return world; }
     @Override public String map() { return course == null ? "range" : "training"; }
     @Override public String tier() { return "TRAINING"; }

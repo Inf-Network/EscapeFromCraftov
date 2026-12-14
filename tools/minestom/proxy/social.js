@@ -30,13 +30,13 @@ if (solo && (args.length !== 1 || !clients.some(v => solo === `--auth-solo=${v}`
   process.exit(2)
 }
 if (solo) supported.push(solo)
-const infPlay = args.includes('--inf-play')
+const infPlay = args.find(arg => arg === '--inf-play' || arg === '--inf-import-play')
 if (infPlay && args.length !== 1) {
-  console.error('Use --inf-play alone with the built client and local Fabric cache')
+  console.error(`Use ${infPlay} alone with the built client and local Fabric cache`)
   process.exit(2)
 }
-if (infPlay) supported.push('--inf-play')
-const authPlay = !!solo || infPlay || args.includes('--auth-play')
+if (infPlay) supported.push(infPlay)
+const authPlay = !!solo || !!infPlay || args.includes('--auth-play')
 if (authPlay && args.length !== 1) {
   console.error('Use --auth-play alone with the isolated protocol 778 build')
   process.exit(2)
@@ -413,7 +413,7 @@ async function main () {
       assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.4,/)
       const script = ['-B', path.join(__dirname, 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
       if (solo) script.push(solo.split('=')[1])
-      if (infPlay) script.push('--inf-play')
+      if (infPlay) script.push(infPlay)
       await require('./mixed-process')(process.env.SHOTS_PYTHON || 'python3', script, { cwd: root, stdio: 'inherit', env: {
         PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG: 'en_US.UTF-8'
       } }, wait)

@@ -17,6 +17,8 @@ final class SearchClock {
     }
 
     boolean ready() { return index == size; }
+    int revealed() { return index; }
+    int hidden() { return size - index; }
 
     /** Keep progress attached to the same surviving item when a rival takes a stack. */
     void remove(int slot) {

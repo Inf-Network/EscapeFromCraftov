@@ -19,11 +19,38 @@ if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
   exit 1
 fi
 ./gradlew --quiet :platform:minestom:installDist
-remote="minecraft/craftov-test/releases/$release"
-ssh inf "set -eu; mkdir -p minecraft/craftov-test/releases; mkdir '$remote'"
-rsync -a platform/minestom/build/install/craftov/ "inf:$remote/"
-rsync -a build/world-content/ "inf:$remote/content/"
-rsync -a "$pack" distribution/minestom/{server.properties,start.sh} "inf:$remote/"
-sha=$(shasum -a 256 "$pack" | cut -d ' ' -f1)
-ssh inf "cd '$remote' && printf '%s  craftov.zip\\n' '$sha' | sha256sum --check - && test -x bin/craftov && test -s content/maps/proving.yml"
-echo "已上传 craftov-test/releases/${release}，尚未切换版本。"
+
+# Freeze all three inputs before comparing their content with the last live release.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+stage="$tmp/release"
+cp -Rp platform/minestom/build/install/craftov "$stage"
+cp -Rp "$content" "$stage/content"
+cp -Pp "$pack" distribution/minestom/{server.properties,start.sh} "$stage/"
+(
+  cd "$stage"
+  [[ -x bin/craftov && -x start.sh && -s lib/minestom.jar ]]
+  if [[ -n $(find . ! -type f ! -type d -print -quit) ]]; then
+    echo '发行目录只能包含普通文件和目录。' >&2
+    exit 1
+  fi
+  find . -type f -print0 | xargs -0 shasum -a 256
+) > "$tmp/checksums"
+count=$(wc -l < "$tmp/checksums" | tr -d ' ')
+
+root=minecraft/craftov-test
+remote="$root/releases/$release"
+previous=$(ssh inf "set -eu; mkdir -p '$root/releases'; mkdir '$remote'; readlink '$root/current' || true")
+# Pin the reference directory even if current changes. Copies must not share inodes
+# with the live server. Checksums also catch same-size changes within one second.
+options=(-ac --stats)
+if [[ $previous =~ ^releases/([a-f0-9]{12,40})$ ]]; then
+  options+=("--copy-dest=../${BASH_REMATCH[1]}")
+fi
+rsync "${options[@]}" "$stage/" "inf:$remote/"
+ssh inf "set -eu; cd '$remote'
+  test -x bin/craftov && test -x start.sh || exit 1
+  test -z \"\$(find . ! -type f ! -type d -print -quit)\"
+  test \"\$(find . -type f | wc -l)\" -eq '$count'
+  sha256sum --check --quiet -" < "$tmp/checksums"
+echo "已上传 craftov-test/releases/${release}，${count} 个文件校验通过，尚未切换版本。"

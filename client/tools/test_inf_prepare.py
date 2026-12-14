@@ -44,7 +44,7 @@ class PrepareTest(unittest.TestCase):
                                        'overrides/mods/' + self.jar.name: embedded or self.jar.read_bytes()}))
         self.sums.write_text(''.join(f'{digest(f.read_bytes())}  {f.name}\n' for f in (self.jar, self.pack)))
 
-    def invoke(self, *args, code=0, target=None, release=None, fabric=None):
+    def invoke(self, *args, code=0, target=None, release=None, fabric=None, retained=False):
         output = io.StringIO()
         argv = ['--release', release or self.release, '--fabric-api', fabric or self.api,
                 '--target', target or self.out, *args]
@@ -53,7 +53,14 @@ class PrepareTest(unittest.TestCase):
                 patch.object(socket, 'getaddrinfo', side_effect=AssertionError('DNS')):
             result = prepare.main(list(map(str, argv)))
         self.assertEqual(result, code, output.getvalue())
-        self.assertFalse(list(self.root.glob('.inf-prepare-' + '?' * 32)))
+        stages = list(self.root.rglob('.inf-prepare-' + '?' * 32))
+        if retained:
+            self.assertIn('已保留临时现场', output.getvalue())
+            self.assertEqual(len(stages), 1)
+            self.assertIn(stages[0].name, output.getvalue())
+            self.assertEqual(stages[0].stat().st_mode & 0o077, 0)
+        else:
+            self.assertEqual(stages, [])
         return output.getvalue()
 
     def preview(self):
@@ -228,19 +235,47 @@ class PrepareTest(unittest.TestCase):
                 self.reject(target=self.root / path / 'new')
                 self.reject(fabric=self.root / path / 'api.jar')
 
-    def test_interrupted_writes_and_verification_remove_staging_only(self):
+    def test_interrupted_writes_and_verification_preserve_private_staging(self):
         token = self.preview()
         other = self.root / '.inf-prepare-not-ours'
         other.write_bytes(b'keep')
         for index in range(8):
             with self.subTest(sync=index), patch.object(os, 'fsync', side_effect=[None] * index + [OSError('disk')]):
-                self.invoke('--apply', token, code=1)
+                self.invoke('--apply', token, code=1, retained=True)
                 self.assertFalse(self.out.exists())
+                self.keep_stage()
         for fault in [KeyboardInterrupt(), ValueError('corrupt')]:
             with patch.object(prepare, 'verify', side_effect=fault):
-                self.invoke('--apply', token, code=1)
+                self.invoke('--apply', token, code=1, retained=True)
                 self.assertFalse(self.out.exists())
+                self.keep_stage()
         self.assertEqual(other.read_bytes(), b'keep')
+
+    def keep_stage(self):
+        stage, = self.root.glob('.inf-prepare-' + '?' * 32)
+        stage.rename(self.root / ('kept-' + stage.name))
+
+    def test_no_path_deletion_when_another_file_replaces_a_staged_file(self):
+        token = self.preview()
+        incoming = self.root / 'third-party'
+        incoming.write_bytes(b'keep this file')
+        identity = incoming.stat()
+
+        def replace_then_fail(fd, files):
+            original = self.root / 'our-original'
+            os.rename('instance.cfg', original, src_dir_fd=fd)
+            os.rename(incoming, 'instance.cfg', dst_dir_fd=fd)
+            raise OSError('write failure')
+
+        with patch.object(prepare, 'verify', replace_then_fail), \
+                patch.object(os, 'unlink', side_effect=AssertionError('unsafe unlink')), \
+                patch.object(os, 'rmdir', side_effect=AssertionError('unsafe rmdir')):
+            self.invoke('--apply', token, code=1, retained=True)
+        stage, = self.root.glob('.inf-prepare-*')
+        replacement = stage / 'instance.cfg'
+        self.assertTrue(os.path.samestat(identity, replacement.stat()))
+        self.assertEqual(replacement.read_bytes(), b'keep this file')
+        self.assertFalse(self.out.exists())
 
     def test_exclusive_publish_wins_against_empty_target_race(self):
         token = self.preview()
@@ -253,10 +288,10 @@ class PrepareTest(unittest.TestCase):
             rename(*args, **kwargs)
 
         with patch.object(prepare.inf, 'atomic_rename', conflict):
-            self.invoke('--apply', token, code=1)
+            self.invoke('--apply', token, code=1, retained=True)
         self.assertEqual([fingerprint(self.out)], raced)
 
-    def test_replaced_parent_before_publish_aborts_and_cleans_original(self):
+    def test_replaced_parent_before_publish_preserves_both_directories(self):
         parent = self.root / 'parent'
         parent.mkdir()
         self.out = parent / 'new'
@@ -272,15 +307,16 @@ class PrepareTest(unittest.TestCase):
                 self.out.write_bytes(b'keep')
 
         with patch.object(prepare, 'verify', replace):
-            self.invoke('--apply', token, code=1)
-        self.assertEqual(list(moved.iterdir()), [])
+            self.invoke('--apply', token, code=1, retained=True)
+        stage, = moved.iterdir()
+        self.assertTrue((stage / 'instance.cfg').is_file())
         self.assertEqual(self.out.read_bytes(), b'keep')
 
-    def test_unsupported_publish_and_rename_errors_do_not_leave_staging(self):
+    def test_unsupported_publish_stops_before_staging_but_rename_errors_preserve_it(self):
         token = self.preview()
         for op in ('rename_api', 'atomic_rename'):
             with patch.object(prepare.inf, op, side_effect=OSError('unsupported')):
-                self.invoke('--apply', token, code=1)
+                self.invoke('--apply', token, code=1, retained=(op == 'atomic_rename'))
                 self.assertFalse(self.out.exists())
 
     def test_changed_source_never_copied_after_validation(self):
@@ -301,6 +337,21 @@ class PrepareTest(unittest.TestCase):
         token = self.preview()
         with patch.object(os, 'fsync', side_effect=[None] * 8 + [OSError('disk')]):
             self.assertIn('已发布', self.invoke('--apply', token, code=3))
+        self.check_created()
+        self.reject('--apply', token)
+
+    def test_interrupt_at_parent_sync_finds_committed_target(self):
+        token = self.preview()
+        sync = os.fsync
+
+        def interrupt(fd):
+            if os.path.samestat(os.fstat(fd), self.root.stat()):
+                self.assertTrue(self.out.is_dir())
+                raise KeyboardInterrupt()
+            sync(fd)
+
+        with patch.object(os, 'fsync', interrupt):
+            self.assertIn('已发布，状态待确认', self.invoke('--apply', token, code=3))
         self.check_created()
         self.reject('--apply', token)
 

@@ -112,32 +112,24 @@ def same(parent, name, own):
     return actual is not None and os.path.samestat(own, actual)
 
 
-def discard(parent, name, own, remove):
-    # Unwind only our own entries in reverse order. Never recursively delete a replaced tree.
-    if same(parent, name, own):
-        remove(name, dir_fd=parent)
-
-
-def new_directory(parent, name, handles, cleanup):
-    os.mkdir(name, 0o700, dir_fd=parent)
+def open_directory(parent, name, handles):
     own = inf.info(parent, name)
     inf.require(own is not None, '临时目录已被移走')
-    cleanup.callback(discard, parent, name, own, os.rmdir)
     fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
     handles.callback(os.close, fd)
     inf.require(os.path.samestat(own, os.fstat(fd)), '临时目录已变化')
     return fd
 
 
-def populate(fd, files, handles, cleanup):
+def populate(fd, files, handles):
     for name, body in files.items():
         if isinstance(body, dict):
-            child = new_directory(fd, name, handles, cleanup)
-            populate(child, body, handles, cleanup)
+            os.mkdir(name, 0o700, dir_fd=fd)
+            child = open_directory(fd, name, handles)
+            populate(child, body, handles)
         else:
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
             with os.fdopen(os.open(name, flags, 0o600, dir_fd=fd), 'wb') as stream:
-                cleanup.callback(discard, fd, name, os.fstat(stream.fileno()), os.unlink)
                 stream.write(body)
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -160,32 +152,42 @@ def verify(fd, files):
 def publish(parent, target, files):
     inf.rename_api()
     tmp = '.inf-prepare-' + secrets.token_hex(16)
-    with ExitStack() as handles:
-        cleanup = ExitStack()
-        own = None
-        try:
-            root = new_directory(parent, tmp, handles, cleanup)
+    staged_path = str(target.parent / tmp)
+    renaming = committed = False
+    os.mkdir(tmp, 0o700, dir_fd=parent)
+    try:
+        with ExitStack() as handles:
+            root = open_directory(parent, tmp, handles)
             own = os.fstat(root)
-            populate(root, files, handles, cleanup)
+            populate(root, files, handles)
             verify(root, files)
             with inf.directory(target.parent) as current:
                 inf.require(os.path.samestat(os.fstat(current), os.fstat(parent)) and same(parent, tmp, own),
                             '目标父目录或临时目录已变化，请重新预览')
-            # An empty directory or a dangling link created during staging must also win this race.
+            renaming = True
             inf.atomic_rename(parent, tmp, target.name, exchange=False)
-        except BaseException:
-            # Descriptors can still point inside a published tree if interrupted after the syscall.
-            if own is not None and not same(parent, tmp, own):
-                raise inf.CommittedError('临时目录已移走，状态待确认。请核对目标，勿重复执行。')
-            cleanup.close()
-            raise
-        try:
+            committed = True
             os.fsync(parent)
             with inf.directory(target) as published:
                 inf.require(os.path.samestat(own, os.fstat(published)), '目标身份变化')
                 verify(published, files)
-        except check.BAD_INPUT as exc:
-            raise inf.CommittedError('已发布，状态待确认。保留目标，请用只读检查器核对后再导入。') from exc
+    except (KeyboardInterrupt, *check.BAD_INPUT) as exc:
+        if renaming:
+            # A signal can arrive after the rename but before Python records its return.
+            try:
+                at_target = same(parent, target.name, own)
+                staged = same(parent, tmp, own)
+            except (KeyboardInterrupt, *check.BAD_INPUT):
+                at_target = staged = False
+            if at_target or committed or not staged:
+                state = '已发布' if at_target else '发布结果无法核实'
+                raise inf.CommittedError(f'{state}，状态待确认。保留目标，勿重复执行。请用只读检查器核对。'
+                                         f'原临时路径 {staged_path!r}。') from exc
+        # There is no conditional unlink by inode. Even a private directory can be changed
+        # by a process with the same user ID between a final stat and a path-based deletion.
+        print(f'已保留临时现场，原路径 {staged_path!r}。请先核对目录和文件归属，勿直接导入或删除。',
+              file=sys.stderr)
+        raise
 
 
 def main(argv=None):

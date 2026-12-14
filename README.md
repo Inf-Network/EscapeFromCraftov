@@ -155,6 +155,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 原版客户端可以直接游玩。想用 INF 的玩家可在支持 Modrinth 整合包的启动器中选择「从文件导入」，打开 `inf-client-1.21.11-1.5.0.mrpack`，启动新实例后照常添加服务器。整合包自带 INF 模组，首次安装会下载 Fabric Loader 0.20.1 和 Fabric API 0.141.7+1.21.11。已有对应 Fabric 环境的玩家也可将 `inf-client-1.21.11-1.5.0.jar` 和对应的 Fabric API 放进实例的 `mods/` 目录。游戏使用 Java 21 或更高版本，进服时仍由服务器下发资源包。
 
+启动前可用 [INF 只读实例检查](docs/migration/inf-launch-check.md) 排查游戏版本、Java、Fabric Loader、Fabric API、重复模组和损坏的包。在 macOS 或 Linux 上，从仓库根目录运行 `python3 -I -B client/tools/inf_check.py --instance "/实例目录"`。按提示补充启动器实际使用的版本，或加 `--release "/发行目录"` 对照发行件。检查器不读取账号、不联网、不改实例。
+
 已有 Fabric 实例的 macOS 和 Linux 玩家也可以使用 [INF 离线更新工具](docs/migration/inf-update.md)。它只处理明确指定的实例，默认预览。确认后加 `--apply` 才会安装或升级，升级会保留原版备份，可用 `rollback` 恢复。使用前请退出游戏和启动器。工具不安装 Java 或 Fabric 依赖。
 
 在 INF 1.5.0 中，按 **M** 可打开当前终端，按 **B** 可在大厅打开仓库、在对局中打开行动背包。排队时 B 暂停使用。按 **K** 打开[行动 HUD 设置与实时预览](docs/migration/inf-ui.md)，可调节信息密度、底板不透明度和坐标显示。保存后只对当前客户端实例生效，按 Esc 放弃本次修改。可在「选项 → 控制 → 按键绑定 → INF · Craftov」修改或取消这两个键位。

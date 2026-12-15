@@ -13,9 +13,10 @@ const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const succession = process.argv[2] === '--succession'
-const settled = succession || process.argv[2] === '--settled'
-const port = Number(process.env.PORT || (succession ? 27051 : settled ? 26855 : 26293))
-assert([26293, 26464, 26855, 26857, 27051, 27052, 27053].includes(port), 'Use an isolated party test port')
+const numbered = process.argv[2] === '--numbers'
+const settled = numbered || succession || process.argv[2] === '--settled'
+const port = Number(process.env.PORT || (numbered ? 27057 : succession ? 27051 : settled ? 26855 : 26293))
+assert([26293, 26464, 26855, 26857, 27051, 27052, 27053, 27057].includes(port), 'Use an isolated party test port')
 const prefix = 'p' + randomBytes(6).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -45,7 +46,7 @@ async function start () {
   assert.deepEqual(listener(), [])
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
-    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: succession ? '90' : settled ? '30' : '5',
+    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: numbered ? '14' : succession ? '90' : settled ? '30' : '5',
     TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: settled ? 'content' : path.join(root, 'build/world-content')
   } })
   const run = { child, log: '', stdout: '' }
@@ -624,12 +625,75 @@ async function successionParty (a, b, c) {
   console.log('PASS command takeover, numbered removal, old invitation rejected without consuming the new link')
 }
 
+async function numberedParty (a, b, c, timeout) {
+  for (const mate of [b, c]) await mate.ask(await invite(a, mate, '/party invite ' + mate.username), '已加入小队')
+  await a.ask('/cv queue first NORMAL', '已加入匹配')
+  await Promise.all([a, b, c].map(bot => bot.expect('· first · 小队')))
+  const raid = a.profile().activeRaid
+  assert(raid && [b, c].every(bot => bot.profile().activeRaid === raid))
+  a.quit()
+  await wait(() => !clients.has(a), 'leader disconnected')
+  await extract(b)
+  // Stagger the deadlines so C is still waiting for a reconnect when A settles.
+  if (timeout) await sleep(4500)
+  c.quit()
+  await wait(() => !clients.has(c), 'second absence')
+  await sleep(300)
+  await b.ask('/party lead', '已接任队长')
+  if (timeout) {
+    const shown = await page(b, '/party', '3/3')
+    for (const n of [1, 2]) button(shown, '移出离线 ' + n)
+    const from = b.lines.length
+    await b.expect('当前小队人数 2/3', from)
+    assert(!a.profile().activeRaid && a.profile().reports[0].outcome.includes('失踪'))
+    assert.equal(c.profile().activeRaid, raid)
+    await b.ask('/party kick #1', '编号已失效')
+    assert.equal(b.lines.filter(s => s.includes('已移出离线队员')).length, 0)
+    const duo = await page(b, '/party', '2/3')
+    button(duo, '移出离线 1')
+    console.log('PASS automatic settlement of A cannot retarget the displayed #1 to C')
+  } else {
+    const from = b.lines.length
+    b.chat('/party kick #1')
+    b.chat('/party kick #1')
+    await b.expect('编号已失效', from)
+    assert.equal(b.lines.slice(from).filter(s => s.includes('已移出离线队员')).length, 1)
+    const duo = await page(b, '/party', '2/3')
+    button(duo, '移出离线 1')
+    c = await login('c')
+    await c.expect('· first · 小队')
+    assert.equal(c.profile().activeRaid, raid)
+    c.quit()
+    await wait(() => !clients.has(c), 'new absence')
+    await sleep(300)
+    await b.ask('/squad kick #1', '小队或连接已变化')
+    const fresh = await page(b, '/party', '2/3')
+    button(fresh, '移出离线 1')
+    console.log('PASS duplicate #1 consumed once, second absence requires a fresh display')
+  }
+  await b.ask('/cv party kick #1', '已移出离线队员')
+  await roster(b, b)
+  assert.equal(c.profile().activeRaid, raid)
+  c = await login(timeout ? 'f' : 'c')
+  await c.expect('· first · 小队')
+  assert.equal(c.profile().activeRaid, raid)
+  await extract(c)
+  if (!timeout) {
+    a = await login('a')
+    await a.expect('· first · 小队')
+    await extract(a)
+  }
+  for (const bot of [a, b, c]) assert.equal(bot.profile().reports.length, 1)
+  for (const bot of [...clients]) bot.quit()
+  await wait(() => !clients.size, 'numbered round cleanup')
+}
+
 async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/party-menu-'))
   fs.mkdirSync(path.dirname(file('a')), { recursive: true })
   if (settled) settledMaps()
-  const suffixes = settled ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd']
+  const suffixes = numbered ? ['a', 'b', 'c', 'd', 'e', 'f'] : settled ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd']
   for (const suffix of suffixes) {
     const name = prefix + suffix
     const profile = { name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
@@ -642,6 +706,12 @@ async function run () {
     fs.writeFileSync(file(suffix), JSON.stringify(profile), { flag: 'wx' })
   }
   await start()
+  if (numbered) {
+    await numberedParty(...await Promise.all(suffixes.slice(0, 3).map(login)), false)
+    await numberedParty(...await Promise.all(suffixes.slice(3).map(login)), true)
+    await stop()
+    return
+  }
   const players = await Promise.all(suffixes.map(login))
   if (succession) await successionParty(...players)
   else if (settled) await settledParty(...players)

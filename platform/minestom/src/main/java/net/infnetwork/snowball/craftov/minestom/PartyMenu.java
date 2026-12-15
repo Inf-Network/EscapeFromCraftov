@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.minestom.server.entity.Player;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -37,6 +38,7 @@ final class PartyMenu {
         var page = new TerminalDialog(null, "我的小队 · " + roster.size() + "/" + Parties.LIMIT);
         var lines = new ArrayList<String>();
         if (!feedback.isEmpty()) lines.add(feedback);
+        var numbers = new HashMap<Integer, Parties.OfflineAction>();
         boolean offlineChoice = false;
         for (int i = 0; i < roster.size(); i++) {
             UUID id = roster.get(i);
@@ -47,6 +49,7 @@ final class PartyMenu {
                 var offline = parties.offlineAction(viewer, id);
                 if (offline != null) {
                     offlineChoice = true;
+                    if (!offline.succession()) numbers.put(i, offline);
                     String label = offline.succession() ? "接任队长" : "移出离线 " + i;
                     String hint = offline.succession() ? "保留原队长为队员 · /party lead" : "原局仍可重连 · /party kick #" + i;
                     page.button(label, hint, () -> edit(snapshot, 0, () -> parties.applyOffline(viewer, offline)));
@@ -82,6 +85,9 @@ final class PartyMenu {
         page.rows("party", List.of(String.join("\n", lines)));
         page.button("刷新", "重新查看队员和邀请", () -> open(requested));
         show.accept(page);
+        // A redraw following an edit (including a stale click) must not silently
+        // rearm #1 for the next member. Only an explicit view or refresh does so.
+        if (feedback.isEmpty()) parties.rememberNumbers(viewer, numbers);
     }
 
     private void candidates(TerminalDialog page, List<String> lines, Parties.Roster snapshot, int requested) {

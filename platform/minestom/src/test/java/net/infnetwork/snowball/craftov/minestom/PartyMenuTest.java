@@ -264,7 +264,66 @@ final class PartyMenuTest {
         disconnect(a);
         remove.run();
         assertTrue(departures.isEmpty());
+        assertFalse(command(b, "kick #1").contains("已移出"));
+        open(b);
         assertTrue(command(b, "kick #1").contains("已移出"));
+    }
+
+    private void doubleAbsence() {
+        command(b, invite(a, b));
+        command(c, invite(a, c));
+        disconnect(a);
+        disconnect(c);
+        assertTrue(command(b, "lead").contains("已接任"));
+        assertEquals(List.of(b.getUuid(), a.getUuid(), c.getUuid()), parties.group(b.getUuid()));
+    }
+
+    @Test void repeatingTheNumberCannotRemoveTheNextOfflineMember() {
+        doubleAbsence();
+        assertTrue(command(b, "kick #1").contains("已移出"));
+        assertFalse(command(b, "kick #1").contains("已移出"));
+        assertEquals(List.of(b.getUuid(), c.getUuid()), parties.group(b.getUuid()));
+        assertEquals(List.of(a.getUuid()), departures);
+        open(b);
+        assertTrue(command(b, "kick #1").contains("已移出"));
+        assertEquals(List.of(a.getUuid(), c.getUuid()), departures);
+    }
+
+    @Test void withdrawalByButtonDoesNotArmTheSameNumberForTheNextMember() {
+        doubleAbsence();
+        open(b);
+        action("移出离线 1").run();
+        assertFalse(command(b, "kick #1").contains("已移出"));
+        assertEquals(List.of(a.getUuid()), departures);
+        action("刷新").run();
+        assertTrue(command(b, "kick #1").contains("已移出"));
+    }
+
+    @Test void aNaturalSettlementCannotRetargetAPreviouslyDisplayedNumber() {
+        doubleAbsence();
+        open(b);
+        parties.leave(a.getUuid()); // Game.settled releases an offline member.
+        assertFalse(command(b, "kick #1").contains("已移出"));
+        assertEquals(List.of(b.getUuid(), c.getUuid()), parties.group(b.getUuid()));
+        action("刷新").run();
+        assertTrue(command(b, "kick #1").contains("已移出"));
+    }
+
+    @Test void numbersRequireTheViewingConnectionAndTheCurrentAbsence() {
+        doubleAbsence();
+        open(b);
+        var replacement = new Visitor(b.getUuid(), b.getUsername());
+        online.put(b.getUuid(), replacement);
+        assertFalse(command(replacement, "kick #2").contains("已移出"));
+        open(replacement);
+        online.put(c.getUuid(), c);
+        disconnect(c);
+        assertFalse(command(replacement, "kick #2").contains("已移出"));
+        assertTrue(departures.isEmpty());
+        open(replacement);
+        assertTrue(command(replacement, "kick #2").contains("已移出"));
+        assertEquals(List.of(c.getUuid()), departures);
+        assertFalse(command(replacement, "kick #1").contains("已移出"));
     }
 
     @Test void takeoverIsLobbyOnlyAndNeverTransfersTheOldLeadersInvitation() {

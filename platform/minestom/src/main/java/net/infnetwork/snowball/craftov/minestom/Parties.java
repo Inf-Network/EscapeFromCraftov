@@ -41,6 +41,7 @@ final class Parties {
     private long generation;
     private final Map<UUID, Roster> parties = new HashMap<>();
     private final Map<UUID, Invitation> invites = new HashMap<>();
+    private final Map<UUID, Map<Integer, OfflineAction>> displayedNumbers = new HashMap<>();
     private final Map<UUID, Player> online;
     private final Predicate<UUID> busy;
     private final Function<Player, String> display;
@@ -91,7 +92,7 @@ final class Parties {
 
     // An offline action is scoped to both a roster version and one absence. A new
     // disconnect in the very same raid must not revive a page from the previous one.
-    record OfflineAction(Roster roster, UUID actor, UUID member, UUID ticket, boolean succession) {}
+    record OfflineAction(Roster roster, UUID actor, int connection, UUID member, UUID ticket, boolean succession) {}
 
     @Nullable OfflineAction offlineAction(Player actor, UUID target) {
         if (!canLeave(actor) || online.containsKey(target)) return null;
@@ -99,7 +100,16 @@ final class Parties {
         var leader = roster.members().getFirst();
         if (!roster.members().contains(target) || (!target.equals(leader) && !actor.getUuid().equals(leader))) return null;
         UUID ticket = absence.apply(actor, target);
-        return ticket == null ? null : new OfflineAction(roster, actor.getUuid(), target, ticket, target.equals(leader));
+        return ticket == null ? null : new OfflineAction(roster, actor.getUuid(), actor.getEntityId(),
+                target, ticket, target.equals(leader));
+    }
+
+    // A number is a reference to a specific displayed target, never an index into the
+    // current party. A command consumes the entire display, including on rejection.
+    void rememberNumbers(Player actor, Map<Integer, OfflineAction> actions) {
+        if (member(actor.getUuid()) != actor) return;
+        if (actions.isEmpty()) displayedNumbers.remove(actor.getUuid());
+        else displayedNumbers.put(actor.getUuid(), Map.copyOf(actions));
     }
 
     String applyOffline(Player actor, OfflineAction action) {
@@ -121,6 +131,10 @@ final class Parties {
                 mate.sendMessage("原队长已离线，" + display.apply(actor) + " 接任队长。");
             }
         }
+        // The takeover message explicitly shows only the former leader's new number.
+        var former = offlineAction(actor, action.member());
+        if (former == null || !former.ticket().equals(action.ticket())) return "已接任队长，请重新查看小队。";
+        rememberNumbers(actor, Map.of(1, former));
         return "已接任队长。移出原队长可用 /party kick #1。";
     }
 
@@ -169,8 +183,11 @@ final class Parties {
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("kick") && args[1].matches("#[12]")) {
             int slot = args[1].charAt(1) - '0';
-            var action = slot < group.size() ? offlineAction(player, group.get(slot)) : null;
-            return action == null ? "仅大厅队长可按编号移出等待重连的离线队员。" : applyOffline(player, action);
+            var shown = displayedNumbers.remove(self);
+            if (!self.equals(group.getFirst())) return "仅大厅队长可按编号移出等待重连的离线队员。";
+            var action = shown == null ? null : shown.get(slot);
+            if (action == null || action.succession()) return "编号已失效，请用 /party 重新查看小队。";
+            return applyOffline(player, action);
         }
         if (locked(group)) return "排队或行动中不能改动小队。";
         if ((args.length == 1 || args.length == 2) && args[0].equalsIgnoreCase("accept")) {
@@ -249,6 +266,7 @@ final class Parties {
     }
 
     void leave(UUID member) {
+        displayedNumbers.remove(member);
         clearInvitations(member);
         Roster previous = parties.remove(member);
         if (previous != null && previous.members().size() > 1) {
@@ -266,6 +284,7 @@ final class Parties {
         var roster = new Roster(members, next, growing ? previous.invitationGeneration() : next);
         for (UUID id : members) {
             parties.put(id, roster);
+            displayedNumbers.remove(id);
             // A solo inviter may also have an incoming invitation from another leader.
             invites.remove(id);
         }

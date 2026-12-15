@@ -10,6 +10,7 @@ import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.operator.Skills;
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minestom.server.MinecraftServer;
@@ -20,6 +21,7 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.entity.attribute.Attribute;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.WorldBorderWarningReachPacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
 import org.junit.jupiter.api.AfterEach;
@@ -57,7 +59,16 @@ final class VitalsTest implements RaidAccess {
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     }
 
-    private static final class Actor extends Player {
+    private static final class Actor extends Player implements VitalsFeedback.Viewer {
+        final List<Sound> beats = new ArrayList<>();
+        final List<Integer> warnings = new ArrayList<>();
+        String texture;
+        @Override public void vitalsOverlay(String texture) { this.texture = texture; }
+        @Override public void playSound(Sound sound) { beats.add(sound); }
+        @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof WorldBorderWarningReachPacket warning) warnings.add(warning.warningBlocks());
+            super.sendPacket(packet);
+        }
         final List<String> messages = new ArrayList<>();
         @Override public void sendMessage(Component message) {
             messages.add(PlainTextComponentSerializer.plainText().serialize(message));
@@ -70,6 +81,7 @@ final class VitalsTest implements RaidAccess {
             getPlayerConnection().setPlayer(this);
             refreshHeldSlot((byte) 3);
         }
+        void transferredTo(Instance destination) { instance = destination; }
         @Override public Pos getPosition() { return feet; }
         @Override public boolean hasLineOfSight(Entity target) { return visible; }
     }
@@ -83,6 +95,8 @@ final class VitalsTest implements RaidAccess {
     @Override public Operator operator(UUID id) { return operators.get(id); }
     @Override public String name(Player player) { return player == runner ? "雨天" : "雪夜"; }
     private UUID credit;
+    private boolean packed = true;
+    @Override public boolean vitalsPack(Player player) { return packed; }
     private int syncs;
     private final Vitals vitals = new Vitals(this, new Random() {
         @Override public double nextDouble() { return .99; }
@@ -127,6 +141,166 @@ final class VitalsTest implements RaidAccess {
     @Override public void eliminated(UUID id, UUID source, String cause) { lost.add(id); credit = source; }
     @Override public void cast(Player p, double points, double range) { fail(); }
     @Override public void defeated(Player p, Entity npc) { fail(); }
+
+    private long inputTick;
+    @Override public long feedbackTick(long simulationTick) { return Math.max(inputTick, simulationTick); }
+
+    @Test void inputBeforeVitalsTickStillShowsAllSixFrames() {
+        vitals.tick(10);
+        inputTick = 11;
+        assertTrue(vitals.hit(runner, SOURCE, 5, "交战"));
+        for (int tick = 11; tick <= 16; tick++) {
+            vitals.tick(tick);
+            assertEquals("craftov:misc/hit", runner.texture);
+        }
+        vitals.tick(17);
+        assertNull(runner.texture);
+    }
+
+    @Test void onlyConfirmedDirectLossFlashesAndASecondHitRestartsTheSixTicks() {
+        var ally = join(UUID.randomUUID());
+        vitals.tick(3);
+        assertFalse(vitals.hit(runner, ally.getUuid(), 85, "同队"));
+        assertFalse(vitals.hit(runner, null, Double.NaN, "无效"));
+        assertNull(runner.texture);
+        assertTrue(runner.beats.isEmpty());
+        assertTrue(vitals.hit(runner, null, 60, "坠落"));
+        assertEquals("craftov:misc/hit", runner.texture);
+        vitals.tick(8);
+        assertTrue(vitals.hit(runner, SOURCE, 5, "交战"));
+        vitals.tick(13);
+        assertEquals("craftov:misc/hit", runner.texture);
+        vitals.tick(14);
+        assertNull(runner.texture);
+        assertTrue(runner.beats.isEmpty());
+        assertTrue(vitals.hit(runner, SOURCE, .01, "交战"));
+        vitals.tick(20);
+        assertEquals(35, vitals.health(id)); // The display rounds up, the rim uses the actual health.
+        assertEquals("craftov:misc/blood_1", runner.texture);
+        assertEquals(1, runner.beats.size());
+        assertNull(ally.texture);
+        assertTrue(ally.beats.isEmpty());
+        assertTrue(ally.warnings.isEmpty());
+    }
+
+    @Test void actualThresholdsControlTheRimAndBeatWithoutCatchupOrDoubleBeats() {
+        var feedback = new VitalsFeedback();
+        feedback.update(this, runner, 0, 35, false, false);
+        assertNull(runner.texture);
+        feedback.update(this, runner, 1, 24, false, false);
+        assertEquals("craftov:misc/blood_1", runner.texture);
+        feedback.update(this, runner, 1, 23.99, false, false);
+        assertEquals("craftov:misc/blood_2", runner.texture);
+        feedback.update(this, runner, 20, 18, false, false);
+        assertEquals(1, runner.beats.size());
+        var beat = runner.beats.getFirst();
+        assertEquals("craftov:status.heartbeat", beat.name().asString());
+        assertEquals(Sound.Source.PLAYER, beat.source());
+        assertEquals(.9f, beat.volume());
+        assertEquals(1f, beat.pitch());
+        feedback.update(this, runner, 21, 18, false, false);
+        feedback.update(this, runner, 30, 12, false, false);
+        assertEquals("craftov:misc/blood_2", runner.texture);
+        assertEquals(2, runner.beats.size());
+        feedback.update(this, runner, 31, 11.99, false, false);
+        assertEquals("craftov:misc/blood_3", runner.texture);
+        assertEquals(3, runner.beats.size());
+        feedback.update(this, runner, 300, 11, false, false);
+        assertEquals(4, runner.beats.size());
+        feedback.update(this, runner, 301, 35, false, false);
+        assertNull(runner.texture);
+        assertTrue(runner.warnings.isEmpty());
+    }
+
+    @Test void changingPackRestoresOnlyTheDefaultWarningAndKeepsThePulseClock() {
+        var original = world.getWorldBorder();
+        packed = false;
+        vitals.tick(1);
+        hit(runner, null, 79, "坠落");
+        assertNull(runner.texture);
+        assertEquals("minecraft:entity.warden.heartbeat", runner.beats.getFirst().name().asString());
+        vitals.tick(6);
+        assertEquals(1, runner.warnings.size());
+        vitals.tick(7);
+        assertTrue(runner.warnings.getFirst() > runner.warnings.getLast());
+        assertTrue(runner.warnings.getLast() > original.diameter() / 2);
+        packed = true;
+        vitals.tick(8);
+        assertEquals(original.warningDistance(), runner.warnings.getLast());
+        assertEquals("craftov:misc/blood_2", runner.texture);
+        vitals.tick(21);
+        assertEquals(2, runner.beats.size());
+        assertEquals("craftov:status.heartbeat", runner.beats.getLast().name().asString());
+        packed = false;
+        vitals.tick(22);
+        assertNull(runner.texture);
+        assertTrue(vitals.pulse(runner));
+        assertEquals(original.warningDistance(), runner.warnings.getLast());
+        assertEquals(5, runner.warnings.size());
+        assertSame(original, world.getWorldBorder());
+        world.setWorldBorder(original.withDiameter(500));
+        hit(runner, SOURCE, 26, "交战");
+        vitals.tick(40);
+        assertEquals(5, runner.warnings.size(), "custom border retains its warning distance");
+    }
+
+    @Test void sameDimensionTransferBeforeDetachRestoresTheDestinationWarning() {
+        packed = false;
+        var home = MinecraftServer.getInstanceManager().createInstanceContainer();
+        try {
+            home.setWorldBorder(home.getWorldBorder().withWarningDistance(9));
+            hit(runner, null, 80, "坠落");
+            assertTrue(runner.warnings.getFirst() > world.getWorldBorder().diameter() / 2);
+            runner.transferredTo(home);
+            vitals.tick(1);
+            assertEquals(9, runner.warnings.getLast());
+            vitals.tick(41);
+            assertEquals(2, runner.warnings.size());
+            assertEquals(1, runner.beats.size());
+        } finally {
+            MinecraftServer.getInstanceManager().unregisterInstance(home);
+        }
+    }
+
+    @Test void disconnectDropsTheFlashButRejoinReadsCurrentHealthAndClosureStopsAllEffects() {
+        hit(runner, SOURCE, 70, "交战");
+        assertEquals("craftov:misc/hit", runner.texture);
+        detach(id);
+        assertNull(runner.texture);
+        assertTrue(vitals.detachedHit(id, SOURCE, 20));
+        var next = join(id);
+        vitals.tick(2);
+        assertEquals("craftov:misc/blood_3", next.texture);
+        assertFalse(vitals.hit(runner, null, 5, "旧连接"));
+        assertEquals(1, runner.beats.size());
+        assertEquals(1, next.beats.size());
+        packed = false;
+        vitals.tick(3);
+        vitals.close();
+        vitals.tick(100);
+        assertNull(next.texture);
+        assertEquals(world.getWorldBorder().warningDistance(), next.warnings.getLast());
+        assertEquals(1, next.beats.size());
+    }
+
+    @Test void downedUsesOneQuietBeatAndYieldsToRescueAndElimination() {
+        var helper = join(UUID.randomUUID());
+        vitals.tick(1);
+        hit(runner, SOURCE, 110, "交战");
+        assertTrue(vitals.downed(id));
+        assertEquals("craftov:misc/blood_3", runner.texture);
+        assertEquals(.6f, runner.beats.getFirst().volume());
+        vitals.tick(11);
+        assertEquals(1, runner.beats.size());
+        assertTrue(vitals.assist(helper, runner));
+        vitals.tick(21);
+        assertEquals(1, runner.beats.size());
+        hit(runner, SOURCE, 200, "交战");
+        vitals.tick(42);
+        assertNull(runner.texture);
+        assertEquals(1, runner.beats.size());
+        assertEquals(List.of(id), lost);
+    }
 
     @Test void soloAndFriendlyRulesAndSingleElimination() {
         assertEquals("生命 100/100 · 正常", vitals.status(runner));

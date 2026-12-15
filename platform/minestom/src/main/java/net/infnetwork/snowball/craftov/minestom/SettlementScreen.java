@@ -157,6 +157,19 @@ final class SettlementScreen {
 
     private static String clean(String text) { return text.replaceAll("[\\p{Cc}\\p{Cf}§]", " ").strip(); }
 
+    /** Freeze just the owner's public map and personal figures. The outcome and detailed
+     * sections can contain other participants' names, so never forward them to a camera. */
+    @Nullable Component spectatorSummary(UUID viewer) {
+        if (extracted || !owner.equals(viewer)) return null;
+        String points = (report.rankDelta > 0 ? "+" : "") + report.rankDelta;
+        return Component.text("本人结算 · 阵亡 · " + RankPanel.plain(report.map, 12) + " · "
+                        + RankPanel.plain(report.tier, 8) + " · " + report.seconds / 60 + "分" + report.seconds % 60 + "秒",
+                NamedTextColor.GOLD).append(Component.text(" · 损失 " + money(report.lostValue)
+                        + " · 击败干员 " + report.kills + " · 守卫 " + report.aiKills
+                        + " · 经验 +" + report.xp + " · 排位分 " + points, NamedTextColor.WHITE))
+                .append(Component.text(" · /cv report 重看", NamedTextColor.GRAY));
+    }
+
     boolean matches(@Nullable Profile profile) {
         return profile != null && owner.equals(profile.uuid) && profile.activeRaid == null && profile.deployment == null
                 && !profile.reports.isEmpty() && profile.reports.getFirst() == report;

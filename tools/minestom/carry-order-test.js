@@ -11,7 +11,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26420
+const port = Number(process.env.PORT ?? 26420)
+assert([26420, 27077].includes(port))
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
 const username = 'Order' + randomBytes(4).toString('hex')

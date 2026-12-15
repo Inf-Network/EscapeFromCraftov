@@ -1,10 +1,69 @@
-"""Exercise versioned shader export without building the full CraftEngine archive."""
+"""Exercise pack export without building the full CraftEngine archive."""
 import io
+import itertools
 import json
 import unittest
 import zipfile
 
 import pack
+
+
+class PointerPackTest(unittest.TestCase):
+    state = 'assets/minecraft/blockstates/sculk_vein.json'
+    model = 'assets/craftov/models/block/pointer_surface.json'
+    particle = 'assets/minecraft/textures/block/sculk_vein.png'
+
+    def source(self, extra=None, particle=True):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, 'w') as archive:
+            if particle:
+                archive.writestr(self.particle, (pack.ROOT / 'src/main/resources/pack/craftov/resourcepack'
+                                                / self.particle).read_bytes())
+            for stage in range(10):
+                archive.writestr(f'assets/minecraft/textures/block/destroy_stage_{stage}.png', bytes([stage]))
+            archive.writestr('assets/minecraft/models/block/sculk_vein.json', b'original geometry')
+            for path, value in (extra or {}).items():
+                archive.writestr(path, value)
+        return data.getvalue()
+
+    def test_only_dry_six_face_state_has_no_geometry(self):
+        with zipfile.ZipFile(io.BytesIO(pack.clear_pointer(self.source()))) as archive:
+            parts = json.loads(archive.read(self.state))['multipart']
+            model = json.loads(archive.read(self.model))
+        self.assertEqual({'textures': {'particle': 'minecraft:block/sculk_vein'}, 'elements': []}, model)
+        faces = ['north', 'east', 'south', 'west', 'up', 'down']
+        rotations = [{}, {'y': 90}, {'y': 180}, {'y': 270}, {'x': 270}, {'x': 90}]
+        vanilla = [{'model': 'minecraft:block/sculk_vein', 'uvlock': True, **rotation} if rotation else
+                   {'model': 'minecraft:block/sculk_vein'} for rotation in rotations]
+        for values in itertools.product(('true', 'false'), repeat=7):
+            state = dict(zip(faces + ['waterlogged'], values))
+            with self.subTest(state=state):
+                actual = []
+                for part in parts:
+                    when = part['when']
+                    if any(condition.items() <= state.items() for condition in when.get('OR', [when])):
+                        actual.append(part['apply'])
+                expected = [model for face, model in zip(faces, vanilla) if state[face] == 'true']
+                if len(expected) == 6 and state['waterlogged'] == 'false':
+                    expected = [{'model': 'craftov:block/pointer_surface'}]
+                self.assertEqual(expected or vanilla, actual)
+
+    def test_pointer_export_is_additive_and_idempotent(self):
+        source = self.source()
+        result = pack.clear_pointer(source)
+        self.assertEqual(result, pack.clear_pointer(source))
+        self.assertEqual(result, pack.clear_pointer(result))
+        with zipfile.ZipFile(io.BytesIO(source)) as original, zipfile.ZipFile(io.BytesIO(result)) as converted:
+            self.assertEqual(original.namelist() + [self.state, self.model], converted.namelist())
+            for path in original.namelist():
+                self.assertEqual(original.read(path), converted.read(path), path)
+
+    def test_pointer_rejects_missing_particle_and_conflicting_assets(self):
+        with self.assertRaisesRegex(ValueError, '粒子'):
+            pack.clear_pointer(self.source(particle=False))
+        for name in (self.model, self.state, 'overlay/' + self.state, 'overlay/' + self.particle):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                pack.clear_pointer(self.source({name: b'{}'}))
 
 
 class CompatiblePackTest(unittest.TestCase):

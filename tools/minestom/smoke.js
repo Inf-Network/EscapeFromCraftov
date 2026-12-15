@@ -26,6 +26,11 @@ async function login (suffix, enhanced) {
   const username = root + suffix
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   clients.push(bot)
+  // Wait for the contents of each fresh window and use its real revision for row changes.
+  bot._client.on('window_items', packet => {
+    const window = bot.currentWindow
+    if (window && window.id === packet.windowId) window.revision = packet.stateId
+  })
   bot.dialogs = []
   bot._client.on('show_dialog', packet => bot.dialogs.push(fromBot('prismarine-nbt').simplify(packet.dialog.data)))
   bot.states = []
@@ -78,15 +83,31 @@ async function checkTerminal (a, b, c) {
   const open = async (player, label) => {
     const cmd = button(await home(player), label)
     assert(cmd, label)
+    let previous = player.currentWindow
     player.chat(cmd)
-    await wait(() => player.currentWindow?.inventoryStart === 54, label)
-    const title = JSON.stringify(player.currentWindow.title)
-    assert(title.includes(label), title)
+    // No height hint was sent. The safe default is three rows, including after a round trip.
+    for (const [cells, slot, rows, switchRows] of [[27, 8, 6, true], [54, 26, 3, true], [27, 8, 6, false]]) {
+      await wait(() => player.currentWindow !== previous && Number.isInteger(player.currentWindow?.revision),
+        `${label} fresh ${cells}-slot window`)
+      const window = player.currentWindow
+      const title = JSON.stringify(window.title)
+      assert(title.includes(label), title)
+      assert.equal(window.inventoryStart, cells, label)
+      assert(window.revision > 0, `${label} must use a positive window revision`)
+      const toggle = window.slots[slot]
+      assert.equal(toggle?.count, rows, `${label} row switch at slot ${slot}`)
+      assert(JSON.stringify(toggle.customName).includes(rows === 6 ? '切换为六行' : '切换为三行'), label)
+      if (!switchRows) break
+      previous = window
+      player._client.write('window_click', { windowId: window.id, stateId: window.revision, slot,
+        mouseButton: 0, mode: 0, changedSlots: [], cursorItem: null })
+    }
     player.closeWindow(player.currentWindow)
     await sleep(120)
   }
+  // Each menu must start compact without inheriting a previous row toggle.
   await open(b, '商人')
-  await open(b, '邮件')
+  await open(c, '邮件')
   await c.ask(button(await home(c), '免费补给'), '战备值超过')
   const standings = await select(b, await home(b), '排位战绩', '排位战绩')
   assert(body(standings).includes('账号 Lv.3'), body(standings))

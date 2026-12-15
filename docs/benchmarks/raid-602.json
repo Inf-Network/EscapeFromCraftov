@@ -1,0 +1,3495 @@
+[
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "e1b5589963d5229bf3b95b1b3845e1fa0a758565ef702e626ddc944f798c2f1b",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 2.01,
+        "allocatedKiBPerTick": 20.54,
+        "nights": 0,
+        "rssMiB": 313.68,
+        "cpuPct": 5.79,
+        "p95": 3.8,
+        "max": 17.12,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 75.87,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 75.87,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 26,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 201,
+        "allocatedMiB": 14.52,
+        "allocatedKiBPerTick": 73.97,
+        "nights": 0,
+        "rssMiB": 327.84,
+        "cpuPct": 7.8,
+        "p95": 1.43,
+        "max": 16.92,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 242,
+        "chunks": 835,
+        "endUsedMiB": 87.486,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 87.486,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 677.15,
+        "launches": [
+          299.49
+        ],
+        "launchMaxTick": 72.58,
+        "launchAllocatedMiB": 46.3,
+        "closeMs": 616.87,
+        "visibleGuards": 8
+      },
+      {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 15.5,
+        "allocatedKiBPerTick": 79.36,
+        "nights": 0,
+        "rssMiB": 334.73,
+        "cpuPct": 6.1,
+        "p95": 10.79,
+        "max": 24.51,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 757,
+        "chunks": 1249,
+        "endUsedMiB": 59.586,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 101.669,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2314.43,
+        "launches": [
+          102.97,
+          97.81,
+          96.18,
+          94.99
+        ],
+        "launchMaxTick": 9.29,
+        "launchAllocatedMiB": 29.06,
+        "closeMs": 612.43,
+        "visibleGuards": 7
+      },
+      {
+        "name": "repeat",
+        "ticks": 200,
+        "allocatedMiB": 13.58,
+        "allocatedKiBPerTick": 69.54,
+        "nights": 1,
+        "rssMiB": 337.02,
+        "cpuPct": 5.5,
+        "p95": 2.05,
+        "max": 7.38,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 756,
+        "chunks": 1249,
+        "endUsedMiB": 98.13,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 98.13,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2414.56,
+        "launches": [
+          101.47,
+          91.17,
+          90.43,
+          137.93
+        ],
+        "launchMaxTick": 26.07,
+        "launchAllocatedMiB": 11.07,
+        "closeMs": 520.61,
+        "visibleGuards": 6
+      },
+      {
+        "name": "released",
+        "ticks": 300,
+        "allocatedMiB": 28.01,
+        "allocatedKiBPerTick": 95.59,
+        "nights": 0,
+        "rssMiB": 343.43,
+        "cpuPct": 2.6,
+        "p95": 0.39,
+        "max": 11.22,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 95.353,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 95.353,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "2c65190f36ee228b0b2942bd7cbd9e9141fbfe1c74ac9684ff2703f5465d0c7d",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        313.296875,
+        313.4375,
+        313.65625,
+        313.828125,
+        313.890625,
+        314
+      ],
+      "same": [
+        325.546875,
+        326.453125,
+        327.296875,
+        327.578125,
+        327.734375,
+        327.84375,
+        328.109375,
+        328.734375,
+        328.859375,
+        328.984375,
+        329.046875
+      ],
+      "parallel": [
+        334.453125,
+        334.53125,
+        334.546875,
+        334.65625,
+        334.671875,
+        334.703125,
+        334.765625,
+        334.796875,
+        334.84375,
+        335.046875,
+        335.046875
+      ],
+      "repeat": [
+        336.796875,
+        336.875,
+        336.921875,
+        336.96875,
+        337,
+        337.078125,
+        337.09375,
+        337.125,
+        337.046875,
+        337.125,
+        337.140625
+      ],
+      "released": [
+        343.265625,
+        343.265625,
+        343.265625,
+        343.265625,
+        343.265625,
+        343.5,
+        343.484375,
+        343.484375,
+        343.484375,
+        343.515625,
+        343.515625,
+        343.515625,
+        343.515625,
+        343.515625,
+        343.515625,
+        343.546875
+      ]
+    },
+    "startupMs": 1145,
+    "heapTicks": 1321,
+    "totalAllocatedMiB": 240.49,
+    "processCpuSec": 6.54,
+    "elapsedSec": 65.99,
+    "schedulerCpuSec": 0.74,
+    "intervalP01": 37.28,
+    "intervalP50": 50,
+    "intervalP99": 63.18,
+    "intervalMax": 123.71,
+    "intervalsOver55ms": 58,
+    "mode": "baseline",
+    "captures": [],
+    "retainedWarmTicks": 186,
+    "recoveryMs": 5799,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 103.556,
+    "workP99ms": 16.923541,
+    "workMaxMs": 72.583875,
+    "tps": 20.003,
+    "gcPauses": 13,
+    "gcPauseMs": 67.895,
+    "inspectionMs": [],
+    "peakSampleMiB": 343.546875,
+    "maxDirectBytes": 32,
+    "slowTicks": 1,
+    "logSha256": {
+      "server": "df7735f3746d7e93a4687a67fc09cb82642bbf62cdaeef2858fe9a5f72e01334",
+      "gc": "fcd4f369c02ed65cbdf5647a575a14757ce4849779c8edf729551e0d06e2f158"
+    }
+  },
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "e1b5589963d5229bf3b95b1b3845e1fa0a758565ef702e626ddc944f798c2f1b",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true",
+      "-XX:NativeMemoryTracking=summary"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 2.04,
+        "allocatedKiBPerTick": 20.93,
+        "nights": 0,
+        "rssMiB": 328.71,
+        "cpuPct": 4.6,
+        "p95": 0.52,
+        "max": 0.72,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 76.993,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 76.993,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 31,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.19,
+        "allocatedKiBPerTick": 72.67,
+        "nights": 0,
+        "rssMiB": 337.76,
+        "cpuPct": 8.4,
+        "p95": 1.3,
+        "max": 3.62,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 240,
+        "chunks": 835,
+        "endUsedMiB": 49.575,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 90.777,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 473.39,
+        "launches": [
+          154.3
+        ],
+        "launchMaxTick": 25.4,
+        "launchAllocatedMiB": 45.53,
+        "closeMs": 502.04,
+        "visibleGuards": 6
+      },
+      {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 15.68,
+        "allocatedKiBPerTick": 80.29,
+        "nights": 2,
+        "rssMiB": 342.07,
+        "cpuPct": 7.5,
+        "p95": 1.26,
+        "max": 8,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 752,
+        "chunks": 1249,
+        "endUsedMiB": 65.098,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 94.497,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2330.75,
+        "launches": [
+          100.4,
+          97.65,
+          95.81,
+          94.31
+        ],
+        "launchMaxTick": 10.17,
+        "launchAllocatedMiB": 30.35,
+        "closeMs": 377.91,
+        "visibleGuards": 2
+      },
+      {
+        "name": "repeat",
+        "ticks": 200,
+        "allocatedMiB": 13.5,
+        "allocatedKiBPerTick": 69.11,
+        "nights": 1,
+        "rssMiB": 344.16,
+        "cpuPct": 5.1,
+        "p95": 0.76,
+        "max": 1.43,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 753,
+        "chunks": 1249,
+        "endUsedMiB": 87.133,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 87.133,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2364.73,
+        "launches": [
+          100.43,
+          98.52,
+          98.14,
+          97.21
+        ],
+        "launchMaxTick": 7.51,
+        "launchAllocatedMiB": 11.57,
+        "closeMs": 538.74,
+        "visibleGuards": 3
+      },
+      {
+        "name": "released",
+        "ticks": 301,
+        "allocatedMiB": 28.42,
+        "allocatedKiBPerTick": 96.7,
+        "nights": 0,
+        "rssMiB": 345.4,
+        "cpuPct": 2.53,
+        "p95": 0.42,
+        "max": 2.21,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 86.64,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 86.64,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "2c65190f36ee228b0b2942bd7cbd9e9141fbfe1c74ac9684ff2703f5465d0c7d",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        328.375,
+        328.484375,
+        328.734375,
+        328.828125,
+        328.90625,
+        328.953125
+      ],
+      "same": [
+        335.703125,
+        336.046875,
+        336.515625,
+        336.546875,
+        338.578125,
+        338.625,
+        338.75,
+        338.84375,
+        338.5,
+        338.59375,
+        338.640625
+      ],
+      "parallel": [
+        342.046875,
+        342.09375,
+        342.171875,
+        341.828125,
+        341.828125,
+        341.84375,
+        342.015625,
+        342.078125,
+        342.25,
+        342.28125,
+        342.375
+      ],
+      "repeat": [
+        344.75,
+        344.734375,
+        344.734375,
+        344.75,
+        344.765625,
+        344.765625,
+        344.828125,
+        344.984375,
+        342.453125,
+        342.484375,
+        342.515625
+      ],
+      "released": [
+        345.328125,
+        345.328125,
+        345.328125,
+        345.328125,
+        345.328125,
+        345.5,
+        345.421875,
+        345.421875,
+        345.40625,
+        345.421875,
+        345.421875,
+        345.421875,
+        345.421875,
+        345.421875,
+        345.421875,
+        345.5
+      ]
+    },
+    "startupMs": 919,
+    "heapTicks": 1366,
+    "totalAllocatedMiB": 249.12,
+    "processCpuSec": 6.99,
+    "elapsedSec": 68.25,
+    "schedulerCpuSec": 0.65,
+    "intervalP01": 44,
+    "intervalP50": 49.99,
+    "intervalP99": 54,
+    "intervalMax": 96.64,
+    "intervalsOver55ms": 13,
+    "mode": "diagnostic",
+    "captures": [
+      {
+        "name": "lobby",
+        "rssMiB": 329.72,
+        "usedMiB": 30.971,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 31,
+        "liveBytes": 30595560,
+        "objects": 623904,
+        "top15": [
+          [
+            "[B",
+            121211,
+            8111104
+          ],
+          [
+            "java.lang.String",
+            119628,
+            2871072
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[J",
+            2993,
+            2342672
+          ],
+          [
+            "[Ljava.lang.Object;",
+            12813,
+            2065072
+          ],
+          [
+            "java.lang.Class",
+            9131,
+            1167344
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29967,
+            958944
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            17808,
+            712320
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            19482,
+            623424
+          ],
+          [
+            "[I",
+            4973,
+            587776
+          ],
+          [
+            "[S",
+            749,
+            392464
+          ],
+          [
+            "java.lang.invoke.MemberName",
+            7296,
+            350208
+          ],
+          [
+            "net.kyori.adventure.key.KeyImpl",
+            13306,
+            319344
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            17818,
+            285088
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            8904,
+            284928
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 371,
+          "world.Worlds$Template$1": 0,
+          "Game$Seat": 0,
+          "Game$Raid": 0,
+          "encounter.Actions": 0,
+          "encounter.ai.Guards": 0,
+          "loot.Crates": 0
+        },
+        "totalCommittedKiB": 283596,
+        "nonHeapCommittedKiB": 152524,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 4979,
+          "Thread": 3673,
+          "Code": 25007,
+          "GC": 63307,
+          "GCCardSet": 6,
+          "Compiler": 347,
+          "Internal": 1453,
+          "Other": 1082,
+          "Symbol": 5591,
+          "Native Memory Tracking": 2851,
+          "Shared class space": 13904,
+          "Arena Chunk": 4017,
+          "Tracing": 17,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1147,
+          "Serviceability": 17,
+          "Metaspace": 24991,
+          "String Deduplication": 1,
+          "Object Monitors": 40
+        },
+        "diagnosticWindowMs": 691
+      },
+      {
+        "name": "same",
+        "rssMiB": 339.81,
+        "usedMiB": 40.569,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 40060680,
+        "objects": 771623,
+        "top15": [
+          [
+            "[B",
+            123585,
+            10535200
+          ],
+          [
+            "[J",
+            6578,
+            3732192
+          ],
+          [
+            "java.lang.String",
+            121001,
+            2904024
+          ],
+          [
+            "[Ljava.lang.Object;",
+            16672,
+            2435200
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            40080,
+            1603200
+          ],
+          [
+            "java.lang.Class",
+            9461,
+            1208160
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29971,
+            959072
+          ],
+          [
+            "[S",
+            1676,
+            882368
+          ],
+          [
+            "[I",
+            8183,
+            811112
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            21029,
+            672928
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            40090,
+            641440
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            20040,
+            641280
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            20040,
+            641280
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            20040,
+            641280
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 835,
+          "world.Worlds$Template$1": 1,
+          "Game$Seat": 8,
+          "Game$Raid": 1,
+          "encounter.Actions": 1,
+          "encounter.ai.Guards": 1,
+          "loot.Crates": 1
+        },
+        "totalCommittedKiB": 287837,
+        "nonHeapCommittedKiB": 156765,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5230,
+          "Thread": 3673,
+          "Code": 26095,
+          "GC": 63345,
+          "GCCardSet": 5,
+          "Compiler": 363,
+          "Internal": 1480,
+          "Other": 1258,
+          "Symbol": 5768,
+          "Native Memory Tracking": 3120,
+          "Shared class space": 13904,
+          "Arena Chunk": 4213,
+          "Tracing": 17,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1336,
+          "Serviceability": 17,
+          "Metaspace": 26802,
+          "String Deduplication": 1,
+          "Object Monitors": 44
+        },
+        "diagnosticWindowMs": 572
+      },
+      {
+        "name": "parallel",
+        "rssMiB": 343.98,
+        "usedMiB": 48.976,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 49092664,
+        "objects": 927139,
+        "top15": [
+          [
+            "[B",
+            126214,
+            12233528
+          ],
+          [
+            "[J",
+            9705,
+            4593952
+          ],
+          [
+            "[Ljava.lang.Object;",
+            21759,
+            2977424
+          ],
+          [
+            "java.lang.String",
+            122883,
+            2949192
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            59952,
+            2398080
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[S",
+            2505,
+            1320080
+          ],
+          [
+            "java.lang.Class",
+            9696,
+            1237424
+          ],
+          [
+            "[I",
+            11501,
+            1129576
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            30004,
+            960128
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            59962,
+            959392
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            29976,
+            959232
+          ],
+          [
+            "org.jctools.queues.atomic.MpscUnboundedAtomicArrayQueue",
+            1630,
+            938880
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 1249,
+          "world.Worlds$Template$1": 4,
+          "Game$Seat": 8,
+          "Game$Raid": 4,
+          "encounter.Actions": 4,
+          "encounter.ai.Guards": 4,
+          "loot.Crates": 4
+        },
+        "totalCommittedKiB": 291676,
+        "nonHeapCommittedKiB": 160604,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5504,
+          "Thread": 3637,
+          "Code": 27645,
+          "GC": 63366,
+          "GCCardSet": 5,
+          "Compiler": 361,
+          "Internal": 1489,
+          "Other": 1446,
+          "Symbol": 5839,
+          "Native Memory Tracking": 3259,
+          "Shared class space": 13904,
+          "Arena Chunk": 4881,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1424,
+          "Serviceability": 17,
+          "Metaspace": 27672,
+          "String Deduplication": 1,
+          "Object Monitors": 46
+        },
+        "diagnosticWindowMs": 715
+      },
+      {
+        "name": "repeat",
+        "rssMiB": 345.05,
+        "usedMiB": 48.827,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 49328624,
+        "objects": 933659,
+        "top15": [
+          [
+            "[B",
+            126269,
+            12238216
+          ],
+          [
+            "[J",
+            9705,
+            4593952
+          ],
+          [
+            "[Ljava.lang.Object;",
+            21856,
+            2982040
+          ],
+          [
+            "java.lang.String",
+            122946,
+            2950704
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            59952,
+            2398080
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[S",
+            2505,
+            1320080
+          ],
+          [
+            "java.lang.Class",
+            9787,
+            1249064
+          ],
+          [
+            "[I",
+            11505,
+            1130048
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            30004,
+            960128
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            59962,
+            959392
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            29976,
+            959232
+          ],
+          [
+            "org.jctools.queues.atomic.MpscUnboundedAtomicArrayQueue",
+            1632,
+            940032
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 1249,
+          "world.Worlds$Template$1": 4,
+          "Game$Seat": 8,
+          "Game$Raid": 4,
+          "encounter.Actions": 4,
+          "encounter.ai.Guards": 4,
+          "loot.Crates": 4
+        },
+        "totalCommittedKiB": 290005,
+        "nonHeapCommittedKiB": 158933,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5624,
+          "Thread": 3637,
+          "Code": 27991,
+          "GC": 63370,
+          "GCCardSet": 5,
+          "Compiler": 366,
+          "Internal": 1496,
+          "Other": 1445,
+          "Symbol": 5846,
+          "Native Memory Tracking": 3307,
+          "Shared class space": 13904,
+          "Arena Chunk": 2290,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1475,
+          "Serviceability": 17,
+          "Metaspace": 28004,
+          "String Deduplication": 1,
+          "Object Monitors": 46
+        },
+        "diagnosticWindowMs": 572
+      },
+      {
+        "name": "released",
+        "rssMiB": 345.84,
+        "usedMiB": 31.719,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 31795176,
+        "objects": 649828,
+        "top15": [
+          [
+            "[B",
+            122908,
+            8275008
+          ],
+          [
+            "java.lang.String",
+            121231,
+            2909544
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[J",
+            2992,
+            2342400
+          ],
+          [
+            "[Ljava.lang.Object;",
+            14543,
+            2163592
+          ],
+          [
+            "java.lang.Class",
+            9885,
+            1261520
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29967,
+            958944
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            17808,
+            712320
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            20562,
+            657984
+          ],
+          [
+            "[I",
+            4963,
+            587440
+          ],
+          [
+            "java.lang.invoke.MemberName",
+            8623,
+            413904
+          ],
+          [
+            "[S",
+            749,
+            392912
+          ],
+          [
+            "net.kyori.adventure.key.KeyImpl",
+            13309,
+            319416
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            17818,
+            285088
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            8904,
+            284928
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 371,
+          "world.Worlds$Template$1": 0,
+          "Game$Seat": 0,
+          "Game$Raid": 0,
+          "encounter.Actions": 0,
+          "encounter.ai.Guards": 0,
+          "loot.Crates": 0
+        },
+        "totalCommittedKiB": 295762,
+        "nonHeapCommittedKiB": 164690,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5804,
+          "Thread": 3637,
+          "Code": 27929,
+          "GC": 63370,
+          "GCCardSet": 5,
+          "Compiler": 366,
+          "Internal": 1500,
+          "Other": 1115,
+          "Symbol": 5853,
+          "Native Memory Tracking": 3312,
+          "Shared class space": 13904,
+          "Arena Chunk": 7983,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1501,
+          "Serviceability": 17,
+          "Metaspace": 28283,
+          "String Deduplication": 1,
+          "Object Monitors": 1
+        },
+        "diagnosticWindowMs": 557
+      }
+    ],
+    "retainedWarmTicks": 197,
+    "recoveryMs": 5798,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 94.497,
+    "workP99ms": 6.26725,
+    "workMaxMs": 25.403292,
+    "tps": 20.0,
+    "gcPauses": 16,
+    "gcPauseMs": 98.057,
+    "inspectionMs": [
+      12.075,
+      11.113,
+      17.075,
+      14.246,
+      13.685
+    ],
+    "peakSampleMiB": 345.5,
+    "maxDirectBytes": 32,
+    "slowTicks": 0,
+    "logSha256": {
+      "server": "d028ed6b592134a511ed6152a59aaacc92bc3eea424609eacede6fab75fc317c",
+      "gc": "0bf7eb4d7193f3c646a0f916d895e69796964ca316badf225eeaeba32cea2d5c"
+    }
+  },
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "e1b5589963d5229bf3b95b1b3845e1fa0a758565ef702e626ddc944f798c2f1b",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 2.07,
+        "allocatedKiBPerTick": 21.24,
+        "nights": 0,
+        "rssMiB": 308.37,
+        "cpuPct": 5.2,
+        "p95": 0.69,
+        "max": 0.79,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 79.476,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 79.476,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 31,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.35,
+        "allocatedKiBPerTick": 73.45,
+        "nights": 0,
+        "rssMiB": 324.05,
+        "cpuPct": 8.8,
+        "p95": 1.48,
+        "max": 3.15,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 241,
+        "chunks": 835,
+        "endUsedMiB": 91.146,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 91.146,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 434.13,
+        "launches": [
+          156.19
+        ],
+        "launchMaxTick": 33.69,
+        "launchAllocatedMiB": 44.57,
+        "closeMs": 563.24,
+        "visibleGuards": 7
+      },
+      {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 15.9,
+        "allocatedKiBPerTick": 81.43,
+        "nights": 0,
+        "rssMiB": 330.12,
+        "cpuPct": 5.4,
+        "p95": 1.33,
+        "max": 6.07,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 758,
+        "chunks": 1249,
+        "endUsedMiB": 66.548,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 103.328,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2325.47,
+        "launches": [
+          104.15,
+          95.07,
+          93.87,
+          138.76
+        ],
+        "launchMaxTick": 14.74,
+        "launchAllocatedMiB": 29.14,
+        "closeMs": 578.41,
+        "visibleGuards": 8
+      },
+      {
+        "name": "repeat",
+        "ticks": 200,
+        "allocatedMiB": 13.94,
+        "allocatedKiBPerTick": 71.35,
+        "nights": 0,
+        "rssMiB": 332.64,
+        "cpuPct": 7,
+        "p95": 4.15,
+        "max": 19.47,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 756,
+        "chunks": 1249,
+        "endUsedMiB": 105.461,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 105.461,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2419.29,
+        "launches": [
+          101.17,
+          99.4,
+          98.68,
+          145.23
+        ],
+        "launchMaxTick": 29.45,
+        "launchAllocatedMiB": 12.1,
+        "closeMs": 517.86,
+        "visibleGuards": 6
+      },
+      {
+        "name": "released",
+        "ticks": 300,
+        "allocatedMiB": 27.92,
+        "allocatedKiBPerTick": 95.31,
+        "nights": 0,
+        "rssMiB": 340.51,
+        "cpuPct": 2.73,
+        "p95": 2.54,
+        "max": 20.33,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 103.868,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 103.868,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "2c65190f36ee228b0b2942bd7cbd9e9141fbfe1c74ac9684ff2703f5465d0c7d",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        308,
+        308.28125,
+        308.390625,
+        308.484375,
+        308.484375,
+        308.578125
+      ],
+      "same": [
+        322.40625,
+        323.109375,
+        323.609375,
+        324.296875,
+        324.5,
+        324.59375,
+        324.71875,
+        325.453125,
+        325.59375,
+        323.09375,
+        323.140625
+      ],
+      "parallel": [
+        329.65625,
+        329.78125,
+        329.796875,
+        329.859375,
+        329.734375,
+        329.765625,
+        330.5,
+        330.5,
+        330.515625,
+        330.578125,
+        330.578125
+      ],
+      "repeat": [
+        332.421875,
+        332.46875,
+        332.484375,
+        332.53125,
+        332.5625,
+        332.609375,
+        332.671875,
+        332.71875,
+        332.796875,
+        332.921875,
+        332.828125
+      ],
+      "released": [
+        340.25,
+        340.25,
+        340.25,
+        340.25,
+        340.265625,
+        340.453125,
+        340.546875,
+        340.546875,
+        340.640625,
+        340.65625,
+        340.65625,
+        340.671875,
+        340.671875,
+        340.671875,
+        340.703125,
+        340.703125
+      ]
+    },
+    "startupMs": 875,
+    "heapTicks": 1310,
+    "totalAllocatedMiB": 249.78,
+    "processCpuSec": 6.89,
+    "elapsedSec": 65.45,
+    "schedulerCpuSec": 0.73,
+    "intervalP01": 37.68,
+    "intervalP50": 50.02,
+    "intervalP99": 62.29,
+    "intervalMax": 83.26,
+    "intervalsOver55ms": 39,
+    "mode": "baseline",
+    "captures": [],
+    "retainedWarmTicks": 186,
+    "recoveryMs": 5798,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 105.563,
+    "workP99ms": 13.297459,
+    "workMaxMs": 33.694667,
+    "tps": 20.0,
+    "gcPauses": 13,
+    "gcPauseMs": 36.475,
+    "inspectionMs": [],
+    "peakSampleMiB": 340.703125,
+    "maxDirectBytes": 32,
+    "slowTicks": 0,
+    "logSha256": {
+      "server": "fc13f3259e858ed06600f36c630bcff43aa04d01277230e3d2ef46b6a8825ae7",
+      "gc": "cc3434715e6bf94296d8cf98252866b997b192c5f993f368f98ae19bfe72c7f4"
+    }
+  },
+  {
+    "mode": "diagnostic",
+    "rejected": "same had no visible guards",
+    "serverSha256": "12e3ab63d3031f7563c78b9441958ae11c46e3cfa1eef03d8bb1c3723fe0d2ce"
+  },
+  {
+    "mode": "diagnostic",
+    "rejected": "same had no visible guards",
+    "serverSha256": "96752fca112eb80930de760d511d40e37bf9a33082232e99cc61efa8836d6c2a"
+  },
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "e1b5589963d5229bf3b95b1b3845e1fa0a758565ef702e626ddc944f798c2f1b",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true",
+      "-XX:NativeMemoryTracking=summary"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 2.08,
+        "allocatedKiBPerTick": 21.28,
+        "nights": 0,
+        "rssMiB": 322.52,
+        "cpuPct": 4.4,
+        "p95": 0.48,
+        "max": 5.3,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 77.177,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 77.177,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 29,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.27,
+        "allocatedKiBPerTick": 73.06,
+        "nights": 0,
+        "rssMiB": 334.1,
+        "cpuPct": 9.99,
+        "p95": 1.92,
+        "max": 11.28,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 240,
+        "chunks": 835,
+        "endUsedMiB": 50.239,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 90.827,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 561.63,
+        "launches": [
+          156.98
+        ],
+        "launchMaxTick": 25.34,
+        "launchAllocatedMiB": 44.77,
+        "closeMs": 566.99,
+        "visibleGuards": 6
+      },
+      {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 15.34,
+        "allocatedKiBPerTick": 78.54,
+        "nights": 1,
+        "rssMiB": 348.31,
+        "cpuPct": 9.89,
+        "p95": 4.28,
+        "max": 31.92,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 754,
+        "chunks": 1249,
+        "endUsedMiB": 63.661,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 94.855,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2286.06,
+        "launches": [
+          102.34,
+          98.7,
+          139.31,
+          137.94
+        ],
+        "launchMaxTick": 20.96,
+        "launchAllocatedMiB": 28.42,
+        "closeMs": 551.86,
+        "visibleGuards": 4
+      },
+      {
+        "name": "repeat",
+        "ticks": 200,
+        "allocatedMiB": 13.63,
+        "allocatedKiBPerTick": 69.77,
+        "nights": 1,
+        "rssMiB": 349.84,
+        "cpuPct": 7.3,
+        "p95": 2.21,
+        "max": 4.16,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 755,
+        "chunks": 1249,
+        "endUsedMiB": 87.5,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 87.5,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2362,
+        "launches": [
+          100.69,
+          142.78,
+          139.46,
+          134.41
+        ],
+        "launchMaxTick": 23.36,
+        "launchAllocatedMiB": 10.89,
+        "closeMs": 479.88,
+        "visibleGuards": 5
+      },
+      {
+        "name": "released",
+        "ticks": 300,
+        "allocatedMiB": 27.78,
+        "allocatedKiBPerTick": 94.81,
+        "nights": 0,
+        "rssMiB": 351.45,
+        "cpuPct": 2.33,
+        "p95": 0.57,
+        "max": 15.36,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 86.711,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 86.711,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "2c65190f36ee228b0b2942bd7cbd9e9141fbfe1c74ac9684ff2703f5465d0c7d",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        322.078125,
+        322.375,
+        322.515625,
+        322.6875,
+        322.734375,
+        322.734375
+      ],
+      "same": [
+        331.0625,
+        331.46875,
+        331.8125,
+        334.328125,
+        334.375,
+        334.390625,
+        334.453125,
+        334.859375,
+        334.84375,
+        336.609375,
+        336.875
+      ],
+      "parallel": [
+        347.984375,
+        348.640625,
+        348.609375,
+        348.046875,
+        348.09375,
+        348.125,
+        348.21875,
+        348.328125,
+        348.375,
+        348.46875,
+        348.515625
+      ],
+      "repeat": [
+        349.71875,
+        349.734375,
+        349.734375,
+        349.75,
+        349.765625,
+        349.765625,
+        349.84375,
+        349.921875,
+        349.96875,
+        350,
+        350.015625
+      ],
+      "released": [
+        351.390625,
+        351.40625,
+        351.40625,
+        351.40625,
+        351.40625,
+        351.5,
+        351.546875,
+        351.5625,
+        351.453125,
+        351.453125,
+        351.453125,
+        351.453125,
+        351.453125,
+        351.453125,
+        351.453125,
+        351.453125
+      ]
+    },
+    "startupMs": 1057,
+    "heapTicks": 1387,
+    "totalAllocatedMiB": 245.78,
+    "processCpuSec": 8.49,
+    "elapsedSec": 69.3,
+    "schedulerCpuSec": 0.86,
+    "intervalP01": 34.75,
+    "intervalP50": 50,
+    "intervalP99": 65.05,
+    "intervalMax": 143.89,
+    "intervalsOver55ms": 33,
+    "mode": "diagnostic",
+    "captures": [
+      {
+        "name": "lobby",
+        "rssMiB": 324.13,
+        "usedMiB": 31.05,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 29,
+        "liveBytes": 30648112,
+        "objects": 624297,
+        "top15": [
+          [
+            "[B",
+            121194,
+            8109632
+          ],
+          [
+            "java.lang.String",
+            119613,
+            2870712
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[J",
+            2992,
+            2342400
+          ],
+          [
+            "[Ljava.lang.Object;",
+            12810,
+            2064848
+          ],
+          [
+            "java.lang.Class",
+            9068,
+            1159784
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29967,
+            958944
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            17808,
+            712320
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            19481,
+            623392
+          ],
+          [
+            "[I",
+            4972,
+            587624
+          ],
+          [
+            "[S",
+            748,
+            392384
+          ],
+          [
+            "java.lang.invoke.MemberName",
+            7296,
+            350208
+          ],
+          [
+            "net.kyori.adventure.key.KeyImpl",
+            13306,
+            319344
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            17818,
+            285088
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            8904,
+            284928
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 371,
+          "world.Worlds$Template$1": 0,
+          "Game$Seat": 0,
+          "Game$Raid": 0,
+          "encounter.Actions": 0,
+          "encounter.ai.Guards": 0,
+          "loot.Crates": 0
+        },
+        "totalCommittedKiB": 282384,
+        "nonHeapCommittedKiB": 151312,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 4918,
+          "Thread": 3527,
+          "Code": 24609,
+          "GC": 63267,
+          "GCCardSet": 6,
+          "Compiler": 347,
+          "Internal": 1449,
+          "Other": 998,
+          "Symbol": 5585,
+          "Native Memory Tracking": 2834,
+          "Shared class space": 13904,
+          "Arena Chunk": 3667,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1129,
+          "Serviceability": 17,
+          "Metaspace": 24918,
+          "String Deduplication": 1,
+          "Object Monitors": 29
+        },
+        "diagnosticWindowMs": 661
+      },
+      {
+        "name": "same",
+        "rssMiB": 337.7,
+        "usedMiB": 40.312,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 40114600,
+        "objects": 771568,
+        "top15": [
+          [
+            "[B",
+            123568,
+            10533520
+          ],
+          [
+            "[J",
+            6578,
+            3732192
+          ],
+          [
+            "java.lang.String",
+            120984,
+            2903616
+          ],
+          [
+            "[Ljava.lang.Object;",
+            16673,
+            2435216
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            40080,
+            1603200
+          ],
+          [
+            "java.lang.Class",
+            9401,
+            1200960
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29971,
+            959072
+          ],
+          [
+            "[S",
+            1676,
+            882368
+          ],
+          [
+            "[I",
+            8182,
+            811088
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            21014,
+            672448
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            40090,
+            641440
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            20040,
+            641280
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            20040,
+            641280
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            20040,
+            641280
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 835,
+          "world.Worlds$Template$1": 1,
+          "Game$Seat": 8,
+          "Game$Raid": 1,
+          "encounter.Actions": 1,
+          "encounter.ai.Guards": 1,
+          "loot.Crates": 1
+        },
+        "totalCommittedKiB": 287742,
+        "nonHeapCommittedKiB": 156670,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5233,
+          "Thread": 3508,
+          "Code": 26250,
+          "GC": 63303,
+          "GCCardSet": 5,
+          "Compiler": 351,
+          "Internal": 1474,
+          "Other": 1234,
+          "Symbol": 5761,
+          "Native Memory Tracking": 3115,
+          "Shared class space": 13904,
+          "Arena Chunk": 4307,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1329,
+          "Serviceability": 17,
+          "Metaspace": 26738,
+          "String Deduplication": 1,
+          "Object Monitors": 31
+        },
+        "diagnosticWindowMs": 1004
+      },
+      {
+        "name": "parallel",
+        "rssMiB": 349.2,
+        "usedMiB": 48.895,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 49179712,
+        "objects": 927749,
+        "top15": [
+          [
+            "[B",
+            126214,
+            12232552
+          ],
+          [
+            "[J",
+            9705,
+            4593952
+          ],
+          [
+            "[Ljava.lang.Object;",
+            21765,
+            2982088
+          ],
+          [
+            "java.lang.String",
+            122883,
+            2949192
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            59952,
+            2398080
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[S",
+            2505,
+            1320080
+          ],
+          [
+            "java.lang.Class",
+            9636,
+            1230224
+          ],
+          [
+            "[I",
+            11506,
+            1129952
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            30004,
+            960128
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            59962,
+            959392
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            29976,
+            959232
+          ],
+          [
+            "org.jctools.queues.atomic.MpscUnboundedAtomicArrayQueue",
+            1634,
+            941184
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 1249,
+          "world.Worlds$Template$1": 4,
+          "Game$Seat": 8,
+          "Game$Raid": 4,
+          "encounter.Actions": 4,
+          "encounter.ai.Guards": 4,
+          "loot.Crates": 4
+        },
+        "totalCommittedKiB": 295640,
+        "nonHeapCommittedKiB": 164568,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5443,
+          "Thread": 3474,
+          "Code": 27690,
+          "GC": 63326,
+          "GCCardSet": 5,
+          "Compiler": 355,
+          "Internal": 1486,
+          "Other": 1440,
+          "Symbol": 5834,
+          "Native Memory Tracking": 3262,
+          "Shared class space": 13904,
+          "Arena Chunk": 9103,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1423,
+          "Serviceability": 17,
+          "Metaspace": 27665,
+          "String Deduplication": 1,
+          "Object Monitors": 32
+        },
+        "diagnosticWindowMs": 1011
+      },
+      {
+        "name": "repeat",
+        "rssMiB": 351.05,
+        "usedMiB": 48.634,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 49363744,
+        "objects": 933987,
+        "top15": [
+          [
+            "[B",
+            126348,
+            12241824
+          ],
+          [
+            "[J",
+            9705,
+            4593952
+          ],
+          [
+            "[Ljava.lang.Object;",
+            21862,
+            2986664
+          ],
+          [
+            "java.lang.String",
+            123025,
+            2952600
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            59952,
+            2398080
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[S",
+            2505,
+            1320080
+          ],
+          [
+            "java.lang.Class",
+            9727,
+            1241864
+          ],
+          [
+            "[I",
+            11510,
+            1130936
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            30004,
+            960128
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            59962,
+            959392
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            29976,
+            959232
+          ],
+          [
+            "org.jctools.queues.atomic.MpscUnboundedAtomicArrayQueue",
+            1636,
+            942336
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 1249,
+          "world.Worlds$Template$1": 4,
+          "Game$Seat": 8,
+          "Game$Raid": 4,
+          "encounter.Actions": 4,
+          "encounter.ai.Guards": 4,
+          "loot.Crates": 4
+        },
+        "totalCommittedKiB": 296683,
+        "nonHeapCommittedKiB": 165611,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5627,
+          "Thread": 3474,
+          "Code": 27927,
+          "GC": 63327,
+          "GCCardSet": 5,
+          "Compiler": 361,
+          "Internal": 1492,
+          "Other": 1439,
+          "Symbol": 5843,
+          "Native Memory Tracking": 3311,
+          "Shared class space": 13904,
+          "Arena Chunk": 9264,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1474,
+          "Serviceability": 17,
+          "Metaspace": 28005,
+          "String Deduplication": 1,
+          "Object Monitors": 32
+        },
+        "diagnosticWindowMs": 559
+      },
+      {
+        "name": "released",
+        "rssMiB": 349,
+        "usedMiB": 31.714,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 31833088,
+        "objects": 650174,
+        "top15": [
+          [
+            "[B",
+            122987,
+            8278520
+          ],
+          [
+            "java.lang.String",
+            121310,
+            2911440
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[J",
+            2992,
+            2342400
+          ],
+          [
+            "[Ljava.lang.Object;",
+            14543,
+            2163568
+          ],
+          [
+            "java.lang.Class",
+            9825,
+            1254320
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29967,
+            958944
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            17808,
+            712320
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            20561,
+            657952
+          ],
+          [
+            "[I",
+            4962,
+            587416
+          ],
+          [
+            "java.lang.invoke.MemberName",
+            8623,
+            413904
+          ],
+          [
+            "[S",
+            749,
+            392912
+          ],
+          [
+            "net.kyori.adventure.key.KeyImpl",
+            13309,
+            319416
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            17818,
+            285088
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            8904,
+            284928
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 371,
+          "world.Worlds$Template$1": 0,
+          "Game$Seat": 0,
+          "Game$Raid": 0,
+          "encounter.Actions": 0,
+          "encounter.ai.Guards": 0,
+          "loot.Crates": 0
+        },
+        "totalCommittedKiB": 287397,
+        "nonHeapCommittedKiB": 156325,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5743,
+          "Thread": 3474,
+          "Code": 27903,
+          "GC": 63329,
+          "GCCardSet": 5,
+          "Compiler": 361,
+          "Internal": 1497,
+          "Other": 1111,
+          "Symbol": 5850,
+          "Native Memory Tracking": 3309,
+          "Shared class space": 13904,
+          "Arena Chunk": 3,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1500,
+          "Serviceability": 17,
+          "Metaspace": 28208,
+          "String Deduplication": 1,
+          "Object Monitors": 1
+        },
+        "diagnosticWindowMs": 567
+      }
+    ],
+    "retainedWarmTicks": 198,
+    "recoveryMs": 5798,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 94.855,
+    "workP99ms": 15.109666,
+    "workMaxMs": 41.316458,
+    "tps": 20.0,
+    "gcPauses": 16,
+    "gcPauseMs": 205.01,
+    "inspectionMs": [
+      10.961,
+      42.287,
+      55.814,
+      13.36,
+      14.924
+    ],
+    "peakSampleMiB": 351.5625,
+    "maxDirectBytes": 32,
+    "slowTicks": 0,
+    "logSha256": {
+      "server": "12d6ac954e7b0e00bc138db726313f40a675d7ed719e43ff88c7054f175a97d0",
+      "gc": "3eba4876a52b912ccadb7ea3853b7eb25e981ee5932ac9c8fb663a4850530374"
+    }
+  },
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "e1b5589963d5229bf3b95b1b3845e1fa0a758565ef702e626ddc944f798c2f1b",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 2.07,
+        "allocatedKiBPerTick": 21.24,
+        "nights": 0,
+        "rssMiB": 301.53,
+        "cpuPct": 4.8,
+        "p95": 0.57,
+        "max": 0.86,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 80.656,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 80.656,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.09,
+        "allocatedKiBPerTick": 72.12,
+        "nights": 0,
+        "rssMiB": 317.2,
+        "cpuPct": 8.8,
+        "p95": 1.71,
+        "max": 7.76,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 240,
+        "chunks": 835,
+        "endUsedMiB": 92.173,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 92.173,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 473.63,
+        "launches": [
+          162.87
+        ],
+        "launchMaxTick": 30.52,
+        "launchAllocatedMiB": 46.26,
+        "closeMs": 511.51,
+        "visibleGuards": 6
+      },
+      {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 15.64,
+        "allocatedKiBPerTick": 80.07,
+        "nights": 0,
+        "rssMiB": 325.81,
+        "cpuPct": 6.4,
+        "p95": 2.51,
+        "max": 6.47,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 757,
+        "chunks": 1249,
+        "endUsedMiB": 65.348,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 104.902,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2365.44,
+        "launches": [
+          104.19,
+          98.18,
+          95.08,
+          140.05
+        ],
+        "launchMaxTick": 13.94,
+        "launchAllocatedMiB": 29.36,
+        "closeMs": 559.62,
+        "visibleGuards": 7
+      },
+      {
+        "name": "repeat",
+        "ticks": 200,
+        "allocatedMiB": 13.7,
+        "allocatedKiBPerTick": 70.16,
+        "nights": 1,
+        "rssMiB": 328.03,
+        "cpuPct": 7.6,
+        "p95": 3.54,
+        "max": 4.79,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 758,
+        "chunks": 1249,
+        "endUsedMiB": 104.044,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 104.044,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2400.75,
+        "launches": [
+          99.09,
+          95.42,
+          95.05,
+          142.75
+        ],
+        "launchMaxTick": 9.65,
+        "launchAllocatedMiB": 10.73,
+        "closeMs": 548.18,
+        "visibleGuards": 8
+      },
+      {
+        "name": "released",
+        "ticks": 300,
+        "allocatedMiB": 27.95,
+        "allocatedKiBPerTick": 95.42,
+        "nights": 0,
+        "rssMiB": 334.96,
+        "cpuPct": 4,
+        "p95": 1.96,
+        "max": 5.76,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 101.603,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 101.603,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "2c65190f36ee228b0b2942bd7cbd9e9141fbfe1c74ac9684ff2703f5465d0c7d",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        301.09375,
+        301.3125,
+        301.515625,
+        301.640625,
+        301.734375,
+        301.859375
+      ],
+      "same": [
+        315.703125,
+        316.1875,
+        316.6875,
+        317.359375,
+        317.53125,
+        317.65625,
+        317.890625,
+        318.578125,
+        318.75,
+        316.46875,
+        316.4375
+      ],
+      "parallel": [
+        325.484375,
+        325.65625,
+        325.640625,
+        325.78125,
+        325.53125,
+        325.53125,
+        326.03125,
+        326.03125,
+        326.046875,
+        326.109375,
+        326.109375
+      ],
+      "repeat": [
+        327.828125,
+        327.859375,
+        327.890625,
+        327.9375,
+        327.984375,
+        328,
+        328.078125,
+        328.140625,
+        328.15625,
+        328.296875,
+        328.1875
+      ],
+      "released": [
+        334.75,
+        334.765625,
+        334.765625,
+        334.765625,
+        334.765625,
+        335.015625,
+        335,
+        335.015625,
+        334.984375,
+        335.0625,
+        335.0625,
+        335.0625,
+        335.0625,
+        335.0625,
+        335.078125,
+        335.078125
+      ]
+    },
+    "startupMs": 973,
+    "heapTicks": 1310,
+    "totalAllocatedMiB": 250.13,
+    "processCpuSec": 7.56,
+    "elapsedSec": 65.45,
+    "schedulerCpuSec": 0.8,
+    "intervalP01": 45.22,
+    "intervalP50": 50,
+    "intervalP99": 54.28,
+    "intervalMax": 80.04,
+    "intervalsOver55ms": 11,
+    "mode": "baseline",
+    "captures": [],
+    "retainedWarmTicks": 186,
+    "recoveryMs": 5799,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 105.264,
+    "workP99ms": 5.968959,
+    "workMaxMs": 30.515167,
+    "tps": 20.0,
+    "gcPauses": 13,
+    "gcPauseMs": 41.974,
+    "inspectionMs": [],
+    "peakSampleMiB": 335.078125,
+    "maxDirectBytes": 32,
+    "slowTicks": 0,
+    "logSha256": {
+      "server": "804bfbc99ca03aa4070a00b7c334d8814ba6bca1ccccce9a8b6eac3a10b26820",
+      "gc": "31664c65432a9aec3d9015e48c05149185606101f6d55c88ac498684f87754e3"
+    }
+  },
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "e1b5589963d5229bf3b95b1b3845e1fa0a758565ef702e626ddc944f798c2f1b",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true",
+      "-XX:NativeMemoryTracking=summary"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 2.08,
+        "allocatedKiBPerTick": 21.28,
+        "nights": 0,
+        "rssMiB": 340.75,
+        "cpuPct": 7.19,
+        "p95": 1.65,
+        "max": 3.18,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 80.892,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 80.892,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.01,
+        "allocatedKiBPerTick": 71.74,
+        "nights": 0,
+        "rssMiB": 350.49,
+        "cpuPct": 12.2,
+        "p95": 2.52,
+        "max": 4.46,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 238,
+        "chunks": 835,
+        "endUsedMiB": 50.417,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 90.808,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 341.39,
+        "launches": [
+          153.97
+        ],
+        "launchMaxTick": 38.21,
+        "launchAllocatedMiB": 44.68,
+        "closeMs": 505.14,
+        "visibleGuards": 4
+      },
+      {
+        "name": "parallel",
+        "ticks": 201,
+        "allocatedMiB": 15.69,
+        "allocatedKiBPerTick": 79.93,
+        "nights": 2,
+        "rssMiB": 353.23,
+        "cpuPct": 8.49,
+        "p95": 2.96,
+        "max": 5.77,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 751,
+        "chunks": 1249,
+        "endUsedMiB": 66.438,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 94.515,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2306.28,
+        "launches": [
+          100.84,
+          99.57,
+          99.04,
+          95.76
+        ],
+        "launchMaxTick": 11.82,
+        "launchAllocatedMiB": 28.64,
+        "closeMs": 555.74,
+        "visibleGuards": 1
+      },
+      {
+        "name": "repeat",
+        "ticks": 201,
+        "allocatedMiB": 13.95,
+        "allocatedKiBPerTick": 71.06,
+        "nights": 1,
+        "rssMiB": 354.83,
+        "cpuPct": 7.8,
+        "p95": 2.5,
+        "max": 6.1,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 758,
+        "chunks": 1249,
+        "endUsedMiB": 87.753,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 87.753,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2394.18,
+        "launches": [
+          100.79,
+          95.85,
+          94.52,
+          139.47
+        ],
+        "launchMaxTick": 15.69,
+        "launchAllocatedMiB": 10.81,
+        "closeMs": 501.82,
+        "visibleGuards": 8
+      },
+      {
+        "name": "released",
+        "ticks": 301,
+        "allocatedMiB": 28.47,
+        "allocatedKiBPerTick": 96.85,
+        "nights": 0,
+        "rssMiB": 356.6,
+        "cpuPct": 4.2,
+        "p95": 1.07,
+        "max": 4.48,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 86.757,
+        "endCommittedMiB": 128,
+        "peakUsedMiB": 86.757,
+        "peakCommittedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "2c65190f36ee228b0b2942bd7cbd9e9141fbfe1c74ac9684ff2703f5465d0c7d",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        340.40625,
+        340.609375,
+        340.75,
+        340.921875,
+        340.890625,
+        340.9375
+      ],
+      "same": [
+        348.21875,
+        348.53125,
+        348.90625,
+        351.140625,
+        351.140625,
+        351.15625,
+        351.21875,
+        351.484375,
+        351.515625,
+        351,
+        351.046875
+      ],
+      "parallel": [
+        353.828125,
+        354.796875,
+        354.796875,
+        354.921875,
+        352.265625,
+        352.3125,
+        352.4375,
+        352.4375,
+        352.5625,
+        352.5625,
+        352.578125
+      ],
+      "repeat": [
+        354.84375,
+        354.828125,
+        354.84375,
+        354.859375,
+        354.890625,
+        354.90625,
+        354.921875,
+        355.046875,
+        354.609375,
+        354.671875,
+        354.71875
+      ],
+      "released": [
+        356.5625,
+        356.5625,
+        356.5625,
+        356.5625,
+        356.5625,
+        356.609375,
+        356.640625,
+        356.640625,
+        356.625,
+        356.578125,
+        356.59375,
+        356.59375,
+        356.59375,
+        356.609375,
+        356.625,
+        356.640625
+      ]
+    },
+    "startupMs": 839,
+    "heapTicks": 1361,
+    "totalAllocatedMiB": 249.1,
+    "processCpuSec": 8.27,
+    "elapsedSec": 68,
+    "schedulerCpuSec": 0.98,
+    "intervalP01": 44.11,
+    "intervalP50": 50,
+    "intervalP99": 56.98,
+    "intervalMax": 79.97,
+    "intervalsOver55ms": 15,
+    "mode": "diagnostic",
+    "captures": [
+      {
+        "name": "lobby",
+        "rssMiB": 341.69,
+        "usedMiB": 30.99,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 30646960,
+        "objects": 628137,
+        "top15": [
+          [
+            "[B",
+            121210,
+            8113248
+          ],
+          [
+            "java.lang.String",
+            119617,
+            2870808
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[J",
+            2992,
+            2342400
+          ],
+          [
+            "[Ljava.lang.Object;",
+            12811,
+            2064880
+          ],
+          [
+            "java.lang.Class",
+            9080,
+            1161224
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29967,
+            958944
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            17808,
+            712320
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            19476,
+            623232
+          ],
+          [
+            "[I",
+            4972,
+            587632
+          ],
+          [
+            "[S",
+            748,
+            392384
+          ],
+          [
+            "java.lang.invoke.MemberName",
+            7296,
+            350208
+          ],
+          [
+            "net.kyori.adventure.key.KeyImpl",
+            13306,
+            319344
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            17818,
+            285088
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            8904,
+            284928
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 371,
+          "world.Worlds$Template$1": 0,
+          "Game$Seat": 0,
+          "Game$Raid": 0,
+          "encounter.Actions": 0,
+          "encounter.ai.Guards": 0,
+          "loot.Crates": 0
+        },
+        "totalCommittedKiB": 283252,
+        "nonHeapCommittedKiB": 152180,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 4920,
+          "Thread": 3540,
+          "Code": 24969,
+          "GC": 63280,
+          "GCCardSet": 6,
+          "Compiler": 355,
+          "Internal": 1448,
+          "Other": 1096,
+          "Symbol": 5586,
+          "Native Memory Tracking": 2844,
+          "Shared class space": 13904,
+          "Arena Chunk": 4019,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1143,
+          "Serviceability": 17,
+          "Metaspace": 24918,
+          "String Deduplication": 1,
+          "Object Monitors": 27
+        },
+        "diagnosticWindowMs": 660
+      },
+      {
+        "name": "same",
+        "rssMiB": 351.48,
+        "usedMiB": 40.095,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 40118088,
+        "objects": 772031,
+        "top15": [
+          [
+            "[B",
+            123581,
+            10534016
+          ],
+          [
+            "[J",
+            6578,
+            3732192
+          ],
+          [
+            "java.lang.String",
+            120993,
+            2903832
+          ],
+          [
+            "[Ljava.lang.Object;",
+            16670,
+            2430584
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            40080,
+            1603200
+          ],
+          [
+            "java.lang.Class",
+            9410,
+            1202040
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29971,
+            959072
+          ],
+          [
+            "[S",
+            1676,
+            882368
+          ],
+          [
+            "[I",
+            8177,
+            810200
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            21011,
+            672352
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            40090,
+            641440
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            20040,
+            641280
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            20040,
+            641280
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            20040,
+            641280
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 835,
+          "world.Worlds$Template$1": 1,
+          "Game$Seat": 8,
+          "Game$Raid": 1,
+          "encounter.Actions": 1,
+          "encounter.ai.Guards": 1,
+          "loot.Crates": 1
+        },
+        "totalCommittedKiB": 285924,
+        "nonHeapCommittedKiB": 154852,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5235,
+          "Thread": 3540,
+          "Code": 26146,
+          "GC": 63337,
+          "GCCardSet": 5,
+          "Compiler": 355,
+          "Internal": 1475,
+          "Other": 1250,
+          "Symbol": 5763,
+          "Native Memory Tracking": 3105,
+          "Shared class space": 13904,
+          "Arena Chunk": 2516,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1327,
+          "Serviceability": 17,
+          "Metaspace": 26738,
+          "String Deduplication": 1,
+          "Object Monitors": 30
+        },
+        "diagnosticWindowMs": 550
+      },
+      {
+        "name": "parallel",
+        "rssMiB": 353.83,
+        "usedMiB": 48.735,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 49241016,
+        "objects": 930566,
+        "top15": [
+          [
+            "[B",
+            126230,
+            12233792
+          ],
+          [
+            "[J",
+            9705,
+            4593952
+          ],
+          [
+            "[Ljava.lang.Object;",
+            21758,
+            2975144
+          ],
+          [
+            "java.lang.String",
+            122899,
+            2949576
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            59952,
+            2398080
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[S",
+            2505,
+            1320080
+          ],
+          [
+            "java.lang.Class",
+            9645,
+            1231304
+          ],
+          [
+            "[I",
+            11498,
+            1129120
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            30004,
+            960128
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            59962,
+            959392
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            29976,
+            959232
+          ],
+          [
+            "org.jctools.queues.atomic.MpscUnboundedAtomicArrayQueue",
+            1628,
+            937728
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 1249,
+          "world.Worlds$Template$1": 4,
+          "Game$Seat": 8,
+          "Game$Raid": 4,
+          "encounter.Actions": 4,
+          "encounter.ai.Guards": 4,
+          "loot.Crates": 4
+        },
+        "totalCommittedKiB": 288147,
+        "nonHeapCommittedKiB": 157075,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5509,
+          "Thread": 3522,
+          "Code": 27320,
+          "GC": 63350,
+          "GCCardSet": 5,
+          "Compiler": 370,
+          "Internal": 1486,
+          "Other": 1442,
+          "Symbol": 5835,
+          "Native Memory Tracking": 3248,
+          "Shared class space": 13904,
+          "Arena Chunk": 1842,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1422,
+          "Serviceability": 17,
+          "Metaspace": 27662,
+          "String Deduplication": 1,
+          "Object Monitors": 32
+        },
+        "diagnosticWindowMs": 545
+      },
+      {
+        "name": "repeat",
+        "rssMiB": 356.28,
+        "usedMiB": 48.661,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 49409816,
+        "objects": 935694,
+        "top15": [
+          [
+            "[B",
+            126320,
+            12242176
+          ],
+          [
+            "[J",
+            9706,
+            4594488
+          ],
+          [
+            "[Ljava.lang.Object;",
+            21874,
+            2995400
+          ],
+          [
+            "java.lang.String",
+            122997,
+            2951928
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            59952,
+            2398080
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[S",
+            2505,
+            1320080
+          ],
+          [
+            "java.lang.Class",
+            9736,
+            1242944
+          ],
+          [
+            "[I",
+            11521,
+            1134400
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            30004,
+            960128
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            59962,
+            959392
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.BlockLight",
+            29976,
+            959232
+          ],
+          [
+            "net.minestom.server.instance.light.SkyLight",
+            29976,
+            959232
+          ],
+          [
+            "org.jctools.queues.atomic.MpscUnboundedAtomicArrayQueue",
+            1642,
+            945792
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 1249,
+          "world.Worlds$Template$1": 4,
+          "Game$Seat": 8,
+          "Game$Raid": 4,
+          "encounter.Actions": 4,
+          "encounter.ai.Guards": 4,
+          "loot.Crates": 4
+        },
+        "totalCommittedKiB": 289625,
+        "nonHeapCommittedKiB": 158553,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5629,
+          "Thread": 3522,
+          "Code": 27757,
+          "GC": 63357,
+          "GCCardSet": 5,
+          "Compiler": 371,
+          "Internal": 1493,
+          "Other": 1444,
+          "Symbol": 5843,
+          "Native Memory Tracking": 3303,
+          "Shared class space": 13904,
+          "Arena Chunk": 2290,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1474,
+          "Serviceability": 17,
+          "Metaspace": 28003,
+          "String Deduplication": 1,
+          "Object Monitors": 32
+        },
+        "diagnosticWindowMs": 559
+      },
+      {
+        "name": "released",
+        "rssMiB": 356.7,
+        "usedMiB": 31.673,
+        "committedMiB": 128,
+        "directMiB": 0,
+        "directCount": 32,
+        "liveBytes": 31821152,
+        "objects": 651058,
+        "top15": [
+          [
+            "[B",
+            122957,
+            8278864
+          ],
+          [
+            "java.lang.String",
+            121280,
+            2910720
+          ],
+          [
+            "net.minestom.server.registry.RegistryData$BlockEntry",
+            29671,
+            2373680
+          ],
+          [
+            "[J",
+            2992,
+            2342400
+          ],
+          [
+            "[Ljava.lang.Object;",
+            14543,
+            2163592
+          ],
+          [
+            "java.lang.Class",
+            9834,
+            1255400
+          ],
+          [
+            "net.minestom.server.instance.block.BlockImpl",
+            29967,
+            958944
+          ],
+          [
+            "net.minestom.server.instance.palette.PaletteImpl",
+            17808,
+            712320
+          ],
+          [
+            "java.util.concurrent.ConcurrentHashMap$Node",
+            20562,
+            657984
+          ],
+          [
+            "[I",
+            4963,
+            587440
+          ],
+          [
+            "java.lang.invoke.MemberName",
+            8623,
+            413904
+          ],
+          [
+            "[S",
+            749,
+            392912
+          ],
+          [
+            "net.kyori.adventure.key.KeyImpl",
+            13309,
+            319416
+          ],
+          [
+            "java.util.concurrent.atomic.AtomicBoolean",
+            17818,
+            285088
+          ],
+          [
+            "net.minestom.server.instance.Section",
+            8904,
+            284928
+          ]
+        ],
+        "instances": {
+          "world.Terrain$StaticChunk": 371,
+          "world.Worlds$Template$1": 0,
+          "Game$Seat": 0,
+          "Game$Raid": 0,
+          "encounter.Actions": 0,
+          "encounter.ai.Guards": 0,
+          "loot.Crates": 0
+        },
+        "totalCommittedKiB": 293020,
+        "nonHeapCommittedKiB": 161948,
+        "committedKiB": {
+          "Java Heap": 131072,
+          "Class": 5746,
+          "Thread": 3522,
+          "Code": 27634,
+          "GC": 63357,
+          "GCCardSet": 5,
+          "Compiler": 371,
+          "Internal": 1497,
+          "Other": 1114,
+          "Symbol": 5850,
+          "Native Memory Tracking": 3306,
+          "Shared class space": 13904,
+          "Arena Chunk": 5808,
+          "Tracing": 16,
+          "Logging": 0,
+          "Module": 60,
+          "Safepoint": 32,
+          "Synchronization": 1500,
+          "Serviceability": 17,
+          "Metaspace": 28208,
+          "String Deduplication": 1,
+          "Object Monitors": 1
+        },
+        "diagnosticWindowMs": 548
+      }
+    ],
+    "retainedWarmTicks": 197,
+    "recoveryMs": 5798,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 94.515,
+    "workP99ms": 6.099792,
+    "workMaxMs": 38.207834,
+    "tps": 20.0,
+    "gcPauses": 16,
+    "gcPauseMs": 92.757,
+    "inspectionMs": [
+      13.792,
+      10.23,
+      11.471,
+      13.4,
+      13.267
+    ],
+    "peakSampleMiB": 356.640625,
+    "maxDirectBytes": 32,
+    "slowTicks": 0,
+    "logSha256": {
+      "server": "d52d23ea2b15ba0b68dbd3a74cd1680195dbc4222f72dedaba44cab40aa92037",
+      "gc": "009558fb521eef6377769c8c6bd33c163916052dd77f8df9c99595132ae80568"
+    }
+  }
+]

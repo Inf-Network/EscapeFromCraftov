@@ -69,7 +69,7 @@ node tools/minestom/proxy/social.js --inf-play
 export SHOTS_PYTHON=/opt/homebrew/bin/python3
 node --test tools/minestom/proxy/{original-route,vanilla-extract,social-harness,tab-sidebar}-test.js
 for version in 1.21.11 26.1 26.1.1 26.1.2 26.2 26.3 26.4; do
-  node tools/minestom/proxy/social.js "--auth-extract=$version" || break
+  node tools/minestom/proxy/social.js "--auth-extract=$version" || exit 1
 done
 ```
 

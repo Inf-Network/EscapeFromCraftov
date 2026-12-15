@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
@@ -32,7 +33,7 @@ final class Parties {
         Roster { members = List.copyOf(members); }
         Roster(List<UUID> members, long generation) { this(members, generation, generation); }
     }
-    record Invitation(UUID leader, long generation, int senderEntity, int recipientEntity, long expiry, UUID token) {
+    record Invitation(UUID leader, long generation, int senderEntity, int recipientEntity, long expiry, UUID token, long ticket) {
         boolean current(@Nullable Roster roster) {
             return roster != null && leader.equals(roster.members().getFirst()) && generation == roster.invitationGeneration();
         }
@@ -44,6 +45,9 @@ final class Parties {
     private final Map<UUID, Map<Integer, OfflineAction>> displayedNumbers = new HashMap<>();
     private final Map<UUID, Player> online;
     private final Predicate<UUID> busy;
+    private final MatchQueue queue;
+    private final Predicate<Player> lobby;
+    private final Consumer<Player> cancelled;
     private final Function<Player, String> display;
     private final Predicate<Player> privateSession;
     private final Consumer<UUID> departed;
@@ -51,7 +55,11 @@ final class Parties {
 
     Parties(Map<UUID, Player> online, Predicate<UUID> busy, Predicate<Player> privateSession,
             Function<Player, String> display, Consumer<UUID> departed,
-            BiFunction<Player, UUID, @Nullable UUID> absence) {
+            BiFunction<Player, UUID, @Nullable UUID> absence, MatchQueue queue,
+            Predicate<Player> lobby, Consumer<Player> cancelled) {
+        this.queue = queue;
+        this.lobby = lobby;
+        this.cancelled = cancelled;
         this.absence = absence;
         this.departed = departed;
         this.privateSession = privateSession;
@@ -138,9 +146,31 @@ final class Parties {
         return "已接任队长。移出原队长可用 /party kick #1。";
     }
 
+    // Only an individual waiting in the lobby is exempt from the normal busy check.
+    // The inviter, their entire roster and all escort joins still use locked().
+    boolean waitingSolo(Player player) {
+        UUID id = player.getUuid();
+        return member(id) == player && group(id).size() == 1 && queue.soloTicket(id) >= 0 && lobby.test(player);
+    }
+
+    boolean canInvite(Player target) {
+        UUID id = target.getUuid();
+        return member(id) == target && group(id).size() == 1 && (!busy.test(id) || waitingSolo(target));
+    }
+
+    // A valid lobby invitation can accompany the first signup. Neither cancellation
+    // nor a later requeue may silently retarget its chat link to another ticket.
+    void queued(UUID id) {
+        var invite = invites.get(id);
+        if (invite == null) return;
+        long ticket = queue.soloTicket(id);
+        if (ticket < 0 || invite.ticket() >= 0) invites.remove(id);
+        else invites.put(id, new Invitation(invite.leader(), invite.generation(), invite.senderEntity(),
+                invite.recipientEntity(), invite.expiry(), invite.token(), ticket));
+    }
+
     List<Player> candidates(Player viewer) {
-        return online.values().stream().filter(other -> other != viewer && member(other.getUuid()) == other)
-                .filter(other -> !busy.test(other.getUuid()) && group(other.getUuid()).size() == 1)
+        return online.values().stream().filter(other -> other != viewer && canInvite(other))
                 .sorted(Comparator.comparing(display, String.CASE_INSENSITIVE_ORDER).thenComparing(Player::getUuid))
                 .toList();
     }
@@ -152,7 +182,8 @@ final class Parties {
         var recipient = member(id);
         // Do not retain Player objects or let a fresh connection inherit a link for the same UUID.
         if (tick >= invite.expiry() || sender == null || sender.getEntityId() != invite.senderEntity()
-                || recipient == null || recipient.getEntityId() != invite.recipientEntity()) {
+                || recipient == null || recipient.getEntityId() != invite.recipientEntity()
+                || invite.ticket() != queue.soloTicket(id)) {
             invites.remove(id);
             return null;
         }
@@ -189,8 +220,9 @@ final class Parties {
             if (action == null || action.succession()) return "编号已失效，请用 /party 重新查看小队。";
             return applyOffline(player, action);
         }
-        if (locked(group)) return "排队或行动中不能改动小队。";
-        if ((args.length == 1 || args.length == 2) && args[0].equalsIgnoreCase("accept")) {
+        boolean accepting = (args.length == 1 || args.length == 2) && args[0].equalsIgnoreCase("accept");
+        if (locked(group) && !(accepting && waitingSolo(player))) return "排队或行动中不能改动小队。";
+        if (accepting) {
             // An old message must never accept a replacement invitation, even from the same leader.
             var invite = liveLink(self, tick);
             if (invite == null || args.length == 2 && !invite.token().toString().equals(args[1])) return "没有有效邀请。";
@@ -199,9 +231,22 @@ final class Parties {
                 invites.remove(self);
                 return team.size() >= LIMIT ? "现在无法加入该小队。" : "小队已变化，请队长重新邀请。";
             }
-            if (group.size() > 1 || team.size() >= LIMIT || locked(team)) return "现在无法加入该小队。";
+            if (group.size() != 1 || team.size() >= LIMIT || locked(team)) return "现在无法加入该小队。";
+            if (invite.ticket() >= 0) {
+                for (UUID id : team) {
+                    Player mate = member(id);
+                    if (mate == null || !lobby.test(mate)) return "现在无法加入该小队。";
+                }
+            }
+            var joined = Stream.concat(team.stream(), Stream.of(self)).toList();
+            // Last fallible check before changing either membership or the queue. No
+            // ordinary group cancellation, notifications or profile edits in between.
+            if (invite.ticket() >= 0 && (!waitingSolo(player) || !queue.cancelSolo(self, invite.ticket()))) {
+                return "匹配状态已变化，请重新查看。";
+            }
             clearInvitations(self);
-            assign(Stream.concat(team.stream(), Stream.of(self)).toList());
+            assign(joined);
+            if (invite.ticket() >= 0) cancelled.accept(player);
             return "已加入小队。";
         }
         if (!self.equals(group.getFirst())) return "只有队长可以邀请或移除队员。";
@@ -225,13 +270,13 @@ final class Parties {
         if (!self.equals(roster.getFirst())) return "只有队长可以邀请或移除队员。";
         switch (action.toLowerCase(Locale.ROOT)) {
             case "invite" -> {
-                if (roster.size() >= LIMIT || busy.test(id) || group(id).size() > 1) return "现在无法邀请该玩家。";
+                if (roster.size() >= LIMIT || !canInvite(target)) return "现在无法邀请该玩家。";
                 var invite = new Invitation(self, snapshot(self).invitationGeneration(), player.getEntityId(), target.getEntityId(),
-                        tick + INVITE_TICKS, UUID.randomUUID());
+                        tick + INVITE_TICKS, UUID.randomUUID(), queue.soloTicket(id));
                 invites.put(id, invite);
                 target.sendMessage(Component.text(display.apply(player) + " 邀请你加入小队 ")
                         .append(Component.text("[接受]", NamedTextColor.GREEN).clickEvent(ClickEvent.runCommand(invite.command())))
-                        .append(Component.text(" · 60 秒内也可输入 /party accept", NamedTextColor.GRAY)));
+                        .append(Component.text(" · 60 秒内可输入 /party accept，若独自排队，接受会取消匹配", NamedTextColor.GRAY)));
                 target.playSound(Sound.sound(Key.key("craftov:ui.invite"), Sound.Source.MASTER, 1f, 1f));
                 return "已发出邀请。";
             }

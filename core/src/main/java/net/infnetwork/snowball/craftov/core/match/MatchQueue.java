@@ -69,6 +69,16 @@ public final class MatchQueue {
         return queue.cancel(member).isPresent();
     }
 
+    /** A single entrant can opt into fill. Once polled or grouped, no ticket is available. */
+    public synchronized long soloTicket(UUID member) {
+        return queue.soloTicket(member);
+    }
+
+    /** Withdraw only the original solo registration, never another signup or an entire team. */
+    public synchronized boolean cancelSolo(UUID member, long ticket) {
+        return ticket >= 0 && queue.soloTicket(member) == ticket && queue.cancel(member).isPresent();
+    }
+
     public synchronized boolean queued(UUID member) {
         return queue.queued(member).isPresent();
     }

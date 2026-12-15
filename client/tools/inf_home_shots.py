@@ -57,7 +57,10 @@ def exercise_steps(height):
         'esc', 'move:1,1', 'shot:discarded', f'click:258,{footer}', 'move:1,1', 'shot:restored',
         f'click:62,{density}', f'click:160,{density}', f'click:258,{density}', 'move:1,1', 'shot:draft',
         f'click:258,{confirm}', 'move:1,1', 'shot:saved', f'click:258,{footer}', 'move:1,1', 'shot:reopened',
-        f'click:160,{confirm}', 'move:1,1', 'shot:cancelled', f'click:62,{footer}', 'move:1,1', 'shot:returned',
+        f'click:62,{density}', 'move:1,1', 'shot:cancel-draft',
+        f'click:160,{confirm}', 'move:1,1', 'shot:cancelled',
+        f'click:258,{footer}', 'move:1,1', 'shot:after-cancel', 'esc', 'move:1,1', 'shot:final-panel',
+        f'click:62,{footer}', 'move:1,1', 'shot:returned',
     ]
 
 
@@ -78,7 +81,7 @@ def verify(run, height, remap):
 
     panel = frame('panel')
     # Exclude the translucent backdrop and compare only the opaque content.
-    for name in ('from-bindings', 'discarded', 'saved', 'cancelled'):
+    for name in ('from-bindings', 'discarded', 'saved', 'cancelled', 'final-panel'):
         check(same(area(panel, 8, 8, 304, height - 16), area(frame(name), 8, 8, 304, height - 16)),
               'Expected to return to the INF panel from ' + name)
     for name in ('home', 'returned'):
@@ -106,6 +109,9 @@ def verify(run, height, remap):
     check(original == values('restored'), 'Escape did not discard the draft')
     check(all(old != new for old, new in zip(original, draft)), 'One or more controls did not change')
     check(draft == values('reopened'), 'Saved settings did not survive reopening')
+    cancelled = values('cancel-draft')
+    check(cancelled[0] != draft[0] and cancelled[1:] == draft[1:], 'No distinct draft before Cancel')
+    check(values('after-cancel') == draft, 'Cancel did not restore the saved values')
     settings = json.loads((run / 'client/config/inf-hud.json').read_text())
     check(settings == dict(density='compact', opacity=100, coordinates=False), 'Unexpected HUD file')
     check(not (run / 'client/servers.dat').exists() and not (run / 'client/inf-event').exists(),
@@ -193,7 +199,7 @@ def main():
             title = image.getpixel((26, 44)) == gold
             if name in ('home', 'returned'):
                 return title
-            if name in ('preview', 'changed', 'restored', 'draft', 'reopened'):
+            if name in ('preview', 'changed', 'restored', 'draft', 'reopened', 'cancel-draft', 'after-cancel'):
                 return hud
             if name == 'bindings':
                 return not (hud or panel or title) and image.getpixel((902, height - 78)) == (111, 111, 111)
@@ -201,7 +207,10 @@ def main():
                 return False
             return panel
 
+        saved_settings = None
+
         def shot(name):
+            nonlocal saved_settings
             deadline = time.monotonic() + 5
             while True:
                 path = session.shot(name)
@@ -213,6 +222,11 @@ def main():
                 if time.monotonic() >= deadline:
                     raise RuntimeError(f'Unexpected screen after {name}, see {path}')
                 time.sleep(.15)
+            if args.verify and name == 'saved':
+                saved_settings = (shots.GAME_DIR / 'config/inf-hud.json').read_bytes()
+            if args.verify and name in ('cancelled', 'after-cancel'):
+                if saved_settings != (shots.GAME_DIR / 'config/inf-hud.json').read_bytes():
+                    raise RuntimeError('Cancel replaced the saved configuration')
             if args.verify and name == 'discarded' and (shots.GAME_DIR / 'config/inf-hud.json').exists():
                 raise RuntimeError('Escape unexpectedly wrote a HUD file')
             print(f'{path}  logical 320x{height // 4}', flush=True)

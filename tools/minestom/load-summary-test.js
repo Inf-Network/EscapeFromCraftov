@@ -54,14 +54,14 @@ function page (previous) {
 
 function checkSummary (window, raid, moved = false) {
   const button = window.slots[49]
-  assert(text(button.customName).startsWith(raid ? '行动背包' : '仓库'))
+  assert.equal(text(button.customName), raid ? '行动背包' : '仓库总价值 ◈880,000')
   assert.equal(button.componentMap.get('item_model').data, packed ? 'craftov:ui/icon_stash' : 'minecraft:chest')
   const amount = moved ? '146,000' : '146,600'
   assert.deepEqual(button.customLore.map(text), [
     `负重 ${moved ? '4.35' : '5.55'} kg · 轻装`, '舒适 32 kg · 超载 50 kg',
     `携带价值 ◈${amount} · 不含安全箱`, `战备值 ◈${amount}`,
     `安全箱内 ◈${moved ? '2,400' : '1,800'}`,
-    ...(raid ? ['随身已投保 2 件'] : ['出发时可投保', 'Shift 点击下方物资存入同类', '右键打开商人'])
+    ...(raid ? ['随身已投保 2 件'] : ['出发时可投保', '点击下方入库 · Shift 存同类', '右键打开商人'])
   ])
 }
 

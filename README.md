@@ -22,7 +22,7 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 机库里可右键展台打开部署、仓库、商人、交易行、干员、护航大厅、收藏室和战绩，也可以直接走到个人靶场入口或赛季榜台。未加载资源包时使用原版图标。详见[大厅站点位置和用法](docs/migration/lobby-stations.md)。
 
-新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)，从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
+新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)。输入 `/cv guide 1`、`/cv guide 2` 或 `/cv guide 3` 可直达目标、规则或操作页。每页保留两步进度，短屏上无需滚动即可开始或跳过。可从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 
 开启指引后，机库会在下一站上方显示仅自己能看到的[金色箭头和距离](docs/migration/guide-waypoint.md)。靠近时右键展台即可进入。用 `/cv guide skip` 关闭提示，`/cv guide start` 恢复。
 

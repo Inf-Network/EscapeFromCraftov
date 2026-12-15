@@ -585,6 +585,8 @@ final class Game {
             p.sendMessage("请先回到大厅并退出匹配。");
         } else if (args.length == 1) {
             terminal.guide(p, profile, 0);
+        } else if (args.length == 2 && args[1].matches("[1-3]")) {
+            terminal.guide(p, profile, Integer.parseInt(args[1]) - 1);
         } else if (args.length == 2 && (args[1].equalsIgnoreCase("start") || args[1].equalsIgnoreCase("skip"))) {
             boolean muted = args[1].equalsIgnoreCase("skip");
             accounts.briefing(p.getUuid(), muted).whenComplete((ignored, error) -> Server.next(() -> {
@@ -595,7 +597,7 @@ final class Game {
                     remind(p);
                 }
             }));
-        } else p.sendMessage("/cv guide [start|skip]");
+        } else p.sendMessage("/cv guide [1|2|3|start|skip]");
     }
 
     void identity(Player player, byte[] packet) {

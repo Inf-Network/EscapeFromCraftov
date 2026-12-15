@@ -160,7 +160,7 @@ async function exercise (a, b, c, d, e) {
   await expect(a, '/cv party invite 星光', [])
   await expect(a, '/cv  quote  se', ['SECRET'])
   await expect(a, 'cv quote con', ['CONFIDENTIAL'])
-  await expect(a, '/cv guide ', ['start', 'skip'])
+  await expect(a, '/cv guide ', ['1', '2', '3', 'start', 'skip'])
   await expect(a, '/cv fov 70 ', [])
   await expect(a, '/cv season ', ['claim'])
   await expect(a, '/cv escort create 2', ['20000', '250000'])

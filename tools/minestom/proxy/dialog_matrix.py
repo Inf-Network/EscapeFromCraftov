@@ -162,7 +162,7 @@ def exercise(shots, run, case, state, *, arrival=False, fabric=False):
         raise RuntimeError('Expected exactly one settled raid')
 
 
-def run_case(shots, directory, case, *, arrival=False, fabric=False):
+def run_case(shots, directory, case, *, arrival=False, fabric=False, connections=1):
     packed = case != 'plain'
     for port in (PORT, ORIGIN, CONTROL):
         if shots.listener_pid(port) is not None:
@@ -206,7 +206,7 @@ def run_case(shots, directory, case, *, arrival=False, fabric=False):
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
     loaded = log.read_text(errors='replace').count('status=SUCCESSFULLY_LOADED')
-    if loaded != int(packed):
+    if loaded != (connections if packed else 0):
         raise RuntimeError(f'Unexpected pack acknowledgement count {loaded}')
     if server.returncode:
         raise RuntimeError(f'Server did not stop cleanly, see {log}')

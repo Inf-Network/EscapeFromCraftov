@@ -93,7 +93,7 @@ final class CommandCompletion {
         if (args.size() != 1) return List.of();
         return switch (sub) {
             case "fov" -> List.of("ok");
-            case "guide" -> List.of("start", "skip");
+            case "guide" -> List.of("1", "2", "3", "start", "skip");
             case "quote" -> TIERS;
             case "insurance" -> List.of("on", "off");
             case "season" -> List.of("claim");

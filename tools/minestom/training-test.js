@@ -62,6 +62,7 @@ async function login (suffix) {
   bots.push(b)
   b.lines = []
   b.pages = []
+  b.clears = 0
   b.states = []
   b.hudFrames = 0
   b.hudOffers = 0
@@ -82,6 +83,7 @@ async function login (suffix) {
     if (p.channel === 'craftov:state') b.states.push(p.data[0])
   })
   b._client.on('show_dialog', p => b.pages.push(simplify(p.dialog.data)))
+  b._client.on('clear_dialog', () => { b.clears++ })
   b.on('messagestr', (line, type) => { if (type !== 'game_info') b.lines.push(line) })
   b.on('error', e => { if (e.code !== 'ECONNRESET') console.error(e) })
   b.on('kicked', reason => b.lines.push(JSON.stringify(reason)))
@@ -259,12 +261,78 @@ async function course (a, b) {
   await count(0)
   console.log('PASS simulated recovery, original lever countdown and successful extraction')
 }
+function checkBriefing (page, number) {
+  assert.equal(page.title.text, `新手指引 · ${number}/3`)
+  const actions = [...(number > 1 ? ['上一页'] : []), ...(number < 3 ? ['下一页'] : []), '开始指引', '跳过指引']
+  assert.deepEqual(page.actions.map(x => x.label), actions)
+  assert.equal(page.columns, actions.length)
+  assert(page.columns * Math.max(...page.actions.map(x => x.width ?? 150)) + (page.columns - 1) * 10 <= 300)
+  assert.equal(page.exit_action.label, '关闭')
+  const commands = [...page.actions, page.exit_action].map(x => x.action.command)
+  assert(commands.every(cmd => cmd.startsWith('/cv ui ')))
+  assert.equal(new Set(commands).size, commands.length)
+  const blocks = Array.isArray(page.body) ? page.body : [page.body]
+  assert.equal(blocks.length, 1)
+  assert.equal(blocks[0].width, 288)
+  const text = JSON.stringify(blocks[0])
+  assert(text.includes(['行动目标', '行动规则', '游戏操作'][number - 1]))
+  assert(text.includes('进度 0/6 · 完成奖励 ◈20,000'))
+  for (let i = 1; i <= 6; i++) assert.equal(text.includes(`· ${i}. `), Math.ceil(i / 2) === number)
+}
+
+async function briefing () {
+  const first = await login('C')
+  const original = first.read()
+  const intro = await wait(() => first.pages[0], 'first login briefing')
+  checkBriefing(intro, 1)
+  const second = await first.page(button(intro, '下一页'), '2/3')
+  checkBriefing(second, 2)
+  first.chat(button(intro, '跳过指引'))
+  const third = await first.page(button(second, '下一页'), '3/3')
+  checkBriefing(third, 3)
+  const back = await first.page(button(third, '上一页'), '2/3')
+  const start = await first.page(button(back, '上一页'), '1/3')
+  const cleared = first.clears
+  first.chat(start.exit_action.action.command)
+  await wait(() => first.clears > cleared, 'close without answering')
+  first.chat(button(start, '开始指引'))
+  await first.ask('/cv status', '大厅')
+  assert.deepEqual(first.read(), original)
+  first.quit()
+  await sleep(450)
+
+  const again = await login('C')
+  checkBriefing(await wait(() => again.pages[0], 'unanswered briefing on reconnect'), 1)
+  for (const n of [1, 2, 3]) checkBriefing(await again.page(`/cv guide ${n}`, `${n}/3`), n)
+  const count = again.pages.length
+  await again.ask('/cv guide 4', '/cv guide [1|2|3|start|skip]')
+  assert.equal(again.pages.length, count)
+  const page = await again.page('/cv guide 2', '2/3')
+  again.chat(button(second, '跳过指引')) // stale connection, same player and page
+  again.chat(button(page, '开始指引'))
+  again.chat(button(page, '开始指引'))
+  again.chat(button(page, '跳过指引'))
+  await wait(() => again.lines.includes('已开启新手指引。'), 'accepted once')
+  await again.ask('/cv status', '大厅')
+  assert.equal(again.lines.filter(s => s.includes('已开启新手指引') || s.includes('已跳过指引')).length, 1)
+  assert.deepEqual(again.read(), { ...original, briefed: true })
+  again.quit()
+  await sleep(450)
+  const answered = await login('C')
+  await answered.ask('/cv status', '大厅')
+  assert.equal(answered.pages.length, 0, 'answered briefing reopened')
+  answered.quit()
+  await sleep(450)
+  console.log('PASS short briefing: all page links, direct commands, close, reconnect, stale and duplicate actions')
+}
 async function exercise () {
+  await briefing()
   const a = await login('A')
   const b = await login('B')
   const before = holdings(a), cash = a.read().money, second = holdings(b)
   const intro = await wait(() => a.pages[0], 'auto briefing')
   await a.ask(button(intro, '跳过指引'), '已跳过')
+  assert(a.read().briefed && a.read().guideMuted)
   await b.ask('/cv guide start', '已开启')
   await a.ask('/cv queue training', '无效地图')
   const menu = await a.page('/cv', '战术终端')

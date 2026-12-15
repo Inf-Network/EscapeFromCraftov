@@ -45,6 +45,10 @@ public final class InfClient implements ClientModInitializer {
         return true;
     }
 
+    static long confirmedGeneration(@Nullable ClientPacketListener handler) {
+        return connected(handler) && SESSION.phase() != null ? BACKEND.generation() : -1;
+    }
+
     static boolean current(ClientPlayNetworking.Context context) {
         return connected(context.client().getConnection()) && context.responseSender() == ClientPlayNetworking.getSender();
     }

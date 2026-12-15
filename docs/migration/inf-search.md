@@ -16,6 +16,14 @@
 
 图标在模组内使用独立命名空间。开发人员可用 `python3 client/tools/search_icons.py` 从本项目的绘图代码重新生成六个模型及贴图，需要 Pillow。发行校验会逐文件比对 19 个图标资源。整合包中该组件使用 `craftov-enhancement` 文件名，保留 Fabric ID `inf_client`，请勿同时安装另一份旧版。
 
+## 1.9.0 发现物资提示
+
+打开物资箱后，留意带扫描动画的格子。服务端揭示物资时，原格四角出现亮青色标记，700 毫秒内淡出。标记贴着原版物品格外缘，每条角边长 4 个逻辑像素、宽 1 像素，不覆盖数量或鼠标提示。无需设置快捷键。
+
+仅在已确认的 Craftov 会话中启用。当前窗口要有「全部拾取」模型，并实际显示过该格的扫描图标。服务端发送单格或整页更新后，客户端才会对原格新出现的物资绘制标记。首次打开、关窗重开和翻页都会从当前可见内容开始，单纯移动鼠标或客户端预测的点击不会触发。离开当前子服后原窗口的标记失效。无须额外网络消息。
+
+在 1280×720、缩放 2 和 4、有无服务端资源包的八组原版和增强版实机检查中，第三格从扫描图标变为量子处理器，第四格变为扫描中。增强版在第三格外缘仅改变 28 个逻辑像素，淡出后全部恢复。原版对照未出现临时高亮，带包原版保留物资的常驻品质边框。另用真实 Velocity 在同一连接中往返普通服和 Craftov，验证重新握手及专属按键恢复。共享箱的实际领取另用四个隔离账号核对。
+
 ## 隔离验证
 
 - 真客户端采用原版 1.21.11 和 INF 1.8.0，分别测试配置了服务器资源包和未配置资源包的情况。显示夹具固定 38 件物资，在前三件揭示后暂停时钟。在三张间隔截图中，增强端仅第四格扫描线变化，前三格物资和第五格问号保持稳定。随后核对三个页面、返回页和领取按钮。
@@ -32,4 +40,14 @@ python3 -B tools/minestom/short-crate-shots/client.py --inf --plain
 python3 -B tools/minestom/short-crate-shots/client.py --inf
 python3 -B tools/minestom/short-crate-shots/client.py --plain
 python3 -B tools/minestom/short-crate-shots/client.py
+```
+
+复测高亮时，用 `--reveal-scale 2` 或 `--reveal-scale 4` 显式指定缩放。依次运行各场景，避免重新构建正在使用的临时服务端。
+
+```sh
+for scale in 2 4; do
+    for extra in "" "--inf" "--plain" "--inf --plain"; do
+        python3 -B tools/minestom/short-crate-shots/client.py --reveal-scale "$scale" $extra || exit 1
+    done
+done
 ```

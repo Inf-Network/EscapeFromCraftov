@@ -64,6 +64,12 @@ def check_client(mod, data):
             required.add('ConnectionMixin')
         if inf.version(mod) >= (1, 5, 2):
             required.add('ChatComponentAccessor')
+        if inf.version(mod) >= (1, 9, 0):
+            required.update(('CratePacketsMixin', 'CrateScreenMixin'))
+            for suffix in ('', '$Window', '$Mark', '$Fill'):
+                path = f'net/infnetwork/snowball/craftov/client/CrateReveal{suffix}.class'
+                inf.require(path in z.namelist() and z.read(path).startswith(b'\xca\xfe\xba\xbe'),
+                            'INF 缺少有效的搜箱高亮组件')
         entries = config['client']
         inf.require(all(isinstance(e, str) and re.fullmatch('[A-Za-z0-9_$]+', e) for e in entries)
                     and len(set(entries)) == len(entries) and required.issubset(entries),

@@ -21,7 +21,7 @@ import release_chunks
 
 ROOT = Path(__file__).resolve().parents[2]
 MC = '1.21.11'
-INF = '1.8.2'
+INF = '1.9.0'
 CLIENT = f'inf-client-{MC}-{INF}'
 BRIDGE = 'craftov-velocity.jar'
 PAPER = 'craftov-paper-bridge.jar'

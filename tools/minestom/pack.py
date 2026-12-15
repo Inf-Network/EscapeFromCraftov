@@ -204,11 +204,54 @@ def action_clock_font(data):
         return result.getvalue()
 
 
+def clear_pointer(data):
+    """Leave the dry six-face pointer without quads for the client's crack pass."""
+    rotations = {'north': {}, 'east': {'y': 90}, 'south': {'y': 180}, 'west': {'y': 270},
+                 'up': {'x': 270}, 'down': {'x': 90}}
+    # Vanilla renders all six directions when no side is set. Otherwise keep each
+    # enabled face if the block is waterlogged or at least one other side is off.
+    none = dict.fromkeys(rotations, 'false')
+    parts = []
+    for face, rotation in rotations.items():
+        cases = [none, {face: 'true', 'waterlogged': 'true'}]
+        cases.extend({face: 'true', other: 'false'} for other in rotations if other != face)
+        model = {'model': 'minecraft:block/sculk_vein', **rotation}
+        if rotation:
+            model['uvlock'] = True
+        parts.append({'when': {'OR': cases}, 'apply': model})
+    pointer = dict.fromkeys(rotations, 'true')
+    pointer['waterlogged'] = 'false'
+    parts.append({'when': pointer, 'apply': {'model': 'craftov:block/pointer_surface'}})
+    assets = {
+        'assets/minecraft/blockstates/sculk_vein.json': {'multipart': parts},
+        'assets/craftov/models/block/pointer_surface.json': {
+            'textures': {'particle': 'minecraft:block/sculk_vein'}, 'elements': []},
+    }
+    texture = 'assets/minecraft/textures/block/sculk_vein.png'
+    result = io.BytesIO(data)
+    with zipfile.ZipFile(result, 'a') as archive:
+        names = archive.namelist()
+        for name in (texture, *assets):
+            if names.count(name) > 1 or any(path.endswith('/' + name) for path in names):
+                raise ValueError('捕获面资源重复或存在覆盖层 ' + name)
+        if texture not in names or not archive.getinfo(texture).file_size:
+            raise ValueError('缺少捕获面透明粒子贴图 ' + texture)
+        for name, asset in assets.items():
+            if name in names:
+                if json.loads(archive.read(name)) != asset:
+                    raise ValueError('捕获面资源与现有文件冲突 ' + name)
+            else:
+                # Append only the two small JSON files, with a fixed timestamp.
+                archive.writestr(zipfile.ZipInfo(name), json.dumps(asset, separators=(',', ':')))
+    return result.getvalue()
+
+
 def export(source, output):
     if source.resolve() == output.resolve():
         raise ValueError('请将资源包导出到独立位置')
     # Take a single snapshot. A rebuild replacing the source must not change the bytes after validation.
     data = action_clock_font(incoming_font(responsive_hud(compatible(source.read_bytes()))))
+    data = clear_pointer(data)
     with zipfile.ZipFile(io.BytesIO(data)) as pack:
         counts = validate(pack)
         rewards = has_reward_panels(pack)

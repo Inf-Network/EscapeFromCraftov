@@ -30,9 +30,11 @@ if (sidebar) args.push('--craftov-tab', '--packetevents=2.15.1', '--scoreboard=2
 const supported = ['--tab-sidebar', '--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
 const clients = ['26.3', '26.4', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
 const limbo = args.find(arg => /^--limbo(?:-778)?(?:=|$)/.test(arg))
-const solo = args.find(arg => /^--auth-solo(?:=|$)/.test(arg))
-if (solo && (args.length !== 1 || !clients.some(v => solo === `--auth-solo=${v}`))) {
-  console.error('Use --auth-solo=VERSION alone with a known vanilla client')
+const solo = args.find(arg => /^--auth-(?:solo|extract)(?:=|$)/.test(arg))
+const extract = !!solo && solo.startsWith('--auth-extract')
+const singleFlag = extract ? '--auth-extract' : '--auth-solo'
+if (solo && (args.length !== 1 || !clients.some(v => solo === `${singleFlag}=${v}`))) {
+  console.error(`Use ${singleFlag}=VERSION alone with a known vanilla client`)
   process.exit(2)
 }
 if (solo) supported.push(solo)
@@ -348,7 +350,7 @@ async function main () {
         peer = await start(run, 'peer', ['-cp', fixtures + ':' + lib + '/*', 'SocialPeer', String(port.peer)], forward, port.peer, /PEER READY/)
       }
       const observation = path.join(run, 'game', 'observer')
-      if (route) {
+      if (route || extract) {
         fs.mkdirSync(observation, { recursive: true })
         execFileSync('javac', ['-J-Djava.awt.headless=true', '-proc:none', '-cp', lib + '/*', '-d', observation,
           path.join(__dirname, 'RouteObserver.java')])
@@ -356,7 +358,7 @@ async function main () {
       }
       const server = ['-cp', lib + '/*', 'net.infnetwork.snowball.craftov.minestom.Server']
       const observed = ['-cp', observation + ':' + lib + '/*', 'RouteObserver']
-      startGame = (extra = {}) => start(run, 'game', route && extra.CRAFTOV_TOURNAMENT_ROSTER ? observed : server, {
+      startGame = (extra = {}) => start(run, 'game', extract || (route && extra.CRAFTOV_TOURNAMENT_ROSTER) ? observed : server, {
         ...(authPlay ? { CRAFTOV_CONTENT: content } : {}),
         ...(combined ? { CRAFTOV_PACK_FILE: pack, CRAFTOV_PACK_PORT: String(port.origin) } : {}),
         // Opt into the private sidebar only on this backend, where the proxy has no scoreboard layout.
@@ -434,6 +436,7 @@ async function main () {
       const players = match ? 2 : solo || enrollment ? 1 : 2
       const script = ['-B', path.join(__dirname, match ? 'competition_raid.py' : enrollment ? 'enroll.py' : 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
       if (route) script.push('--original')
+      if (extract) script.push('--extract')
       if (solo) script.push(solo.split('=')[1])
       if (infPlay && !enrollment) script.push(infPlay)
       let switches = 0

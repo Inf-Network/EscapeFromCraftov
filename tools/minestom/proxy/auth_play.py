@@ -1,5 +1,6 @@
 """Exercise normal registration and sign-in using disposable players in the owned local stack."""
 import contextlib
+import original_route
 import json
 import os
 import re
@@ -29,6 +30,15 @@ def check_raid(profile, account, raid):
     if (not raid or profile['uuid'] != account or profile.get('activeRaid') != raid
             or (profile.get('deployment') or {}).get('raid') != raid or profile.get('reports')):
         raise RuntimeError('Player did not retain the original deployment and profile')
+
+
+def check_extraction(profile, account):
+    reports = profile.get('reports') or []
+    stats = profile.get('stats') or {}
+    if (profile['uuid'] != account or profile.get('activeRaid') or profile.get('deployment')
+            or len(reports) != 1 or reports[0]['outcome'] != '撤离成功 · 常驻撤离点' or reports[0]['map'] != '试验场'
+            or stats.get('raids') != 1 or stats.get('extracts') != 1):
+        raise RuntimeError('Expected one successful solo Proving Ground report')
 
 
 def check_settlement(profile, account):
@@ -109,6 +119,11 @@ def step_aside(client):
 
 def main():
     directory, proxy, game, *solo = sys.argv[1:]
+    extract = solo[:1] == ['--extract']
+    if extract:
+        solo = solo[1:]
+        if len(solo) != 1 or solo[0] not in VERSIONS:
+            raise SystemExit('Extraction needs one cached vanilla version')
     imported = solo == ['--inf-import-play']
     enhanced = imported or solo == ['--inf-play']
     if enhanced:
@@ -155,6 +170,11 @@ def main():
         raid = original[a.name]['activeRaid']
         for profile in original.values():
             check_raid(profile, profile['uuid'], raid)
+        if extract:
+            start = original_route.latest(a)
+            if start not in [(13.5 + 30 * i, 95.5) for i in range(4)]:
+                raise RuntimeError('Unexpected starting position')
+            print('PASS original solo start', start, flush=True)
         if not solo:
             step_aside(b)
         print('PASS solo deployment' if solo else 'PASS shared raid and squad', entries[0], flush=True)
@@ -165,6 +185,8 @@ def main():
             a.session.shot('inf-squad')
         for current, password in clients:
             current.disconnect()
+            if extract:
+                reconnect_offset = (run / 'game/console.log').stat().st_size
             again = player(current.version, current.name)
             if current.shots.INF_IMPORT:
                 if not current.shots.INF_DIGEST:
@@ -176,7 +198,15 @@ def main():
             again.expect(entries[0])
             check_raid(snapshot(folder, original)[again.name], original[again.name]['uuid'], raid)
             again.session.shot('rejoin-' + again.version)
-            again.cmd('cv leave confirm', '行动结算')
+            if extract:
+                if original_route.latest(again, reconnect_offset) != start:
+                    raise RuntimeError('Reconnect did not restore the solo position')
+                original_route.walk(again)
+                again.session.shot('permanent-exit-' + again.version)
+                again.expect('撤离成功')
+                again.expect('行动结算')
+            else:
+                again.cmd('cv leave confirm', '行动结算')
             time.sleep(2)
             again.session.shot('settlement-' + again.version)
             again.session.key('Escape')
@@ -186,7 +216,11 @@ def main():
                 verify(again, 'LOBBY')
             again.disconnect()
         for name, profile in snapshot(folder, original).items():
-            check_settlement(profile, original[name]['uuid'])
+            if extract:
+                check_extraction(profile, original[name]['uuid'])
+                print('PASS', solo[0], 'walked into permanent exit, one successful report and one extraction', flush=True)
+            else:
+                check_settlement(profile, original[name]['uuid'])
         if solo:
             print('PASS', solo[0], 'solo rejoin and single settlement', flush=True)
         else:

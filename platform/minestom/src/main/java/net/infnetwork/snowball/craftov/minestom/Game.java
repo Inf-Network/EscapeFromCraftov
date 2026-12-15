@@ -333,10 +333,13 @@ final class Game {
         final Cargo bag;
         final @Nullable Operator operator;
         final @Nullable PersonalLuck luck;
+        final boolean guideExit;
 
         Seat(Raid raid, int squad, Pos spawn, List<UUID> members, boolean ranked, String name, Cargo bag, long now,
-             @Nullable PersonalLuck luck, @Nullable Operator operator) {
-            this.operator = operator;
+             @Nullable PersonalLuck luck, Profile profile) {
+            // Snapshot before begin() locks the lobby profile. No profile reference follows the seat.
+            this.operator = Operator.chosen(profile);
+            this.guideExit = Guide.RULES.needsExitHint(profile);
             this.luck = luck;
             this.bag = bag;
             this.raid = raid;
@@ -1661,7 +1664,7 @@ final class Game {
                     Seat seat = new Seat(raid, i + 1, spawns.get(i).member(member), members, squads.get(i).ranked(id),
                             network.name(online.get(id)),
                             accounts.cargo(id, true), now, accounts.personal(id, key, raid.pool(), worlds.test(map), now),
-                            Operator.chosen(accounts.lobbyProfile(id)));
+                            accounts.lobbyProfile(id));
                     network.leaveLobby(online.get(id));
                     lobby.remove(id);
                     seats.put(id, seat);
@@ -1939,12 +1942,13 @@ final class Game {
             seat.life.arrived();
             squadNotice(id, seat, seat.contact.returned(seat.name));
             equipment.render(player, seat.bag);
+            boolean firstLanding = false;
             if (!returning) {
                 var pool = seat.raid.pool();
-                seat.admission.landed(player, packs.loaded(player), worlds.name(pool.map()), pool.tier(),
+                firstLanding = seat.admission.landed(player, packs.loaded(player), worlds.name(pool.map()), pool.tier(),
                         seat.squad, seat.members.size(), now, seat.raid.end(), seat.raid.exits(), links.get(player).detailed());
             }
-            player.sendMessage(location(seat) + " · /cv exits 查看全部撤离点");
+            player.sendMessage(location(seat) + " · " + RaidAdmission.directions(firstLanding && seat.guideExit));
             player.sendMessage("撤离保留配装，放弃或超时仅保留安全箱。试用物资无法带出。");
             links.get(player).update(player, Phase.RAID);
         }, error -> {

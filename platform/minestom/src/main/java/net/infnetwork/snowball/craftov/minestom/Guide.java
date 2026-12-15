@@ -50,8 +50,15 @@ final class Guide {
         return enabled && !p.tutorialDone && (p.tutorialMask != 0 || p.stat("extracts") == 0);
     }
 
+    private boolean guided(Profile p) { return active(p) && !p.guideMuted; }
+
+    // A player can enter a raid before completing any of the lobby steps.
+    boolean needsExitHint(Profile p) {
+        return guided(p) && (p.tutorialMask & Step.EXTRACT.bit) == 0;
+    }
+
     @Nullable Step next(Profile p) {
-        if (active(p) && !p.guideMuted) {
+        if (guided(p)) {
             for (Step step : Step.values()) if ((p.tutorialMask & step.bit) == 0) return step;
         }
         return null;

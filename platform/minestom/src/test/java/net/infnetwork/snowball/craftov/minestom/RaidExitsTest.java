@@ -30,6 +30,36 @@ final class RaidExitsTest {
     }
 
     @Test
+    void navigationUsesTheNearestEligibleExitEvenWhenTheLandingCoordinatesArePermanent() {
+        var paid = new Exit("paid", "渡船", OTHER, 2, PAID, 4, 100, 0, 0, "", 0, 1);
+        var limited = new Exit("limited", "索道", CENTER.add(12, 0, 0), 1, LIMITED, 4, 0, 0, 0, "", 1, 1);
+        var layout = new ExitLayout(List.of(HOME, paid, limited), Map.of());
+        var raid = new RaidExits(layout, 0, new Random(17));
+        var feet = CENTER.add(7, 0, 0);
+        var poor = new Access(99, false);
+        assertSame(HOME, layout.primary());
+        assertEquals("渡船", ExitView.target(raid.advance(hold, feet, 1, FREE), 60).name());
+        assertEquals("索道", ExitView.target(raid.advance(hold, feet, 1, poor), 60).name());
+        raid.gates.getLast().reserve();
+        assertEquals("常驻", ExitView.target(raid.advance(hold, feet, 2, poor), 60).name());
+        assertTrue(RaidAdmission.directions(true).contains("导航箭头指向最近可用点。"));
+    }
+
+    @Test
+    void leavingResetsThePermanentHoldButNotTheSharedLeverDeparture() {
+        var raid = raid(new Exit("s", "闸", OTHER, 2, SWITCH, 1, 0, 0, 0, "s", 0, 1));
+        var outside = CENTER.add(5, 0, 0);
+        assertTrue(raid.pull(LEVER, 10, 10));
+        assertEquals(40, raid.advance(hold, CENTER, 10, FREE).step().ticksLeft());
+        assertTrue(raid.advance(hold, outside, 30, FREE).left());
+        assertEquals(40, raid.advance(hold, CENTER, 40, FREE).step().ticksLeft());
+        assertEquals(160, raid.advance(hold, OTHER, 50, FREE).step().ticksLeft());
+        assertTrue(raid.advance(hold, outside, 60, FREE).left());
+        assertEquals(110, raid.advance(hold, OTHER, 100, FREE).step().ticksLeft());
+        assertEquals(110, raid.advance(new Hold(), OTHER, 100, FREE).step().ticksLeft());
+    }
+
+    @Test
     void timeWindowsApplyToEveryTypeAndInterruptTheHold() {
         var raid = raid(new Exit("t", "限时", OTHER, 2, TIMED, 2, 0, 3, 6, "", 0, 1));
         var point = raid.gates.getLast();

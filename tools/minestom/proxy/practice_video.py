@@ -115,7 +115,8 @@ def check_events(timeline, pcm, first, refs):
     mono = pcm.mean(axis=1) / 32768.
     anchors = [receipt_frame(e, first) for e in receipts]
     require(all(RATE // 2 <= a < LATE for a in anchors), 'Receipt outside input window')
-    events, extra = series_matches(mono, refs[:2], anchors, frames=SAMPLES)
+    events, extra = series_matches(mono, refs[:2], anchors, frames=SAMPLES,
+                                   server=all(e.get('source') == 'server' for e in receipts))
     require(extra['correlation'] < .40, 'Additional confirmation in practice clip')
     for event in events:
         primary, confirm = event['primary'], event['confirm']

@@ -62,8 +62,9 @@ def exercise(shots, run, case, state, *, arrival, fabric):
             session.shot('marker-' + str(index), quick=True)
             time.sleep(.035)
         session.develop()
-        session.wait_until(lambda: 'FINE 命中复位靶' in trace(run)[receipt:], 6, 'confirmed practice hit')
-        if '命中复位靶' in connected()[start:]:
+        session.wait_until(lambda: 'FINE 命中复位靶' in trace(run)[receipt:]
+                           or shots.BASELINE and '命中复位靶' in connected()[start:], 6, 'confirmed practice hit')
+        if not shots.BASELINE and '命中复位靶' in connected()[start:]:
             raise RuntimeError('Unexpected practice chat notification')
         time.sleep(.5)
         session.shot('expired')
@@ -223,6 +224,7 @@ def main():
             shots = mixed.load_shots()
             shots.RETICLE_TEST = args.reticle
             shots.PROGRESS_TEST = args.progress
+            shots.BASELINE = args.baseline
             shots.MARKER_TEST = args.marker
             shots.HOLD_TEST = args.hold
             shots.VERSION, shots.MC_DIR = driver.VERSION, mixed.GAME

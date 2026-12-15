@@ -90,6 +90,15 @@ class PracticeAudio(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(self.pcm)
 
+    def test_server_receipts_on_opposite_sides_of_a_mixer_block(self):
+        receipts = [dict(r, source='server', byte=r['byte'] - 4 * round(.105 * RATE))
+                    for r in self.timeline['receipts']]
+        report = self.check(self.pcm, receipts=receipts)
+        self.assertEqual(report['confirmation_ms'], [800., 1900., 2000., 2100.])
+        self.pcm[2 * RATE:2 * RATE + 5292] = 0
+        with self.assertRaises(ValueError):
+            self.check(self.pcm, receipts=receipts)
+
     def test_extra_confirmations_anywhere_including_last_possible_onset(self):
         for start in (0, RATE, LATE, 5 * RATE, SAMPLES - 1):
             bad = self.pcm.copy()

@@ -134,7 +134,7 @@ def unexpected(residual, choices, floor=.00025, *, frames=FRAMES):
     return best
 
 
-def series_matches(mono, refs, anchors, *, frames=FRAMES):
+def series_matches(mono, refs, anchors, *, frames=FRAMES, server=False):
     require(len(anchors) >= 2 and all(0 <= a < frames for a in anchors)
             and all(a < b for a, b in zip(anchors, anchors[1:])), 'Missing or ambiguous receipt anchors')
     # Bound each search by the midpoints between receipts. Short leading portions avoid
@@ -144,8 +144,13 @@ def series_matches(mono, refs, anchors, *, frames=FRAMES):
     events = []
     residual = mono.copy()
     for i, anchor in enumerate(anchors):
-        left = max(boundaries[i], anchor - round(.06 * RATE))
-        right = min(boundaries[i + 1], anchor + round(.08 * RATE))
+        # A server receipt can cross one 20 ms mixer update at the midpoint. Allow
+        # that overlap, but never reuse an onset or search outside the original limits.
+        margin = RATE // 50 if server else 0
+        left = max(0, boundaries[i] - margin, anchor - round(.06 * RATE))
+        if server and events:
+            left = max(left, max(events[-1][key]['offset_frames'] for key in ('primary', 'confirm')) + margin)
+        right = min(frames, boundaries[i + 1] + margin, anchor + round(.08 * RATE))
         require(right > left and right + max(len(v) for group in heads for v in group.values()) <= len(mono),
                 'Bad receipt window')
         primary = match(mono, heads[0], left, right)

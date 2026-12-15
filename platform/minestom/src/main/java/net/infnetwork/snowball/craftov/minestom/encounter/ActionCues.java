@@ -19,6 +19,9 @@ public final class ActionCues {
 
     private ActionCues() {}
 
+    /** Optional observer-only animation on the already accepted action. */
+    public interface PeerAnimation { void showPrimaryPose(); }
+
     private enum Cue {
         PRIMARY("entity.firework_rocket.blast", .55f, 1.6f),
         FOCUS("block.lever.click", .35f, 1.5f),
@@ -37,6 +40,7 @@ public final class ActionCues {
 
     public static void primary(RaidAccess access, Player player, String audio) {
         send(access, player, Cue.PRIMARY, "gun." + audio + ".fp");
+        if (player instanceof PeerAnimation animation) animation.showPrimaryPose();
     }
 
     public static void focus(RaidAccess access, Player player) {

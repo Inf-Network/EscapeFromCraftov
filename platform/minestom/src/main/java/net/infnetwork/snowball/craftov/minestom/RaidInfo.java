@@ -9,8 +9,8 @@ import java.util.function.IntConsumer;
 
 /** Read-only exit queries for one terminal display. Never advance a hold or reserve a seat here. */
 record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, long end, int switchSeconds, boolean downed) {
-    // A live vanilla dialog resets its scroll offset on every body update. Three exits leave
-    // room for two button rows (including navigation) at 320 x 240 without scrolling.
+    // At 320x180 the scrolling area is only 114 px tall. Reserve two full button rows
+    // and keep line breaks independent of changing countdowns and eligibility.
     static final int PAGE = 3;
 
     TerminalDialog list(int start, IntConsumer turn, IntConsumer inspect) {
@@ -41,15 +41,21 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
             var exit = gate.exit;
             var option = exits.option(gate, now, access);
             // Keep the number of lines stable as the clock, power and personal eligibility change.
-            String heading = (i + 1) + ". " + exit.name() + " · " + exit.type().label;
+            String heading = (i + 1) + ". " + exit.name();
+            // The personal rejection already spells out the backpack restriction in full.
+            if (exit.type() != Type.NO_BACKPACK || option.window().blocked() != null || option.blocked() == null) {
+                heading += " · " + exit.type().label;
+            }
             if (exit.fee() > 0) heading += " · 费用 ◈" + exit.fee();
             if (exit.capacity() > 0) heading += " · " + places(gate);
             Long until = option.window().departure();
             if (gate.available && until != null && until < end) heading += " · " + departure(until);
-            lines.add(heading);
             String state = ExitView.guidance(feet, exit.center()) + " · " + status(option);
             if (gate.available && option.window().closesIn() > 0) state += " · " + option.window().closesIn() + " 秒后关闭";
-            lines.add(state);
+            if (exit.fee() > 0 || exit.capacity() > 0 || exit.closes() > 0 || exit.type() == Type.SWITCH) {
+                lines.add(heading);
+                lines.add(state);
+            } else lines.add(heading + " " + state);
         }
         return String.join("\n", lines);
     }
@@ -117,8 +123,8 @@ record RaidInfo(RaidExits exits, Pos feet, RaidExits.Access access, long now, lo
             return;
         }
         if (!gate.available) return;
-        lines.add(lever.name() + ExitView.coords(lever.block()));
-        lines.add("电闸方向 · " + ExitView.guidance(feet, new Pos(lever.block()).add(.5, .5, .5)));
+        lines.add(lever.name() + ExitView.coords(lever.block()) + " · 电闸方向 · "
+                + ExitView.guidance(feet, new Pos(lever.block()).add(.5, .5, .5)));
         Long until = option.window().departure();
         if (until != null) {
             if (until >= end) {

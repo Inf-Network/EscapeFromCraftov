@@ -9,11 +9,13 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.List;
+
 /** Choose at most one menu per physical press. The HUD editor is entirely client-side. */
 final class MenuKeys {
     private boolean held;
 
-    static void register(InfSession session, HudMotion hud, Runnable openSettings) {
+    static List<KeyMapping> register(InfSession session, HudMotion hud, Runnable openSettings) {
         var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("inf_client", "menus"));
         var terminal = bind("terminal", GLFW.GLFW_KEY_M, category);
         var cargo = bind("cargo", GLFW.GLFW_KEY_B, category);
@@ -36,6 +38,7 @@ final class MenuKeys {
             if (action.command != null) connection.sendCommand(action.command);
             else openSettings.run();
         });
+        return List.of(terminal, cargo, settings);
     }
 
     record EditorInput(boolean clicked, boolean down) {

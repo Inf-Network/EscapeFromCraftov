@@ -56,6 +56,8 @@ final class InfSession {
         return phase;
     }
 
+    static boolean needsCompact(int guiHeight) { return guiHeight > 0 && guiHeight < SIX_ROW_HEIGHT; }
+
     void offerLayout(int version) {
         // A phase can only be confirmed after this connection's successful hello.
         layoutEnabled = phase != null && version == 1;
@@ -64,7 +66,7 @@ final class InfSession {
     /** Return just the fit bit, or -1 when no update is due. Repeated offers must not undo a manual choice. */
     int layoutHint(int guiHeight) {
         if (!layoutEnabled || phase == null || guiHeight <= 0) return -1;
-        int compact = guiHeight < SIX_ROW_HEIGHT ? 1 : 0;
+        int compact = needsCompact(guiHeight) ? 1 : 0;
         if (compact == lastLayout) return -1;
         lastLayout = compact;
         return compact;

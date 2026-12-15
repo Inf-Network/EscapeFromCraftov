@@ -70,12 +70,20 @@ public final class InfClient implements ClientModInitializer {
         settings = HudSettings.load(file);
         // Observe the scaled window even with a screen open, before menu shortcuts run.
         ClientTickEvents.END_CLIENT_TICK.register(InfClient::reportLayout);
-        MenuKeys.register(SESSION, HUD, () -> {
+        var bindings = MenuKeys.register(SESSION, HUD, () -> {
             var game = Minecraft.getInstance();
             var connection = game.getConnection();
             game.setScreen(new HudSettingsScreen(settings, HUD, file,
                     () -> game.player != null && game.getConnection() == connection && SESSION.phase() != null && HUD.enabled(),
                     saved -> settings = saved));
+        });
+
+        InfHomeScreen.install(bindings, parent -> {
+            var game = Minecraft.getInstance();
+            if (game.screen == parent && InfHomeScreen.local(game)) {
+                game.setScreen(new HudSettingsScreen(settings, new HudMotion(), file,
+                        () -> InfHomeScreen.local(game), saved -> settings = saved, parent));
+            }
         });
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> reset(handler));

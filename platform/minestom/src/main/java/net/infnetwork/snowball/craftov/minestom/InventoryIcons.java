@@ -12,9 +12,14 @@ import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
-/** Project a vanilla item model for each inventory slot until this connection has loaded the pack. */
+/** Project inventory models for one viewer without changing the shared stacks or click targets. */
 final class InventoryIcons {
+    private static final Map<String, String> INF_MODELS = Stream.of(
+            "ui/search_active", "ui/search_hidden", "ui/info_take_all", "tape", "screws", "quantum_cpu")
+            .collect(Collectors.toUnmodifiableMap(path -> "craftov:" + path, path -> "craftov_enhancement:" + path));
     private final Map<String, String> icons;
 
     InventoryIcons(LootCatalog catalog) {
@@ -59,37 +64,48 @@ final class InventoryIcons {
         };
     }
 
+    // Ground displays build a shared vanilla fallback before they have a specific viewer.
     ItemStack project(ItemStack item) {
+        return project(item, false, false);
+    }
+
+    private ItemStack project(ItemStack item, boolean packed, boolean inf) {
         if (item.isAir()) return item;
         var model = item.get(DataComponents.ITEM_MODEL);
         if (model == null || !model.startsWith("craftov:")) return item;
+        if (inf) {
+            var bundled = INF_MODELS.get(model);
+            if (bundled != null) return item.with(DataComponents.ITEM_MODEL, bundled);
+        }
+        if (packed) return item;
         // Keep the real material, count, lore and components so client-side click prediction stays valid.
         return item.with(DataComponents.ITEM_MODEL, "minecraft:" + fallback(model));
     }
 
-    SendablePacket project(SendablePacket packet) {
+    SendablePacket project(SendablePacket packet, boolean packed, boolean inf) {
+        if (packed && !inf) return packet;
         if (packet instanceof WindowItemsPacket window) {
             var source = window.items();
             ArrayList<ItemStack> items = null;
             for (int i = 0; i < source.size(); i++) {
                 var before = source.get(i);
-                var icon = project(before);
+                var icon = project(before, packed, inf);
                 if (icon == before) continue;
                 if (items == null) items = new ArrayList<>(source);
                 items.set(i, icon);
             }
-            var cursor = project(window.carriedItem());
+            var cursor = project(window.carriedItem(), packed, inf);
             if (items != null || cursor != window.carriedItem()) {
                 return new WindowItemsPacket(window.windowId(), window.stateId(), items == null ? source : items, cursor);
             }
         } else if (packet instanceof SetSlotPacket slot) {
-            var icon = project(slot.itemStack());
+            var icon = project(slot.itemStack(), packed, inf);
             if (icon != slot.itemStack()) return new SetSlotPacket(slot.windowId(), slot.stateId(), slot.slot(), icon);
         } else if (packet instanceof SetPlayerInventorySlotPacket slot) {
-            var icon = project(slot.itemStack());
+            var icon = project(slot.itemStack(), packed, inf);
             if (icon != slot.itemStack()) return new SetPlayerInventorySlotPacket(slot.slot(), icon);
         } else if (packet instanceof SetCursorItemPacket cursor) {
-            var icon = project(cursor.itemStack());
+            var icon = project(cursor.itemStack(), packed, inf);
             if (icon != cursor.itemStack()) return new SetCursorItemPacket(icon);
         }
         return packet;

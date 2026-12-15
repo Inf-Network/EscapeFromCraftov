@@ -22,6 +22,7 @@ final class InfSession {
     private boolean negotiated;
     private @Nullable Phase phase;
     private boolean layoutEnabled;
+    private boolean iconsReported;
     private int lastLayout = -1;
     private long lastFrame;
     private double modifier, velocity;
@@ -30,6 +31,7 @@ final class InfSession {
         negotiated = false;
         phase = null;
         layoutEnabled = false;
+        iconsReported = false;
         lastLayout = -1;
         lastFrame = 0;
     }
@@ -57,6 +59,12 @@ final class InfSession {
     }
 
     static boolean needsCompact(int guiHeight) { return guiHeight > 0 && guiHeight < SIX_ROW_HEIGHT; }
+
+    boolean reportIcons() {
+        if (phase == null || iconsReported) return false;
+        iconsReported = true;
+        return true;
+    }
 
     void offerLayout(int version) {
         // A phase can only be confirmed after this connection's successful hello.

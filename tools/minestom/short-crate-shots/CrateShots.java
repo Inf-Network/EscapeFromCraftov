@@ -19,10 +19,26 @@ public final class CrateShots {
             throw new IllegalArgumentException("Use the isolated crate fixture");
         }
         Server.main(args);
-        var menu = new CrateMenu(new LootCatalog());
+        var catalog = new LootCatalog();
+        var menu = new CrateMenu(catalog);
         menu.install();
         var items = List.of("tape", "screws", "quantum_cpu", "armor_2", "pack_1", "helmet_2", "rig_1");
         var records = IntStream.range(0, 38).mapToObj(i -> new ItemRecord(items.get(i % items.size()), 1)).toList();
+        // Pause a real search clock after three reveals. No server slot changes drive the animation.
+        var scan = new Command("fixturescan");
+        scan.setDefaultExecutor((sender, ctx) -> {
+            if (!(sender instanceof Player p)) return;
+            MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
+                var box = new Crate(() -> records);
+                var clock = box.clock(catalog, "crate");
+                for (int i = 0; i < 1000 && clock.revealed() < 3; i++) clock.advance(i, null);
+                if (clock.revealed() != 3) throw new IllegalStateException("Expected three revealed items");
+                box.preview(null, view -> menu.loot(p, "物资箱", view, new Entity(EntityType.INTERACTION),
+                        () -> true, (index, mode) -> {}, false, null));
+                System.out.println("SCAN " + p.getOpenInventory().getSize());
+            });
+        });
+        MinecraftServer.getCommandManager().register(scan);
         var command = new Command("fixturecrate");
         command.setDefaultExecutor((sender, ctx) -> {
             if (!(sender instanceof Player p)) return;

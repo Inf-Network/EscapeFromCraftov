@@ -105,6 +105,8 @@ public final class Server {
                 next(() -> game.social(event.getPlayer(), event.getIdentifier(), event.getMessage()));
             } else if (event.getIdentifier().equals("craftov:hello") && ClientLink.supported(event.getMessage())) {
                 next(() -> game.hello(event.getPlayer()));
+            } else if (event.getIdentifier().equals("craftov:icons_caps") && ClientLink.supported(event.getMessage())) {
+                next(() -> game.enableIcons(event.getPlayer()));
             } else if (event.getIdentifier().equals("craftov:layout_hint") && event.getMessage().length == 1) {
                 int value = event.getMessage()[0];
                 if (value == 0 || value == 1) next(() -> game.layoutHint(event.getPlayer(), value));

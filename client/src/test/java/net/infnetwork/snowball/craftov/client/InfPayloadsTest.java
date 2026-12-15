@@ -11,6 +11,34 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class InfPayloadsTest {
+    @Test void localIconsOnlyAfterAConfirmedPhaseAndOncePerHandshake() {
+        var session = new InfSession();
+        session.state(2);
+        assertFalse(session.reportIcons());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertTrue(session.hello(1));
+            assertFalse(session.reportIcons());
+            session.state(255);
+            assertFalse(session.reportIcons());
+            session.state(0);
+            assertTrue(session.reportIcons());
+            session.state(2);
+            assertFalse(session.reportIcons());
+            session.reset();
+            assertFalse(session.reportIcons());
+        }
+        var packet = new InfPayloads.IconCaps(1);
+        assertEquals("craftov:icons_caps", packet.type().id().toString());
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            InfPayloads.IconCaps.CODEC.encode(buffer, packet);
+            assertEquals(1, buffer.readableBytes());
+            assertEquals(packet, InfPayloads.IconCaps.CODEC.decode(buffer));
+        } finally {
+            buffer.release();
+        }
+    }
+
     @Test
     void playChannelsUseOneRawByte() {
         assertEquals("craftov:hello", Hello.TYPE.id().toString());

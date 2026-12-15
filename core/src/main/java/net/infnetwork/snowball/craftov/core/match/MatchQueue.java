@@ -73,6 +73,15 @@ public final class MatchQueue {
         return queue.queued(member).isPresent();
     }
 
+    /** Waiting players across ranked and casual signups, before filling teams. */
+    public synchronized int queuedCount(Pool pool) {
+        return queue.queuedCount(pool);
+    }
+
+    public int capacity(int spawnGroups) {
+        return PartyQueue.capacity(maxSquads, spawnGroups);
+    }
+
     /**
      * Takes at most one raid per pool per call. Extra squads keep their original wait time.
      * The lookup receives a map id and should only read its distinct spawn group count.
@@ -82,7 +91,7 @@ public final class MatchQueue {
         // Resolve every map before taking anyone out of the queue. A failed lookup can then be retried.
         Map<String, Integer> capacities = new HashMap<>();
         for (Pool pool : pools) {
-            capacities.computeIfAbsent(pool.map(), map -> PartyQueue.capacity(maxSquads, spawnGroups.applyAsInt(map)));
+            capacities.computeIfAbsent(pool.map(), map -> capacity(spawnGroups.applyAsInt(map)));
         }
         List<Launch> launches = new ArrayList<>();
         for (Pool pool : pools) {

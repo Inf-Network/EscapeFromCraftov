@@ -383,7 +383,16 @@ async function stashWindows () {
   shortcut(valuables, 10)
   await message(seller, '无法上架', mark)
   assert(seller.currentWindow === valuables)
-  const stack = await page(seller, () => shortcut(valuables, 9), '整组定价')
+  const selected = await page(seller, () => seller._client.write('window_click', {
+    windowId: valuables.id, stateId: valuables.revision, slot: 9, mouseButton: 0, mode: 1, changedSlots: [], cursorItem: null
+  }), '仓库')
+  const armed = await pick(seller, 48, '仓库')
+  assert.notEqual(armed, selected)
+  tooltip(armed, 48, '再点一次确认出售 · 1 件')
+  const cancelled = await page(seller, () => shortcut(armed, 10), '仓库')
+  tooltip(cancelled, 48, '出售所选 · 1 件')
+  assert.equal(profile(seller).money, 9948 + 2483)
+  const stack = await page(seller, () => shortcut(cancelled, 9), '整组定价')
   tooltip(stack, 8, '绝缘胶带 ×2')
   seller.closeWindow(stack)
   click(seller, stack, 8)

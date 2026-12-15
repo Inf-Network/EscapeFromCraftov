@@ -842,8 +842,11 @@ final class CargoMenu {
                     p.sendMessage("仓库物品已变化，请重新打开仓库。");
                     return;
                 }
+                boolean wasArmed = stash.armed() != null;
                 stash.cancel();
                 pricing.open(p, source, returnToStash(p, tab, page, stash));
+                // A rejected listing leaves this window open, including the old sale label.
+                if (wasArmed && p.getOpenInventory() == this && current.apply(p) == cargo) redraw(p);
                 return;
             }
             boolean shift = click instanceof Click.LeftShift || click instanceof Click.RightShift;

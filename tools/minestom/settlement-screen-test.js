@@ -279,8 +279,8 @@ async function extractAndNavigate () {
   console.log('PASS one loss, secure cells excluded, deploy and stash shortcuts, duplicate and prior-connection tokens ignored')
 }
 
-async function watch (disconnect) {
-  const key = disconnect ? 'q' : 'r'
+async function watch (mode) {
+  const key = mode[0]
   const [victim, mate, rival] = await Promise.all(['v', 'm', 'o'].map(k => login(key + k)))
   await victim.ask(`party invite ${mate.username}`, '已发出邀请')
   await mate.ask('party accept', '已加入小队')
@@ -291,13 +291,28 @@ async function watch (disconnect) {
   await mate.look(-Math.PI / 2, 0, true)
   mate.setControlState('forward', true)
   try { await wait(() => mate.entity.position.x > 16.5, 'separate teammate') } finally { mate.clearControlStates() }
-  for (let n = 0; n < 20 && victim.profile().activeRaid; ++n) {
+  const before = victim.profile()
+  assert(before.activeRaid && before.deployment)
+  if (mode === 'failure') fs.writeFileSync(file(key + 'v') + '.unsaved', 'local fixture', { flag: 'wx' })
+  for (let n = 0; n < 20 && clients.has(victim) && victim.profile().activeRaid; ++n) {
     const target = rival.entities[victim.entity.id]
     assert(target)
     await rival.lookAt(target.position.offset(0, 1.3, 0), true)
     await sleep(110)
     rival.attack(target)
     await sleep(520)
+  }
+  if (mode === 'failure') {
+    await wait(() => !clients.has(victim), 'failed death settlement disconnect')
+    assert.match(victim.failure?.message, /档案读写失败/)
+    assert.deepEqual(victim.profile(), before)
+    for (const bot of [victim, mate, rival]) {
+      assert(!bot.lines.some(line => /本人结算|行动结算|正在观战队友/.test(line)))
+      assert.equal(results(bot).length, 0)
+    }
+    await stop(victim._client.uuid)
+    console.log('PASS failed death write never starts teammate viewing or sends a receipt')
+    return
   }
   await victim.expect('行动中阵亡')
   await victim.expect('击杀回放')
@@ -310,11 +325,13 @@ async function watch (disconnect) {
   assert.equal(results(victim).length, 0)
   assert.equal(results(mate).length, 0)
   assert.equal(results(rival).length, 0)
-  if (disconnect) {
+  if (mode === 'disconnect') {
     const back = await relog(victim, key + 'v')
     await back.ask('status', '大厅')
     await sleep(300)
     assert.equal(results(back).length, 0)
+    await back.ask('report', '战报 #1')
+    assert(!back.lines.some(line => line.startsWith('本人结算')))
     assert.equal(back.profile().reports.length, 1)
   } else {
     victim.chat('/cv leave')
@@ -327,15 +344,16 @@ async function watch (disconnect) {
     assert.equal(results(victim).length, 1)
   }
   for (const bot of [mate, rival]) await bot.ask('leave confirm', '已放弃')
-  console.log('PASS death waits for replay and teammate viewing', disconnect ? 'disconnect' : 'return')
+  console.log('PASS death waits for replay and teammate viewing', mode)
 }
 
 async function run () {
   prepare()
   await start()
+  if (process.argv.includes('--failed-receipt')) return watch('failure')
   await extractAndNavigate()
-  await watch(false)
-  await watch(true)
+  await watch('return')
+  await watch('disconnect')
   const lost = await login('lost')
   await lost.ask('queue proving NORMAL', '行动 #')
   lost.quit()

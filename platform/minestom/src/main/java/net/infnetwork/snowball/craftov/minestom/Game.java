@@ -236,6 +236,13 @@ final class Game {
             seats.get(id).avatar.received(now, actor);
             match.detachedHit(id, actor, points);
         }
+        @Override public void detachedAreaHit(Entity target, double points) {
+            UUID id = detachedOwner(target);
+            if (id == null || rejoinProtected(id)) return;
+            // Environmental events have no opponent and cannot extend the logout penalty.
+            Actions match = actions.get(world());
+            if (match != null) match.detachedHit(id, null, points);
+        }
         @Override public void cast(Player user, double points, double range) {
             Actions match = actions.get(world());
             if (match != null && active(user)) match.cast(user, points, range);
@@ -382,6 +389,7 @@ final class Game {
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
         equipment.connect(trades, hideout);
         equipment.stash(this::lobbyEditor, this::submitTrade);
+        equipment.pricing(market::fromStash);
         rewards = new RewardsMenu(accounts, catalog, terminal, packs::rewardPanels, this::editable, this::submitTrade);
         // A proxy may already own the sidebar. Only a standalone local trial can assume it is free.
         hud = new RaidHud(packs, Boolean.parseBoolean(environment.getOrDefault("CRAFTOV_STATUS_PANEL",
@@ -506,6 +514,7 @@ final class Game {
             progress(player);
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
+            accounts.announceInsurance(id, player::sendMessage);
             int arrived = accounts.deliver(id, cargo);
             if (arrived > 0) player.sendMessage("保险理赔到账，已将 " + arrived + " 件装备放入暂存箱。");
             equipment.render(player, cargo);
@@ -706,6 +715,8 @@ final class Game {
         return member == null || practicing(member) ? "离线队员" : network.name(member);
     }
 
+    String insuranceTerms() { return accounts.insuranceTerms(); }
+
     DeploymentPolicy.Quote terminalQuote(Player p, String tier) {
         return accounts.quote(p.getUuid(), tier);
     }
@@ -876,6 +887,7 @@ final class Game {
             else player.sendMessage("正在部署，按 Shift 跳过镜头。全员同时落地。");
             return;
         }
+        if (args.length == 1 && sub.equals("report") && replay.receipt(player)) return;
         if (replay.command(player, sub)) return;
         var session = practice.get(id);
         if (session != null) {
@@ -1156,8 +1168,11 @@ final class Game {
                 if (error != null) failure(player, error);
                 else player.sendMessage(enabled ? "自动投保已开启。" : "自动投保已关闭。");
             }));
-        } else if (TIERS.contains(option)) player.sendMessage(accounts.quote(id, option).summary());
-        else player.sendMessage("/cv insurance [on|off] · /cv quote [NORMAL|CONFIDENTIAL|SECRET]");
+        } else if (TIERS.contains(option)) {
+            player.sendMessage(accounts.quote(id, option).summary());
+            player.sendMessage(insuranceTerms());
+            if (args[0].equalsIgnoreCase("insurance")) accounts.insuranceHistory(id).forEach(player::sendMessage);
+        } else player.sendMessage("/cv insurance [on|off] · /cv quote [NORMAL|CONFIDENTIAL|SECRET]");
     }
 
     // The published map flag is authoritative, including for custom maps. Never cache a
@@ -1305,16 +1320,47 @@ final class Game {
         return from == null ? to == null : to != null && to.raid == from.raid && from.squad == to.squad;
     }
 
-    void chat(Player player, Instance source, String message) {
-        if (!links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
-        Seat from = seats.get(player.getUuid());
-        if (from == null ? !socialLobby(player) : source != from.raid.world()) return;
-        if (network.blocked(player) || from == null && network.selected(player, message)) return;
-        Component line = Component.text((from == null ? "[大厅] " : "[小队] ")
-                + identity.prefix(player) + network.name(player) + " » " + message);
-        for (Player recipient : online.values()) {
-            if (from == null ? socialLobby(recipient) : recipient.getInstance() == source && visible(player, recipient)) {
-                recipient.sendMessage(line);
+    // Follow the original raid seat, never the current lobby party. A seat goes away before
+    // a player can follow a live teammate, so a settled viewer needs a fresh camera check.
+    private @Nullable Seat chatSeat(Player player, long sentAt) {
+        if (online.get(player.getUuid()) != player || !player.isOnline() || player.isRemoved() || transfers.busy(player)) return null;
+        Player active = replay.watching(player) ? replay.followedPlayer(player, sentAt) : player;
+        if (active == null) return null;
+        Seat seat = seats.get(active.getUuid());
+        if (seat == null || !seat.members.contains(player.getUuid()) || !new Access(seat.raid).active(active)) return null;
+        return seat;
+    }
+
+    // A replay and its follow camera share an instance. Capture the last live follow before
+    // queuing the message so the next tick cannot add a sender or recipient mid-delivery.
+    Runnable chatDelivery(Player player, Instance source, String message) {
+        long sentAt = replay.chatSequence();
+        return () -> chat(player, source, message, sentAt);
+    }
+
+    private void chat(Player player, Instance source, String message, long sentAt) {
+        if (stopping || !links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
+        boolean lobbyChat = socialLobby(player);
+        Seat from = lobbyChat ? null : chatSeat(player, sentAt);
+        if (!lobbyChat && from == null) return;
+        if (network.blocked(player) || lobbyChat && network.selected(player, message)) return;
+        String name = network.name(player);
+        Component line = Component.text((lobbyChat ? "[大厅] " : "[小队] ")
+                + identity.prefix(player) + name + " » " + message);
+        if (from == null) {
+            for (Player recipient : online.values()) if (socialLobby(recipient)) recipient.sendMessage(line);
+            return;
+        }
+        // Never reveal a login name through the private camera while Meta is pending.
+        boolean hideName = spectatorAliases && name.equalsIgnoreCase(player.getUsername());
+        Component anonymous = hideName ? Component.text("[小队] " + (from.members.indexOf(player.getUuid()) + 1)
+                + " 号 » " + message) : line;
+        for (UUID id : from.members) {
+            Player recipient = online.get(id);
+            if (recipient == null) continue;
+            Seat to = chatSeat(recipient, sentAt);
+            if (to != null && to.raid == from.raid && to.squad == from.squad) {
+                recipient.sendMessage(replay.watching(player) || replay.watching(recipient) ? anonymous : line);
             }
         }
     }
@@ -1389,6 +1435,12 @@ final class Game {
                     }
                 }
                 raids.values().removeIf(this::closeIfIdle);
+            }
+            if (now % 20 == 0) {
+                for (UUID id : lobby.keySet()) {
+                    Player player = online.get(id);
+                    if (player != null && player.isOnline() && !busy(id)) accounts.announceInsurance(id, player::sendMessage);
+                }
             }
             if (now % 200 == 0) {
                 cooldowns.prune(now);
@@ -2099,7 +2151,8 @@ final class Game {
             }
             Component report = cancelled ? null : accounts.report(id, 1, true);
             var screen = cancelled || seat.missing ? null : resultScreen(id, seat, gate != null);
-            if (replay.saved(current, () -> home(id, current, "已返回大厅。", report, screen))) {
+            var summary = screen != null && replay.watching(current) ? screen.spectatorSummary(current.getUuid()) : null;
+            if (replay.saved(current, summary, () -> home(id, current, "已返回大厅。", report, screen))) {
                 links.get(current).update(current, Phase.LOBBY);
                 current.sendMessage(message);
             } else home(id, current, message, report, screen);

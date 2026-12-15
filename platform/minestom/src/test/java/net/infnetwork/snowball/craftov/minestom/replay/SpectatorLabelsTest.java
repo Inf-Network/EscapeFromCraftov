@@ -102,7 +102,7 @@ final class SpectatorLabelsTest implements RaidAccess {
     @Override public void defeated(Player user, Entity npc) { fail(); }
     @Override public void eliminated(UUID id, UUID source, String cause) { fail(); }
 
-    private void enter() {
+    private void begin() {
         var roster = new ArrayList<>(List.of(viewer.getUuid(), first.getUuid(), second.getUuid()));
         replay.begin(viewer, this, roster, null, "事件", 10, p -> {
             assertNotSame(rival, p);
@@ -111,7 +111,11 @@ final class SpectatorLabelsTest implements RaidAccess {
         roster.clear();
         replay.tick(11);
         assertTrue(viewer.chat.isEmpty());
-        assertTrue(replay.saved(viewer, () -> returns++));
+    }
+
+    private void enter() {
+        begin();
+        assertTrue(replay.saved(viewer, null, () -> returns++));
         replay.tick(12);
     }
 
@@ -119,6 +123,77 @@ final class SpectatorLabelsTest implements RaidAccess {
         var bars = MinecraftServer.getBossBarManager().getPlayerBossBars(viewer);
         assertEquals(1, bars.size());
         return TEXT.serialize(bars.iterator().next().name());
+    }
+
+    @Test void delayedChatCannotCrossFromPlaybackToLiveFollowing() {
+        begin();
+        assertTrue(replay.saved(viewer, null, () -> returns++));
+        long playback = replay.chatSequence();
+        assertNull(replay.followedPlayer(viewer, playback));
+        replay.tick(12);
+        long live = replay.chatSequence();
+        assertNull(replay.followedPlayer(viewer, playback));
+        assertSame(first, replay.followedPlayer(viewer, live));
+        assertNull(replay.followedPlayer(new Actor(raid, viewer.getUuid(), "Reconnect"), live));
+        actors.remove(first);
+        assertNull(replay.followedPlayer(viewer, live));
+        replay.tick(13);
+        assertSame(second, replay.followedPlayer(viewer, live));
+        assertNull(replay.followedPlayer(viewer, playback));
+        assertTrue(replay.command(viewer, "leave"));
+        assertNull(replay.followedPlayer(viewer, live));
+        replay.tick(14);
+        assertNull(replay.followedPlayer(viewer, replay.chatSequence()));
+    }
+
+    @Test void onlyTheOriginalConnectionCanReviewItsFirstSavedReceiptWhileFollowing() {
+        begin();
+        assertFalse(replay.receipt(viewer));
+        assertTrue(replay.saved(viewer, Component.text("本人结算"), () -> returns++));
+        assertTrue(replay.saved(viewer, Component.text("重复回调"), () -> fail("second return")));
+        assertFalse(replay.receipt(viewer));
+        replay.tick(12);
+        assertEquals(List.of("本人结算", caption()), viewer.chat);
+        assertFalse(replay.receipt(new Actor(raid, viewer.getUuid(), "Reconnect")));
+        assertFalse(replay.receipt(first));
+        assertFalse(replay.receipt(rival));
+        assertTrue(replay.receipt(viewer));
+        names.put(first, "星河");
+        replay.tick(13);
+        assertEquals("本人结算", viewer.chat.getLast());
+        actors.remove(first);
+        assertFalse(replay.receipt(viewer));
+        replay.tick(14);
+        assertTrue(replay.receipt(viewer));
+        assertEquals(List.of("本人结算", "正在观战队友 流云（2 号） · 按 Shift 返回大厅", "本人结算",
+                "正在观战队友 流云（3 号） · 按 Shift 返回大厅", "本人结算"), viewer.chat);
+        assertTrue(first.chat.isEmpty() && second.chat.isEmpty() && rival.chat.isEmpty());
+        assertEquals(0, returns);
+        assertTrue(replay.command(viewer, "leave"));
+        assertFalse(replay.receipt(viewer));
+        replay.tick(15);
+        replay.tick(16);
+        assertEquals(1, returns);
+        assertFalse(replay.receipt(viewer));
+    }
+
+    @Test void noEligibleTeammateGoesStraightHomeWithoutASecondSummary() {
+        begin();
+        actors.removeAll(List.of(first, second));
+        assertTrue(replay.saved(viewer, Component.text("本人结算"), () -> returns++));
+        replay.tick(12);
+        assertTrue(viewer.chat.isEmpty());
+        assertFalse(replay.receipt(viewer));
+        assertEquals(1, returns);
+    }
+
+    @Test void disconnectBeforeSaveCannotArmAnOldCamera() {
+        begin();
+        replay.quit(viewer);
+        assertFalse(replay.saved(viewer, Component.text("本人结算"), () -> fail("old connection")));
+        replay.tick(12);
+        assertFalse(replay.receipt(viewer));
+        assertTrue(viewer.chat.isEmpty());
     }
 
     @Test void switchBetweenIdenticalAliasesUpdatesOnlyTheViewerAndClearsOnLastExit() {

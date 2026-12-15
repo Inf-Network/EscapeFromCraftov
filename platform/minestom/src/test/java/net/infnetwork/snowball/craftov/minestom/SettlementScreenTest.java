@@ -107,6 +107,7 @@ final class SettlementScreenTest {
             var bytes = Files.readAllBytes(file);
             var screen = SettlementScreen.capture(p, true, 68600, bag, receipt, CATALOG, null);
             assertNotNull(screen);
+            assertNull(screen.spectatorSummary(id));
             String text = body(screen);
             assertTrue(text.contains("带入价值 ◈68,600 · 带出价值 ◈143,600"), text);
             assertTrue(text.contains("净收益 +◈75,000"), text);
@@ -119,6 +120,35 @@ final class SettlementScreenTest {
             assertEquals(1, p.reports.size());
             assertArrayEquals(bytes, Files.readAllBytes(file));
         } finally { accounts.shutdown(); }
+    }
+
+    @Test void spectatorSummaryOnlyIncludesTheOwnersFrozenFigures() {
+        var p = new Profile(id, "tester");
+        var r = new Profile.RaidReport();
+        r.map = "试验场\n";
+        r.tier = "\u202e常规";
+        r.outcome = "行动中阵亡 · 对方的名字";
+        r.lostValue = 71000;
+        r.seconds = 73;
+        r.rankDelta = -12;
+        r.xp = 250;
+        r.kills = 1;
+        r.aiKills = 3;
+        p.reports.add(r);
+        receipt.remains = List.of(new ItemRecord("gold_bar", 1));
+        var bag = new Cargo(CATALOG, p, true);
+        p.activeRaid = "pending";
+        assertNull(SettlementScreen.capture(p, false, 100, bag, receipt, CATALOG, "临时昵称"));
+        p.activeRaid = null;
+        var screen = SettlementScreen.capture(p, false, 100, bag, receipt, CATALOG, "临时昵称");
+        assertNotNull(screen);
+        assertNull(screen.spectatorSummary(UUID.randomUUID()));
+        var summary = screen.spectatorSummary(id);
+        assertNotNull(summary);
+        r.lostValue = 0;
+        p.reports.clear();
+        assertEquals("本人结算 · 阵亡 · 试验场 · 常规 · 1分13秒 · 损失 ◈71,000 · 击败干员 1 · 守卫 3"
+                + " · 经验 +250 · 排位分 -12 · /cv report 重看", PlainTextComponentSerializer.plainText().serialize(summary));
     }
 
     @Test void deathShowsSecureValueAndLostItemsSeparatelyAndFreezesTheResult() {

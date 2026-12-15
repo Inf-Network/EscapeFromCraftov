@@ -107,7 +107,7 @@ final class MarketMenu {
             if (!(event.getPacket() instanceof ClientClickWindowPacket packet)) return;
             Player player = event.getPlayer();
             if (!(player.getOpenInventory() instanceof Page page) || page.owner != this
-                    || packet.windowId() != page.getWindowId() || packet.stateId() == page.revision) return;
+                    || packet.windowId() == page.getWindowId() && packet.stateId() == page.revision) return;
             event.setCancelled(true);
             Server.next(() -> {
                 if (player.isOnline() && player.getOpenInventory() == page) page.update(player);
@@ -121,7 +121,9 @@ final class MarketMenu {
             if (event.getInventory() != page || !(click instanceof Click.Left || click instanceof Click.Right)) return;
             Server.next(() -> {
                 if (player.getOpenInventory() != page || page.used || !player.getInventory().getCursorItem().isAir()) return;
-                if (game.lobbyEditor(player) != page.actor || page.actor.stash != page.stash) {
+                if (game.lobbyEditor(player) != page.actor || page.actor.stash != page.stash
+                        || page.target != null && !page.target.matches(page.actor)) {
+                    if (page.target != null) player.sendMessage("仓库物品已变化，请重新选择。");
                     close(player);
                     return;
                 }
@@ -218,7 +220,8 @@ final class MarketMenu {
             else p.sendMessage(result.refusal());
             Profile current = game.lobbyEditor(p);
             if (page != null && current != null && p.getOpenInventory() == page) {
-                if (ids.size() == 1) offers(p, current, null, 0, page.origin);
+                if (page.returnToStash != null) page.returnToStash.run();
+                else if (ids.size() == 1) offers(p, current, null, 0, page.origin);
                 else browse(p, current, ALL);
             }
         })) {
@@ -320,27 +323,60 @@ final class MarketMenu {
         p.openInventory(window);
     }
 
+    void fromStash(Player p, StashListing target, Runnable back) {
+        if (disabled) {
+            p.sendMessage("交易行暂停开放，数据读取失败。");
+            return;
+        }
+        Profile actor = game.lobbyEditor(p);
+        if (actor == null || !target.matches(actor)) {
+            p.sendMessage("仓库物品已变化，请重新选择。");
+            return;
+        }
+        var item = target.item();
+        if (!rules.allowed(item)) {
+            p.sendMessage(item.hasContents() ? "请先清空胸挂或背包。" : "该物品无法上架。");
+            return;
+        }
+        price(p, actor, target, initialPrice(actor, item), ALL, back);
+    }
+
+    private long initialPrice(Profile actor, ItemRecord item) {
+        return actor.level < rules.minimumLevel() ? rules.virtualPrice(item) : rules.anchor(item);
+    }
+
     private void stash(Player p, Profile actor, int anchor, Browse origin) {
         var window = new Page(p, actor, "交易行 · 从仓库上架", actor.stash.size(), anchor,
                 "", origin, () -> stash(p, actor, anchor, origin));
         window.back("返回商品列表", () -> browse(p, actor, origin));
         window.rows(next -> stash(p, actor, next, origin), (slot, index) -> {
             var item = actor.stash.get(index);
-            var price = actor.level < rules.minimumLevel() ? rules.virtualPrice(item) : rules.anchor(item);
+            var target = new StashListing(actor, index, item);
+            long price = initialPrice(actor, item);
             window.button(slot, icon(catalog.model(item.id), "从仓库上架", stackInfo(item, (index + 1) + " · "),
                     rules.allowed(item) ? "点击设置整组售价" : "该物品无法上架"),
-                    () -> price(p, actor, index, price, origin));
+                    () -> price(p, actor, target, price, origin, null));
         });
         p.openInventory(window);
     }
 
-    private void price(Player p, Profile actor, int index, long requested, Browse origin) {
-        var item = actor.stash.get(index);
+    private void price(Player p, Profile actor, StashListing target, long requested, Browse origin, @Nullable Runnable back) {
+        // Keep the original quote through price changes, layout toggles and search cancellation.
+        if (!target.matches(actor)) {
+            close(p);
+            p.sendMessage("仓库物品已变化，请重新选择。");
+            return;
+        }
+        int index = target.index();
+        var item = target.item();
         long anchor = rules.anchor(item);
         long price = Math.clamp(requested, 1, rules.ceiling(item));
         var window = new Page(p, actor, "整组定价 · " + catalog.name(item.id), 0, 0, "", origin,
-                () -> price(p, actor, index, price, origin));
-        window.back("返回仓库选物", () -> stash(p, actor, index, origin));
+                () -> price(p, actor, target, price, origin, back));
+        window.target = target;
+        window.returnToStash = back;
+        if (back != null) window.back("返回原仓库页", back);
+        else window.back("返回仓库选物", () -> stash(p, actor, index, origin));
         var history = book.history.getOrDefault(item.id, List.of());
         var stack = stackInfo(item, "");
         var buyers = MarketPreview.buyers(rules, book, actor, item, price, System.currentTimeMillis());
@@ -353,17 +389,17 @@ final class MarketMenu {
             long step = Math.max(1, Math.round(price * Math.abs(delta) / 100.0));
             int slot = switch (delta) { case -10 -> 10; case -1 -> 11; case 1 -> 15; default -> 16; };
             window.button(window.compact ? slot - 9 : slot, icon("craftov:ui/arrow_" + (delta > 0 ? "right" : "left"), (delta > 0 ? "+" : "") + delta + "%"),
-                    () -> price(p, actor, index, price + Long.signum(delta) * step, origin));
+                    () -> price(p, actor, target, price + Long.signum(delta) * step, origin, back));
         }
         long limit = rules.virtualPrice(item);
         int system = window.compact ? 9 : 20;
         if (limit > 0) window.button(system, icon("craftov:ui/icon_value", "系统收购价 " + money(limit), "点击按此定价"),
-                () -> price(p, actor, index, limit, origin));
+                () -> price(p, actor, target, limit, origin, back));
         else window.setItemStack(system, icon("craftov:ui/icon_value", "系统不收此物品"));
         for (int i = 0; i < 3; i++) {
             long value = Math.round(anchor * new double[]{0.9, 1, 1.2}[i]);
             window.button(system + 1 + i, icon("craftov:ui/icon_value", "参考价 ×" + new String[]{"0.9", "1", "1.2"}[i] + " · " + money(value)),
-                    () -> price(p, actor, index, value, origin));
+                    () -> price(p, actor, target, value, origin, back));
         }
         var summary = new ArrayList<>(stack);
         summary.addAll(buyers);
@@ -404,6 +440,8 @@ final class MarketMenu {
         private final Profile actor;
         private final List<ItemRecord> stash;
         private final Map<Integer, Runnable> buttons = new HashMap<>();
+        private @Nullable StashListing target;
+        private @Nullable Runnable returnToStash;
         private boolean used;
 
         Page(Player p, Profile actor, String title, int size, int anchor, String query, Browse origin, Runnable redraw) {

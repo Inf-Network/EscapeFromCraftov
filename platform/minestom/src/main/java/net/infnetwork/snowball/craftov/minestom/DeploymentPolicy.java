@@ -11,6 +11,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,6 +30,7 @@ final class DeploymentPolicy {
     private final Map<String, Double> rates = new HashMap<>();
     private final double lossChance;
     private final long returnMillis;
+    private final String terms;
 
     record Quote(long gear, long minimum, long entry, long premium, long balance, boolean insured) {
         @Nullable String rejection() {
@@ -74,6 +76,7 @@ final class DeploymentPolicy {
         }
         lossChance = probability(number(insurance, "loss-chance", 0.3));
         returnMillis = Math.multiplyExact(60000L, number(insurance, "return-minutes", 30).longValue());
+        terms = describeTerms();
     }
 
     private static Number number(Map<?, ?> config, String key, Number fallback) {
@@ -85,6 +88,22 @@ final class DeploymentPolicy {
     private static double probability(Number n) {
         if (!(n.doubleValue() >= 0 && n.doubleValue() <= 1)) throw new IllegalArgumentException("Invalid rate");
         return n.doubleValue();
+    }
+
+    private static String percent(double rate) {
+        return BigDecimal.valueOf(rate).movePointRight(2).stripTrailingZeros().toPlainString() + "%";
+    }
+
+    String terms() { return terms; }
+
+    private String describeTerms() {
+        String chance = BigDecimal.ONE.subtract(BigDecimal.valueOf(lossChance))
+                .movePointRight(2).stripTrailingZeros().toPlainString() + "%";
+        String delay = returnMillis == 0 ? "关局后即可到账" : "关局后 " + returnMillis / 60000 + " 分钟到账";
+        return "保费按装备价值 · 普通 " + percent(baseRate) + " · 金色 " + percent(rates.get("GOLD"))
+                + " · 红色 " + percent(rates.get("RED"))
+                + "\n阵亡遗留且未被带出的投保装备，每件找回率 " + chance
+                + "\n" + delay + "，请在暂存箱查收。作废退费不理赔。";
     }
 
     private boolean insurable(ItemRecord item) {
@@ -124,27 +143,32 @@ final class DeploymentPolicy {
         }
     }
 
-    List<Profile.Claim> leftBehind(Cargo bag, UUID owner, String raid, long now, RandomGenerator rng, boolean extracted) {
+    List<Profile.Claim> leftBehind(Cargo bag, UUID owner, String raid, long now, RandomGenerator rng,
+                                   boolean extracted, Profile.InsuranceResult receipt) {
         List<Profile.Claim> result = new ArrayList<>();
         Set<String> counted = new HashSet<>();
         String mark = owner + ":" + raid;
+        // Retained gear cannot be claimed. Abandoned packs share one UID check with any death loss.
         if (!extracted) {
             for (int slot = 0; slot <= Cargo.HEAD; slot++) {
                 ItemRecord item = bag.at(slot);
-                if (item != null) claim(item, mark, raid, counted, result, now, rng);
+                if (item != null) claim(item, mark, raid, counted, result, now, rng, receipt);
             }
         }
-        for (var item : bag.abandonedGear()) claim(item, mark, raid, counted, result, now, rng);
+        for (var item : bag.abandonedGear()) claim(item, mark, raid, counted, result, now, rng, receipt);
         return result;
     }
 
     private void claim(ItemRecord item, String mark, String raid, Set<String> counted, List<Profile.Claim> claims,
-                       long now, RandomGenerator rng) {
-        if (item.contents != null) for (ItemRecord child : item.contents) claim(child, mark, raid, counted, claims, now, rng);
+                       long now, RandomGenerator rng, Profile.InsuranceResult receipt) {
+        if (item.contents != null) {
+            for (ItemRecord child : item.contents) claim(child, mark, raid, counted, claims, now, rng, receipt);
+        }
         ItemRecord original = item.insuredAs;
         if (!mark.equals(item.insured) || original == null || !insurable(item) || !original.id.equals(item.id)
-                || !Objects.equals(original.uid, item.uid) || item.uid != null && !counted.add(item.uid)
-                || rng.nextDouble() < lossChance) return;
+                || !Objects.equals(original.uid, item.uid) || item.uid != null && !counted.add(item.uid)) return;
+        receipt.eligible++;
+        if (rng.nextDouble() < lossChance) return;
         // Legacy non-stackable equipment can lack a UID. Bind both possible outcomes
         // only after the roll, leaving the original deployment snapshot untouched.
         if (item.uid == null) item.uid = UUID.randomUUID().toString();
@@ -181,10 +205,6 @@ final class DeploymentPolicy {
     long deadline(long now) { return Math.addExact(now, returnMillis); }
 
     void closed(Profile profile, String raid, long now) {
-        for (var claim : profile.claims) {
-            if (!raid.equals(claim.waitingFor)) continue;
-            claim.waitingFor = null;
-            claim.readyAt = Math.addExact(now, returnMillis);
-        }
+        profile.closeInsurance(raid, deadline(now));
     }
 }

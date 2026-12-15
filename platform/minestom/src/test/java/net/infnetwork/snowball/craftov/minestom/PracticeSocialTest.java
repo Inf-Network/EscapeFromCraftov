@@ -94,13 +94,13 @@ final class PracticeSocialTest {
                 game.identity(p, wire.reply(request, new IdentityWire.Identity("group", "", false, Channel.STAFF.bit())));
             }
             game.channel(a, Channel.STAFF, new String[0]);
-            game.chat(a, worlds.lobby(), "before");
+            game.chatDelivery(a, worlds.lobby(), "before").run();
             assertEquals(1, a.outbound);
             broadcast(game, b, "visibleBefore");
             assertTrue(a.saw("visibleBefore"));
             game.command(a, new String[]{"range"});
             assertSame(worlds.lobby(), a.world);
-            game.chat(b, worlds.lobby(), "pendingLocal");
+            game.chatDelivery(b, worlds.lobby(), "pendingLocal").run();
             broadcast(game, b, "pendingRemote");
             assertFalse(a.saw("pendingLocal") || a.saw("pendingRemote"));
             while (a.world == worlds.lobby()) { scheduler.processTick(); Thread.sleep(1); }
@@ -110,13 +110,13 @@ final class PracticeSocialTest {
             assertTrue(b.saw("lobbyOnly"));
             assertFalse(a.saw("lobbyOnly"));
             game.channel(a, Channel.STAFF, new String[]{"private"});
-            game.chat(a, a.world, "privateLine");
+            game.chatDelivery(a, a.world, "privateLine").run();
             assertFalse(b.saw("privateLine"));
             game.command(a, new String[]{"leave"});
             broadcast(game, b, "returning");
             assertFalse(a.saw("returning"));
             while (a.world != worlds.lobby()) { scheduler.processTick(); Thread.sleep(1); }
-            game.chat(a, a.world, "backLocal");
+            game.chatDelivery(a, a.world, "backLocal").run();
             assertTrue(b.saw("backLocal"));
             assertEquals(1, a.outbound, "old channel must be cleared on entry");
             broadcast(game, b, "visibleAfter");

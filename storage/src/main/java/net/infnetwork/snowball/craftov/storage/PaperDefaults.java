@@ -18,6 +18,7 @@ final class PaperDefaults {
         // contain the empty mail and claim records that Paper's ProfileService used to drop.
         p.mail.removeIf(Objects::isNull);
         p.claims.removeIf(claim -> claim == null || claim.item == null);
+        p.insuranceResults.removeIf(result -> result == null || result.raid == null);
         p.knifeSkins.values().removeIf(Objects::isNull);
         p.knives.removeIf(Objects::isNull);
         if (p.unlockedOperators.isEmpty()) p.unlockedOperators = new Profile().unlockedOperators;

@@ -22,7 +22,7 @@ PORT, PACK = 26916, 26917
 mixed.CONTROL = 26918
 
 
-def main(plain):
+def main(plain, direct):
     shots = mixed.load_shots()
     if not shots.MACOS or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
         raise RuntimeError('Use the independent macOS worktree with no server override')
@@ -42,8 +42,11 @@ def main(plain):
     profile = run / 'minestom-data' / 'players' / (uid + '.json')
     profile.parent.mkdir(parents=True)
     worn = dict(id='helmet_2', amount=1, dura=10.5)
+    stock = [worn]
+    if direct:
+        stock = [dict(id='tape', amount=2), worn, dict(worn, dura=13.5)] + [dict(worn, dura=30) for _ in range(24)]
     profile.write_text(json.dumps(dict(uuid=uid, name=name, receivedStarter=True, tutorialDone=True,
-                                       briefed=True, level=8, money=75000, stash=[worn])))
+                                       briefed=True, level=8, money=75000, stash=stock)))
     seller = shots.offline_uuid('MarketTester')
     other = profile.with_name(seller + '.json')
     other.write_text(json.dumps(dict(uuid=seller, name='MarketTester', level=8, money=10000, receivedStarter=True)))
@@ -120,37 +123,61 @@ def main(plain):
                     assert edges[:4] == [24, 25, 26, 27] and edges[-4:] == [684, 685, 686, 687]
                     assert (edges[-1] - edges[0] + 1) // 4 == 166
 
-        session.cmd('cv market')
-        time.sleep(1)
-        capture('standard', 43, 6)
-        click(43, 6)
-        capture('compact')
-        capture('switch', 16)
-        click(17)
-        capture('second')
-        click(22)
-        click(0)
-        capture('offers', 0)
-        click(17)
-        capture('offer-next', 0)
-        click(0)
-        session.wait_until(lambda: json.loads(profile.read_text())['money'] == 69980, 5, 'page two purchase')
-        assert json.loads(other.read_text())['money'] == 14769
-        click(13)
-        capture('stash', 0)
-        click(0)
-        click(7)
-        capture('price', 8)
-        click(8)
-        session.wait_until(lambda: json.loads(profile.read_text())['money'] == 69922, 5, 'one fee')
-        capture('mine', 0)
-        click(0)
-        session.wait_until(lambda: json.loads(profile.read_text())['mailbox'] == [worn], 5, 'one return')
-        capture('cancelled')
-        click(15)
-        click(16)
-        capture('standard-return', 43, 6)
-        assert len(json.loads(book.read_text())['listings']) == len(offers) - 1
+        if direct:
+            session.cmd('cv stash')
+            time.sleep(1)
+            click(3, 6)   # Armour category
+            click(46, 6)  # Sort by value
+            click(53, 6)
+            capture('stash-source', 10, 6)
+            session.key('f')
+            time.sleep(.6)
+            capture('stash-price', 26, 6)
+            click(43, 6)
+            capture('stash-compact', 8)
+            click(15)
+            capture('stash-return', 10, 6)
+            assert json.loads(profile.read_text())['money'] == 75000
+            session.key('f')
+            time.sleep(.6)
+            click(8)
+            capture('stash-listed', 9, 6)
+            result = json.loads(profile.read_text())
+            assert result['money'] == 74948 and result['stash'] == stock[:1] + stock[2:]
+            sale, = [l for l in json.loads(book.read_text())['listings'].values() if l['seller'] == uid]
+            assert sale['item'] == worn and sale['price'] == 2614
+        else:
+            session.cmd('cv market')
+            time.sleep(1)
+            capture('standard', 43, 6)
+            click(43, 6)
+            capture('compact')
+            capture('switch', 16)
+            click(17)
+            capture('second')
+            click(22)
+            click(0)
+            capture('offers', 0)
+            click(17)
+            capture('offer-next', 0)
+            click(0)
+            session.wait_until(lambda: json.loads(profile.read_text())['money'] == 69980, 5, 'page two purchase')
+            assert json.loads(other.read_text())['money'] == 14769
+            click(13)
+            capture('stash', 0)
+            click(0)
+            click(7)
+            capture('price', 8)
+            click(8)
+            session.wait_until(lambda: json.loads(profile.read_text())['money'] == 69922, 5, 'one fee')
+            capture('mine', 0)
+            click(0)
+            session.wait_until(lambda: json.loads(profile.read_text())['mailbox'] == [worn], 5, 'one return')
+            capture('cancelled')
+            click(15)
+            click(16)
+            capture('standard-return', 43, 6)
+            assert len(json.loads(book.read_text())['listings']) == len(offers) - 1
     finally:
         mixed.stop_child(state.get('child'))
         if server.poll() is None:
@@ -168,4 +195,8 @@ if __name__ == '__main__':
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser()
     parser.add_argument('--plain', action='store_true')
-    main(parser.parse_args().plain)
+    parser.add_argument('--stash', action='store_true')
+    args = parser.parse_args()
+    if args.stash:
+        PORT, PACK, mixed.CONTROL = 26939, 26940, 26941
+    main(args.plain, args.stash)

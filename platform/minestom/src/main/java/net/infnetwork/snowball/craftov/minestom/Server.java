@@ -118,7 +118,7 @@ public final class Server {
         events.addListener(PlayerChatEvent.class, event -> {
             event.setCancelled(true);
             var source = event.getPlayer().getInstance();
-            next(() -> game.chat(event.getPlayer(), source, event.getRawMessage()));
+            next(game.chatDelivery(event.getPlayer(), source, event.getRawMessage()));
         });
         events.addListener(EntityDamageEvent.class, event -> {
             if (event.getEntity() instanceof Player) event.setCancelled(true);

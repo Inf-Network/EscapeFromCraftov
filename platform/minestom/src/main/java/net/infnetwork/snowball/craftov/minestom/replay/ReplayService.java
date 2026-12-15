@@ -26,6 +26,10 @@ public final class ReplayService {
     private final boolean enabled;
     private final Map<Instance, ReplayTrack> recordings = new IdentityHashMap<>();
     private final Map<Player, Session> sessions = new IdentityHashMap<>();
+    // Only the tick thread increments this counter. Incoming chat reads it without touching sessions.
+    private volatile long followSequence;
+
+    public long chatSequence() { return followSequence; }
 
     public ReplayService(Worlds worlds, boolean enabled) {
         this.worlds = worlds;
@@ -78,10 +82,29 @@ public final class ReplayService {
     }
 
     /** Arm the return only after the original write completed successfully. */
-    public boolean saved(Player viewer, Runnable home) {
+    public boolean saved(Player viewer, @Nullable Component summary, Runnable home) {
         Session session = sessions.get(viewer);
         if (session == null) return false;
+        if (session.home != null) return true;
+        session.summary = summary;
         session.home = home;
+        return true;
+    }
+
+    /** Follow only a validated live seat. A recording must never grant a live chat audience. */
+    public @Nullable Player followedPlayer(Player viewer, long sentAt) {
+        var session = sessions.get(viewer);
+        if (session == null || session.leaving || session.clip != null || session.home == null
+                || session.firstFollow == 0 || session.firstFollow > sentAt) return null;
+        var target = session.currentTarget();
+        return target == null ? null : target.player();
+    }
+
+    /** Only the original connection, while actually following a current squadmate. */
+    public boolean receipt(Player viewer) {
+        var session = sessions.get(viewer);
+        if (session == null || session.leaving || session.summary == null || session.currentTarget() == null) return false;
+        viewer.sendMessage(session.summary);
         return true;
     }
 
@@ -136,9 +159,11 @@ public final class ReplayService {
         final long created;
         ReplayTrack.@Nullable Clip clip;
         @Nullable Runnable home;
+        @Nullable Component summary;
         SpectatorLabels.@Nullable Target target;
         int index;
         double time;
+        long firstFollow;
         boolean skip, leaving, announced;
 
         Session(Player viewer, RaidAccess access, SpectatorLabels labels, ReplayTrack.@Nullable Clip clip, long tick) {
@@ -151,10 +176,14 @@ public final class ReplayService {
             if (clip != null) time = clip.start();
         }
 
+        private SpectatorLabels.@Nullable Target currentTarget() {
+            return target != null && room.present() ? labels.current(access, target.player()) : null;
+        }
+
         String hint() {
             if (clip != null) return "击杀回放 · 按 Shift 跳过";
             if (target != null) {
-                var current = room.present() ? labels.current(access, target.player()) : null;
+                var current = currentTarget();
                 return current == null ? "正在切换队友视角" : current.hint();
             }
             return "阵亡 · 等待结算";
@@ -189,8 +218,12 @@ public final class ReplayService {
             if (switched) room.clearActors();
             room.follow(access, current.player());
             if (switched || !current.name().equals(target.name())) {
+                boolean firstTarget = target == null;
                 target = current;
                 room.following(current);
+                if (firstTarget) firstFollow = ++followSequence;
+                // Switching seats or refreshing a nickname must not repeat the receipt.
+                if (firstTarget && summary != null) viewer.sendMessage(summary);
                 if (switched) viewer.sendMessage(current.hint());
             }
             return true;

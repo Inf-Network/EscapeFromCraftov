@@ -8,6 +8,7 @@ import net.kyori.adventure.text.TextComponent;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -45,8 +46,8 @@ final class LoadSummaryTest {
         var cargo = new Cargo(CATALOG, p, true);
         var packed = cargo.at(18);
         var nested = packed.contents.getFirst();
-        packed.insured = "owner:round";
-        packed.insuredAs = new ItemRecord("rig_1", 1);
+        var owner = UUID.randomUUID();
+        cargo.insure(owner, "round", item -> item == packed);
         var expected = List.of("负重 4.35 kg · 轻装", "舒适 32 kg · 超载 50 kg", "携带价值 ◈146,000 · 不含安全箱",
                 "战备值 ◈146,000", "安全箱内 ◈0", "随身已投保 1 件");
         assertEquals(expected, lines(cargo));
@@ -54,7 +55,7 @@ final class LoadSummaryTest {
         assertSame(nested, packed.contents.getFirst());
         assertEquals("original", nested.uid);
         assertEquals(1.0, nested.dura);
-        assertEquals("owner:round", packed.insured);
+        assertEquals(owner + ":round", packed.insured);
         assertTrue(cargo.move(18, Cargo.RIG));
         assertEquals(expected, lines(cargo));
     }

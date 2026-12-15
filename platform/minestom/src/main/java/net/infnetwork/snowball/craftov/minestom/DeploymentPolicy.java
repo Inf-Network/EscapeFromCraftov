@@ -132,15 +132,7 @@ final class DeploymentPolicy {
 
     /** Only tag the raid copy. Recovery always restores an unmarked pre-deployment record. */
     void insure(Cargo bag, UUID owner, String raid) {
-        for (int slot = 0; slot <= Cargo.HEAD; slot++) {
-            ItemRecord item = bag.at(slot);
-            if (item == null || !insurable(item)) continue;
-            ItemRecord snapshot = item.copy();
-            snapshot.contents = null;
-            snapshot.uninsure();
-            item.insured = owner + ":" + raid;
-            item.insuredAs = snapshot;
-        }
+        bag.insure(owner, raid, this::insurable);
     }
 
     List<Profile.Claim> leftBehind(Cargo bag, UUID owner, String raid, long now, RandomGenerator rng,

@@ -42,7 +42,7 @@ public final class LoadSummary {
                 if (item == null) continue;
                 carried = Math.addExact(carried, catalog.carriedValue(item));
                 gear = Math.addExact(gear, catalog.gearValue(item));
-                if (item.insured != null) insured++;
+                if (cargo.insured(item)) insured++;
             }
             for (var item : cargo.secure()) secure = Math.addExact(secure, catalog.carriedValue(item));
         } catch (ArithmeticException overflow) {

@@ -30,6 +30,8 @@ Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定
 
 独立服支持在游戏中调整[区块视距](docs/benchmarks/view-631.md)。视距受当前地图上限约束，离开比赛等候区后自动恢复个人偏好，快速折返时按客户端收到的中心补齐地形。
 
+行动中打开 `/cv bag` 或物品栏，悬停本人本局已投保的装备，可看到绿色「✔ 本局已投保」。[负重明细](docs/migration/load-summary.md)按实际随身记录统计件数。大厅、未投保的装备和其他玩家的保单都不会显示这个标记。
+
 [测试地图权限](docs/migration/map-access.md)由 `CRAFTOV_TEST_MAPS` 控制。正式 Velocity 后端默认只向具备有效 `craftov.admin` 身份的玩家开放测试地图，队伍中每个人都要符合条件。独立 `craftov-test` 启动脚本和 `CRAFTOV_AUTH=local` 开发环境默认开放，可用 `/cv queue proving NORMAL` 进入试验场。
 
 Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手物资和基础掉落表。大厅右键快捷栏第 9 格或输入 `/cv` 打开[战术终端](docs/migration/terminal.md)。点击「开始行动」或输入 `/cv deploy` 查看地图、难度和出发报价。部署页默认三人自动补位，可切换单人或关闭补位。`/cv queue proving NORMAL trio ranked fill` 按排位报名并接受补位，简写命令仍按当前队伍出发。排位按各自报名结算。队伍发生变化后需重新确认。输入 `/cv stash` 可直达仓库，按 `E` 选择并移动物品。局内右键搜箱，使用 `/cv bag` 查看背包，`/cv secure` 存取安全箱。撤离保留配装和携带物资，试用物资不能带出。放弃或超时只保留安全箱。大厅用 `/cv mailbox` 领取暂存物品。详见[仓库、配装与行动背包](docs/migration/cargo.md)。

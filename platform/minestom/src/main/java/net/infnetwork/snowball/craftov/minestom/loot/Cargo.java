@@ -13,8 +13,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * A player's authoritative carry cells, in Paper slot order. All edits run on the game tick.
@@ -37,6 +40,7 @@ public final class Cargo {
     private final Looks.Display look;
     private final Set<String> unlocked = new HashSet<>();
     private final boolean raid;
+    private @Nullable String policy;
     private final long initialGear;
     private final long initialSecure;
     private final @Nullable Map<String, Long> protectedStock;
@@ -78,6 +82,28 @@ public final class Cargo {
     }
 
     public boolean inRaid() { return raid; }
+
+    /** Only a paid raid copy receives a policy. Never infer the owner from gear picked up later. */
+    public void insure(UUID owner, String round, Predicate<ItemRecord> eligible) {
+        if (!raid) throw new IllegalStateException("Only deployed cargo can be insured");
+        policy = owner + ":" + round;
+        for (int slot = 0; slot <= HEAD; slot++) {
+            var item = at(slot);
+            if (item == null || !eligible.test(item)) continue;
+            var original = item.copy();
+            original.contents = null;
+            original.uninsure();
+            item.insured = policy;
+            item.insuredAs = original;
+        }
+    }
+
+    public boolean insured(ItemRecord item) {
+        var original = item.insuredAs;
+        return policy != null && policy.equals(item.insured) && !item.isTest() && original != null
+                && item.id != null && item.id.equals(original.id) && Objects.equals(item.uid, original.uid);
+    }
+
     public String knife() { return look.form(); }
     public Looks.Display look() { return look; }
     /** Apply the game wear to the raid copy only. A void raid restores the pre-deployment copy. */

@@ -10,11 +10,17 @@
 | 行动中负重减速 | 大厅显示当前配装进入行动后的预估值。只显示负重产生的减速。默认 32 kg 以内为轻装，超过 32 kg 为超重，超过 50 kg 为超载且无法冲刺。阈值随服内配置变化。 |
 | 携带价值和战备值 | 随身物品按物品表估价，考虑数量、耐久、附加物和容器内容。固定外观、终端、试用品和安全箱不贡献战备值。免费补给沿用出发估价，商人收购另计。局内显示当前数值，出发时的扣款和战备记录保持原样。 |
 | 安全箱内 | 单独估算当前安全箱内容。把物资从行动背包移入安全箱后，随身重量和估价下降，安全箱估价上升。 |
-| 投保 | 大厅提示出发时可投保。行动中按随身格中带投保标记的记录计件，与旧服一致。最终理赔仍由原归属和结算规则决定。 |
+| 投保 | 大厅提示出发时可投保。行动中仅统计本人本局已投保、与投保快照匹配的随身装备。最终理赔仍由原归属和结算规则决定。 |
 
 对照旧服 [CarryInfo](../../src/main/java/net/infnetwork/snowball/craftov/inventory/CarryInfo.java#L187)。[LoadSummary](../../platform/minestom/src/main/java/net/infnetwork/snowball/craftov/minestom/encounter/movement/LoadSummary.java) 复用 [MovementRules](../../platform/minestom/src/main/java/net/infnetwork/snowball/craftov/minestom/encounter/movement/MovementRules.java) 和 [LootCatalog](../../platform/minestom/src/main/java/net/infnetwork/snowball/craftov/minestom/loot/LootCatalog.java) 的只读计算。穿戴的容器按已展开的格子统计，打包容器沿内容逐层统计。局内试用品依现有移动规则参与称重，估价为零。
 
 明细在页面打开或重绘时计算。存取成功后页面会重绘。若其他事件改变了携带状态，重新打开页面即可查看当前值。没有新增定时刷新、槽位或点击动作。
+
+## 查看单件装备的保险
+
+在行动背包、三行背包的穿戴预览和物品栏中，把鼠标放到装备上即可查看「✔ 本局已投保」。装在背包里的已投保胸挂仍单独计件。穿戴预览和下方物品栏可能展示同一件装备，总数只按实际格内的记录计算。
+
+投保提示按本局付款后保存的玩家编号、行动号、物品编号与唯一编号核对。其他玩家或其他局的保单、缺少原件快照的记录以及试用品均不显示标记。标记只表示本局已经投保，找回仍按撤离结果和保险规则处理。
 
 ## 隔离验证
 

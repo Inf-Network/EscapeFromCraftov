@@ -56,6 +56,16 @@ function page (previous) {
 }
 
 function checkSummary (window, raid, moved = false) {
+  // The flat rig and its worn backpack are distinct insured records. A compact preview
+  // repeats the worn bag above the equipment-free player inventory, never its contents.
+  const marked = window.slots.flatMap((item, slot) => {
+    const lore = item?.customLore?.map(text) ?? []
+    const hits = lore.filter(line => line === '✔ 本局已投保')
+    assert(hits.length <= 1, `Repeated insurance label in slot ${slot}`)
+    return hits.length ? [slot] : []
+  })
+  const expected = raid ? (window.inventoryStart === 27 ? [7, 36] : [18, 36, 63]) : []
+  assert.deepEqual(marked, expected, 'personal insurance indicators on mirrored and carried items')
   const button = window.slots[window.inventoryStart - 5]
   assert.equal(text(button.customName), raid ? '行动背包' : '仓库总价值 ◈880,000')
   assert.equal(button.componentMap.get('item_model').data, packed ? 'craftov:ui/icon_stash' : 'minecraft:chest')

@@ -58,6 +58,30 @@ final class CargoMenuTest {
         return cargo;
     }
 
+    @Test void theMarkerFollowsOnlyThePaidSnapshotOfThisDeployment() {
+        profile.loadout.put(Cargo.PACK, new ItemRecord("pack_1", 1));
+        var cargo = new Cargo(catalog, profile, true);
+        var item = cargo.at(Cargo.PACK);
+        item.uid = "mine";
+        var policy = new DeploymentPolicy(catalog);
+        policy.insure(cargo, player.getUuid(), "raid");
+        assertTrue(cargo.insured(item));
+        assertNull(profile.loadout.get(Cargo.PACK).insured);
+        assertFalse(new Cargo(catalog, profile, false).insured(item));
+        assertFalse(new Cargo(catalog, profile, true).insured(item));
+        var other = new Cargo(catalog, profile, true);
+        policy.insure(other, UUID.randomUUID(), "raid");
+        assertFalse(other.insured(item));
+        var next = new Cargo(catalog, profile, true);
+        policy.insure(next, player.getUuid(), "next");
+        assertFalse(next.insured(item));
+        item.uid = "replacement";
+        assertFalse(cargo.insured(item));
+        item.uid = "mine";
+        item.insuredAs = null;
+        assertFalse(cargo.insured(item));
+    }
+
     @Test void obsoleteClicksCannotTakeTheReplacementInTheSameCell() {
         profile.stash.add(new ItemRecord("bandage", 1));
         profile.stash.add(new ItemRecord("splint", 1));

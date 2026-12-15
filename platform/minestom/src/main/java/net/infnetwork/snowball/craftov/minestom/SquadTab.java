@@ -111,6 +111,18 @@ final class SquadTab {
         }
     }
 
+    /** A delayed proxy reset may follow the first alias after a transfer. Replay just this
+     * connection's published label, subject to current visibility and identity checks. */
+    void repeatLabel(Player target, BiPredicate<Player, Player> visible, Component current) {
+        if (!target.isOnline() || target.isRemoved()) return;
+        var update = new PlayerInfoUpdatePacket(EnumSet.of(Action.UPDATE_DISPLAY_NAME), List.of(
+                new Entry(target.getUuid(), "", List.of(), false, 0, target.getGameMode(), current, null, 0, false)));
+        sent.forEach((viewer, known) -> {
+            if (viewer.isOnline() && !viewer.isRemoved() && current.equals(known.get(target))
+                    && (viewer == target || visible.test(viewer, target))) viewer.sendPacket(update);
+        });
+    }
+
     private static void publish(Player viewer, List<Entry> changes) {
         viewer.sendPacket(new PlayerInfoUpdatePacket(EnumSet.of(Action.UPDATE_DISPLAY_NAME), changes));
         changes.clear();

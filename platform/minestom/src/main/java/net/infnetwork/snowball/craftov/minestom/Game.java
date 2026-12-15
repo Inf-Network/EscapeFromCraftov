@@ -43,6 +43,8 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.timer.TaskSchedule;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.coordinate.BlockVec;
 import net.minestom.server.coordinate.Pos;
@@ -507,6 +509,14 @@ final class Game {
         packs.join(player);
         network.join(player);
         identity.refresh(player);
+        if (spectatorAliases && settings.auth() instanceof net.minestom.server.Auth.Velocity) {
+            // Reassert the visible alias once after the proxy has finished the backend switch.
+            MinecraftServer.getSchedulerManager().buildTask(() -> {
+                if (!stopping && online.get(id) == player && identity.trusted(player)) {
+                    tab.repeatLabel(player, this::listed, network.label(player));
+                }
+            }).delay(TaskSchedule.tick(20)).schedule();
+        }
         player.sendMessage("Craftov 迁移测试 · 独立测试档案 · /cv 查看地图与指令");
         Seat seat = seats.get(id);
         if (seat != null && !settling.contains(id) && !seat.life.expired(now) && now < seat.raid.end()) {

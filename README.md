@@ -50,6 +50,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在仓库分类首页或行动背包左下角点击[一键整理](docs/migration/carry-order.md)，可合并半叠并整理胸挂和背包。大厅仓库中对下方随身物资按住 Shift 点击，可批量存入同类物品。仓库放不下的部分会留在身上。
 
+局内输入 `/cv bag` 打开[行动背包](docs/migration/short-bag.md)。行数跟随仓库，支持自动行数。原版短屏玩家可在大厅先用 `/cv menu compact` 选择三行。上两行展示穿戴与容量，点击下方真实随身格或快捷栏物资可存入安全箱。底栏可整理、查看负重或打开安全箱，点击安全箱底栏中央的箱子返回。
+
 在仓库或行动背包中，把鼠标移到上半部分底排中间的箱子，可以查看[随身负重和估价](docs/migration/load-summary.md)，包括舒适和超载阈值、对移动速度的影响、战备值与独立计算的安全箱价值。
 
 习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。若窗口上下被裁切，点右侧「切换三行模式」，或直接输入 `/cv menu compact`、`/cv deploy compact`。原版 320×180 可完整显示[三行菜单和快捷栏](docs/migration/compact-terminal.md)。选三行后，仓库和交易行也会直接用三行。点第三行右数第二格可恢复普通箱式，同时将仓库和交易行恢复为六行。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。

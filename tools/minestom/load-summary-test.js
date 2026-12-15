@@ -11,9 +11,11 @@ const root = path.resolve(__dirname, '../..')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
-const port = 26423
-const packed = process.argv[2] === '--pack'
-assert.deepEqual(process.argv.slice(2), packed ? ['--pack'] : [])
+const port = Number(process.env.PORT ?? 26423)
+assert([26423, 27074, 27075].includes(port))
+const packed = process.argv.includes('--pack')
+const automatic = process.argv.includes('--auto')
+assert(process.argv.slice(2).every(flag => ['--pack', '--auto'].includes(flag)))
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
 const host = '127.0.0.1'
@@ -49,11 +51,12 @@ async function command (cmd, expected) {
 
 function page (previous) {
   const current = bot.currentWindow
-  return current && current !== previous && current.slots[49]?.customLore?.length && current
+  return current && current !== previous && current.slots[current.inventoryStart - 5]?.customLore?.length &&
+    Number.isInteger(current.revision) && current
 }
 
 function checkSummary (window, raid, moved = false) {
-  const button = window.slots[49]
+  const button = window.slots[window.inventoryStart - 5]
   assert.equal(text(button.customName), raid ? '行动背包' : '仓库总价值 ◈880,000')
   assert.equal(button.componentMap.get('item_model').data, packed ? 'craftov:ui/icon_stash' : 'minecraft:chest')
   const amount = moved ? '146,000' : '146,600'
@@ -63,6 +66,90 @@ function checkSummary (window, raid, moved = false) {
     `安全箱内 ◈${moved ? '2,400' : '1,800'}`,
     ...(raid ? ['随身已投保 2 件'] : ['出发时可投保', '点击下方入库 · Shift 存同类', '右键打开商人'])
   ])
+}
+
+function tap (window, slot, mouseButton = 0, mode = 0) {
+  assert(Number.isInteger(window.revision))
+  bot._client.write('window_click', { windowId: window.id, stateId: window.revision, slot, mouseButton, mode,
+    changedSlots: [], cursorItem: null })
+}
+
+async function automaticBag (first) {
+  const hint = height => bot._client.write('custom_payload', { channel: 'craftov:layout_hint', data: Buffer.from([height]) })
+  assert.equal(first.inventoryStart, 54)
+  const offers = []
+  bot._client.on('custom_payload', ({ channel, data }) => {
+    if (channel === 'craftov:layout_offer') offers.push([...data])
+  })
+  bot._client.write('custom_payload', { channel: 'craftov:hello', data: Buffer.from([1]) })
+  await wait(() => offers.length, 'layout offer')
+  assert.deepEqual(offers, [[1]])
+  hint(1)
+  await sleep(150)
+  assert(bot.currentWindow === first)
+  tap(first, 49)
+  const small = await wait(() => page(first), 'short bag')
+  assert.equal(small.inventoryStart, 27)
+  assert(small.revision > 0)
+  checkSummary(small, true)
+  assert(text(small.title).startsWith('行动背包 3/13'))
+  assert(text(small.slots[7].customLore.at(-1)).includes('仅展示'))
+  assert.equal(text(small.slots[10].customName), '快捷栏 · 2/7 格')
+  assert.equal(text(small.slots[14].customName), '背包 · 1/6 格')
+  assert.equal(text(small.slots[16].customName), '安全箱 · 1/3 格')
+  for (const slot of [1, 3, 5, 7, 10, 12, 14, 16, 26, 27, 56, 62]) tap(small, slot)
+  tap(small, 3, 1, 1)
+  tap(small, 7, 40, 2)
+  await sleep(230)
+  assert(bot.currentWindow === small)
+  assert.equal(small.slots[57].count, 2)
+  assert(!small.selectedItem)
+  // Reuse the six-row ID. Its slot 57 used to be a carry cell and is now hotbar slot 3.
+  let current = small
+  for (let i = 0; current.id !== first.id && i < 130; i++) {
+    const old = current
+    tap(old, 22)
+    current = await wait(() => page(old), 'cycle bag ID')
+  }
+  assert.equal(current.id, first.id)
+  assert.notEqual(current.revision, first.revision)
+  tap(first, 57, 1)
+  await sleep(180)
+  assert(bot.currentWindow === current)
+  const reused = current
+  tap(reused, 22)
+  current = await wait(() => page(reused), 'second compact generation')
+  assert.equal(current.id, small.id)
+  assert.notEqual(current.revision, small.revision)
+  for (const old of [small, { id: current.id, revision: 0 }, { id: current.id, revision: current.revision + 1 }]) {
+    const syncs = current.syncs
+    tap(old, 57, 1)
+    await wait(() => current.syncs > syncs, 'stale bag resync')
+    await sleep(170)
+    assert(bot.currentWindow === current)
+    assert.equal(current.slots[57].count, 2)
+  }
+  tap(current, 57, 1)
+  tap(current, 57, 1)
+  const next = await wait(() => page(current), 'hotbar transfer')
+  checkSummary(next, true, true)
+  assert.equal(next.slots[57], null)
+  tap(next, 24)
+  const safe = await wait(() => bot.currentWindow && bot.currentWindow !== next &&
+    bot.currentWindow.slots[1]?.count === 2 && Number.isInteger(bot.currentWindow.revision) && bot.currentWindow, 'secure contents')
+  assert.equal(safe.inventoryStart, 27)
+  tap(safe, 22)
+  const back = await wait(() => page(safe), 'return to compact bag')
+  assert.equal(back.inventoryStart, 27)
+  checkSummary(back, true, true)
+  hint(0)
+  await sleep(150)
+  assert(bot.currentWindow === back)
+  tap(back, 22)
+  const tall = await wait(() => page(back), 'return to six rows')
+  assert.equal(tall.inventoryStart, 54)
+  console.log(`PASS negotiated rows, inert previews, secure return, reused IDs ${first.id}/${small.id}, compact states ${small.revision}/${current.revision}`)
+  return tall
 }
 
 async function run () {
@@ -94,6 +181,12 @@ async function run () {
   assert.deepEqual(listener(), [`p${child.pid}`, `n${host}:${port}`])
   bot = mineflayer.createBot({ host, port, username: name, auth: 'offline', version: '1.21.11', viewDistance: 'tiny', logErrors: false })
   const ready = packed ? modelPack.attach(bot) : null
+  bot._client.on('window_items', packet => {
+    const current = bot.currentWindow
+    if (!current || current.id !== packet.windowId) return
+    current.revision = packet.stateId
+    current.syncs = (current.syncs || 0) + 1
+  })
   bot.on('error', error => { failure = error })
   bot.on('kicked', reason => { failure = Error(JSON.stringify(reason)) })
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') lines.push(line) })
@@ -119,8 +212,12 @@ async function run () {
   bot.chat('/cv bag')
   const bag = await wait(() => page(), 'raid bag')
   checkSummary(bag, true)
-  await bot.clickWindow(3, 0, 0)
-  const updated = await wait(() => page(bag), 'secure transfer')
+  let updated
+  if (automatic) updated = await automaticBag(bag)
+  else {
+    await bot.clickWindow(3, 0, 0)
+    updated = await wait(() => page(bag), 'secure transfer')
+  }
   checkSummary(updated, true, true)
   assert.equal(updated.slots[3], null)
   assert.deepEqual(read().deployment, before.deployment)

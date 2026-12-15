@@ -1,24 +1,37 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.minestom.server.ServerFlag;
+import net.minestom.server.coordinate.ChunkRange;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.MetadataDef;
 import net.minestom.server.entity.Player;
+import net.minestom.server.event.EventDispatcher;
+import net.minestom.server.event.player.PlayerChunkUnloadEvent;
+import net.minestom.server.instance.Chunk;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.inventory.PlayerInventory;
 import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.packet.server.play.EntityMetaDataPacket;
 import net.minestom.server.network.packet.server.play.SpawnEntityPacket;
+import net.minestom.server.network.packet.server.play.UnloadChunkPacket;
+import net.minestom.server.network.packet.server.play.UpdateViewPositionPacket;
+import net.minestom.server.network.player.ClientSettings;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /** Project raid flags at the viewer boundary, before Minestom can buffer a shared packet. */
 final class SquadPlayer extends Player {
     private volatile @Nullable SquadView view;
 
+    private final PendingChunks pendingChunks = new PendingChunks(this);
+    private volatile Pos chunkCenter = Pos.ZERO;
+    private volatile ClientSettings requested = ClientSettings.DEFAULT;
+    private volatile ClientSettings applied = bounded(ClientSettings.DEFAULT, ServerFlag.CHUNK_VIEW_DISTANCE);
     private final InventoryIcons icons;
     private volatile boolean packed;
     private volatile boolean infIcons;
@@ -64,12 +77,89 @@ final class SquadPlayer extends Player {
 
     @Nullable SquadView squadView() { return view; }
 
+    @Override public ClientSettings getSettings() {
+        // The superclass may invoke this during construction, before our field initializers.
+        return applied == null ? super.getSettings() : applied;
+    }
+
+    @Override public void refreshSettings(ClientSettings settings) {
+        var world = getInstance();
+        int before = effectiveViewDistance();
+        requested = settings;
+        applied = bounded(settings, world == null ? ServerFlag.CHUNK_VIEW_DISTANCE : world.viewDistance());
+        // Minestom 1.21.11 diffs raw distances without the instance limit or prefetch ring.
+        // Keep its internal distance constant while it handles every other setting, then use
+        // the same effective radii as movement and spawning for our own incremental updates.
+        super.refreshSettings(copySettings(settings, settings.locale(), super.getSettings().viewDistance()));
+        int after = effectiveViewDistance();
+        if (world == null || before == after) return;
+        var center = chunkCenter;
+        if (after < before) pendingChunks.shrink(center, after);
+        int inner = Math.min(before, after);
+        ChunkRange.chunksInRange(center, Math.max(before, after), (x, z) -> {
+            if (Math.abs(x - center.chunkX()) <= inner && Math.abs(z - center.chunkZ()) <= inner) return;
+            if (after < before) {
+                sendPacket(new UnloadChunkPacket(x, z));
+                EventDispatcher.call(new PlayerChunkUnloadEvent(this, x, z));
+            } else {
+                pendingChunks.expand(world, x, z);
+            }
+        });
+    }
+
+    @Override public void sendChunk(Chunk chunk) {
+        // Native movement and spawn loads can also finish after the view shrinks.
+        if (chunk == null) return;
+        pendingChunks.lock.lock();
+        try {
+            var world = getInstance();
+            int x = chunk.getChunkX(), z = chunk.getChunkZ();
+            if (world != null && isOnline() && PendingChunks.inside(chunkCenter, effectiveViewDistance(), x, z)
+                    && world.getChunk(x, z) == chunk) super.sendChunk(chunk);
+        } finally {
+            pendingChunks.lock.unlock();
+        }
+    }
+
+    @Override public void setLocale(Locale locale) {
+        // The parent rebuilds its settings using the temporarily capped distance.
+        refreshSettings(copySettings(requested, locale, requested.viewDistance()));
+    }
+
+    static ClientSettings bounded(ClientSettings settings, int distance) {
+        if (settings.viewDistance() <= distance) return settings;
+        return copySettings(settings, settings.locale(), (byte) distance);
+    }
+
+    private static ClientSettings copySettings(ClientSettings source, Locale locale, byte distance) {
+        return new ClientSettings(locale, distance, source.chatMessageType(), source.chatColors(),
+                source.displayedSkinParts(), source.mainHand(), source.enableTextFiltering(),
+                source.allowServerListings(), source.particleSetting());
+    }
+
+    @Override public int effectiveViewDistance() {
+        var world = getInstance();
+        // Minestom switches the instance before the first destination batch, but refreshes
+        // settings later. Use the destination limit immediately, including the prefetch ring.
+        return world == null ? getSettings().viewDistance() + 1
+                : Math.min(requested.viewDistance(), world.viewDistance()) + 1;
+    }
+
+    private void applyViewLimit(Instance world) {
+        applied = bounded(requested, world.viewDistance());
+    }
+
     @Override public CompletableFuture<Void> setInstance(Instance instance, Pos spawn) {
         var old = view;
+        // During login even the initial chunk queue must respect the competition waiting room.
+        if (getInstance() == null) applyViewLimit(instance);
         var transfer = super.setInstance(instance, spawn);
-        if (old != null && !old.belongsTo(instance)) transfer.thenRun(() -> {
-            if (view == old) view(null);
+        transfer.thenRun(() -> {
+            if (old != null && !old.belongsTo(instance) && view == old) view(null);
+            // A smaller holding instance must not permanently reduce the player's preference.
+            if (getInstance() == instance && isOnline()) applyViewLimit(instance);
         });
+        // Minestom overrides join on cold transfers to drive the tick scheduler.
         return transfer;
     }
 
@@ -101,6 +191,10 @@ final class SquadPlayer extends Player {
     }
 
     @Override public void sendPacket(SendablePacket packet) {
+        // On a quick reversal Minestom may keep the previous client center for several ticks.
+        if (packet instanceof UpdateViewPositionPacket center) {
+            chunkCenter = new Pos(center.chunkX() << 4, 0, center.chunkZ() << 4);
+        }
         var projection = view;
         if (projection != null && projection.belongsTo(getInstance())) {
             if (packet instanceof SpawnEntityPacket spawn && spawn.type() == EntityType.MANNEQUIN) {

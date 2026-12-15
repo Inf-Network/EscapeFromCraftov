@@ -5,6 +5,8 @@ java.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 dependencies {
     implementation(project(":storage"))
     implementation("net.minestom:minestom:2026.05.17-1.21.11")
+    // Use the same primitive queue API as the pinned Minestom runtime.
+    implementation("it.unimi.dsi:fastutil:8.5.18")
     implementation("com.google.code.gson:gson:2.13.2")
     implementation("org.yaml:snakeyaml:2.5")
     implementation("org.slf4j:slf4j-api:2.0.18")

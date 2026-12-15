@@ -440,7 +440,10 @@ final class CargoMenu {
                 }
                 yield text("安全箱 " + used + "/" + c.secureLimit() + (used > c.secureLimit() ? " · 已超容量，请先取出" : ""));
             }
-            case BAG -> text("行动背包 " + c.used() + "/" + c.capacity());
+            case BAG -> {
+                String label = "行动背包 " + c.used() + "/" + c.capacity();
+                yield slice.compact() ? Component.text(label + " · 点下方存入安全箱", NamedTextColor.DARK_GRAY) : text(label);
+            }
         };
     }
 
@@ -529,7 +532,7 @@ final class CargoMenu {
             for (int i = 0; i < records.size(); i++) {
                 if (tab == 0 || CargoMenu.this.tab(records.get(i)) == tab) filtered.add(i);
             }
-            var range = StashPage.of(view != View.BAG && StashPage.compact(p), filtered.size(), requested);
+            var range = StashPage.of(StashPage.compact(p), filtered.size(), requested);
             var protectedItems = view == View.SECURE ? cargo.secure() : List.<ItemRecord>of();
             var secure = SecurePage.of(protectedItems.size(), view == View.SECURE ? cargo.secureUsed() : 0,
                     requested, range.compact());
@@ -585,7 +588,8 @@ final class CargoMenu {
                     for (int i = 0; i < KEYS.length; i++) if (stash == null || i != Cargo.KNIFE) show(KEYS[i], i);
                 }
             } else if (view == View.BAG) {
-                for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
+                if (slice.compact()) compactBag();
+                else for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
             }
             // Only visible stash entries can be clicked. Bind the projection and the live
             // source separately because a successful save can replace either item tree.
@@ -611,6 +615,7 @@ final class CargoMenu {
                         text("合并胸挂与背包中的半叠"), text("快捷栏和穿戴位置不变"))));
             }
             if (value != null) stashButtons(value.exact());
+            else if (view == View.BAG) setItemStack(bar + 4, button("icon_stash", "行动背包"));
             else if (slice.compact()) setItemStack(bar + 4, button("icon_stash", cargo.inRaid() ? "返回行动背包" : "返回仓库"));
             else setItemStack(bar + 4, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
             if (!cargo.inRaid()) setItemStack(bar + 5, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
@@ -843,6 +848,39 @@ final class CargoMenu {
             if (page.index() + 1 < page.pages()) setItemStack(bar + 8, button("arrow_right", "下一页"));
         }
 
+        // No compact bag preview is registered in carried or entries. The window's lower
+        // inventory already exposes every usable carry cell, including the hotbar.
+        private void compactBag() {
+            for (int i = 0; i < WORN.length; i++) {
+                var item = cargo.at(Cargo.HEAD - i);
+                int cell = 1 + i * 2;
+                if (item == null) {
+                    setItemStack(cell, ItemStack.of(Material.GRAY_STAINED_GLASS_PANE)
+                            .withCustomName(text(WORN[i] + " · 未穿戴")));
+                } else {
+                    var preview = icon(item, WORN[i] + " · 已穿戴 · 仅展示");
+                    var lore = new ArrayList<>(preview.get(DataComponents.LORE));
+                    for (String line : MarketPreview.condition(catalog, item)) lore.add(text(line));
+                    setItemStack(cell, preview.withLore(lore));
+                }
+            }
+            capacityHint(10, Material.NAME_TAG, "快捷栏", occupied(0, 9), 7);
+            capacityHint(12, Material.BUNDLE, "胸挂", occupied(9, 18), cargo.capacity(Cargo.RIG));
+            capacityHint(14, Material.CHEST, "背包", occupied(18, Cargo.PACK), cargo.capacity(Cargo.PACK));
+            capacityHint(16, Material.ENDER_CHEST, "安全箱", cargo.secureUsed(), cargo.secureLimit());
+        }
+
+        private int occupied(int start, int end) {
+            int used = 0;
+            for (int i = start; i < end; i++) if (cargo.at(i) != null) used++;
+            return used;
+        }
+
+        private void capacityHint(int cell, Material icon, String label, int used, int limit) {
+            setItemStack(cell, ItemStack.of(icon).withCustomName(text(label + " · " + used + "/" + limit + " 格"))
+                    .withLore(List.of(text("仅展示 · 点击下方物资存入安全箱"))));
+        }
+
         private void show(int cell, int slot) {
             carried.put(cell, slot);
             var stack = CargoMenu.this.cell(cargo, slot);
@@ -944,6 +982,17 @@ final class CargoMenu {
                 return;
             }
             int slot = click.slot();
+            if (view == View.BAG && slice.compact()) {
+                if (!bottom && slot != bar && slot != bar + 4 && slot != bar + 6) return;
+                if (bottom) {
+                    if (slot < 0 || slot >= Cargo.PACK || !cargo.unlocked(slot)) return;
+                    // A carry cell may have changed between the packet and this tick.
+                    if (carry == null || !carry.matches(cargo)) {
+                        redraw(p);
+                        return;
+                    }
+                }
+            }
             if (categories) {
                 // A picker never exposes storage or carry actions, even on the lower half.
                 if (bottom || !(click instanceof Click.Left || click instanceof Click.Right)) return;

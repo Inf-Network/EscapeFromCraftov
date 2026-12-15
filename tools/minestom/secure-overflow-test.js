@@ -15,7 +15,7 @@ const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/cr
 const short = process.argv.includes('--short')
 assert.deepEqual(process.argv.slice(2), short ? ['--short'] : [])
 const port = Number(process.env.PORT ?? (short ? 27023 : 26292))
-assert([26292, 27023, 27024].includes(port))
+assert([26292, 27023, 27024, 27076].includes(port))
 const modelPack = require('./model-pack')(port)
 const prefix = 'secure' + randomBytes(4).toString('hex')
 const clients = new Set()
@@ -378,7 +378,9 @@ async function shortSecure () {
   const changed = await page(active, () => tap(active, action, 0), '安全箱 3/3')
   assert.deepEqual(active.profile().mailbox, [])
   const bag = await page(active, () => tap(active, changed, 22), '行动背包')
-  assert.equal(bag.inventoryStart, 54)
+  assert.equal(bag.inventoryStart, 27)
+  assert(bag.revision > 0)
+  assert.equal(model(bag.slots[22]), 'craftov:ui/icon_stash')
   await stop()
   await start()
   const restored = await login('v')
@@ -389,7 +391,7 @@ async function shortSecure () {
   const standard = await page(again, () => again.chat('/cv secure'), '安全箱 53/3')
   assert.equal(standard.inventoryStart, 54)
   await stop()
-  console.log('PASS compact in-raid secure, full bag return, void and restart without duplicated deliveries')
+  console.log('PASS compact in-raid secure, compact bag return, void and restart without duplicated deliveries')
 }
 
 async function run () {

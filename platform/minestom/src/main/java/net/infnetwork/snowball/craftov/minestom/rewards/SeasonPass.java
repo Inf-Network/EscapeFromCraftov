@@ -37,7 +37,25 @@ public final class SeasonPass {
     }
 
     public static int tier(Profile p) {
-        return ID.equals(p.seasonId) ? Math.clamp(p.seasonXp / STEP, 0, TIERS) : 0;
+        return ID.equals(p.seasonId) ? tier(p.seasonXp) : 0;
+    }
+
+    private static int tier(long xp) {
+        return Math.clamp(xp / STEP, 0, TIERS);
+    }
+
+    /** Field tasks can already have advanced the pass before the final raid score is applied. */
+    public static @Nullable String reminder(Profile p, Profile.Deployment departure, LootCatalog catalog) {
+        if (departure.training || !ID.equals(departure.seasonId)) return null;
+        int unlocked = tier(p);
+        int available = 0;
+        for (int next = tier(departure.seasonXp) + 1; next <= unlocked; next++) {
+            if (p.seasonClaimed.contains(next)) continue;
+            String item = reward(next).item();
+            if (item == null || catalog.known(item)) available++;
+        }
+        if (available == 0) return null;
+        return "赛季通行证升至第 " + unlocked + " 级！新增 " + available + " 档奖励，回大厅输入 /cv season 领取。";
     }
 
     public static Reward reward(int tier) {

@@ -54,6 +54,54 @@ final class RewardSettlementTest {
     private Trade claim(int tier) { return new Trade(p, draft -> SeasonPass.claim(draft, CATALOG, tier)); }
     private Path journal() { return root.resolve("minestom-data/players/" + id + ".json.unsaved"); }
 
+    @Test void fieldTasksAndRaidAndExitXpProduceOneCommittedReminder() throws IOException {
+        contracts();
+        p.seasonXp = 995;
+        p.tasks.get(1).xp = 950;
+        p.tasks.getLast().xp = 1000;
+        accounts.begin(id, "r", POOL).join();
+        var bag = accounts.cargo(id, true);
+        assertTrue(accounts.task(id, SEARCH).stream().noneMatch(line -> line.contains("通行证")));
+        accounts.task(id, AI_KILL);
+        assertEquals(1955, p.seasonXp);
+        var receipt = new Accounts.Receipt();
+        var blocked = new ExitLayout.Exit("paid", "出口", Pos.ZERO, 2,
+                ExitLayout.Type.PAID, 3, Long.MAX_VALUE, 0, 0, "", 0, 1);
+        assertNull(accounts.settle(id, "r", blocked, false, false, bag, null, null, 0, 0, receipt));
+        assertNull(receipt.seasonReminder);
+        accounts.settle(id, "r", EXIT, false, false, bag, null, null, 0, 0, receipt).join();
+        assertEquals(3105, p.seasonXp);
+        assertEquals("赛季通行证升至第 3 级！新增 3 档奖励，回大厅输入 /cv season 领取。", receipt.seasonReminder);
+        assertTrue(receipt.messages.stream().noneMatch(line -> line.contains("通行证")));
+        assertTrue(p.seasonClaimed.isEmpty());
+        close();
+        open();
+        assertEquals(3105, p.seasonXp);
+        accounts.begin(id, "next", POOL).join();
+        var next = new Accounts.Receipt();
+        accounts.settle(id, "next", null, false, false, accounts.cargo(id, true), null, null, 0, 0, next).join();
+        assertNull(next.seasonReminder, "unclaimed rewards alone do not cause another notification");
+    }
+
+    @Test void combatXpCanCrossATierOnDeathButVoidedTasksNeverNotify() {
+        contracts();
+        p.seasonXp = 950;
+        p.tasks.getFirst().xp = 80;
+        accounts.begin(id, "void", POOL).join();
+        accounts.task(id, SEARCH);
+        assertEquals(1030, p.seasonXp);
+        var cancelled = new Accounts.Receipt();
+        accounts.settle(id, "void", null, false, true, accounts.cargo(id, true), null, null, 0, 0, cancelled).join();
+        assertNull(cancelled.seasonReminder);
+        assertEquals(950, p.seasonXp);
+        accounts.begin(id, "death", POOL).join();
+        accounts.score(id, "ai_kills");
+        var death = new Accounts.Receipt();
+        accounts.settle(id, "death", null, false, false, accounts.cargo(id, true), null, null, 0, 0, death).join();
+        assertEquals(1010, p.seasonXp);
+        assertTrue(death.seasonReminder.contains("第 1 级"));
+    }
+
     @Test void twoClaimsAndAnOlderTradeCannotOverwriteEachOther() throws IOException {
         p.seasonXp = 3000;
         var old = new Trade(p, draft -> new Trader(CATALOG).buy(draft, "bandage", false));
@@ -139,12 +187,17 @@ final class RewardSettlementTest {
 
     @Test void failedExitDoesNotCommitTaskOrMilestone() throws IOException {
         contracts();
+        p.seasonXp = 999;
         p.collected.addAll(List.of("quantum_cpu", "star_crystal", "gramophone"));
         accounts.begin(id, "r", POOL).join();
         var bag = accounts.cargo(id, true);
         assertTrue(bag.accept(new ItemRecord("pocket_watch", 1), -1));
         Files.createFile(journal());
-        assertThrows(CompletionException.class, () -> accounts.settle(id, "r", EXIT, false, false, bag).join());
+        var failed = new Accounts.Receipt();
+        assertThrows(CompletionException.class, () -> accounts.settle(id, "r", EXIT, false, false, bag,
+                null, null, 0, 0, failed).join());
+        assertNull(failed.seasonReminder);
+        assertEquals(999, p.seasonXp);
         assertEquals(150000, p.money);
         assertEquals(3, p.collected.size());
         assertTrue(p.collectionRewards.isEmpty());

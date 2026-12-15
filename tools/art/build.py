@@ -53,7 +53,7 @@ CV = os.path.join(ASSETS, 'craftov')
 MC = os.path.join(ASSETS, 'minecraft')
 BH = os.path.join(RES, 'betterhud')
 
-RARITY_COLORS = {'WHITE': '#C8CCD2', 'GREEN': '#5BD16B', 'BLUE': '#4FA3FF', 'PURPLE': '#B66BFF', 'GOLD': '#FFC23D', 'RED': '#FF4D4D'}
+RARITY_COLORS = px.RARITY_COLORS
 
 
 def write_json(path, obj):

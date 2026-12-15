@@ -20,8 +20,8 @@ abstract class CrateScreenMixin implements CrateReveal.Window {
         return infClient$reveal;
     }
 
-    // Vanilla has already translated to the menu origin. Counts, cursor and tooltips draw later.
-    @Inject(method = "renderSlots", at = @At("HEAD"))
+    // Draw above oversized quality tiles, still inside the slot transform and below tooltips.
+    @Inject(method = "renderSlots", at = @At("TAIL"))
     private void infClient$drawReveals(GuiGraphics graphics, int mouseX, int mouseY, CallbackInfo ci) {
         if (infClient$reveal != null) infClient$reveal.draw((AbstractContainerScreen<?>) (Object) this, graphics);
     }

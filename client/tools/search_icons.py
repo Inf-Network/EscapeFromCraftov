@@ -1,7 +1,13 @@
-"""Draw the six original local search icons. Run manually with Pillow to regenerate."""
+"""Draw the six original local search icons. Regenerate with Pillow, PyYAML and the shared art tools."""
 import json
+import sys
 from pathlib import Path
+import yaml
 from PIL import Image, ImageDraw
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / 'tools/art'))
+import px  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1] / 'src/main/resources/assets/craftov_enhancement'
 INK, EDGE, SLATE = '#101e2a', '#628394', '#294353'
@@ -72,21 +78,53 @@ def save(path, data):
     path.write_text(json.dumps(data, indent=2) + '\n')
 
 
-def generate(name):
+def save_pixels(path, image):
+    # Pillow releases can compress identical PNGs differently. Do not churn unchanged assets.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        with Image.open(path) as old:
+            if old.mode == image.mode and old.size == image.size and old.tobytes() == image.tobytes():
+                return
+    image.save(path)
+
+
+def inventory(name, icon, quality):
+    # Only GUI slots have a rarity plate. Keep the original transparent silhouette in hand.
+    path = 'gui/' + name
+    model = 'craftov_enhancement:item/' + path
+    plate = px.rarity_tile(px.rgb(px.RARITY_COLORS[quality]), list(px.RARITY_COLORS).index(quality))
+    plate.alpha_composite(icon, (px.TILE_ICON, px.TILE_ICON))
+    texture = ROOT / 'textures/item' / (path + '.png')
+    save_pixels(texture, plate)
+    save(ROOT / 'models/item' / (path + '.json'), {
+        'parent': 'minecraft:item/generated', 'textures': {'layer0': model},
+        'display': {'gui': {'scale': [px.TILE_SCALE] * 3}},
+    })
+    return {'type': 'minecraft:model', 'model': model}
+
+
+def generate(name, items):
     model = 'craftov_enhancement:item/' + name
-    save(ROOT / 'items' / (name + '.json'), {'model': {'type': 'minecraft:model', 'model': model}})
+    handheld = {'type': 'minecraft:model', 'model': model}
+    definition = {'model': handheld}
+    if not name.startswith('ui/'):
+        gui = inventory(name, draw(name, 0), items[name].get('rarity', 'WHITE'))
+        definition = {'model': {'type': 'minecraft:select', 'property': 'minecraft:display_context',
+                                'cases': [{'when': 'gui', 'model': gui}], 'fallback': handheld},
+                      'oversized_in_gui': True}
+    save(ROOT / 'items' / (name + '.json'), definition)
     save(ROOT / 'models/item' / (name + '.json'), {'parent': 'minecraft:item/generated', 'textures': {'layer0': model}})
     path = ROOT / 'textures/item' / (name + '.png')
-    path.parent.mkdir(parents=True, exist_ok=True)
     frames = 20 if name == 'ui/search_active' else 1
     atlas = Image.new('RGBA', (32, 32 * frames))
     for frame in range(frames):
         atlas.paste(draw(name, frame), (0, frame*32))
-    atlas.save(path)
+    save_pixels(path, atlas)
     if frames > 1:
         save(path.with_suffix('.png.mcmeta'), {'animation': {'frametime': 1, 'interpolate': True}})
 
 
 if __name__ == '__main__':
+    items = yaml.safe_load((REPO / 'src/main/resources/items.yml').read_text(encoding='utf-8'))['items']
     for key in ('ui/search_active', 'ui/search_hidden', 'ui/info_take_all', 'tape', 'screws', 'quantum_cpu'):
-        generate(key)
+        generate(key, items)

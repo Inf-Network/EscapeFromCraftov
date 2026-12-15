@@ -92,10 +92,16 @@ def check_reveal(session, run, log, height, scale, compact, inf):
     for frame in (current, after):
         delta = [k[0] for k in before.keys() - border if frame[k] != before[k]]
         assert set(delta) == {2, 3} and delta.count(2) >= 60 and delta.count(3) >= 20, set(delta)
-    # The vanilla pack gives the processor a permanent red quality frame. Only compare
-    # its post-reveal frames. The local models also need to restore their original gutter.
+    # The quality plate remains visible after the temporary corners disappear.
     if inf:
-        assert all(before[k] == after[k] for k in border), 'The flash left a permanent border'
+        red = {k for k in border if k[0] == 2 and after[k][0] > max(after[k][1:]) + 70}
+        assert len(red) == 68, (len(red), after[2, -1, -1])
+        assert all(before[k] == after[k] for k in border if k[0] != 2), 'Unexpected neighboring change'
+        # The 235/255 common quality bar blends with either a light or themed dark well.
+        for i in (0, 1):
+            for x in range(-1, 17):
+                color = after[i, x, 16]
+                assert max(abs(c - target) for c, target in zip(color, (200, 204, 210))) <= 20, color
     changed = {k for k in border if current[k] != after[k]}
     corners = {(2, x, y) for _, x, y in border if (x < 3 or x >= 13) and (y < 3 or y >= 13)}
     assert len(corners) == 28

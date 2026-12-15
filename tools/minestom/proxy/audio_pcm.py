@@ -13,6 +13,7 @@ import soundfile as sf
 
 RATE = 44100
 FRAMES = round(RATE * 2.3)
+HEAD_FRAMES = round(RATE * .07)
 HEADER = 68
 # Packed cue variants are chosen independently by the real game. Test every declared variant.
 PACKED = (('gun.k47.fp', 1.), ('hit.body', 1.))
@@ -24,13 +25,17 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def segments(raw, marks, guard=0):
+def check_header(raw):
     # A stopped JVM can leave the two provisional 0xffffffff lengths in WAVE_FORMAT_EXTENSIBLE.
     # Use only whole frames witnessed on disk while the client was still running.
     require(raw[:4] == b'RIFF' and raw[8:16] == b'WAVEfmt ' and raw[60:64] == b'data', 'Missing wave header')
     fields = struct.unpack_from('<IHHIIHHHHI', raw, 16)
     require(fields == (40, 65534, 2, RATE, RATE * 4, 4, 16, 22, 16, 3)
             and raw[44:60] == bytes.fromhex('0100000000001000800000aa00389b71'), 'Expected stereo PCM16')
+
+
+def segments(raw, marks, guard=0):
+    check_header(raw)
     spans = {}
     pairs = [('quiet', 'confirmed'), ('confirmed', 'input'), ('input', 'end')]
     if 'series' in marks or 'series_end' in marks:
@@ -46,7 +51,7 @@ def segments(raw, marks, guard=0):
     return spans
 
 
-def references(cache, pack):
+def references(cache, pack, *, extra=()):
     def asset(name):
         digest = index['objects']['minecraft/' + name]['hash']
         blob = (cache / 'assets/objects' / digest[:2] / digest).read_bytes()
@@ -71,7 +76,7 @@ def references(cache, pack):
         with zipfile.ZipFile(pack) as archive:
             def read(name):
                 return archive.read('assets/craftov/' + name)
-            return decode(json.loads(read('sounds.json')), read, PACKED)
+            return decode(json.loads(read('sounds.json')), read, PACKED + extra)
     meta = json.loads((cache / 'versions/1.21.11/1.21.11.json').read_text())['assetIndex']
     data = (cache / 'assets/indexes' / (meta['id'] + '.json')).read_bytes()
     require(hashlib.sha1(data).hexdigest() == meta['sha1'], 'Changed asset index')
@@ -108,16 +113,16 @@ def subtract(signal, choices, event):
     window -= ref * max(0., np.dot(window, ref) / energy)
 
 
-def unexpected(residual, choices, floor=.00025):
+def unexpected(residual, choices, floor=.00025, *, frames=FRAMES):
     # Normalize *every* possible onset separately. A loud early input must not hide a
     # quieter late confirmation. Live clips include real post-roll through the last lag.
     best = None
     for name, ref in choices.items():
         n = len(ref)
         ref = ref - ref.mean()
-        count = min(FRAMES, len(residual))
+        count = min(frames, len(residual))
         voice = np.pad(residual, (0, max(0, count + n - 1 - len(residual))))
-        dots = correlate(voice, ref, mode='valid', method='fft')[:FRAMES]
+        dots = correlate(voice, ref, mode='valid', method='fft')[:count]
         sums = np.cumsum(np.r_[0., voice])
         squares = np.cumsum(np.r_[0., voice ** 2])
         energy = squares[n:] - squares[:-n] - (sums[n:] - sums[:-n]) ** 2 / n
@@ -129,13 +134,13 @@ def unexpected(residual, choices, floor=.00025):
     return best
 
 
-def series_matches(mono, refs, anchors):
-    require(len(anchors) >= 2 and all(0 <= a < FRAMES for a in anchors)
+def series_matches(mono, refs, anchors, *, frames=FRAMES):
+    require(len(anchors) >= 2 and all(0 <= a < frames for a in anchors)
             and all(a < b for a, b in zip(anchors, anchors[1:])), 'Missing or ambiguous receipt anchors')
     # Bound each search by the midpoints between receipts. Short leading portions avoid
     # folding the following event into the comparison of long, overlapping game assets.
-    boundaries = [0] + [(a + b) // 2 for a, b in zip(anchors, anchors[1:])] + [FRAMES]
-    heads = [{k: v[:round(.07 * RATE)] for k, v in choices.items()} for choices in refs]
+    boundaries = [0] + [(a + b) // 2 for a, b in zip(anchors, anchors[1:])] + [frames]
+    heads = [{k: v[:HEAD_FRAMES] for k, v in choices.items()} for choices in refs]
     events = []
     residual = mono.copy()
     for i, anchor in enumerate(anchors):
@@ -147,7 +152,7 @@ def series_matches(mono, refs, anchors):
         cue = match(residual, heads[1], left, right)
         subtract(residual, refs[1], cue)
         events.append(dict(number=i + 1, receipt_frame=anchor, primary=primary, confirm=cue))
-    return events, unexpected(residual, refs[1], floor=.005)
+    return events, unexpected(residual, refs[1], floor=.005, frames=frames)
 
 
 def measure(spans, refs, anchors=()):

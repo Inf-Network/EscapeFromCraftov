@@ -1,7 +1,7 @@
 // node tools/minestom/rewards-test.js [--pack] after installDist and export_maps.py.
 const rewardsWindow = require('./rewards-window')
 const assert = require('node:assert/strict')
-const { spawn, execFileSync } = require('node:child_process')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -15,7 +15,7 @@ const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const port = Number(process.env.PORT || 26223)
-assert([26223, 26224, 26245, 26930, 26931].includes(port))
+assert([26223, 26224, 26245, 26930, 26931, 27081, 27082].includes(port))
 const args = process.argv.slice(2)
 assert(args.length === 0 || (args.length === 1 && args[0] === '--pack'), 'Usage: rewards-test.js [--pack]')
 const packed = args.length === 1
@@ -38,8 +38,15 @@ async function wait (check, what, timeout = 16000) {
   }
 }
 
+function listener () {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  return result.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+
 async function start (exported = false) {
   assert(!server || server.closed)
+  assert.deepEqual(listener(), [], 'loopback port busy')
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     ...(packed ? modelPack.env : {}),
@@ -75,11 +82,20 @@ function file (suffix) {
 }
 
 async function login (suffix) {
+  assert.deepEqual(listener(), [`p${server.child.pid}`, `n127.0.0.1:${port}`])
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
   const ready = packed ? modelPack.attach(bot) : () => bot.inventory.slots[44]?.componentMap.get('item_model')?.data === 'minecraft:compass'
   clients.add(bot)
   bot.lines = []
+  bot.chimes = []
+  bot._client.on('sound_effect', ({ sound, soundCategory, volume, pitch }) => {
+    // Lobby arrivals use the player category, not the pass's master channel.
+    if (soundCategory !== 'master') return
+    const fallback = 'minecraft:entity.player.levelup'
+    const key = sound.data?.soundName || (sound.soundId === bot.registry.soundsByName['entity.player.levelup'].id - 1 && fallback)
+    if (key === 'craftov:ui.levelup' || key === fallback) bot.chimes.push([key, Math.round(volume * 10), Math.round(pitch * 10)])
+  })
   bot.dialogs = []
   bot.opened = new WeakSet()
   bot.on('windowOpen', window => bot.opened.add(window))
@@ -103,6 +119,12 @@ async function login (suffix) {
   await wait(ready, 'terminal model for ' + username)
   assert.equal(bot._client.uuid, nameToMcOfflineUUID(username))
   return bot
+}
+
+function reminders (bot, ...tiers) {
+  assert.deepEqual(bot.lines.filter(s => s.includes('赛季通行证升至')), tiers.map(([tier, count]) =>
+    `赛季通行证升至第 ${tier} 级！新增 ${count} 档奖励，回大厅输入 /cv season 领取。`))
+  assert.deepEqual(bot.chimes, tiers.map(() => [packed ? 'craftov:ui.levelup' : 'minecraft:entity.player.levelup', 8, 12]))
 }
 
 function task (kind, target, reward, extra = {}) {
@@ -223,6 +245,7 @@ async function terminal () {
   const back = await login('a')
   assert.deepEqual(back.profile(), after)
   await back.ask('season claim 1', '已经领取过')
+  reminders(back)
   console.log('PASS terminal buttons, stale/foreign clicks, reroll and money/item claim replay, queue exclusion, restart')
 }
 
@@ -263,6 +286,27 @@ async function failedClaim () {
 async function deploy (bot, map = 'proving') {
   await bot.ask(`queue ${map} NORMAL`, `· ${map} · 小队`)
   assert(bot.profile().activeRaid)
+}
+
+async function failedSettlement () {
+  const bot = await login('i')
+  await deploy(bot)
+  const journal = file('i') + '.unsaved'
+  const before = fs.readFileSync(file('i'))
+  fs.writeFileSync(journal, 'private test only', { flag: 'wx' })
+  bot.chat('/cv leave confirm')
+  await wait(() => !clients.has(bot), 'failed settlement disconnect')
+  assert.match(bot.failure?.message, /档案读写失败/)
+  reminders(bot)
+  assert.deepEqual(fs.readFileSync(file('i')), before)
+  fs.unlinkSync(journal)
+  await stop()
+  await start()
+  const back = await login('i')
+  await back.ask('season claim 4', '尚未解锁')
+  assert.equal(back.profile().seasonXp, 3990)
+  reminders(back)
+  console.log('PASS failed settlement and restart never announced a provisional tier')
 }
 
 async function startSearch (bot, x) {
@@ -331,6 +375,7 @@ async function extraction () {
   await bot.expect('每日任务完成')
   await search(bot, 10.5)
   assert.equal(bot.lines.filter(line => line.includes('每日任务完成')).length, 1)
+  reminders(bot)
   console.log('PASS pre-rolled timed search cancelled at 1/2, credited at first display, repeat ignored')
   await extract(bot)
   const saved = bot.profile()
@@ -340,7 +385,8 @@ async function extraction () {
   assert.equal(saved.tutorialMask, 63)
   assert.equal(saved.tutorialDone, true)
   assert.equal(saved.xp, 345 + 475 + 150)
-  assert.equal(saved.seasonXp, saved.xp + 3000)
+  assert.equal(saved.seasonXp, saved.xp + 3990)
+  reminders(bot, [4, 1])
   assert.equal(saved.collected.length, 4)
   assert.deepEqual(saved.collectionRewards, [25])
   const collection = await page(bot, '/cv collection', '收藏室')
@@ -352,6 +398,16 @@ async function extraction () {
   assert.deepEqual(bot.profile().collectionRewards, [25])
   assert.equal(bot.lines.filter(line => line.includes('新手指引完成')).length, 1)
   assert.equal(bot.lines.filter(line => line.includes('今日任务全部完成')).length, 1)
+  reminders(bot, [4, 1], [5, 1])
+  for (const other of clients) if (other !== bot) reminders(other)
+  bot.quit()
+  await wait(() => !clients.has(bot), 'season logout')
+  const back = await login('c')
+  await twice(back, '/cv season claim 4', '已领取通行证第 4 级')
+  await back.ask('season claim 4', '已经领取过')
+  reminders(back)
+  assert.deepEqual(back.profile().seasonClaimed, [4])
+  console.log('PASS private season messages and chimes once per commit, no replay on login or claim')
   console.log('PASS guide, first search, extraction, all-done bonus and collection milestone once across two raids')
 }
 
@@ -380,6 +436,7 @@ async function surrender () {
   assert.deepEqual(bot.profile().secure.map(i => [i.id, i.amount]), [['pocket_watch', 1]])
   assert(!JSON.stringify(bot.profile().loadout).includes('gold_bar'))
   assert.equal(bot.profile().money, 147000)
+  reminders(bot, [4, 1])
   await deploy(bot)
   bot.chat(swap)
   bot.chat(confirm)
@@ -388,6 +445,7 @@ async function surrender () {
   await extract(bot)
   assert.equal(bot.lines.filter(line => line.includes('已更换任务')).length, 1)
   assert.equal(bot.lines.filter(line => line.includes('行动结算')).length, 2)
+  reminders(bot, [4, 1])
   console.log('PASS surrender warning, return, stale and repeated confirmation, secure cargo and next raid')
 }
 
@@ -403,6 +461,7 @@ async function interrupt (crash) {
   bot.chat(swap)
   bot.chat(swap)
   await bot.expect('已更换任务')
+  reminders(bot)
   await stop(crash)
   await start()
   const back = await login('d')
@@ -413,6 +472,7 @@ async function interrupt (crash) {
   assert.equal(saved.activeRaid ?? null, null)
   assert.equal(saved.mail.length, before.mail.length + 1)
   assert.equal(saved.mail.at(-1).money, 5000)
+  reminders(back)
   console.log('PASS task, level reward, pass progress and swap fee rolled back on', crash ? 'SIGKILL' : 'stop')
   await stop()
 }
@@ -437,8 +497,10 @@ data['spawns'] = [dict(group=1,x=point['x'],y=point['y'],z=point['z'])]
   await deploy(bot, 'rustport')
   await bot.expect('行动结算')
   assert.equal(bot.profile().tasks[0].done, true)
-  assert.equal(bot.profile().money, 162000)
-  console.log('PASS exported rustport map-specific contract on guaranteed exit')
+  assert.equal(bot.profile().money, 162000 + 7000)
+  assert.equal(bot.profile().seasonXp, 3990 + 600 + 475 + 150)
+  reminders(bot, [5, 2])
+  console.log('PASS exported rustport map and extraction contracts, two tiers in one reminder')
   await stop()
 }
 
@@ -448,11 +510,12 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-rewards-'))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
   seed('a'); seed('b'); seed('f')
-  seed('g', { briefed: true, secure: [{ id: 'pocket_watch', amount: 1 }] })
-  seed('c', { tutorialMask: 39, briefed: true, tasks: [task('SEARCH', 2, 1800), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 1, 16000, { done: true, progress: 1 })],
+  seed('i', { seasonXp: 3990, briefed: true })
+  seed('g', { seasonXp: 3990, briefed: true, secure: [{ id: 'pocket_watch', amount: 1 }] })
+  seed('c', { seasonXp: 3990, tutorialMask: 39, briefed: true, tasks: [task('SEARCH', 2, 1800), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 1, 16000, { done: true, progress: 1 })],
     collected: ['gold_crown', 'star_crystal', 'gramophone'], secure: [{ id: 'pocket_watch', amount: 1 }] })
-  seed('d', { level: 1, xp: 799, tasks: [task('SEARCH', 1, 900), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)] })
-  seed('e', { tasks: [task('EXTRACT_MAP', 1, 12000, { map: 'rustport', mapName: '锈港' }), task('SEARCH', 8, 7200), task('PLAYER_KILL', 2, 32000)] })
+  seed('d', { seasonXp: 3990, level: 1, xp: 799, tasks: [task('SEARCH', 1, 900), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)] })
+  seed('e', { seasonXp: 3990, tasks: [task('EXTRACT_MAP', 1, 12000, { map: 'rustport', mapName: '锈港' }), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)] })
   seed('h', { briefed: true, money: 127, stats: { tasks_done: 1 }, tasks: [
     task('HEADSHOT', 3, 9000, { done: true, progress: 3 }), task('MELEE_KILL', 2, 18000, { progress: 1 }),
     task('SEARCH', 8, 7200, { progress: 6 })
@@ -462,6 +525,7 @@ async function run () {
   await start()
   await terminal()
   await failedClaim()
+  await failedSettlement()
   await extraction()
   await surrender()
   await interrupt(false)

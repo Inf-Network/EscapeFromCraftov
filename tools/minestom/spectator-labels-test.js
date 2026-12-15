@@ -1,4 +1,4 @@
-// Private spectator labels. The only host is our own headless child on loopback.
+// Private spectator labels and the saved personal receipt. The only host is our own headless child on loopback.
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { createRequire } = require('node:module')
 const { randomBytes } = require('node:crypto')
@@ -79,6 +79,8 @@ async function login (suffix) {
   bot.cues = []
   bot.labels = []
   bot.metadata = []
+  bot.dialogs = []
+  bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
   bot._client.on('boss_bar', p => {
     if (p.action === 1) bot.bars.delete(p.entityUUID)
     if (p.title) {
@@ -126,6 +128,16 @@ async function shift (bot) {
   await sleep(180)
 }
 
+const receipts = bot => bot.lines.filter(line => line.startsWith('本人结算'))
+const results = bot => bot.dialogs.filter(dialog => dialog.title.text === '行动结算')
+
+function expectedReceipt (r) {
+  const points = r.rankDelta > 0 ? '+' + r.rankDelta : r.rankDelta
+  return `本人结算 · 阵亡 · ${r.map} · ${r.tier} · ${Math.floor(r.seconds / 60)}分${r.seconds % 60}秒` +
+    ` · 损失 ◈${r.lostValue.toLocaleString('en-US')} · 击败干员 ${r.kills} · 守卫 ${r.aiKills}` +
+    ` · 经验 +${r.xp} · 排位分 ${points} · /cv report 重看`
+}
+
 async function scenario () {
   const [victim, first, second, rival] = await Promise.all(['a', 'b', 'c', 'd'].map(login))
   for (const mate of [first, second]) {
@@ -158,6 +170,10 @@ async function scenario () {
   assert.equal(saved.stats.deaths, 1)
   assert.equal(saved.stats.raids, 1)
   assert.equal(saved.reports.length, 1)
+  const summary = expectedReceipt(saved.reports[0])
+  assert.equal(await victim.ask('/cv report', '击杀回放'), '击杀回放 · 按 Shift 跳过')
+  assert.deepEqual(receipts(victim), [])
+  assert.deepEqual(results(victim), [])
   assert(victim.cameras.some(id => id !== victim.entity.id))
   victim.positions.clear()
   victim.metadata.length = 0
@@ -182,6 +198,7 @@ async function scenario () {
   const initial = targets.find(p => entered === caption(p))
   assert(initial, `unexpected spectator caption: ${entered}`)
   const other = initial === first ? second : first
+  let expectedCount = 1 // One automatic receipt, subsequent messages only on demand.
   const verify = async p => {
     await wait(() => [...victim.bars.values()].includes(caption(p)) && victim.cues.at(-1) === label(p), 'current label')
     await wait(() => {
@@ -189,8 +206,18 @@ async function scenario () {
       return camera && camera.position.distanceTo(p.entity.position) < 0.25
     }, 'private camera matches the named teammate')
     assert.equal(victim.bars.size, 1)
+    const camera = victim.cameras.at(-1)
+    assert.deepEqual(receipts(victim), Array(expectedCount).fill(summary))
+    assert.equal(await victim.ask('/cv report 1', '正在观战队友'), caption(p))
+    assert.equal(await victim.ask('/cv report', '本人结算'), summary)
     assert.equal(await victim.ask('/cv status', '正在观战队友'), caption(p))
+    assert.deepEqual(receipts(victim), Array(++expectedCount).fill(summary))
+    assert(!victim.lines.some(line => /^(行动结算|战报 #)|已返回大厅/.test(line)))
+    assert.deepEqual(results(victim), [])
+    assert.equal(victim.cameras.at(-1), camera)
     for (const actor of [first, second, rival, late]) {
+      assert.deepEqual(receipts(actor), [])
+      assert(!summary.includes(actor.username) && !summary.includes(actor._client.uuid))
       assert(!victim.positions.has(actor.entity.id), 'original actor movement leaked')
       assert(!victim.metadata.some(text => text.includes(actor.username) || text.includes(actor._client.uuid)), 'actor identity leaked')
       assert(!actor.labels.length && !actor.cues.some(s => s.includes('正在观战队友')))
@@ -215,6 +242,16 @@ async function scenario () {
   else await shift(victim)
   await victim.expect('已返回大厅')
   await victim.ask('/cv status', '大厅')
+  await wait(() => results(victim).length, 'detailed result on lobby arrival')
+  const detail = results(victim)[0]
+  assert(detail.actions.some(button => button.label === '个人战报'))
+  assert(JSON.stringify(detail.body).includes('损失 ◈' + saved.reports[0].lostValue.toLocaleString('en-US')))
+  await victim.ask('/cv report 1', '战报 #1')
+  assert.equal(results(victim).length, 1)
+  assert.equal(victim.lines.filter(line => line.startsWith('行动结算')).length, 1)
+  assert.deepEqual(receipts(victim), Array(expectedCount).fill(summary))
+  for (const actor of [first, second, rival, late]) assert.deepEqual(receipts(actor), [])
+  console.log('PASS one automatic private receipt, two reviews, one detailed result', summary)
   assert(!victim.bars.has(bar))
   assert.equal(victim.cameras.at(-1), victim.entity.id)
   assert.equal(victim.cues.at(-1), '')

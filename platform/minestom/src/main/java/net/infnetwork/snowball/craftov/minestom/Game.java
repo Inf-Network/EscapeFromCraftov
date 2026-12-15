@@ -876,6 +876,7 @@ final class Game {
             else player.sendMessage("正在部署，按 Shift 跳过镜头。全员同时落地。");
             return;
         }
+        if (args.length == 1 && sub.equals("report") && replay.receipt(player)) return;
         if (replay.command(player, sub)) return;
         var session = practice.get(id);
         if (session != null) {
@@ -2099,7 +2100,8 @@ final class Game {
             }
             Component report = cancelled ? null : accounts.report(id, 1, true);
             var screen = cancelled || seat.missing ? null : resultScreen(id, seat, gate != null);
-            if (replay.saved(current, () -> home(id, current, "已返回大厅。", report, screen))) {
+            var summary = screen != null && replay.watching(current) ? screen.spectatorSummary(current.getUuid()) : null;
+            if (replay.saved(current, summary, () -> home(id, current, "已返回大厅。", report, screen))) {
                 links.get(current).update(current, Phase.LOBBY);
                 current.sendMessage(message);
             } else home(id, current, message, report, screen);

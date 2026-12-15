@@ -299,7 +299,7 @@ final class Game {
             if (!active(user)) return;
             accounts.score(user.getUuid(), "ai_kills");
             // Only this event credits a defeated character. A disappearing drone does not.
-            marker(user, HitMarker.DEFEAT);
+            hud.confirmed(user);
             credit(user.getUuid(), DailyTasks.Kind.AI_KILL);
             if (boss) credit(user.getUuid(), DailyTasks.Kind.BOSS_KILL);
             user.sendMessage("已击败敌方守卫。");
@@ -2110,7 +2110,7 @@ final class Game {
         boolean enhanced = links.get(player).drawsHud(player, now);
         if (down) {
             if (clock != null) hud.handOnly(player, RaidOverlay.countdown(clock));
-            else hud.clear(player);
+            else hud.hide(player);
             if (!enhanced) return;
         }
         String prompt = !down && clock == null && graphics ? match.prompt(player, seat.luck) : "";
@@ -2137,7 +2137,7 @@ final class Game {
         if (graphics) {
             hud.handOnly(player, RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(), null, 100, 0,
                     match.reticle(player), match.progress(player), prompt, clock));
-        } else hud.clear(player);
+        } else hud.hide(player);
     }
 
     private List<RaidHud.Mate> teammates(Seat viewer) {
@@ -2332,7 +2332,7 @@ final class Game {
                     player.sendMessage("已击败 " + seat.name + "。");
                     // A delayed write must never flash a result in a new raid or after reconnect.
                     if (!cancelled && player == award.connection() && player.getInstance() == scorer.raid.world()
-                            && !scorer.life.waiting() && !settling.contains(award.id())) hud.mark(player, HitMarker.DEFEAT);
+                            && !scorer.life.waiting() && !settling.contains(award.id())) hud.confirmed(player);
                 }
             });
         }

@@ -97,6 +97,10 @@ def responsive_hud(data):
     # Adjust GUI pixels on the client so resizing never needs a server round trip.
     offset = (b'if (ui.x < 428.0 && yGui == ui.y && (xGui == 0.0 || xGui == ui.x)) {pos.y -= 24.0;}'
               b'if (id == 6 && ui.x < 384.0) {pos.x += (384.0 - ui.x) * 0.5;}')
+    # Only the streak face has a negative Y on anchor 7. Keep it between the top
+    # panels and the reticle, without moving any of the progress faces below it.
+    badge = (b'if (id == 7 && pos.y < -15.0 && ui.y < 220.0) {'
+             b'pos.y += min(20.0, (220.0 - ui.y) * 0.5);pos.x += 58.0;}')
     result = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(data)) as source:
         edits = {}
@@ -104,11 +108,11 @@ def responsive_hud(data):
             if not name.startswith('betterhud_') or not name.endswith(('/core/rendertype_text.vsh', '/core/text.vsh')):
                 continue
             shader = source.read(name)
-            if offset in shader:
+            if offset in shader and badge in shader:
                 continue
             if shader.count(marker) != 1 or b'pos.y += yGui;' not in shader:
                 raise ValueError('无法识别 HUD 锚点 ' + name)
-            edits[name] = shader.replace(marker, offset + marker)
+            edits[name] = shader.replace(marker, (b'' if offset in shader else offset) + badge + marker)
         if not edits:
             return data
         with zipfile.ZipFile(result, 'w') as out:

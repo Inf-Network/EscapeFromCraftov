@@ -109,6 +109,10 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
     Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker) { return render(board, marker, 0); }
 
     Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker, int directions) {
+        return render(board, marker, directions, null);
+    }
+
+    Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker, int directions, @Nullable DefeatBadge badge) {
         OverlayAtlas layer = new OverlayAtlas();
         if (board != null) board.draw(layer);
         if (health >= 0) vitals(layer);
@@ -130,6 +134,7 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
         reticle.draw(layer);
         if (directions != 0) IncomingArcs.draw(layer, directions);
         if (marker != null) marker.draw(layer);
+        if (badge != null) badge.draw(layer);
         return layer.build();
     }
 }

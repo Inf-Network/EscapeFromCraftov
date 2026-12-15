@@ -1,6 +1,6 @@
 // node tools/minestom/encounter-test.js after :platform:minestom:installDist.
 // Two parties and an isolated solo raid on the same map. Read only the profiles this run creates.
-// --markers also uses the exported atlas and a separate two-player medical clock scenario.
+// --markers uses the exported atlas, then checks medical clocks and a declined-pack score.
 // --reticle runs just the vanilla graphic HUD checks on 127.0.0.1:27281 (simulated pack receipts).
 const assert = require('node:assert/strict')
 const { spawn, spawnSync } = require('node:child_process')
@@ -71,6 +71,62 @@ function message (bot, pattern, from = 0) {
   return wait(() => bot.lines.slice(from).find(line => pattern.test(line)), `${bot.username} ${pattern}`)
 }
 
+// Only this atlas face is the personal badge. The chat receipt and other HUD
+// rows can contain the same words, and a title can split the label across runs.
+function badgeText (node, font) {
+  if (Array.isArray(node)) return node.map(part => badgeText(part, font)).join('')
+  if (typeof node === 'string') return font === 'betterhud:hud_craftov_hud_text_1_67_1' ? node : ''
+  if (!node || typeof node !== 'object') return ''
+  const face = node.font || font
+  return badgeText(node.text ?? node[''], face) + badgeText(node.extra, face)
+}
+
+function watchStreak (bot) {
+  const state = { live: new Map(), badges: [], sounds: [] }
+  const bell = 'block.note_block.bell'
+  const bellId = bot.registry.soundsByName[bell].id - 1
+  // This fixture only awards player scores. Game sends the receipt from the
+  // successful settlement callback before either private presentation packet.
+  function confirmed () {
+    if (!bot.lines.some(line => line.includes('已击败 '))) failure ??= Error(`${bot.username} feedback before score receipt`)
+  }
+  bot._client.on('boss_bar', packet => {
+    const id = packet.entityUUID
+    if (packet.action === 1) return state.live.delete(id)
+    if (!packet.title) return
+    const label = badgeText(simplify(packet.title))
+    if (!label) return state.live.delete(id)
+    // Navigation redraws refresh the same visible badge. Count each appearance once.
+    if (state.live.get(id) !== label) {
+      confirmed()
+      state.badges.push(label)
+    }
+    state.live.set(id, label)
+  })
+  function sound ({ sound, soundCategory, volume, pitch }) {
+    const key = sound.data?.soundName
+    // Raid alerts use the same vanilla bell on the master channel.
+    const fallback = soundCategory === 'player' && (sound.soundId === bellId || key === 'minecraft:' + bell)
+    if (!fallback && !key?.startsWith('craftov:kill.')) return
+    confirmed()
+    state.sounds.push([soundCategory, fallback ? bell : key, Math.round(volume * 100), Math.round(pitch * 100)])
+  }
+  bot._client.on('sound_effect', sound)
+  bot._client.on('entity_sound_effect', sound)
+  return state
+}
+
+function checkStreaks (owner, fallback) {
+  for (const bot of clients) {
+    const { badges, sounds, live } = bot.streak
+    assert.deepEqual(badges, bot === owner ? ['击败'] : [], `${bot.username} badge appearances`)
+    const expected = bot === owner ? [['player', 'craftov:kill.1', 100, 100]]
+      : bot === fallback ? [['player', 'block.note_block.bell', 65, 95]] : []
+    assert.deepEqual(sounds, expected, `${bot.username} streak sounds`)
+    assert.equal(live.size, 0, `${bot.username} retained a badge`)
+  }
+}
+
 async function login (suffix, packed = true) {
   const username = prefix + suffix
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', username, viewDistance: 'tiny' })
@@ -81,6 +137,7 @@ async function login (suffix, packed = true) {
   })
   bot.cues = require('./action-cues')(bot)
   bot.clock = watchClocks(bot, error => { failure ??= error })
+  if (markers) bot.streak = watchStreak(bot)
   bot.flashes = []
   bot.incoming = 0
   bot._client.on('boss_bar', p => {
@@ -393,6 +450,7 @@ async function rescue (mate, target) {
 
 async function exercise () {
   const [a, b, c, d] = await Promise.all(['A', 'B', 'C', 'D'].map(suffix => login(suffix)))
+  if (markers) checkStreaks()
   await deploy(a, b, c, d)
   const separate = await login('E', false)
   await separate.ask('/cv queue proving NORMAL solo', /行动 #/)
@@ -448,6 +506,7 @@ async function exercise () {
   console.log('PASS private packed action cues and server-confirmed hit markers', feedback)
   if (markers) {
     await action(a, 'downed', '倒地', false)
+    checkStreaks()
   } else {
     await wait(() => a.clock.live.size === 0, 'native progress bar cleared after downing')
     await wait(() => a.clock.strips.some(line => line.includes('倒地 · 剩余')), 'text down countdown')
@@ -499,12 +558,19 @@ async function exercise () {
   // through the ordinary bag UI, then let the game settle the elimination.
   await protectItem(b)
   await walk(c, 11.55, 8.75)
+  if (markers) checkStreaks()
   for (let i = 0; i < 16 && profile(b).activeRaid; i++) await primary(c, b)
   await settled(b, false)
   if (markers) {
     await wait(() => c.flashes.includes('betterhud:popup_craftov_hit_kill_image'), 'confirmed defeat marker')
     assert([a, b, d, separate].every(bot => !bot.flashes.length))
     await wait(() => !c.flash, 'defeat marker expiry', 1600)
+    await wait(() => c.streak.badges.length && c.streak.sounds.length, 'confirmed personal defeat badge and chime', 3000)
+    assert.equal(c.lines.filter(line => line.includes(`已击败 ${b.username}`)).length, 1)
+    await wait(() => !c.streak.live.size, 'badge expiry before extraction', 4500)
+    await idleNavigation(c)
+    checkStreaks(c)
+    console.log('PASS one personal defeat badge and chime, no login, down or cross-raid feedback')
     console.log('PASS confirmed defeat and clear')
   }
   active(c)
@@ -521,6 +587,38 @@ async function exercise () {
   assert.equal(copies.length, 1, 'protected item must remain with its owner exactly once')
   for (const player of clients) assert.deepEqual(profile(player), player.result, `${player.username} settled twice`)
   console.log('PASS three separate extractions, one elimination, protected item retained only by its owner')
+  return c
+}
+
+async function soloPair (first, second) {
+  for (const bot of [first, second]) await bot.ask('/cv queue proving NORMAL solo', /已加入匹配/)
+  await Promise.all([first, second].map(async (bot, index) => {
+    await message(bot, /行动 #\d+ · proving · 小队/)
+    await wait(() => distance(bot.entity.position, 8.5, index ? 3.5 : 13.5) < 0.3, 'solo pair arrival')
+    if (bot.declined) await wait(() => bot.clock.current?.text.includes('常驻撤离点'), 'vanilla navigation')
+    else await idleNavigation(bot)
+    bot.start = profile(bot)
+    await walk(bot, 11.55, index ? 3.5 : 13.5)
+    await walk(bot, 11.55, index ? 7.5 : 9.5)
+  }))
+  assert(first.start.activeRaid && first.start.activeRaid === second.start.activeRaid)
+}
+
+async function fallbackStreak (owner) {
+  const [target, viewer] = await Promise.all([login('H'), login('I', false)])
+  await soloPair(target, viewer)
+  await protectItem(target)
+  checkStreaks(owner)
+  for (let i = 0; i < 16 && profile(target).activeRaid; i++) await primary(viewer, target)
+  await settled(target, false)
+  await wait(() => viewer.streak.sounds.length, 'private vanilla bell after confirmed score', 3000)
+  assert.equal(viewer.lines.filter(line => line.includes(`已击败 ${target.username}`)).length, 1)
+  assert.equal(viewer.flashes.length, 0, 'declined pack received a graphic marker')
+  checkStreaks(owner, viewer)
+  await extract(viewer, 9.65, 8.75)
+  assert.equal(viewer.result.stats.kills, 1)
+  console.log('PASS declined pack gets one vanilla bell and no graphical badge')
+  return viewer
 }
 
 // Keep the original encounter's starter loadouts, single elimination and ownership checks intact.
@@ -532,14 +630,7 @@ async function medicalClocks () {
     uuid, name, loadout, receivedStarter: true, briefed: true, tutorialDone: true, money: 100000, level: 9
   }), { flag: 'wx' })
   const [patient, other] = await Promise.all([login('F'), login('G')])
-  for (const bot of [patient, other]) await bot.ask('/cv queue proving NORMAL solo', /已加入匹配/)
-  await Promise.all([patient, other].map(async (bot, index) => {
-    await message(bot, /行动 #\d+ · proving · 小队/)
-    await wait(() => distance(bot.entity.position, 8.5, index ? 3.5 : 13.5) < 0.3, 'medical fixture arrival')
-    await idleNavigation(bot)
-    await walk(bot, 11.55, index ? 3.5 : 13.5)
-    await walk(bot, 11.55, index ? 7.5 : 9.5)
-  }))
+  await soloPair(patient, other)
   for (let attempt = 0; attempt < 8 && !(await vitals(patient)).down; attempt++) await primary(other, patient)
   assert((await vitals(patient)).down)
   await action(patient, 'downed', '倒地', false)
@@ -787,15 +878,20 @@ async function run () {
     checkListener()
   }
   await start()
+  let owner, fallback
   if (reticle) await reticleScenario()
-  else await exercise()
-  if (markers) await medicalClocks()
+  else owner = await exercise()
+  if (markers) {
+    await medicalClocks()
+    fallback = await fallbackStreak(owner)
+  }
   stopping = true
   for (const bot of clients) bot.quit()
   await wait(() => clients.every(bot => bot.ended), 'logout')
   child.stdin.end('stop\n')
   await wait(() => closed, 'clean shutdown', 30000)
   assert.equal(child.exitCode, 0)
+  if (markers) checkStreaks(owner, fallback)
   if (reticle) checkListener()
   for (const bot of clients) assert.deepEqual(profile(bot), bot.result, 'shutdown changed a settled profile')
 }

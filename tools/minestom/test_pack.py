@@ -49,6 +49,19 @@ class CompatiblePackTest(unittest.TestCase):
             self.assertEqual(shader, archive.read(other))
             self.assertIn(b'pos.y -= 24.0;', archive.read(target))
             self.assertIn(b'id == 6', archive.read(target))
+            self.assertIn(b'id == 7 && pos.y < -15.0', archive.read(target))
+            self.assertEqual(1, archive.read(target).count(b'pos.y -= 24.0'))
+        # Re-exporting a ZIP from before the badge must not shift the lower panels twice.
+        earlier = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive, zipfile.ZipFile(earlier, 'w') as old:
+            for name in archive.namelist():
+                value = archive.read(name)
+                if name == target:
+                    value = value[:value.index(b'if (id == 7')] + shader
+                old.writestr(name, value)
+        with zipfile.ZipFile(io.BytesIO(pack.responsive_hud(earlier.getvalue()))) as upgraded:
+            self.assertEqual(1, upgraded.read(target).count(b'pos.y -= 24.0'))
+            self.assertEqual(1, upgraded.read(target).count(b'id == 7 && pos.y < -15.0'))
 
     def test_clock_export_only_aligns_the_medical_bar_and_is_repeatable(self):
         data = io.BytesIO()

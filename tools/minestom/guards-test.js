@@ -13,12 +13,13 @@ const root = path.resolve(__dirname, '../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const dist = path.join(root, 'platform/minestom/build/install/craftov')
 const currentAI = process.argv[2] === '--current-ai'
-assert.equal(process.argv.length, currentAI ? 3 : 2, 'Usage: node tools/minestom/guards-test.js [--current-ai]')
+const night = process.argv[2] === '--night'
+assert.equal(process.argv.length, currentAI || night ? 3 : 2, 'Usage: node tools/minestom/guards-test.js [--current-ai|--night]')
 const host = '127.0.0.1'
 const port = 26189
 const tag = 'Guard' + randomBytes(4).toString('hex')
 const bots = []
-const x = 109.5, spawnZ = 78.5, postZ = 34.5, exitZ = 30.5
+const x = 109.5, spawnZ = night ? 58.5 : 78.5, postZ = 34.5, exitZ = 30.5
 let cwd, child, failure, closed, stopping
 let log = ''
 
@@ -46,6 +47,8 @@ async function start () {
   const jar = path.join(dist, 'lib/minestom.jar')
   console.log('Minestom app SHA-256', createHash('sha256').update(fs.readFileSync(jar)).digest('hex'))
   cwd = fs.mkdtempSync(path.join(root, 'build/guards-'))
+  // The fixture uses a different map id and therefore does not inherit proving's daylight override.
+  fs.writeFileSync(path.join(cwd, 'game.yml'), `events:\n  night-chance: ${night ? '1.0' : '0.0'}\n`)
   // The east strip is flat and unobstructed. Only the copied YML changes, never the regions.
   execFileSync('python3', ['-B', '-c', `
 from pathlib import Path
@@ -80,7 +83,7 @@ data.update(id='guardcheck', spawns=[dict(group=1, x=x, y=65, z=start, yaw=180)]
   child = spawn(launcher, args, { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
     LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
-    CRAFTOV_CONTENT: path.join(cwd, 'content'), CRAFTOV_WAIT_SECONDS: '1'
+    CRAFTOV_CONTENT: path.join(cwd, 'content'), CRAFTOV_WAIT_SECONDS: '1', CRAFTOV_GAME_CONFIG: 'game.yml'
   } })
   child.once('error', error => { failure = error })
   child.once('close', () => { closed = true })
@@ -154,8 +157,11 @@ async function walk (bot, z) {
 }
 
 async function wake (bot) {
-  // Cross the post's 40-block activation threshold while still in the spawn grace area.
+  // Both variants follow the same six-block route from their respective spawn.
   await walk(bot, spawnZ - 6)
+  if (night) {
+    await wait(() => bot.lines.some(s => s.includes('夜间行动')), 'night fixture')
+  }
   const npc = await wait(() => guards(bot).find(e => near(e.position, postZ, 0.5)), 'nearby guard')
   assert.deepEqual([...bot.seen], [npc.id])
   return npc

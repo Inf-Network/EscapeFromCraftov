@@ -46,6 +46,7 @@ public final class Vitals {
 
     private static final class State {
         final UUID id;
+        final VitalsFeedback feedback = new VitalsFeedback();
         @Nullable Player player;
         double hp = MAX_HP;
         int downs;
@@ -246,9 +247,13 @@ public final class Vitals {
             if (s.downTicks <= 0) eliminate(s, s.source, s.cause);
             return true;
         }
+        double before = s.hp;
         s.wounds.roll(source, points, cause, random);
         damage(s, source, points, cause);
-        if (states.get(s.id) == s) display(s);
+        if (states.get(s.id) == s) {
+            if (s.downTicks == 0 && s.hp < before) s.feedback.hurt(now);
+            display(s);
+        }
         return true;
     }
 
@@ -492,6 +497,7 @@ public final class Vitals {
     private void display(State s) {
         Player player = s.player;
         if (player == null) return;
+        s.feedback.update(access, player, now, s.hp, s.downTicks > 0, s.rescue != null);
         // Keep vanilla hearts in sync without triggering a vanilla death or altering max health.
         float shown = (float) Math.max(.1, s.hp / MAX_HP * player.getAttributeValue(Attribute.MAX_HEALTH));
         if (player.getHealth() != shown) player.setHealth(shown);
@@ -525,6 +531,7 @@ public final class Vitals {
         s.use = null;
         s.speed = 0;
         if (old == null) return;
+        s.feedback.clear(old);
         old.getAttribute(Attribute.MOVEMENT_SPEED).removeModifier(SPEED);
         if (old.getInstance() == access.world() && !old.isRemoved()) {
             if (s.downTicks > 0 || s.getUpUntil != 0) old.setPose(EntityPose.STANDING);

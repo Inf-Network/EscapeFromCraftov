@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.VitalsFeedback;
 import net.minestom.server.ServerFlag;
 import net.minestom.server.coordinate.ChunkRange;
 import net.minestom.server.coordinate.Pos;
@@ -22,6 +23,7 @@ import net.minestom.server.network.packet.server.play.EntityEquipmentPacket;
 import net.minestom.server.network.packet.server.play.EntityHeadLookPacket;
 import net.minestom.server.network.packet.server.play.EntityMetaDataPacket;
 import net.minestom.server.network.packet.server.play.RespawnPacket;
+import net.minestom.server.network.packet.server.play.SetPlayerInventorySlotPacket;
 import net.minestom.server.network.packet.server.play.SpawnEntityPacket;
 import net.minestom.server.network.packet.server.play.UnloadChunkPacket;
 import net.minestom.server.network.packet.server.play.UpdateViewPositionPacket;
@@ -31,10 +33,12 @@ import net.minestom.server.network.player.PlayerConnection;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 /** Project raid flags at the viewer boundary, before Minestom can buffer a shared packet. */
-final class SquadPlayer extends Player implements ActionCues.PeerAnimation {
+final class SquadPlayer extends Player implements ActionCues.PeerAnimation, VitalsFeedback.Viewer {
+    private volatile @Nullable String vitalsTexture;
     private volatile @Nullable SquadView view;
     private volatile long lastPrimary = -1;
     private PeerHand.Pose lastPose = PeerHand.Pose.NONE;
@@ -61,9 +65,19 @@ final class SquadPlayer extends Player implements ActionCues.PeerAnimation {
         }
     }
 
+    @Override public void vitalsOverlay(@Nullable String texture) {
+        if (Objects.equals(vitalsTexture, texture)) return;
+        vitalsTexture = texture;
+        if (isOnline() && !isRemoved()) {
+            // Read the current helmet on removal too. It may have changed while the rim was up.
+            sendPacket(new SetPlayerInventorySlotPacket(VitalsOverlay.HEAD, getHelmet()));
+        }
+    }
+
     boolean packLoaded(boolean loaded) {
         if (packed == loaded || !isOnline() || isRemoved()) return false;
         packed = loaded;
+        if (!loaded) vitalsOverlay(null);
         refreshIcons();
         var projection = view;
         if (projection != null) projection.refreshEquipment();
@@ -229,6 +243,7 @@ final class SquadPlayer extends Player implements ActionCues.PeerAnimation {
         var old = view;
         // During login even the initial chunk queue must respect the competition waiting room.
         var current = getInstance();
+        if (current != null && current != instance) vitalsOverlay(null);
         if (current == null) applyViewLimit(instance);
         // Minestom only keeps the existing chunk queue for linked, same-chunk transfers.
         if (!SharedInstance.areLinked(current, instance) || !spawn.sameChunk(getPosition())) pendingChunks.reset();
@@ -337,6 +352,8 @@ final class SquadPlayer extends Player implements ActionCues.PeerAnimation {
         }
         packet = CargoMenu.stampCarry(this, packet);
         if (icons != null) packet = icons.project(packet, packed, infIcons);
+        var texture = vitalsTexture;
+        if (texture != null) packet = VitalsOverlay.project(packet, getEntityId(), texture);
         super.sendPacket(packet);
     }
 

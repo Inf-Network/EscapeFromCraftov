@@ -160,6 +160,7 @@ final class Game {
             return active(player) && player.getInstance() == world() && hud.mark(player, marker);
         }
         @Override public boolean pointerEnabled(Player player) { return hud.compatible(player); }
+        @Override public boolean vitalsPack(Player player) { return hud.compatible(player); }
         @Override public boolean packLoaded(Player player) { return packs.loaded(player); }
         @Override public String name(Player player) { return network.name(player); }
         @Override public Instance world() { return raid.world(); }

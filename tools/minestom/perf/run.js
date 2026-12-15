@@ -9,13 +9,15 @@ const { createInterface } = require('node:readline')
 const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const label = process.argv[2]
+const { memoryMap, verify } = require('./memory-map')
+const memory = process.argv[2] === 'memory' ? memoryMap(process.argv.slice(3)) : null
+const label = memory ? memory.mode : process.argv[2]
 const soak = label === 'soak'
 const schedulerTrial = process.env.SCHEDULER_TRIAL === '1'
-const pacing = schedulerTrial || process.env.PACING === '1'
-const seed = process.env.SPAWN_SEED
+const pacing = !!memory || schedulerTrial || process.env.PACING === '1'
+const seed = memory ? '96488' : process.env.SPAWN_SEED
 if (pacing) assert(!soak && !(schedulerTrial && process.env.HEAP_TRIAL) && /^-?\d+$/.test(seed || ''), 'PACING requires a numeric SPAWN_SEED')
-const port = Number(process.env.PORT || (soak ? 26215 : 26190))
+const port = memory ? memory.port : Number(process.env.PORT || (soak ? 26215 : 26190))
 const { text } = require('../model-pack')(port)
 const rounds = soak ? Number(process.argv[3] || 41) : 3
 const checkAdmission = soak || process.env.CHECK_ADMISSION === '1'
@@ -23,17 +25,18 @@ if (soak) {
   assert.equal(port, 26215, 'Use PORT=26215 for soak')
   assert(Number.isInteger(rounds) && rounds >= 2 && rounds <= 60, 'Expected 2..60 rounds')
   assert(!process.env.PROFILE && !process.env.HEAP_TRIAL, 'Run soak separately from profiling and heap trials')
-} else assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216, 26985].includes(port), 'Usage: [PORT=26190|26191|26215|26216|26985] node tools/minestom/perf/run.js before|after')
+} else if (!memory) assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216, 26985].includes(port), 'Usage: [PORT=26190|26191|26215|26216|26985] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
-const heapTrial = process.env.HEAP_TRIAL === '1'
+const heapTrial = !!memory || process.env.HEAP_TRIAL === '1'
 const heapPacing = heapTrial && pacing
-if (heapPacing) assert(!checkAdmission && !process.env.PROFILE && port === (label === 'before' ? 26215 : 26216))
+if (heapPacing && !memory) assert(!checkAdmission && !process.env.PROFILE && port === (label === 'before' ? 26215 : 26216))
 const lib = path.join(root, !schedulerTrial && !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
 const content = path.join(root, 'build/world-content')
 const jar = path.join(lib, 'minestom.jar')
 for (const file of [jar, content]) assert.equal(fs.realpathSync(file), file)
 for (const id of ['proving', 'rustport', 'chiyuan']) assert(fs.existsSync(path.join(content, 'maps', id + '.yml')))
 const cwd = fs.mkdtempSync(path.join(root, 'build/raid-' + label + '-'))
+if (memory) console.log(`MEMORY_TRIAL_DIR ${cwd}`)
 const exec = (cmd, ...args) => execFileSync(cmd, args, { cwd, encoding: 'utf8', timeout: 15000 }).trim()
 const classpath = `${cwd}:${lib}/*`
 exec('javac', '-cp', classpath, '-d', cwd, path.join(__dirname, 'RaidProbe.java'))
@@ -49,6 +52,7 @@ const jvm = heapTrial || soak
 if (soak) jvm.push('-Dcraftov.soak=true')
 if (pacing) jvm.push('-Dcraftov.pacingProbe=true')
 if (heapPacing) jvm.push('-Xlog:gc:file=gc.log')
+if (memory) jvm.push(...memory.flags)
 if (schedulerTrial) {
   // Both arms opt in so the control also exercises the precedence of the stock override.
   jvm.push('-Dcraftov.paced-tick-scheduler=true')
@@ -169,6 +173,7 @@ async function phase (name, seconds, count, moving = false) {
     online: 8, raids: count, markerUpdates, entities: window.at(-1)[5], chunks: window.at(-1)[6] }
   report.phases.push(summary)
   console.log(JSON.stringify(summary))
+  if (memory) await memory.capture({ child, cwd, ticks, start, summary, sample })
 }
 async function join (i) {
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + i, auth: 'offline', version: '1.21.11', viewDistance: 8, logErrors: false })
@@ -334,6 +339,7 @@ async function run () {
   await wait(() => ready && ticks.length, 'probe')
   if (schedulerTrial) assert.equal(report.scheduler, label === 'before' ? 'stock' : 'paced', 'scheduler path')
   assert.equal(exec('lsof', ...listen).replace(/\nf\d+/g, ''), `p${child.pid}\nn127.0.0.1:${port}`)
+  if (memory) verify(child, cwd, port)
   await Promise.all(Array.from({ length: 8 }, (_, i) => join(i)))
   for (let i = 0; i < 8; i += 2) {
     await bots[i].command('party invite ' + bots[i + 1].username, '已发出邀请')
@@ -364,9 +370,12 @@ async function run () {
   }
   const warm = soak ? ticks[report.phases[0].end - 1][6] : report.phases[0].chunks
   assert(ticks.slice(-100).every(tick => tick[6] === warm), 'last 100 ticks must hold only the warm map set')
+  if (memory) return memory.finish(report, ticks, cwd)
   child.stdin.write('list\n')
+  verify(child, cwd, port)
   exec('jcmd', child.pid, 'GC.run')
   await sleep(1000)
+  verify(child, cwd, port)
   const heap = exec('jcmd', child.pid, 'GC.heap_info').match(/heap.*?used (\d+)K/)
   assert(heap, 'Expected G1 heap usage')
   report.liveMiB = round(Number(heap[1]) / 1024)
@@ -379,7 +388,12 @@ run().catch(error => { console.error(error); process.exitCode = 1 }).finally(asy
   child.stdin.write('stop\n')
   for (let i = 0; i < 120 && child.exitCode === null && !child.signalCode; i++) await sleep(100)
   if (child.exitCode !== 0) { child.kill('SIGKILL'); process.exitCode = 1 }
-  if ((heapPacing || schedulerTrial) && !process.exitCode) {
+  // Rejected samples still need an explicit shutdown receipt before their files can be removed.
+  if (memory && child.exitCode === 0 && !child.signalCode) {
+    const listener = spawnSync('lsof', listen, { encoding: 'utf8' })
+    assert(listener.status === 1 && !listener.error && !listener.stderr && !listener.stdout, 'unconfirmed port release')
+    console.log(`MEMORY_TRIAL_STOPPED ${cwd} ${child.pid}`)
+  } else if ((heapPacing || schedulerTrial) && !process.exitCode) {
     assert.equal(spawnSync('lsof', listen).status, 1, 'listener still open')
     if (schedulerTrial) console.log(`PASS scheduler=${report.scheduler} jar=${report.jar} clean shutdown and listener released`)
   }

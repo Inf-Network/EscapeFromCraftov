@@ -142,11 +142,42 @@ def compatible(data):
     return result.getvalue()
 
 
+def incoming_font(data):
+    """Use the eight original 96 px canvases to keep the transparent margins around each arc."""
+    result = io.BytesIO()
+    assets = {}
+    providers = []
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        for index in range(8):
+            popup = f'assets/betterhud/font/popup_craftov_damage_{index}_image.json'
+            original = json.loads(source.read(popup))['providers']
+            bitmap, = (p for p in original if p['type'] == 'bitmap')
+            if bitmap['ascent'] != -8458191:
+                raise ValueError('受伤图标与中心定位不匹配 ' + popup)
+            filename = f'damage_{index}.png'
+            sprite = (ROOT / 'src/main/resources/betterhud/assets/craftov' / filename).read_bytes()
+            if sprite[16:24] != b'\x00\x00\x00\x60' * 2:
+                raise ValueError('需要原始 96 像素画布 ' + filename)
+            assets['assets/craftov/textures/hud/' + filename] = sprite
+            providers.append(dict(type='bitmap', file='craftov:hud/' + filename, ascent=bitmap['ascent'],
+                                  height=96, chars=[chr(0xe600 + index)]))
+        assets['assets/craftov/font/incoming.json'] = json.dumps({'providers': providers}, separators=(',', ':')).encode()
+        if all(name in source.namelist() and source.read(name) == value for name, value in assets.items()):
+            return data
+        with zipfile.ZipFile(result, 'w') as out:
+            for entry in source.infolist():
+                if entry.filename not in assets:
+                    out.writestr(entry, source.read(entry))
+            for name, value in assets.items():
+                out.writestr(zipfile.ZipInfo(name), value, compress_type=zipfile.ZIP_DEFLATED)
+    return result.getvalue()
+
+
 def export(source, output):
     if source.resolve() == output.resolve():
         raise ValueError('请将资源包导出到独立位置')
     # Take a single snapshot. A rebuild replacing the source must not change the bytes after validation.
-    data = responsive_hud(compatible(source.read_bytes()))
+    data = incoming_font(responsive_hud(compatible(source.read_bytes())))
     with zipfile.ZipFile(io.BytesIO(data)) as pack:
         counts = validate(pack)
         rewards = has_reward_panels(pack)

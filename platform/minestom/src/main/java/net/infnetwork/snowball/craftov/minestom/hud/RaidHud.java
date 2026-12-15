@@ -62,22 +62,37 @@ public final class RaidHud {
 
     private final PackService packs;
     private final boolean statusPanel;
-    private record Layers(RaidOverlay state, @Nullable OverlayBoard board, @Nullable HitMarker marker) {
-        Component render() { return state.render(board, marker); }
+    private record Layers(RaidOverlay state, @Nullable OverlayBoard board, @Nullable HitMarker marker, int directions) {
+        Component render() { return state.render(board, marker, directions); }
     }
     private record Paint(RaidOverlay state, @Nullable OverlayBoard board, float progress) {}
     private final Map<Player, Paint> queued = new IdentityHashMap<>();
+    private final Map<Player, IncomingArcs> incoming = new IdentityHashMap<>();
     private final Map<Player, HitMarker.Flash> pending = new IdentityHashMap<>();
     private long tick;
 
     public void beginTick(long now) {
         tick = now;
+        if (!incoming.isEmpty()) incoming.entrySet().removeIf(entry -> {
+            IncomingArcs arcs = entry.getValue();
+            if (arcs.expire(now)) repaint(entry.getKey());
+            return arcs.mask() == 0;
+        });
         if (pending.isEmpty()) return;
         pending.entrySet().removeIf(entry -> {
             if (now < entry.getValue().until()) return false;
             repaint(entry.getKey());
             return true;
         });
+    }
+
+    public void incoming(Player viewer, Pos origin) {
+        if (!viewer.isOnline() || !compatible(viewer)) return;
+        int side = IncomingArcs.side(viewer.getPosition(), origin);
+        if (side < 0) return;
+        incoming.computeIfAbsent(viewer, ignored -> new IncomingArcs()).show(side, tick);
+        // INF can own every other layer while the hand is empty.
+        if (!repaint(viewer)) handOnly(viewer, RaidOverlay.EMPTY);
     }
 
     public boolean mark(Player viewer, HitMarker marker) {
@@ -102,11 +117,13 @@ public final class RaidHud {
             queued.forEach((viewer, paint) -> {
                 try {
                     HitMarker marker = marker(viewer);
+                    var arcs = incoming.get(viewer);
+                    int directions = arcs == null ? 0 : arcs.mask();
                     if (!viewer.isOnline() || !compatible(viewer)
-                            || paint.board == null && paint.state.held().isEmpty() && marker == null) {
+                            || paint.board == null && paint.state.held().isEmpty() && marker == null && directions == 0) {
                         removeLayers(viewer);
                     } else {
-                        overlay(viewer, new Layers(paint.state, paint.board, marker), paint.progress);
+                        overlay(viewer, new Layers(paint.state, paint.board, marker, directions), paint.progress);
                     }
                 } catch (RuntimeException error) {
                     previous.remove(viewer);
@@ -196,6 +213,7 @@ public final class RaidHud {
         }
         queued.remove(viewer);
         pending.remove(viewer);
+        incoming.remove(viewer);
         previous.remove(viewer);
         if (statusPanel && status != null) {
             panels.computeIfAbsent(viewer, ignored -> new StatusPanel())
@@ -221,6 +239,7 @@ public final class RaidHud {
 
     private void removeLayers(Player viewer) {
         pending.remove(viewer);
+        incoming.remove(viewer);
         previous.remove(viewer);
         StatusPanel panel = panels.remove(viewer);
         if (panel != null && viewer.isOnline()) panel.close(viewer::sendPacket);

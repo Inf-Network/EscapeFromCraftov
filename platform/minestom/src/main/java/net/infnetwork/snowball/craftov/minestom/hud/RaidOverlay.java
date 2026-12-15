@@ -14,6 +14,8 @@ import java.util.List;
 public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, int armor, int headGrade, int bodyGrade,
                           List<Vitals.Injury> injuries, boolean pain, String held, int remaining,
                           int reserve, String supply, boolean focus, HandProgress progress) {
+    static final RaidOverlay EMPTY = new RaidOverlay(-1, 100, false, -1, -1, 0, 0,
+            List.of(), false, "", 0, 0, "", false, HandProgress.IDLE);
     private static final int PALE = 0xE9E5DA, MUTED = 0xA4AAB3, GOLD = 0xF2B544, RED = 0xE5484D, GREEN = 0x7FD1AE;
     private static final String[] PARTS = {"head", "chest", "stomach", "right_arm", "left_arm", "right_leg", "left_leg"};
     private static final List<String> LABELS = List.of("头部", "胸部", "腹部", "右臂", "左臂", "右腿", "左腿");
@@ -92,7 +94,9 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
 
     Component render(@Nullable OverlayBoard board) { return render(board, null); }
 
-    Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker) {
+    Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker) { return render(board, marker, 0); }
+
+    Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker, int directions) {
         OverlayAtlas layer = new OverlayAtlas();
         if (board != null) board.draw(layer);
         if (health >= 0) vitals(layer);
@@ -105,6 +109,7 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
             else progress.draw(layer);
             if (!focus) layer.icon(-46, "crosshair_5");
         }
+        if (directions != 0) IncomingArcs.draw(layer, directions);
         if (marker != null) marker.draw(layer);
         return layer.build();
     }

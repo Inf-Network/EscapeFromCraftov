@@ -8,6 +8,7 @@ import net.infnetwork.snowball.craftov.minestom.encounter.movement.LoadSummary;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.GroundHandoff;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.market.MarketPreview;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.minestom.trader.Trader;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -88,6 +89,10 @@ final class CargoMenu {
     private final Trader prices;
     private Function<Player, @Nullable Profile> editor = ignored -> null;
     private TradeMenu.@Nullable Submit submit;
+    @FunctionalInterface interface Pricing { void open(Player p, StashListing source, Runnable back); }
+    private @Nullable Pricing pricing;
+
+    void pricing(Pricing pricing) { this.pricing = pricing; }
 
     CargoMenu(LootCatalog catalog, Function<Player, @Nullable Cargo> current, BiConsumer<Player, Cargo> save,
               Predicate<Player> hasPack) {
@@ -125,6 +130,16 @@ final class CargoMenu {
     void stash(Function<Player, @Nullable Profile> editor, TradeMenu.Submit submit) {
         this.editor = editor;
         this.submit = submit;
+    }
+
+    private Runnable returnToStash(Player p, int tab, int page, StashActions stash) {
+        // A successful listing replaces the lobby bag. Keep the view preferences, not the old panel.
+        return () -> {
+            Cargo updated = current.apply(p);
+            if (updated == null || updated.inRaid() || editor.apply(p) == null) return;
+            stash.changed(updated.stash());
+            p.openInventory(new Panel(p, updated, View.STASH, tab, page, stash));
+        };
     }
 
     void capacity(Player p) {
@@ -193,7 +208,8 @@ final class CargoMenu {
             event.setCancelled(true);
             Click click = event.getClick();
             if (!(click instanceof Click.Left || click instanceof Click.Right || click instanceof Click.LeftShift
-                    || click instanceof Click.RightShift || click instanceof Click.HotbarSwap)) return;
+                    || click instanceof Click.RightShift || click instanceof Click.HotbarSwap
+                    || click instanceof Click.OffhandSwap && open instanceof Panel && event.getInventory() == open)) return;
             boolean bottom = event.getInventory() == player.getInventory();
             Server.next(() -> {
                 Cargo cargo = current.apply(player);
@@ -447,6 +463,7 @@ final class CargoMenu {
         private final int page;
         private final Map<Integer, Integer> entries = new HashMap<>();
         private final Map<Integer, StackSource> stacks = new HashMap<>();
+        private final Map<Integer, StashListing> listings = new HashMap<>();
         private final Map<Integer, Integer> carried = new HashMap<>();
         private final List<ItemRecord> shownSecure;
         private final @Nullable StashActions stash;
@@ -505,7 +522,9 @@ final class CargoMenu {
             if (profile != null) {
                 for (int index : entries.values()) {
                     var item = displayed.get(index);
-                    if (index < profile.stash.size() && cargo.canSplitStash(item)) {
+                    if (index >= profile.stash.size()) continue;
+                    if (pricing != null) listings.put(index, new StashListing(profile, index, item));
+                    if (cargo.canSplitStash(item)) {
                         stacks.put(index, new StackSource(profile.stash.get(index), RECORD_SNAPSHOT.toJsonTree(item)));
                     }
                 }
@@ -539,6 +558,11 @@ final class CargoMenu {
             long price = stash.price(item);
             var stack = icon(item, (stash.selecting() ? "左键选择" : "左键取出") + " · 右键穿戴 · Shift 选择");
             var lore = new ArrayList<>(stack.get(DataComponents.LORE));
+            for (String line : MarketPreview.condition(catalog, item)) lore.add(text(line));
+            if (pricing != null) {
+                lore.add(Component.text("交易行定价 · 按 ", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false)
+                        .append(Component.keybind("key.swapOffhand")).append(Component.text("（交换副手）")));
+            }
             lore.add(text(price > 0 ? "商人收购价 " + Trader.money(price) : "无法出售"));
             if (picked) lore.add(text("✔ 已选中"));
             return stack.withLore(lore).with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, picked);
@@ -810,6 +834,21 @@ final class CargoMenu {
                 return;
             }
             int slot = click.slot();
+            if (click instanceof Click.OffhandSwap) {
+                if (bottom || stash == null || pricing == null || !entries.containsKey(slot)) return;
+                int index = entries.get(slot);
+                var source = listings.get(index);
+                if (source == null || !source.matches(editor.apply(p), displayed.get(index))) {
+                    p.sendMessage("仓库物品已变化，请重新打开仓库。");
+                    return;
+                }
+                boolean wasArmed = stash.armed() != null;
+                stash.cancel();
+                pricing.open(p, source, returnToStash(p, tab, page, stash));
+                // A rejected listing leaves this window open, including the old sale label.
+                if (wasArmed && p.getOpenInventory() == this && current.apply(p) == cargo) redraw(p);
+                return;
+            }
             boolean shift = click instanceof Click.LeftShift || click instanceof Click.RightShift;
             if (bottom) {
                 slot = paper(slot);

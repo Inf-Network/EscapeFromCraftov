@@ -189,6 +189,55 @@ final class TemplateCacheTest {
         }
     }
 
+    @Test void lateLoadVetoesSwapButIdleTemplateRetriesWithoutAnotherRaid(@TempDir Path root) throws Exception {
+        var worlds = new Worlds(root);
+        var manager = MinecraftServer.getInstanceManager();
+        var before = Set.copyOf(manager.getInstances());
+        var raid = (SharedInstance) worlds.open("proving");
+        var base = raid.getInstanceContainer();
+        int warm = base.getChunks().size();
+        var original = raid.loadChunk(5, 5).join();
+        worlds.close(raid);
+
+        // The candidate has its own loader now. Hold a late load on the idle parent across
+        // the scheduler tick that decides whether the candidate can replace it.
+        tick(base, Worlds.IDLE_TICKS);
+        var discarded = replacement(before);
+        var loader = base.getChunkLoader();
+        var started = new CompletableFuture<Void>();
+        var release = new CompletableFuture<Void>();
+        try {
+            base.setChunkLoader((Terrain) chunk -> {
+                started.complete(null);
+                release.orTimeout(5, TimeUnit.SECONDS).join();
+            });
+            var late = base.loadChunk(6, 6);
+            started.get(5, TimeUnit.SECONDS);
+            drain(discarded);
+            tick(base, Worlds.IDLE_TICKS);
+            assertEquals(before, manager.getInstances());
+            assertSame(original, base.getChunk(5, 5));
+            assertFalse(late.isDone());
+            release.complete(null);
+            assertSame(late.get(5, TimeUnit.SECONDS), base.getChunk(6, 6));
+        } finally {
+            release.complete(null);
+            base.setChunkLoader(loader);
+        }
+
+        tick(base, Worlds.IDLE_TICKS - 1);
+        assertEquals(before, manager.getInstances());
+        tick(base, 1);
+        var fresh = replacement(before);
+        drain(base);
+        assertEquals(before.size(), manager.getInstances().size());
+        assertTrue(fresh.isRegistered());
+        assertEquals(warm, fresh.getChunks().size());
+        assertNotNull(fresh.getChunkAt(worlds.exit("proving")));
+        assertNull(fresh.getChunk(5, 5));
+        assertNull(fresh.getChunk(6, 6));
+    }
+
     private enum Fault { CONSTRUCTION, SUBMISSION, EMPTY_LANDING }
 
     @ParameterizedTest @EnumSource(Fault.class)

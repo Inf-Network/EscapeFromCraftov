@@ -29,7 +29,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.random.RandomGenerator;
 
 /** One immutable terrain cache per template, with separate players, entities and time for each raid. */
@@ -190,9 +189,8 @@ public final class Worlds {
 
     // Minestom 2026.05.17 only adds to the parent's list. Chunks retain the live view of this
     // list for viewers, so own the list and detach finished raids without unloading other raids.
-    private final class Template extends InstanceContainer implements Terrain.Preheating {
+    private final class Template extends TemplateChunks implements Terrain.Preheating {
         private final String name;
-        private final AtomicInteger loading = new AtomicInteger();
         private List<Pos> warm = List.of();
         private volatile Terrain.@Nullable Warmup warmup = new Terrain.Warmup(null);
         private int ticksUntilRefresh;
@@ -203,26 +201,18 @@ public final class Worlds {
         private final List<SharedInstance> view = Collections.unmodifiableList(active);
 
         private Template(String name, ChunkLoader loader) {
-            super(UUID.randomUUID(), DimensionType.OVERWORLD, loader);
+            super(loader);
             this.name = name;
         }
 
         @Override public Terrain.@Nullable Warmup warmup() { return warmup; }
-
-        // A cancelled transfer can leave loads in flight after the last shared instance is gone.
-        @Override protected CompletableFuture<Chunk> retrieveChunk(int x, int z) {
-            CompletableFuture<Chunk> future = super.retrieveChunk(x, z);
-            loading.incrementAndGet();
-            future.whenComplete((chunk, error) -> loading.decrementAndGet());
-            return future;
-        }
 
         @Override public void tick(long time) {
             super.tick(time);
             if (retiring != null) {
                 for (int i = 0; i < UNLOAD_BATCH && !retiring.isEmpty(); i++) unloadChunk(retiring.removeFirst());
                 if (retiring.isEmpty()) manager.unregisterInstance(this);
-            } else if (ticksUntilRefresh > 0 && !preparing && loading.get() == 0) {
+            } else if (ticksUntilRefresh > 0 && !preparing && !loading()) {
                 ticksUntilRefresh--;
                 if (ticksUntilRefresh == 0 && getChunks().size() > warm.size()) refresh();
             }
@@ -258,10 +248,16 @@ public final class Worlds {
                             .scheduleNextTick(() -> finishRefresh(next, error)));
         }
 
+        private void retryIfIdle() {
+            // An idle template will not see another detach event to restart its countdown.
+            if (active.isEmpty() && ticksUntilRefresh == 0 && templates.get(name) == this) {
+                ticksUntilRefresh = IDLE_TICKS;
+            }
+        }
+
         private void failRefresh(@Nullable Template next, Throwable error) {
             preparing = false;
-            // An idle template will not see another detach event to restart its countdown.
-            if (active.isEmpty() && ticksUntilRefresh == 0) ticksUntilRefresh = IDLE_TICKS;
+            retryIfIdle();
             if (next != null) {
                 next.warmup = null;
                 if (next.isRegistered()) next.retire();
@@ -277,15 +273,18 @@ public final class Worlds {
             }
             preparing = false;
             // A new match can reuse the current generation while the replacement warms up.
-            boolean swap = active.isEmpty() && ticksUntilRefresh == 0 && loading.get() == 0
+            boolean swap = active.isEmpty() && ticksUntilRefresh == 0 && !loading()
                     && templates.replace(name, this, next);
+            // A late load can veto the swap without reopening a raid. Tick waits for it to finish.
+            if (!swap) retryIfIdle();
             (swap ? this : next).retire();
         }
 
         private void retire() {
             // A synchronous failure submitting one load can leave earlier loads still populating
             // this generation. Take the unload snapshot only once those chunks have arrived.
-            if (loading.get() != 0) {
+            stopLoading();
+            if (loading()) {
                 scheduleNextTick(ignored -> retire());
                 return;
             }

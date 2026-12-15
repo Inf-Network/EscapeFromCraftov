@@ -12,9 +12,11 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const settled = process.argv[2] === '--settled'
-const port = Number(process.env.PORT || (settled ? 26855 : 26293))
-assert([26293, 26464, 26855, 26857].includes(port), 'Use an isolated party test port')
+const succession = process.argv[2] === '--succession'
+const numbered = process.argv[2] === '--numbers'
+const settled = numbered || succession || process.argv[2] === '--settled'
+const port = Number(process.env.PORT || (numbered ? 27057 : succession ? 27051 : settled ? 26855 : 26293))
+assert([26293, 26464, 26855, 26857, 27051, 27052, 27053, 27057].includes(port), 'Use an isolated party test port')
 const prefix = 'p' + randomBytes(6).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -44,7 +46,7 @@ async function start () {
   assert.deepEqual(listener(), [])
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
-    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: settled ? '30' : '5',
+    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: numbered ? '14' : succession ? '90' : settled ? '30' : '5',
     TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: settled ? 'content' : path.join(root, 'build/world-content')
   } })
   const run = { child, log: '', stdout: '' }
@@ -129,7 +131,8 @@ async function page (bot, cmd, title = '我的小队') {
   }, `${cmd} opens ${title}`)
   assert(dialog.title.text.includes(title), JSON.stringify(dialog.title))
   if (dialog.title.text.includes('我的小队')) {
-    assert(dialog.body.every(row => row.width <= 300))
+    const rows = Array.isArray(dialog.body) ? dialog.body : [dialog.body]
+    assert(rows.length > 0 && rows.every(row => row.width <= 300))
     const cols = dialog.columns || 2
     assert(cols * Math.max(...dialog.actions.map(a => a.width)) + (cols - 1) * 10 <= 300)
   }
@@ -508,7 +511,7 @@ async function settledParty (a, b, c) {
   let leader = await page(a, '/party', '2/3')
   if (!body(leader).includes('离线队员')) leader = await page(a, button(leader, '刷新'), '2/3')
   assert(body(leader).includes('离线队员'))
-  assert.deepEqual(leader.actions.map(x => x.label), ['离开小队', '刷新'])
+  assert.deepEqual(leader.actions.map(x => x.label), ['移出离线 1', '离开小队', '刷新'])
   await a.ask('/party kick ' + c.username, '不能改动小队')
   await a.ask('/party leave', '已离开小队')
   await roster(a, a)
@@ -526,12 +529,171 @@ async function settledParty (a, b, c) {
   console.log('PASS settled leader leaves by command, offline teammate rejoins original raid, receipts and balances intact')
 }
 
+async function successionParty (a, b, c) {
+  const issued = await page(a, '/cv escort create 50000', '护航大厅')
+  const id = issued.actions.find(x => x.label.startsWith('取消 #')).label.split('#')[1]
+  for (const p of [b, c]) await p.ask('/cv escort accept ' + id, '已接取')
+  await a.ask('/cv queue first NORMAL', '已加入匹配')
+  const entries = await Promise.all([a, b, c].map(p => p.expect('· first · 小队')))
+  const raid = a.profile().activeRaid
+  assert(raid && [b, c].every(p => p.profile().activeRaid === raid))
+  async function away () {
+    a.quit()
+    await wait(() => !clients.has(a), 'original leader quits')
+    await sleep(250)
+  }
+  await away()
+  await b.ask('/party lead', '仅空闲大厅队员')
+  await extract(b)
+  await extract(c)
+  const stale = button(await page(b, '/squad'), '接任队长')
+  a = await login('a')
+  assert.equal(await a.expect('· first · 小队'), entries[0])
+  const online = await page(b, stale)
+  assert(body(online).includes('队长 · ' + a.username))
+  assert(!online.actions.some(x => x.label === '接任队长'))
+  await away()
+  const one = await page(b, '/party')
+  const two = await page(c, '/party')
+  const lead = button(one, '接任队长')
+  const promoted = await page(b, lead)
+  b.chat(lead)
+  const remove = button(promoted, '移出离线 1')
+  assert(body(promoted).includes('队长 · ' + b.username))
+  const changed = await page(c, button(two, '接任队长'))
+  assert(body(changed).includes('小队已变化') && body(changed).includes('队长 · ' + b.username))
+  await c.ask('/squad kick #1', '仅大厅队长')
+  await b.ask('/cv queue second NORMAL', '未就绪 1 人')
+  await b.ask('/cv escort create 20000', '老板这局结束后')
+  assert.equal(a.profile().escortEscrow, 50000)
+  const after = await page(b, '/party')
+  b.chat(remove)
+  const kick = button(after, '移出离线 1')
+  const duo = await page(b, kick, '2/3')
+  b.chat(kick)
+  assert(body(duo).includes('队员 1 · ' + c.username))
+  await roster(b, b, c)
+  assert.equal(b.lines.filter(line => line.includes('已接任队长')).length, 1)
+  assert.equal(b.lines.filter(line => line.includes('已移出离线队员')).length, 1)
+  assert.equal(a.profile().activeRaid, raid)
+  assert.equal(a.profile().escortEscrow, 50000)
+  console.log('PASS live seat and rejoin veto, stale and competing clicks, promotion alone does not remove the leader')
+  await b.ask('/cv queue second NORMAL', '已加入匹配')
+  for (const guard of [b, c]) await guard.expect('· second · 小队')
+  const next = b.profile().activeRaid
+  assert(next && next !== raid && c.profile().activeRaid === next)
+  a = await login('a')
+  assert.equal(await a.expect('· first · 小队'), entries[0])
+  assert.equal(a.profile().activeRaid, raid)
+  const text = 'isolated' + randomBytes(4).toString('hex')
+  b.chat(text)
+  await c.expect(text)
+  await extract(a)
+  assert(!a.lines.some(line => line.includes(text)))
+  await roster(a, a)
+  assert.equal(a.profile().money, 100000)
+  assert.equal(a.profile().escortEscrow, 0)
+  assert.equal(a.profile().reports.length, 1)
+  await wait(() => [b, c].every(p => p.profile().stats.escort_income === 25000), 'original escort shares')
+  for (const guard of [b, c]) {
+    assert.equal(guard.profile().activeRaid, next)
+    await extract(guard)
+    assert.deepEqual(guard.profile().reports.map(r => r.map), ['second', 'first'])
+    assert.equal(guard.profile().stats.escort_income, 25000)
+    assert.equal(guard.profile().money, 175000)
+  }
+  await roster(c, b, c)
+  console.log('PASS duo deploys separately, original lobby removal cannot revoke rejoin, original client pays both guards once')
+
+  // Use commands for the other direction, with no contract. Keep a stale invite across the raid.
+  await c.ask('/party leave', '已离开小队')
+  const old = await invite(a, c, '/party invite ' + c.username)
+  await b.ask(await invite(a, b, '/party invite ' + b.username), '已加入小队')
+  await a.ask('/cv queue first NORMAL', '已加入匹配')
+  await b.ask('/cv status', '匹配中')
+  await wait(() => b.profile().activeRaid && b.profile().activeRaid === a.profile().activeRaid, 'second signup')
+  await sleep(700)
+  await away()
+  await extract(b)
+  await b.ask('/cv party lead', '已接任队长')
+  await b.ask('/squad kick #1', '已移出离线队员')
+  await roster(b, b)
+  const fresh = await invite(b, c, '/party invite ' + c.username)
+  await c.ask(old, '没有有效邀请')
+  await c.ask(fresh, '已加入小队')
+  await roster(c, b, c)
+  console.log('PASS command takeover, numbered removal, old invitation rejected without consuming the new link')
+}
+
+async function numberedParty (a, b, c, timeout) {
+  for (const mate of [b, c]) await mate.ask(await invite(a, mate, '/party invite ' + mate.username), '已加入小队')
+  await a.ask('/cv queue first NORMAL', '已加入匹配')
+  await Promise.all([a, b, c].map(bot => bot.expect('· first · 小队')))
+  const raid = a.profile().activeRaid
+  assert(raid && [b, c].every(bot => bot.profile().activeRaid === raid))
+  a.quit()
+  await wait(() => !clients.has(a), 'leader disconnected')
+  await extract(b)
+  // Stagger the deadlines so C is still waiting for a reconnect when A settles.
+  if (timeout) await sleep(4500)
+  c.quit()
+  await wait(() => !clients.has(c), 'second absence')
+  await sleep(300)
+  await b.ask('/party lead', '已接任队长')
+  if (timeout) {
+    const shown = await page(b, '/party', '3/3')
+    for (const n of [1, 2]) button(shown, '移出离线 ' + n)
+    const from = b.lines.length
+    await b.expect('当前小队人数 2/3', from)
+    assert(!a.profile().activeRaid && a.profile().reports[0].outcome.includes('失踪'))
+    assert.equal(c.profile().activeRaid, raid)
+    await b.ask('/party kick #1', '编号已失效')
+    assert.equal(b.lines.filter(s => s.includes('已移出离线队员')).length, 0)
+    const duo = await page(b, '/party', '2/3')
+    button(duo, '移出离线 1')
+    console.log('PASS automatic settlement of A cannot retarget the displayed #1 to C')
+  } else {
+    const from = b.lines.length
+    b.chat('/party kick #1')
+    b.chat('/party kick #1')
+    await b.expect('编号已失效', from)
+    assert.equal(b.lines.slice(from).filter(s => s.includes('已移出离线队员')).length, 1)
+    const duo = await page(b, '/party', '2/3')
+    button(duo, '移出离线 1')
+    c = await login('c')
+    await c.expect('· first · 小队')
+    assert.equal(c.profile().activeRaid, raid)
+    c.quit()
+    await wait(() => !clients.has(c), 'new absence')
+    await sleep(300)
+    await b.ask('/squad kick #1', '小队或连接已变化')
+    const fresh = await page(b, '/party', '2/3')
+    button(fresh, '移出离线 1')
+    console.log('PASS duplicate #1 consumed once, second absence requires a fresh display')
+  }
+  await b.ask('/cv party kick #1', '已移出离线队员')
+  await roster(b, b)
+  assert.equal(c.profile().activeRaid, raid)
+  c = await login(timeout ? 'f' : 'c')
+  await c.expect('· first · 小队')
+  assert.equal(c.profile().activeRaid, raid)
+  await extract(c)
+  if (!timeout) {
+    a = await login('a')
+    await a.expect('· first · 小队')
+    await extract(a)
+  }
+  for (const bot of [a, b, c]) assert.equal(bot.profile().reports.length, 1)
+  for (const bot of [...clients]) bot.quit()
+  await wait(() => !clients.size, 'numbered round cleanup')
+}
+
 async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/party-menu-'))
   fs.mkdirSync(path.dirname(file('a')), { recursive: true })
   if (settled) settledMaps()
-  const suffixes = settled ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd']
+  const suffixes = numbered ? ['a', 'b', 'c', 'd', 'e', 'f'] : settled ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd']
   for (const suffix of suffixes) {
     const name = prefix + suffix
     const profile = { name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
@@ -544,8 +706,15 @@ async function run () {
     fs.writeFileSync(file(suffix), JSON.stringify(profile), { flag: 'wx' })
   }
   await start()
+  if (numbered) {
+    await numberedParty(...await Promise.all(suffixes.slice(0, 3).map(login)), false)
+    await numberedParty(...await Promise.all(suffixes.slice(3).map(login)), true)
+    await stop()
+    return
+  }
   const players = await Promise.all(suffixes.map(login))
-  if (settled) await settledParty(...players)
+  if (succession) await successionParty(...players)
+  else if (settled) await settledParty(...players)
   else {
     await exercise(...players)
     await recheck(...players)

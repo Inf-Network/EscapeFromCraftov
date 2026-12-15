@@ -22,6 +22,18 @@
 
 无包另测两档缩放下的快捷入口和部署往返。常用缩放另保留新手提示，复测既有联测使用的部署点击位置。本轮只实测 1.21.11，未覆盖其他客户端字体包。任务和通行证详情页仍使用原版滚动，六行箱式窗口在短屏上的高度限制也保留。
 
+## 终端左右边界与右侧点击（#700）
+
+在 `28c98c48ff4a` 同版的隔离服务器上，原版 1.21.11 加载资源包后复测三种窗口。原始窗口截图为 3456×2020，去掉 64 像素标题栏后，游戏画面为 3456×1956。关闭按钮宽 1200 像素，对应 8 倍缩放。4 倍的半尺寸对照保留同一逻辑尺寸。
+
+| 游戏画面 | 缩放 | 逻辑尺寸 | 左右边框 x | 点击商人 | 点击收藏室 |
+| --- | ---: | --- | --- | --- | --- |
+| 3456×1956 | 8 | 432×245 | 632–2799 | (2776, 544) | (2776, 1120) |
+| 1728×978 | 4 | 432×245 | 316–1399 | (1388, 272) | (1388, 560) |
+| 1280×720，强制 Unicode | 4 | 320×180 | 92–1175 | (1164, 272) | (1164, 560) |
+
+每组都在首屏核对「开始行动」「每日任务」「商人」「收藏室」外侧的上下两个角。点击最右列靠近右下角的位置，再与命令直达的商人物品区域和收藏室标题分别对照。三组均能返回同一布局，四个任务图块、邮件、战报、暂存箱和部署页往返通过。缩放用页脚按钮的实际像素宽度核实。以上验证的是终端边框与点击，320×180 下从终端进入的六行商人窗口仍可见上下裁切。
+
 ## 复跑
 
 按[原版客户端回归](versions.md)准备本地客户端缓存、地图及导出包。以下实机命令直连独立回环服，游戏、包源、控制端口分别为 26666、26667、26668。每次使用独立游戏目录，串行运行。另一个箱式终端测试用 26392。
@@ -30,6 +42,9 @@
 (cd tools/bot && npm ci --offline --no-audit --no-fund)
 JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew --offline :platform:minestom:test :platform:minestom:installDist
 node tools/minestom/chest-terminal-test.js
+for size in retina retina-half; do
+    python3 -B tools/minestom/settlement-shots.py "$size" 1.21.11 --terminal packed
+done
 for size in unicode normal; do
     python3 -B tools/minestom/settlement-shots.py "$size" 1.21.11 --terminal packed
     python3 -B tools/minestom/settlement-shots.py "$size" 1.21.11 --terminal plain

@@ -1,0 +1,77 @@
+INF 1.5.3 · 2026-12-15 · Minecraft Java 1.21.11 · Fabric Loader 0.20.1 · macOS arm64
+本地隔离代理与导入联测使用 6a95630490f8。独立测试服后续使用 229d164911a6。
+两份发布中的 INF JAR 与发行整合包逐字节一致。以下仅列合成账号验收结果。
+
+inf-client-1.21.11-1.5.3.jar SHA-256 b8078b2b4bc594cc57083a004e193c104743bfc8f7f390c5503fc1b434bccf82
+inf-client-1.21.11-1.5.3.mrpack SHA-256 87b0777dba3fa0763c57f933fd7430271368a546a8a61f4ef9ea9a7fb21b037b
+Craftov-INF-1.5.3-local.mrpack SHA-256 aecfeca5d3bfaddeef8809a10d88ecdf9b4df3ee1ea8a9670fe6f0ace1452e2e
+
+混排、重新导入和重连
+PASS minecraft-launcher-lib import · fabric-loader-0.20.1-1.21.11 · two original JARs
+PASS imported INF package SHA-256 aecfeca5d3bfaddeef8809a10d88ecdf9b4df3ee1ea8a9670fe6f0ace1452e2e
+PASS shared raid and squad 行动 #1 · proving · 小队 1
+PASS minecraft-launcher-lib import · fabric-loader-0.20.1-1.21.11 · two original JARs
+PASS imported INF package SHA-256 aecfeca5d3bfaddeef8809a10d88ecdf9b4df3ee1ea8a9670fe6f0ace1452e2e
+PASS two players restored their original squad and settled once each
+Proxy backend connected count 4
+Proxy backend disconnected count 4
+Stopped test services and released listeners
+
+设备主动登记和拒绝未登记登录
+PASS opt-in registration matches the authenticated profile
+PASS same account with the registered INF client reached the competition lobby
+PASS 1.21.11 unregistered client refused after sign-in, profiles unchanged
+PASS 26.4 unregistered client refused after sign-in, profiles unchanged
+PASS ordinary and competition profiles remain separate
+Proxy backend connected count 4
+Proxy backend disconnected count 4
+Stopped test services and released listeners
+
+双人原图首轮，未通过
+PASS original Proving Ground group 1 (13.5, 95.5) (15.5, 96.5)
+RuntimeError: Unexpected route elevation or heading 65.0 151.2
+Stopped test services and released listeners
+
+双人原图重跑，已通过
+PASS original Proving Ground group 4 (103.5, 95.5) (105.5, 96.5)
+PASS original Proving Ground group 4 (103.5, 95.5) (105.5, 96.5)
+PASS fresh device check and original competition seat on reconnect
+PASS walking leg w 103.5 81.91
+PASS walking leg d 118.39 81.9
+PASS walking leg w 118.39 8.3
+PASS walking leg a 106.31 8.3
+PASS walking leg w 105.5 81.61
+PASS walking leg d 118.7 81.61
+PASS walking leg w 118.7 8.44
+PASS walking leg a 105.97 8.44
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two walking extractions, one report and one entry fee each
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two post-restart sign-ins, stable reports and byte-identical ordinary profiles
+Proxy backend connected count 7
+Proxy backend disconnected count 7
+Stopped test services and released listeners
+
+初次在第 1 组出生，队长重登后另一名队员的朝向超出脚本预期，脚本停在步行前。
+重跑时两人随机分配到第 4 组。初次失败记录仍保留，不计作通过。
+每人入场费 1,000，任务奖励 0。重启后重复核对余额和每人一份战报，不重复入账。
+
+独立测试服发行 · 229d164911a6 · SHA-256
+f5f655367fa19858a9ea1f1e3cfbf51e66fd0943d6a5d4e20597aecd0d5b3456  Craftov-server-1.21.11-229d16491.zip
+0e34f472547f16daff90010f0666af50a90d38383370248747262ea8195a68b3  craftov-paper-bridge.jar
+adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b  craftov-velocity.jar
+b8078b2b4bc594cc57083a004e193c104743bfc8f7f390c5503fc1b434bccf82  inf-client-1.21.11-1.5.3.jar
+87b0777dba3fa0763c57f933fd7430271368a546a8a61f4ef9ea9a7fb21b037b  inf-client-1.21.11-1.5.3.mrpack
+
+本地解压启动回归共 8 项。发布时核对远端 57 个文件，空服切换后启动耗时 1.836 秒。
+资源包 SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5
+构建测试 · 核心 36、存储 124、Minestom 921、INF 55，均无失败和跳过。
+隔离回环 bag-automatic · 4 项通过
+隔离回环 bag-plain · 4 项通过
+隔离回环 bag-secure · 3 项通过
+隔离回环 rewards · 11 项通过
+隔离回环 rewards-packed · 11 项通过
+隔离回环 eligibility · 3 项通过
+隔离回环 notices · 1 项通过

@@ -144,7 +144,7 @@ function body (page) {
     const list = page.title.text.startsWith('撤离点情报')
     assert.equal(lines.length, 1)
     const rows = textRows(page)
-    assert(rows.length <= (list ? 7 : 9), rows.join('\n'))
+    assert(rows.length <= (list ? 6 : 8), rows.join('\n'))
     for (const row of rows) {
       const width = [...row].reduce((sum, c) => sum + (font.widths[c] ?? font.default), 0)
       metrics.maxRowWidth = Math.max(metrics.maxRowWidth, width)
@@ -154,7 +154,7 @@ function body (page) {
     assert(buttons <= (list ? 2 : 1))
     // Allow 4px on each text edge. Vanilla puts the return button in the 33px footer.
     const height = rows.length * 9 + 8 + 10 + buttons * 20 + (buttons - 1) * 2
-    assert(height <= 240 - 2 * 33, `scroll required: ${height}px`)
+    assert(height <= 180 - 2 * 33, `scroll required: ${height}px`)
     const key = list ? 'maxListHeight' : 'maxDetailHeight'
     metrics[key] = Math.max(metrics[key], height)
     button(page, list ? '刷新列表' : '刷新详情')
@@ -250,7 +250,7 @@ async function narrowPages () {
     await bot.ask('leave confirm', '已放弃')
     console.log('PASS narrow list and detail navigation', map, pages, count)
   }
-  console.log('PASS 320x240 projected bounds', metrics)
+  console.log('PASS 320x180 and 320x240 projected bounds', metrics)
   await stop()
 }
 

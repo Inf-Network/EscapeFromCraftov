@@ -96,6 +96,35 @@ final class RaidInfoTest {
         assertEquals(0, index.get());
     }
 
+    private void fitsShortViewport(TerminalDialog page) {
+        var dialog = (Dialog.MultiAction) page.build("返回", () -> fail());
+        var message = assertInstanceOf(DialogBody.PlainMessage.class, dialog.metadata().body().getFirst());
+        int rows = Math.ceilDiv(dialog.actions().size(), dialog.columns());
+        long lines = ((TextComponent) message.contents()).content().lines().count();
+        // 33 px each for title and footer, 8 for text padding, 10 before the first button.
+        assertTrue(8 + 9 * lines + 10 + 20 * rows + 2 * (rows - 1) <= 180 - 2 * 33);
+    }
+
+    @Test void fourthPointRetainsItsSwitchAndPersonalConditionsBeforeAndAfterDeparture() {
+        var blocked = info(100, new RaidExits.Access(4999, true));
+        var text = blocked.listText(3);
+        assertTrue(text.contains("4. 巴士 · 需拉闸") && text.contains("需要先开启北门电闸"));
+        assertTrue(text.contains("5. 小路") && text.contains("此撤离点无法携带背包通过"));
+        assertTrue(text.contains("剩余名额 1/1 人"));
+        assertTrue(info(100, FREE).listText(3).contains("5. 小路 · 禁止背包"));
+        assertTrue(exits.pull(LEVER, 100, 10));
+        for (long tick : new long[]{101, 299, 300, 301}) {
+            var view = info(tick, FREE);
+            String detail = view.detailText(3);
+            assertTrue(detail.contains("北门电闸 (2 65 3) · 电闸方向 · "));
+            assertTrue(detail.contains("发车时须在圈内且符合条件 · 无需个人读秒"));
+            assertEquals(text.lines().count(), view.listText(3).lines().count());
+            fitsShortViewport(view.list(3, n -> fail(), n -> fail()));
+            fitsShortViewport(view.detail(3, () -> fail()));
+            exits.endTick(tick);
+        }
+    }
+
     @Test void liveChangesKeepTheSameHeightAndLeaveTheButtonsAboveTheFold() {
         var gate = exits.gates.get(5);
         for (long tick : new long[]{100, 199, 200, 210, 399, 400, 401}) {
@@ -110,15 +139,16 @@ final class RaidInfoTest {
             for (int first : new int[]{0, 3, 6}) {
                 var page = viewer.list(first, n -> fail(), n -> fail());
                 var dialog = (Dialog.MultiAction) page.build("返回", () -> fail());
+                fitsShortViewport(page);
                 int rows = Math.ceilDiv(dialog.actions().size(), dialog.columns());
                 assertTrue(rows <= 2);
-                assertEquals(first == 6 ? 5 : 7, viewer.listText(first).lines().count());
+                assertEquals(first == 6 ? 4 : 6, viewer.listText(first).lines().count());
                 assertTrue(dialog.actions().stream().anyMatch(button ->
                         ((TextComponent) button.label()).content().equals("刷新列表")));
             }
             assertEquals(7, viewer.detailText(1).lines().count()); // Timed
             assertEquals(7, viewer.detailText(2).lines().count()); // Paid
-            assertEquals(9, viewer.detailText(3).lines().count()); // Switch
+            assertEquals(8, viewer.detailText(3).lines().count()); // Switch
             assertEquals(8, viewer.detailText(4).lines().count()); // No backpack
             assertEquals(6, viewer.detailText(5).lines().count()); // Limited
             exits.endTick(tick);

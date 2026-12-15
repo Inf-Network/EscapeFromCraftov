@@ -191,9 +191,16 @@ async function progressiveLoot () {
   const cells = page => page.slots.slice(0, page.inventoryStart).map(model)
   const open = async bot => {
     await startSearch(bot)
-    return wait(() => window(bot), 'first visible stack')
+    return wait(() => window(bot), 'search window')
   }
+  const scanning = await open(a)
+  assert.deepEqual(cells(scanning).slice(0, 4), [active, hidden, hidden, hidden])
+  assert.equal(lootWindow.stacks(scanning).length, 0)
+  await closeMenu(a)
+  await sleep(1700)
   const initial = await open(a)
+  assert.deepEqual(cells(initial).slice(0, 4), [active, hidden, hidden, hidden])
+  await wait(() => window(a) === initial && cells(initial)[0] === found, 'first visible stack')
   assert.deepEqual(cells(initial).slice(0, 4), [found, active, hidden, hidden])
   assert.equal(cells(initial).filter(id => id === found).length, 1)
   await a.clickWindow(2, 0, 0)

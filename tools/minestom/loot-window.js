@@ -1,4 +1,4 @@
-// A timed window opens at the first reveal. Inventory assertions that compare a whole
+// A timed window opens before the first reveal. Inventory assertions that compare a whole
 // roll must wait for the rest, and must not count the menu's own action as an item.
 const model = item => item?.componentMap.get('item_model')?.data
 const takeAll = 'craftov:ui/info_take_all'

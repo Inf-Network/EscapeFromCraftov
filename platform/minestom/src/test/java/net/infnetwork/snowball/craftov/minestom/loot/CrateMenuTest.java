@@ -92,6 +92,54 @@ final class CrateMenuTest {
         assertEquals(List.of(53, 0), takes);
     }
 
+    @Test void addingAPrivateAwardPreservesOnlyTheSamePhysicalLayout() {
+        for (boolean compact : new boolean[]{true, false}) {
+            int cap = compact ? 26 : 53;
+            int page = compact ? 18 : 45;
+            assertTrue(new CrateLayout(compact, 1, true, 0).allowsAppend(new CrateLayout(compact, 2, true, 0)));
+            for (int boundary : new int[]{8, 17, cap, page * 2}) {
+                var layout = new CrateLayout(compact, boundary, true, 0);
+                assertFalse(layout.allowsAppend(new CrateLayout(compact, boundary + 1, true, 0)));
+            }
+            var second = new CrateLayout(compact, cap + 1, true, page);
+            assertTrue(second.allowsAppend(new CrateLayout(compact, cap + 2, true, page)));
+            assertFalse(second.allowsAppend(new CrateLayout(compact, cap + 2, true, 0)));
+            assertFalse(second.allowsAppend(new CrateLayout(!compact, cap + 2, true, page)));
+        }
+    }
+
+    @Test void firstDiscoveryAndPersonalRewardCanShareTheOriginalWindow() {
+        var crate = new Crate(() -> List.of(new ItemRecord("screws", 1)));
+        var catalog = new LootCatalog();
+        var clock = crate.clock(catalog, "crate");
+        var source = new net.minestom.server.entity.Entity(net.minestom.server.entity.EntityType.INTERACTION);
+        var scan = crate.preview(null, v -> menu.loot(player, "物资", v, source, () -> true,
+                (i, mode) -> takes.add(i), false, null));
+        assertNotNull(scan);
+        assertFalse(scan.firstDisplay());
+        assertEquals("craftov:ui/search_active", item(0).get(DataComponents.ITEM_MODEL));
+        assertTrue(item(1).isAir());
+        var original = player.getOpenInventory();
+        int time = 0;
+        while (!clock.ready()) clock.advance(++time, null);
+        var id = UUID.randomUUID();
+        var luck = new net.infnetwork.snowball.craftov.profile.Profile(id, "Ada").luck;
+        luck.jackpots.put("master_chip", 1000);
+        var personal = new PersonalLuck(catalog, id, "test", "NORMAL", 0, luck);
+        var complete = crate.open(personal, "crate", 0, new java.util.Random(1), 0,
+                v -> menu.loot(player, "物资", v, source, () -> true, (i, mode) -> takes.add(i), true, null));
+        assertTrue(complete.firstDisplay());
+        assertSame(original, player.getOpenInventory());
+        assertEquals("craftov:screws", item(0).get(DataComponents.ITEM_MODEL));
+        assertEquals("craftov:master_chip", item(1).get(DataComponents.ITEM_MODEL));
+        assertEquals("craftov:ui/info_take_all", item(8).get(DataComponents.ITEM_MODEL));
+        assertFalse(scan.transfer(0, record -> fail()));
+        click(1);
+        tick();
+        assertEquals(List.of(1), takes);
+        menu.close(player);
+    }
+
     @Test void sameLengthAfterRemovingAnEntryAndAddingAPrivateAwardStillInvalidatesTheWindow() {
         var crate = new Crate(() -> List.of(bandage, new ItemRecord("screws", 1)));
         var catalog = new LootCatalog();

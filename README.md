@@ -156,7 +156,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 终端里的「每日任务」「赛季通行证」「收藏室」也可用 `/cv tasks`、`/cv season`、`/cv collection` 打开。每天 04:00 更新任务。同日迁入的旧档里，当前无法推进的两类特殊击败任务若未完成，会免费换成可做的新任务。其他任务和已领取的奖励不变。收录、领奖与行动结算共用原有档案。详见[任务和成长奖励](docs/migration/rewards.md)。
 
-搜索普通箱子时，第一件物资出现后就能取走，问号格仍在等待搜索。点击「全部拾取」只收已发现且放得下的物资。Shift 左键点击已发现的物品可以[直接存入安全箱](docs/migration/direct-secure.md)，背包已满也可以使用。所有人关窗后暂停，重新打开继续。详见[逐格搜索](docs/migration/progressive-loot.md)。
+开始搜索普通箱子时，窗口立即显示首格扫描，问号格仍在等待搜索。看到第一件物资时才计入首搜，这时就能取走它。点击「全部拾取」只收已发现且放得下的物资。Shift 左键点击已发现的物品可以[直接存入安全箱](docs/migration/direct-secure.md)，背包已满也可以使用。所有人关窗后暂停，重新打开继续。详见[逐格搜索](docs/migration/progressive-loot.md)。
 
 原版玩家可在大厅输入 `/cv menu compact`，INF 小窗口默认自动选择[紧凑搜箱](docs/migration/short-crate.md)。搜索中的物资也占一格。箱内达到 27 件时每页显示 18 格，底栏左右两端翻页，中间可一次拾取所有页面中已发现且装得下的物资。翻页会取消未完成的分放，物资留在原格。
 

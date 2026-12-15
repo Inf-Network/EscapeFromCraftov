@@ -249,8 +249,12 @@ async function partial (a, b, tables) {
 async function progressive (a, b) {
   const old = await search(b, 'crate', false)
   const first = page => page.slots.slice(0, 3).map(model)
-  assert.deepEqual(first(old), [sample, active, hidden])
+  assert.deepEqual(first(old), [active, hidden, hidden])
   const count = moved(b)
+  await b.clickWindow(0, 0, 1)
+  await wait(() => windowOf(b) === old && first(old)[0] === sample, 'first real item in the original window')
+  assert.equal(moved(b), count, 'a scan placeholder cannot enter the secure case')
+  assert.deepEqual(first(old), [sample, active, hidden])
   const all = old.slots.slice(0, old.inventoryStart).findIndex(item => model(item) === 'craftov:ui/info_take_all')
   assert(all > 2)
   replayShift(b, old, all)

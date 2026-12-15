@@ -1,6 +1,6 @@
 // Generated legacy profiles only. Run after :platform:minestom:installDist and tools/bot npm ci.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -12,7 +12,10 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26292
+const short = process.argv.includes('--short')
+assert.deepEqual(process.argv.slice(2), short ? ['--short'] : [])
+const port = Number(process.env.PORT ?? (short ? 27023 : 26292))
+assert([26292, 27023, 27024].includes(port))
 const modelPack = require('./model-pack')(port)
 const prefix = 'secure' + randomBytes(4).toString('hex')
 const clients = new Set()
@@ -31,7 +34,14 @@ async function wait (check, what, timeout = 16000) {
   }
 }
 
+function listener () {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  return result.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+
 async function start () {
+  assert.deepEqual(listener(), [])
   assert(!server || server.closed)
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
@@ -66,6 +76,7 @@ function file (suffix) {
 }
 
 async function login (suffix) {
+  assert.deepEqual(listener(), [`p${server.child.pid}`, `n127.0.0.1:${port}`])
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
   const modelsReady = modelPack.attach(bot)
@@ -73,6 +84,10 @@ async function login (suffix) {
   bot.lines = []
   bot.pages = new WeakSet()
   bot.on('windowOpen', page => bot.pages.add(page))
+  for (const event of ['window_items', 'set_slot']) bot._client.on(event, packet => {
+    const window = bot.currentWindow
+    if (window && packet.windowId === window.id) window.revision = packet.stateId
+  })
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.once('end', () => clients.delete(bot))
   bot.on('error', error => { bot.failure = error })
@@ -118,14 +133,15 @@ async function page (bot, action, label = '安全箱') {
   action()
   const current = await wait(() => {
     if (bot.failure) throw bot.failure
-    return bot.currentWindow !== old && bot.pages.has(bot.currentWindow) && bot.currentWindow
+    return bot.currentWindow !== old && bot.pages.has(bot.currentWindow) && Number.isInteger(bot.currentWindow.revision) && bot.currentWindow
   }, label)
   assert(JSON.stringify(current.title).includes(label), JSON.stringify(current.title))
   return current
 }
 
 function tap (bot, window, slot, mouseButton = 0) {
-  bot._client.write('window_click', { windowId: window.id, stateId: 0, slot, mouseButton, mode: 0,
+  assert(Number.isInteger(window.revision))
+  bot._client.write('window_click', { windowId: window.id, stateId: window.revision, slot, mouseButton, mode: 0,
     changedSlots: [], cursorItem: null })
 }
 
@@ -273,10 +289,114 @@ async function raid (suffix) {
   return bot
 }
 
+async function shortView (bot) {
+  const large = await page(bot, () => bot.chat('/cv stash'), '仓库')
+  assert.equal(large.inventoryStart, 54)
+  const small = await page(bot, () => tap(bot, large, 25), '仓库')
+  const secure = await page(bot, () => tap(bot, small, 24))
+  assert.equal(secure.inventoryStart, 27)
+  assert(secure.revision > 0)
+  return secure
+}
+
+async function shortSecure () {
+  const long = Array.from({ length: 55 }, (_, i) => ({ id: 'old_' + i, uid: 'serial-' + i, amount: 1, extra: { i } }))
+  const tape = { id: 'tape', amount: 2 }
+  seed('p', long, { 3: tape })
+  seed('b', [statue])
+  seed('c', [screws(5), screws(5)], { 3: tape, 4: screws(3) })
+  seed('a', [legacy, second, screws(13), statue], { 3: screws(4), 4: screws(5), 5: screws(5), 6: screws(5), 7: screws(5) })
+  seed('v', [legacy, screws(13)])
+  await start()
+  const many = await login('p')
+  const first = await shortView(many)
+  const original = many.profile()
+  assert(modelPack.text(first.title).includes('55/3 · 超容 · 1/4'))
+  await reject(many, 27 + 27 + 3, '已超出容量')
+  const next = await twice(many, 26, '2/4')
+  assert(JSON.stringify(next.slots[17].components).includes('old_35'))
+  for (const old of [first, { id: next.id, revision: 0 }, { id: next.id, revision: next.revision + 1 }]) {
+    tap(many, old, 17)
+    tap(many, old, 27 + 27 + 3)
+    tap(many, old, 22)
+  }
+  await sleep(220)
+  assert(many.currentWindow === next)
+  assert.deepEqual(many.profile(), original)
+  await twice(many, 18, '1/4')
+  await twice(many, 26, '2/4')
+  await twice(many, 26, '3/4')
+  await twice(many, 26, '4/4')
+  const shrunk = await twice(many, 0, '3/3')
+  assert.equal(shrunk.inventoryStart, 27)
+  assert(!shrunk.slots[26])
+  assert(JSON.stringify(shrunk.slots[17].components).includes('old_53'))
+  await twice(many, 17, '53/3')
+  await wait(() => many.profile().mailbox.length === 2, 'both legacy moves committed')
+  const saved = { ...original, secure: long.slice(0, 53), mailbox: [long[54], long[53]] }
+  assert.deepEqual(many.profile(), saved)
+  const mail = await twice(many, 23, '暂存箱')
+  assert.equal(mail.inventoryStart, 27)
+  assert(JSON.stringify(mail.slots[0].components).includes('old_54'))
+  assert.equal((await twice(many, 22, '仓库')).inventoryStart, 27)
+  assert.equal((await twice(many, 24, '53/3')).inventoryStart, 27)
+  assert.equal((await twice(many, 22, '仓库')).inventoryStart, 27)
+  console.log('PASS 55 legacy rows, last cell 17, stale inputs, page clamp and compact returns')
+
+  const multi = await login('b')
+  const big = await shortView(multi)
+  assert.equal(model(big.slots[4]), 'craftov:ui/secure_used')
+  await twice(multi, 4, '安全箱 0/3')
+  await wait(() => multi.profile().secure.length === 0, 'occupied cell withdrawal')
+  assert.deepEqual(multi.profile().loadout[3], statue)
+  const room = await login('c')
+  const empty = await shortView(room)
+  assert.equal(model(empty.slots[3]), 'craftov:ui/locked_secure')
+  const before = room.profile()
+  await twice(room, 57, '安全箱 3/3')
+  await wait(() => room.profile().secure.length === 3, 'deposit from lower inventory')
+  await reject(room, 58, '安全箱空间不足')
+  await twice(room, 2, '安全箱 2/3')
+  await wait(() => room.profile().loadout[3]?.id === 'tape', 'secure withdrawal')
+  assert.deepEqual(room.profile(), before)
+  const partial = await login('a')
+  await shortView(partial)
+  await twice(partial, 0, '安全箱 10/3')
+  await twice(partial, 1, '安全箱 10/3')
+  await wait(() => partial.profile().loadout[3].amount === 5, 'partial stack')
+  await reject(partial, 1, '携行空间不足')
+  assert.deepEqual(partial.profile().secure, [second, screws(12), statue])
+  assert.deepEqual(partial.profile().mailbox, [legacy])
+  console.log('PASS locked and occupied cells, capacity, deposit and take, partial stack and protected remainder')
+  const active = await login('v')
+  await shortView(active)
+  active.closeWindow(active.currentWindow)
+  await active.ask('queue proving NORMAL', '已加入匹配')
+  await active.expect('· proving · 小队 1')
+  const action = await page(active, () => active.chat('/cv secure'), '安全箱 4/3')
+  assert.equal(action.inventoryStart, 27)
+  const changed = await page(active, () => tap(active, action, 0), '安全箱 3/3')
+  assert.deepEqual(active.profile().mailbox, [])
+  const bag = await page(active, () => tap(active, changed, 22), '行动背包')
+  assert.equal(bag.inventoryStart, 54)
+  await stop()
+  await start()
+  const restored = await login('v')
+  assert.deepEqual(restored.profile().secure, [legacy, screws(13)])
+  assert.deepEqual(restored.profile().mailbox, [])
+  const again = await login('p')
+  assert.deepEqual(again.profile(), saved)
+  const standard = await page(again, () => again.chat('/cv secure'), '安全箱 53/3')
+  assert.equal(standard.inventoryStart, 54)
+  await stop()
+  console.log('PASS compact in-raid secure, full bag return, void and restart without duplicated deliveries')
+}
+
 async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/secure-overflow-'))
   fs.mkdirSync(path.dirname(file('a')), { recursive: true })
+  if (short) return shortSecure()
   seed('a', [legacy, second, screws(13), statue], { 3: screws(4), 4: screws(5), 5: screws(5), 6: screws(5), 7: screws(5) })
   seed('b', [statue])
   seed('p', [...Array.from({ length: 45 }, (_, i) => ({ id: 'old_' + i, amount: 1 })), legacy])

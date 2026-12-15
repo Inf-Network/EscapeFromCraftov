@@ -1,7 +1,7 @@
 // node tools/minestom/operator-test.js after :platform:minestom:installDist.
 // Four vanilla clients, two parties, one exported proving ground. Read only the profiles this run creates.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -14,7 +14,9 @@ const mineflayer = fromBot('mineflayer')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const port = Number(process.env.PORT || 26222)
 assert([26222, 26223, 26224, 26244, 27065].includes(port))
+assert(process.argv.length === 2 || (process.argv.length === 3 && ['--far', '--lifecycle'].includes(process.argv[2])))
 const lifecycle = process.argv.includes('--lifecycle')
+const far = process.argv.includes('--far')
 const prefix = 'ops' + randomBytes(4).toString('hex')
 const clients = []
 const { Vec3 } = fromBot('vec3')
@@ -34,6 +36,27 @@ async function wait (check, what, timeout = 12000) {
   }
 }
 
+// Keep both squads random within the chosen geometry. Never edit the exported map.
+function scanFixture () {
+  const content = path.join(cwd, 'scan')
+  const source = path.join(root, 'build/world-content')
+  fs.mkdirSync(path.join(content, 'maps'), { recursive: true })
+  fs.symlinkSync(path.join(source, 'templates'), path.join(content, 'templates'), 'dir')
+  execFileSync('python3', ['-B', '-c', `
+from pathlib import Path
+import sys, yaml
+source, dest, second = sys.argv[1:]
+data = yaml.safe_load(Path(source).read_text())
+groups = (1, int(second))
+points = [p for p in data['spawns'] if p['group'] in groups]
+if any(sum(p['group'] == g for p in points) != 3 for g in groups):
+    raise ValueError('Expected two complete spawn groups on the exported map')
+data['spawns'] = points
+Path(dest).write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+`, path.join(source, 'maps/proving.yml'), path.join(content, 'maps/proving.yml'), far ? '4' : '2'])
+  return content
+}
+
 async function start () {
   fs.accessSync(launcher, fs.constants.X_OK)
   if (!lifecycle) fs.accessSync(path.join(root, 'build/world-content/maps/proving.yml'), fs.constants.R_OK)
@@ -41,7 +64,7 @@ async function start () {
   child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
     LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
-    CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '5', CRAFTOV_CONTENT: lifecycle ? path.join(cwd, 'practice') : path.join(root, 'build/world-content')
+    CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '5', CRAFTOV_CONTENT: lifecycle ? path.join(cwd, 'practice') : scanFixture()
   } })
   child.once('error', error => { failure = error })
   child.stdin.on('error', error => { failure = error })
@@ -55,6 +78,8 @@ async function start () {
   }
   // A port collision must fail before any client connects.
   await wait(() => stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=[`) && line.includes('proving')), 'own server', 45000)
+  const listener = execFileSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  assert.deepEqual(listener.trim().split('\n').filter(line => /^[pn]/.test(line)), [`p${child.pid}`, `n127.0.0.1:${port}`])
 }
 
 function message (bot, pattern, from = 0) {
@@ -151,8 +176,13 @@ async function exercise () {
   assert(JSON.stringify(raid.body).includes(a.username))
   assert(!JSON.stringify(raid.body).includes(c.username))
   const trigger = action(raid, '释放技能')
+  const distances = [c, d].map(enemy => b.entity.position.distanceTo(enemy.entity.position))
+  assert(distances.every(distance => far ? distance > 85 && distance < 95 : distance > 25 && distance < 35), distances)
   await b.ask(trigger, /技能 · 声纹扫描/)
-  await wait(() => marks(a).length >= 2 && marks(b).length >= 2, 'private moving scan marks')
+  await message(b, far ? /声纹扫描：标记了 0 个目标/ : /声纹扫描：标记了 2 个目标/)
+  if (far) assert.equal(marks(a).length + marks(b).length, 0)
+  else await wait(() => marks(a).length >= 2 && marks(b).length >= 2, 'private moving scan marks')
+  console.log('PASS measured scan distances', distances.map(x => x.toFixed(2)), far ? 'outside' : 'inside')
   assert.equal(marks(c).length + marks(d).length, 0)
   b.chat(trigger)
   await b.ask('/cv skill', /技能冷却中/)
@@ -170,7 +200,8 @@ async function exercise () {
   await wait(() => c.glass.length >= 6 && d.glass.length >= 6, 'temporary glass')
   assert(c.glass.some(pos => c.blockAt(pos)?.name === 'tinted_glass'))
   await c.ask('/cv skill', /技能冷却中/)
-  assert(marks(b).length > 0, 'disconnect while scan is still live')
+  const expected = far ? 0 : 2
+  assert.deepEqual([marks(a).length, marks(b).length], [expected, expected], 'exact visible count before disconnect')
   b.loggingOut = true
   b.quit()
   await wait(() => b.ended, 'disconnect')

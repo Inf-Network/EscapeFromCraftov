@@ -1,8 +1,8 @@
-# INF 1.5.1 对局 HUD
+# INF 1.5.2 对局 HUD
 
 ## 安装与显示
 
-在支持 Modrinth 格式的启动器中导入 `inf-client-1.21.11-1.5.1.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.5.1.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
+在支持 Modrinth 格式的启动器中导入 `inf-client-1.21.11-1.5.2.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.5.2.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
 
 在支持新协议的服务端，进入对局后会出现三个独立区域。
 
@@ -11,6 +11,34 @@
 - 左下角显示生命、体力和干员技能冷却。力竭、超载和倒地由服务端判定。较窄的窗口内，数值条会上移以避开快捷栏。
 
 打开聊天、背包、菜单或 F3 调试界面时暂停绘制，F1 服从原版 HUD 开关。返回大厅清除对局数据。大厅和排队沿用紧凑状态标签。
+
+### 临时聊天消息避让（#526）
+
+聊天框关闭时，仍在显示的临时消息会占据屏幕左下角。INF 1.5.2 按原版已折行的消息、可见行数、行距和聊天缩放计算这块区域。状态栏与消息之间预留 3 个逻辑像素。空间够时位置不变，发生冲突时生命、体力和技能一起上移，消息淡出或清空后恢复。原版聊天的字号、宽度、淡出时间和可查看的历史都保持原样。
+
+在 320×180 等短屏上，如果多行消息挤占整个下半屏，HUD 会暂时缩放。空间再小就改用顶部摘要，优先保留生命、体力、技能和撤离倒计时。摘要期间队友与坐标等信息会暂时收起。自定义聊天高度极大或状态图标过多，连一行都放不下时，优先显示聊天。按 K 打开设置仍可编辑完整面板，避让不会写入配置。
+
+#### 本地复测
+
+在 macOS 独立工作树准备 `build/world-content`、`build/minestom/pack/craftov.zip`、`build/clients/mc` 中的 1.21.11 与 Fabric Loader 缓存、`build/clients/fabric` 中的 Fabric API。驱动直连本树临时服，游戏、包源、控制端口依次为 26666、26667、26668。每个场景使用随机离线玩家和单独的游戏目录，截图保存在 `build/hud-chat-*/<场景>/shots/`。
+
+```sh
+JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew --offline :platform:minestom:installDist
+JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew --offline -p client clean build --no-build-cache
+python3 -B client/tools/hud_chat_shots.py standard unicode scale2 hd4 narrow
+```
+
+1.21.11 Fabric 实测下表记录体力条下沿的截图像素纵坐标，数值越小表示位置越高。单行使用 `/cv status`，多行使用 `/cv help`。每档都检查打开聊天、关闭后仍有消息、淡出复位和 K 页预览。
+
+| 场景 | 窗口与 GUI 缩放 | 无消息 | 单行消息 | 淡出后 |
+| --- | --- | ---: | ---: | ---: |
+| standard | 1600×900，3 | 854 | 722 | 854 |
+| scale2 | 1600×900，2 | 869 | 781 | 869 |
+| hd4 | 1920×1080，4 | 739 | 739 | 739 |
+| narrow | 1280×960，4 | 619 | 619 | 619 |
+| unicode | 1280×720，自动缩放，强制 Unicode | 380 | 380 | 380 |
+
+`standard` 和 `unicode` 还实测了保存紧凑密度、100% 底板和隐藏坐标，再次编辑并按 Esc 后保存值不变。`ChatSpaceTest` 与 `RaidOverlayTest` 另测消息年龄、折行、滚动位置、不同聊天缩放和行距，以及撤离读秒、长队友名与状态图标同时存在时的边界。本轮实机只使用本地普通服。
 
 第一人称视野按实际帧间隔平滑过渡，反向时清除相反方向的速度。原版客户端和其他服务器的设置不变。
 

@@ -62,6 +62,8 @@ def check_client(mod, data):
         required = {'GameRendererMixin'}
         if inf.version(mod) >= (1, 1, 0):
             required.add('ConnectionMixin')
+        if inf.version(mod) >= (1, 5, 2):
+            required.add('ChatComponentAccessor')
         entries = config['client']
         inf.require(all(isinstance(e, str) and re.fullmatch('[A-Za-z0-9_$]+', e) for e in entries)
                     and len(set(entries)) == len(entries) and required.issubset(entries),

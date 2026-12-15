@@ -13,7 +13,7 @@ from unittest.mock import patch
 import zipfile
 
 import inf_prepare as prepare
-from test_inf_check import API, LOADER, MC, api, archive, client, digest, fingerprint
+from test_inf_check import API, CURRENT, LOADER, MC, api, archive, client, digest, fingerprint
 
 
 class PrepareTest(unittest.TestCase):
@@ -23,8 +23,8 @@ class PrepareTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.release = self.root / '发行'
         self.release.mkdir()
-        self.jar = self.release / f'inf-client-{MC}-1.5.0.jar'
-        self.jar.write_bytes(client())
+        self.jar = self.release / f'inf-client-{MC}-{CURRENT}.jar'
+        self.jar.write_bytes(client(version=CURRENT))
         self.pack = self.jar.with_suffix('.mrpack')
         self.sums = self.release / 'SHA256SUMS'
         self.api = self.root / 'renamed API.jar'
@@ -37,7 +37,7 @@ class PrepareTest(unittest.TestCase):
         pin = dict(path=f'mods/fabric-api-{API}.jar', fileSize=len(data), env=dict(client='required'),
                    downloads=['https://example.invalid/api.jar'],
                    hashes=dict(sha1=hashlib.sha1(data).hexdigest(), sha512=hashlib.sha512(data).hexdigest()))
-        self.index = dict(game='minecraft', versionId='1.5.0', formatVersion=1, files=[pin],
+        self.index = dict(game='minecraft', versionId=CURRENT, formatVersion=1, files=[pin],
                           dependencies={'minecraft': MC, 'fabric-loader': LOADER})
         self.index.update(index)
         self.pack.write_bytes(archive({'modrinth.index.json': json.dumps(self.index),
@@ -109,7 +109,7 @@ class PrepareTest(unittest.TestCase):
             self.assertEqual(set(z.namelist()), {'modrinth.index.json'} | {'overrides/mods/' + f for f in expected})
             meta = json.loads(z.read('modrinth.index.json'))
             self.assertEqual(meta['dependencies'], self.index['dependencies'])
-            self.assertEqual(meta['versionId'], '1.5.0')
+            self.assertEqual(meta['versionId'], CURRENT)
             self.assertEqual(meta['files'], [])
             for name, data in expected.items():
                 self.assertEqual(z.read('overrides/mods/' + name), data)
@@ -118,7 +118,7 @@ class PrepareTest(unittest.TestCase):
     def test_preview_bound_to_target_parent_identity_and_bytes(self):
         token = self.preview()
         self.reject('--apply', token, target=self.root / 'B')
-        self.jar.write_bytes(client(marker=b'another build'))
+        self.jar.write_bytes(client(version=CURRENT, marker=b'another build'))
         self.publish()
         self.assertIn('预览码', self.reject('--apply', token))
         self.assertNotEqual(self.preview(), token)
@@ -138,13 +138,13 @@ class PrepareTest(unittest.TestCase):
         self.reject()
         self.sums.write_text(self.sums.read_text().splitlines()[0] + '\n')
         self.assertIn('原版 .mrpack', self.reject())
-        self.publish(embedded=client(marker=b'alt'))
+        self.publish(embedded=client(version=CURRENT, marker=b'alt'))
         self.reject()
         self.publish(formatVersion=True)
         self.reject()
         self.publish(dependencies={**self.index['dependencies'], 'forge': '1'})
         self.reject()
-        self.jar.write_bytes(client(omit='GameRendererMixin'))
+        self.jar.write_bytes(client(version=CURRENT, omit='GameRendererMixin'))
         self.publish()
         self.reject()
 
@@ -191,7 +191,7 @@ class PrepareTest(unittest.TestCase):
                     self.assertIn("缺少必需模组 'absent-mod'", self.reject(*args))
 
     def test_forward_client_providers_aliases_and_inf_satisfy_requirements(self):
-        first = dict(id='first', version='1.0.0', depends={'alias': '>=2.0.0', 'inf_client': '1.5.0',
+        first = dict(id='first', version='1.0.0', depends={'alias': '>=2.0.0', 'inf_client': CURRENT,
                                                         'fabric-api': '>=' + API, 'fabric': '*'},
                      suggests={'not-required': '*'})
         other = dict(id='other', version='2.1.0+abc', provides=['alias'], environment='client')
@@ -215,7 +215,7 @@ class PrepareTest(unittest.TestCase):
 
     def test_required_mod_version_too_low_or_unknown(self):
         for key, rule in [('other', '>=3.0.0'), ('other', '2.1.0+wrong'), ('alias', '~2.1.0'),
-                          ('inf_client', '>1.5.0'), ('fabric-api', ['*']), ('alias', '>=2.0.0 <3.0.0')]:
+                          ('inf_client', '>' + CURRENT), ('fabric-api', ['*']), ('alias', '>=2.0.0 <3.0.0')]:
             with self.subTest(mod=key, rule=rule):
                 self.publish_modules(dict(id='first', version='1.0.0', depends={key: rule}),
                                      dict(id='other', version='2.1.0+abc', provides=['alias']))

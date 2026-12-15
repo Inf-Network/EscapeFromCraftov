@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom.hud;
 
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.pack.PackService;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.bossbar.BossBar;
@@ -63,6 +65,8 @@ public final class RaidHud {
     private record Layers(RaidOverlay state, @Nullable OverlayBoard board, @Nullable HitMarker marker) {
         Component render() { return state.render(board, marker); }
     }
+    private record Paint(RaidOverlay state, @Nullable OverlayBoard board, float progress) {}
+    private final Map<Player, Paint> queued = new IdentityHashMap<>();
     private final Map<Player, HitMarker.Flash> pending = new IdentityHashMap<>();
     private long tick;
 
@@ -71,37 +75,61 @@ public final class RaidHud {
         if (pending.isEmpty()) return;
         pending.entrySet().removeIf(entry -> {
             if (now < entry.getValue().until()) return false;
-            try { refresh(entry.getKey(), null); }
-            catch (RuntimeException error) { LOG.log(System.Logger.Level.WARNING, "Could not clear confirmation", error); }
+            repaint(entry.getKey());
             return true;
         });
     }
 
     public boolean mark(Player viewer, HitMarker marker) {
-        if (!viewer.isOnline() || !previous.containsKey(viewer) || !compatible(viewer)) return false;
-        HitMarker.Flash flash = marker.start(tick, pending.get(viewer));
+        if (!viewer.isOnline() || !compatible(viewer) || !repaint(viewer)) return false;
+        pending.put(viewer, marker.start(tick, pending.get(viewer)));
+        return true;
+    }
+
+    private boolean repaint(Player viewer) {
+        if (queued.containsKey(viewer)) return true;
+        Layers layers = previous.get(viewer);
+        BossBar bar = bars.get(viewer);
+        if (bar == null || layers == null) return false;
+        queued.put(viewer, new Paint(layers.state, layers.board, bar.progress()));
+        return true;
+    }
+
+    /** A marker, a new hand and updated navigation can all arrive in one input frame. */
+    public void flush() {
+        if (queued.isEmpty()) return;
         try {
-            refresh(viewer, flash.kind());
-            pending.put(viewer, flash);
-            return true;
-        } catch (RuntimeException error) {
-            // A closed connection must never interrupt a score or a save callback.
-            LOG.log(System.Logger.Level.WARNING, "Could not show confirmation", error);
-            return false;
+            queued.forEach((viewer, paint) -> {
+                try {
+                    HitMarker marker = marker(viewer);
+                    if (!viewer.isOnline() || !compatible(viewer)
+                            || paint.board == null && paint.state.held().isEmpty() && marker == null) {
+                        removeLayers(viewer);
+                    } else {
+                        overlay(viewer, new Layers(paint.state, paint.board, marker), paint.progress);
+                    }
+                } catch (RuntimeException error) {
+                    previous.remove(viewer);
+                    LOG.log(System.Logger.Level.WARNING, "Could not update hand layer", error);
+                }
+            });
+        } finally {
+            queued.clear();
         }
     }
 
-    // The main navigation updates every five ticks. A four-tick confirmation can otherwise
-    // disappear between frames. Repaint the existing private title without advancing the raid.
-    private void refresh(Player viewer, @Nullable HitMarker kind) {
+    /** Refresh the right panel between navigation frames, including an empty-to-held switch. */
+    public void refreshHand(Player viewer, LootCatalog catalog, Cargo bag, boolean focus, HandProgress action, boolean enhanced) {
+        if (!viewer.isOnline()) return;
         Layers layers = previous.get(viewer);
         BossBar bar = bars.get(viewer);
-        if (bar == null || layers == null || layers.marker == kind || !viewer.isOnline()) return;
-        Layers changed = new Layers(layers.state, layers.board, kind);
-        // Adventure changes the title before notifying listeners. Never reuse a cached
-        // frame after an exception, even if the viewer is stationary in a private range.
-        replaceTitle(bar, changed.render(), () -> previous.remove(viewer));
-        previous.put(viewer, changed);
+        int slot = viewer.getHeldSlot();
+        if (layers == null || bar == null) {
+            if (enhanced && (slot == 0 || slot == 1)) handOnly(viewer, RaidOverlay.handOnly(catalog, bag, slot, focus, action));
+            return;
+        }
+        var next = layers.state.refreshHand(catalog, bag, slot, focus, action);
+        if (next != layers.state) queued.put(viewer, new Paint(next, layers.board, bar.progress()));
     }
 
     static void replaceTitle(BossBar bar, Component title, Runnable invalidate) {
@@ -130,8 +158,8 @@ public final class RaidHud {
 
     /** Practice and enhanced clients supply their own navigation and status displays. */
     public void handOnly(Player viewer, @Nullable RaidOverlay state) {
-        if (state == null || state.held().isEmpty()) clear(viewer);
-        else overlay(viewer, new Layers(state, null, marker(viewer)), 0);
+        if (state == null) clear(viewer);
+        else queued.put(viewer, new Paint(state, null, 0));
     }
 
     private void overlay(Player viewer, Layers layers, float progress) {
@@ -163,9 +191,10 @@ public final class RaidHud {
             Target target = view.target();
             float progress = target != null && !target.blocked() && target.holdLeft() > 0 && target.holdTicks() > 0
                     ? 1 - ratio(target.holdLeft(), target.holdTicks()) : ratio(view.ticksLeft() / 20, view.durationTicks() / 20);
-            overlay(viewer, new Layers(state, OverlayBoard.capture(view, status, tier, operator, value), marker(viewer)), progress);
+            queued.put(viewer, new Paint(state, OverlayBoard.capture(view, status, tier, operator, value), progress));
             return;
         }
+        queued.remove(viewer);
         pending.remove(viewer);
         previous.remove(viewer);
         if (statusPanel && status != null) {
@@ -186,6 +215,11 @@ public final class RaidHud {
 
     /** Clear both surfaces before the lobby transfer, including when settlement still has to save. */
     public void clear(Player viewer) {
+        queued.remove(viewer);
+        removeLayers(viewer);
+    }
+
+    private void removeLayers(Player viewer) {
         pending.remove(viewer);
         previous.remove(viewer);
         StatusPanel panel = panels.remove(viewer);

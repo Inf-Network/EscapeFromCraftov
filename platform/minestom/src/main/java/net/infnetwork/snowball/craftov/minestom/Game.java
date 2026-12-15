@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
@@ -148,6 +149,12 @@ final class Game {
     private final class Access implements RaidAccess {
         private final Raid raid;
         Access(Raid raid) { this.raid = raid; }
+        @Override public void handFrame(Player player, boolean focus, HandProgress progress) {
+            // The full navigation snapshot below already handles every fifth tick.
+            if (now % 5 == 0 || !hud.compatible(player) || !active(player)) return;
+            var seat = seats.get(player.getUuid());
+            if (seat != null && seat.raid == raid) hud.refreshHand(player, catalog, seat.bag, focus, progress, drawsHud(player));
+        }
         @Override public boolean marker(Player player, HitMarker marker) {
             return active(player) && player.getInstance() == world() && hud.mark(player, marker);
         }
@@ -1583,6 +1590,8 @@ final class Game {
             }
         } catch (RuntimeException error) {
             LOG.error("Craftov tick failed", error);
+        } finally {
+            hud.flush();
         }
     }
 
@@ -1590,8 +1599,8 @@ final class Game {
         return practice.get(player.getUuid()) == session && session.active(player) && hud.mark(player, marker);
     }
 
-    void practiceOverlay(Player player, Cargo bag, boolean focus) {
-        if (hud.compatible(player)) hud.handOnly(player, RaidOverlay.handOnly(catalog, bag, player.getHeldSlot(), focus));
+    void practiceOverlay(Player player, Cargo bag, boolean focus, HandProgress progress) {
+        if (hud.compatible(player)) hud.handOnly(player, RaidOverlay.handOnly(catalog, bag, player.getHeldSlot(), focus, progress));
         else hud.clear(player);
     }
 
@@ -2078,7 +2087,7 @@ final class Game {
             hud.update(player, view, new RaidHud.Status(match.health(id), match.stamina(id), flags,
                     seat.operator == null ? "" : seat.operator.skill, cooldowns.left(id, now)),
                     graphics ? RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(),
-                            match.condition(id), match.stamina(id), flags, match.focusing(player)) : null,
+                            match.condition(id), match.stamina(id), flags, match.focusing(player), match.progress(player)) : null,
                     TerminalMenu.Tier.valueOf(seat.raid.pool().tier()).label,
                     seat.operator == null ? "" : seat.operator.label, graphics ? seat.bag.equippedValue() : 0);
             return;
@@ -2094,7 +2103,7 @@ final class Game {
         }
         player.sendPluginMessage("craftov:hud", frame.encode());
         if (!match.downed(id) && hud.compatible(player)) {
-            hud.handOnly(player, RaidOverlay.handOnly(catalog, seat.bag, player.getHeldSlot(), match.focusing(player)));
+            hud.handOnly(player, RaidOverlay.handOnly(catalog, seat.bag, player.getHeldSlot(), match.focusing(player), match.progress(player)));
         } else hud.clear(player);
     }
 

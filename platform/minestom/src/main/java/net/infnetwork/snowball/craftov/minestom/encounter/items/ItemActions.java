@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.items;
 
+import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
@@ -46,12 +47,16 @@ public final class ItemActions implements AutoCloseable {
         });
         for (Player player : access.players()) {
             Hand hand = hand(player);
-            if (hand == null) continue;
+            if (hand == null) {
+                if (valid(player)) access.handFrame(player, false, HandProgress.IDLE);
+                continue;
+            }
             if (hand.refill != null && now >= hand.refill.end) finishRefill(hand);
             // The vanilla client may suppress repeated uses during the transition cooldown.
             if (hand.focused && now > Math.max(hand.focusAt, hand.lastUse) + RULES.releaseTimeout) release(player);
             hand.view.show(hand.item, hand.mark(now));
             hand.view.point(now);
+            access.handFrame(player, hand.focused, hand.progress(now));
         }
     }
 
@@ -98,6 +103,13 @@ public final class ItemActions implements AutoCloseable {
         return true;
     }
 
+    /** Only an action that still owns the current hand may be visible. */
+    public HandProgress progress(Player user) {
+        Hand hand = hands.get(user.getUuid());
+        return hand != null && hand.player == user && valid(user)
+                && hand.matches(user, access.inventory(user.getUuid())) ? hand.progress(now) : HandProgress.IDLE;
+    }
+
     public boolean focusing(Player user) {
         Hand hand = hands.get(user.getUuid());
         return hand != null && hand.player == user && hand.focused;
@@ -135,7 +147,7 @@ public final class ItemActions implements AutoCloseable {
         release(user);
         int ticks = Math.round(hand.skill.restoreTicks() * (hand.charges() == 0 ? 1.2f : 1f)
                 * (access.rushing(user.getUuid()) ? .7f : 1));
-        hand.refill = new Refill(now + ticks, supplies);
+        hand.refill = new Refill(now, now + ticks, supplies);
         hand.view.show(hand.item, HandView.RESTORE);
         hand.view.animate(ticks);
         hint(user, "补充中");
@@ -143,7 +155,7 @@ public final class ItemActions implements AutoCloseable {
     }
 
     private record Supply(int slot, ItemRecord item) {}
-    private record Refill(long end, List<Supply> supplies) {}
+    private record Refill(long start, long end, List<Supply> supplies) {}
 
     private static List<Supply> supplies(Hand hand) {
         List<Supply> available = new ArrayList<>();
@@ -269,6 +281,12 @@ public final class ItemActions implements AutoCloseable {
         }
 
         int charges() { return item.ammo == null ? 0 : item.ammo; }
+        HandProgress progress(long now) {
+            if (refill != null) return HandProgress.restore(refill.start, refill.end, now);
+            if (now < ready) return HandProgress.draw(ready - skill.drawTicks(), ready, now);
+            return HandProgress.IDLE;
+        }
+
         boolean busy(long now) { return now < ready || refill != null; }
         boolean matches(Player user, @Nullable Cargo inventory) {
             return player == user && bag == inventory && user.getHeldSlot() == slot && bag.at(slot) == item;

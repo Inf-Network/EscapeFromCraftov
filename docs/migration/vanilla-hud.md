@@ -32,3 +32,11 @@ INF 1.2.0 确认接管显示后继续使用[客户端原生 HUD](inf-ui.md)。�
 - `StatusPanelTest` 涵盖原版隐藏行、逐行增量、换字体、生命状态、队员移除和清屏。`ClientLinkTest` 验证过期续期和后续重新协商。
 - 执行 `node tools/minestom/hud-test.js` 及附加 `--exported` 的回归，分别检查内置地图、锈港、拒绝资源包和重连。再按 INF 联调说明执行 `node tools/minestom/inf-hud-test.js`，验证四种客户端的互斥和回退。
 - 真实原版 1.21.11 检查试验场、技能就绪、冷却和回城。独立代理运行 `CRAFTOV_STATUS_PANEL=true node tools/minestom/proxy/social.js --mixed --craftov-tab --packetevents=2.15.1 --scoreboard=2.1.2`，核对 1.21.11 和 26.4 同局不同队及同队时的右侧状态与 TAB 名单。
+
+## 右下角动作进度（#668）
+
+原版和 INF 使用相同的手持图层。切换显示白色进度，补充显示金色进度，动画直接读取本次操作的开始与截止时间。操作中仍显示实际可用数量。切槽取消后进度消失，物资数量保持原值。结束时显示更新后的数量和物资名称。拒绝资源包或图集不匹配时保留文字回退。
+
+导航仍然每 5 刻更新。手持数字、动作进度与中心提示在同一游戏刻内合并绘制。INF 从普通物品切回手持物品时可以在导航刷新前恢复图层。角色离开对局、结束练习或断线时同步删除待画内容。
+
+在独立工作树运行 `python3 -B tools/minestom/proxy/overlay_shots.py --progress normal short inf plain`。实机依次查看中途取消、空手切回、重新补充和完成。配合 `node tools/minestom/encounter-test.js --markers` 检查提示优先级和清理。

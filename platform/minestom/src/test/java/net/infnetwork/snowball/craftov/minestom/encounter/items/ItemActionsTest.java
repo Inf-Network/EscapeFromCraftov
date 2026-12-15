@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.items;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -202,6 +203,45 @@ final class ItemActionsTest {
         actions.remove(id);
         assertEquals(original, held());
         assertEquals(new SetCooldownPacket("craftov:reload", 0), animations.getLast());
+    }
+
+    @Test void progressFollowsTheConfirmedActionAndNeverSpendsOrFinishesIt() {
+        actions.tick(0);
+        assertSame(HandProgress.draw(0, skill.drawTicks(), 0), actions.progress(player));
+        actions.tick(100);
+        assertSame(HandProgress.IDLE, actions.progress(player));
+        item.ammo -= 1;
+        int original = bag.at(9).amount;
+        access.rushing = true;
+        assertTrue(actions.dropKey(player));
+        access.rushing = false;
+        int duration = animations.getLast().cooldownTicks();
+        for (int elapsed = 0; elapsed < duration; elapsed++) {
+            actions.tick(100 + elapsed);
+            assertSame(HandProgress.restore(100, 100 + duration, 100 + elapsed), actions.progress(player));
+            assertEquals(original, bag.at(9).amount);
+        }
+        actions.tick(100 + duration);
+        assertSame(HandProgress.IDLE, actions.progress(player));
+        assertEquals(original - 1, bag.at(9).amount);
+    }
+
+    @Test void changingSlotsOrOpeningAMenuClearsTheCurrentProgress() {
+        ready();
+        item.ammo -= 1;
+        assertTrue(actions.dropKey(player));
+        assertNotSame(HandProgress.IDLE, actions.progress(player));
+        actions.switched(player);
+        assertSame(HandProgress.IDLE, actions.progress(player));
+        actions.tick(180);
+        actions.tick(220);
+        assertTrue(actions.dropKey(player));
+        player.openInventory(new Inventory(InventoryType.CHEST_1_ROW, "状态"));
+        assertSame(HandProgress.IDLE, actions.progress(player));
+        actions.tick(221);
+        player.closeInventory();
+        assertSame(HandProgress.IDLE, actions.progress(player));
+        assertEquals(skill.capacity() - 1, item.ammo);
     }
 
     @Test void rushShortensAnActionOnceAndCannotChangeItsDeadlineLater() {

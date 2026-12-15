@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
+import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
 import net.infnetwork.snowball.craftov.minestom.hud.HitMarker;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Crates;
@@ -32,6 +33,7 @@ public interface RaidAccess {
     LootCatalog catalog();
     Collection<Player> players();
     boolean active(Player player);
+    default void handFrame(Player player, boolean focus, HandProgress progress) {}
     default boolean marker(Player player, HitMarker marker) { return false; }
     default boolean pointerEnabled(Player player) { return false; }
     default boolean packLoaded(Player player) { return false; }

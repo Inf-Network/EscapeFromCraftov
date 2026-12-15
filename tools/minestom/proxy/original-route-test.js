@@ -4,12 +4,79 @@ const { spawnSync } = require('node:child_process')
 const python = process.env.SHOTS_PYTHON || 'python3'
 
 test('the full competition route cannot share another account, map or proxy scenario', () => {
-  for (const arg of ['--inf-match', '--inf-enroll', '--inf-route', '--inf-play', '--mixed', '--probe']) {
-    const result = spawnSync(process.execPath, ['social.js', '--inf-route', arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
-    assert.equal(result.status, 2)
-    assert.match(result.stderr, /Use --inf-route alone/)
-    assert.equal(result.stdout, '')
+  for (const route of ['--inf-route', '--inf-route-first']) {
+    for (const arg of ['--inf-match', '--inf-enroll', '--inf-route', '--inf-route-first', '--inf-play', '--mixed', '--probe']) {
+      const result = spawnSync(process.execPath, ['social.js', route, arg], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+      assert.equal(result.status, 2)
+      assert(result.stderr.includes(`Use ${route} alone`))
+      assert.equal(result.stdout, '')
+    }
   }
+})
+
+test('the idle teammate must stay in the bay even if the last frame looks correct', () => {
+  const code = String.raw`from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from original_route import check_stationary
+with TemporaryDirectory() as d:
+    run = Path(d)
+    (run / 'game').mkdir()
+    log = run / 'game' / 'console.log'
+    b = SimpleNamespace(run=run, name='Bravo87654321')
+    row = 'ROUTE Bravo87654321 15.50 65.00 96.50 -180.0\n'
+    bad = row.replace('-180.0', '151.2')
+    start = (15.5, 96.5)
+    log.write_text(bad + row + 'HEADING A turn 151.2000 0.0000\nHEADING B move 180.0000 0.0000\n')
+    check_stationary(b, start, len(bad))
+    for segment in [bad + row * 600, 'HEADING B turn 151.2000 0.0000\n' + row,
+                    row.replace('15.50', '15.51') + row, row.replace('65.00', '64.74'),
+                    row.replace('-180.0', '-179.79'), row.replace('Bravo87654321','Alpha12345678'), row[:-1]]:
+        log.write_text(row + segment)
+        try:
+            check_stationary(b, start, len(row))
+        except RuntimeError:
+            continue
+        raise AssertionError('Invalid interval passed')`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('the first bay copy preserves the complete first group, other maps and terrain', () => {
+  const code = String.raw`from pathlib import Path
+from tempfile import TemporaryDirectory
+from original_route import first_bay
+with TemporaryDirectory() as d:
+    root = Path(d)
+    source, target = root / 'source', root / 'copy'
+    (source / 'maps').mkdir(parents=True)
+    (source / 'templates').mkdir()
+    terrain = Path('templates/fixture.mca')
+    other = Path('maps/other.yml')
+    point = Path('maps/proving.yml')
+    (source / terrain).write_bytes(b'unchanged terrain')
+    (source / other).write_text('id: other')
+    (source / point).write_text('id: proving')
+    try:
+        first_bay(source, target)
+    except RuntimeError:
+        assert not target.exists()
+    else:
+        raise AssertionError('Unverified input accepted')
+    export = Path('../../../build/world-content') / point
+    if export.exists():
+        full = export.read_bytes()
+        (source / point).write_bytes(full)
+        first_bay(source, target)
+        reduced = (target / point).read_bytes()
+        assert (source / point).read_bytes() == full
+        expected = full.rpartition(b'  group: 1\n')[0] + b'  group: 1\n'
+        assert reduced == expected + b'extracts:\n' + full.partition(b'extracts:\n')[2]
+        assert reduced.count(b'  group: 1\n') == 3
+        for f in [terrain, other]:
+            assert (source / f).read_bytes() == (target / f).read_bytes()`
+  const result = spawnSync(python, ['-B', '-c', code], { cwd: __dirname, encoding: 'utf8', timeout: 5000 })
+  assert.equal(result.status, 0, result.stderr)
 })
 
 test('ignore an incomplete observation and never mix clients or spawn bays', () => {

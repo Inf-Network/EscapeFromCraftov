@@ -144,7 +144,7 @@ def verify_trace_state(client, expected):
 
 def main():
     directory, proxy, backend, *options = sys.argv[1:]
-    if options not in ([], ['--original']):
+    if options not in ([], ['--original'], ['--first-bay']):
         raise SystemExit('Unexpected competition scenario')
     original = bool(options)
     run = Path(directory).resolve()
@@ -156,7 +156,9 @@ def main():
     game = run / 'game'
     ordinary = game / 'minestom-data/players'
     competition = game / 'competition/minestom-data/players'
-    if not original:
+    if options == ['--first-bay']:
+        original_route.first_bay(ROOT / 'build/world-content', game / 'event-content')
+    elif not original:
         prepare_content(game)
     (game / 'event.yml').write_text('tiers:\n  NORMAL:\n    entry-fee: 1000\n')
     client_wrapper(run, allow_pack=True, second_control=True)
@@ -213,6 +215,9 @@ def main():
         time.sleep(2)
         if original:
             starts = original_route.check_bays(a, b)
+            if options == ['--first-bay'] and starts != ((13.5, 95.5), (15.5, 96.5)):
+                raise RuntimeError('Non-target spawn group, first bay required')
+            before_disconnect = (game / 'console.log').stat().st_size
         a.disconnect()
         b.expect('已断线')
         b.session.clear_chat()
@@ -223,6 +228,8 @@ def main():
         a = enter(0, resume=True)
         a.expect(entries[0])
         verify_trace_state(a, 'RAID')
+        if original:
+            original_route.check_stationary(b, starts[1], before_disconnect)
         if original and original_route.check_bays(a, b, reconnect_offset) != starts:
             raise RuntimeError('Competition rejoin changed the original positions')
         now = snapshot(competition, names)

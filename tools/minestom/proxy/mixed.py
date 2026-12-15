@@ -66,7 +66,7 @@ def disconnect_client(session, name, proxy_log):
     session.wait_until(disconnected, 8, 'clean disconnect')
 
 
-def launch_glfw(shots, cfg, state, *, fabric=False):
+def launch_glfw(shots, cfg, state, *, fabric=False, quick_play=True):
     # Use the local manifest directly. Never install assets, sign in or consult a launcher profile.
     cp, index = sdl._classpath(GAME, shots.VERSION)
     width, height = cfg.size.split('x')
@@ -86,8 +86,9 @@ def launch_glfw(shots, cfg, state, *, fabric=False):
             raise RuntimeError('Expected a fresh local INF competition launch')
         # Preserve the test instance's registration across restarts without opening its private files.
         (game.parent / 'client-1.21.11/inf-event').rename(game / 'inf-event')
-    address = f'127.0.0.1:{cfg.port}'
-    shots.write_servers_dat(address)
+    if quick_play:
+        address = f'127.0.0.1:{cfg.port}'
+        shots.write_servers_dat(address)
     shots.write_options(cfg.lang, cfg.gui_scale)
     command = [cfg.java, '-XstartOnFirstThread', '-Xms512m', '-Xmx3g', '-Djava.awt.headless=true',
                '-Djava.net.preferIPv4Stack=true', '-Duser.home=' + str(game), '-Djava.io.tmpdir=' + str(game),
@@ -95,7 +96,9 @@ def launch_glfw(shots, cfg, state, *, fabric=False):
                'net.minecraft.client.main.Main', '--username', cfg.name, '--version', shots.VERSION,
                '--gameDir', game, '--assetsDir', GAME / 'assets', '--assetIndex', index,
                '--uuid', shots.offline_uuid(cfg.name), '--accessToken', '0', '--versionType', 'release',
-               '--width', width, '--height', height, '--quickPlayMultiplayer', address]
+               '--width', width, '--height', height]
+    if quick_play:
+        command.extend(['--quickPlayMultiplayer', address])
     if fabric:
         from inf_fixture import prepare
         command = prepare(shots, command)

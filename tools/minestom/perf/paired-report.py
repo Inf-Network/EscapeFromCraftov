@@ -29,8 +29,30 @@ def window(points, seconds):
                 rssMeanMiB=round(mean(rss), 2), rssMinMiB=round(min(rss), 2), rssMaxMiB=round(max(rss), 2))
 
 
+def check_graphics(records):
+    require(len(records) == len(ORDER) and all('graphicFrames' in r and 'graphicWindows' in r for r in records),
+            'Expected six segmented HUD runs')
+    for r in records:
+        check_run(r)
+
+
 def check_run(r):
     require(r['mode'] == 'measure' and re.fullmatch('[0-9a-f]{10}', r['tag']), 'Invalid run')
+    if 'graphicFrames' in r:
+        frames = r['graphicFrames']
+        require(isinstance(frames, list) and len(frames) == 8, 'Missing HUD viewers')
+        for frame in frames:
+            require(isinstance(frame, dict) and set(frame) == {'titles', 'panels', 'reticles'} and
+                    all(type(n) is int and n > 0 for n in frame.values()) and
+                    max(frame.values()) == frame['titles'], 'Missing graphic HUD')
+    if 'graphicWindows' in r:
+        parts = r['graphicWindows']
+        require('graphicFrames' in r and isinstance(parts, list) and len(parts) == 8, 'Missing HUD intervals')
+        for counts, frame in zip(parts, r['graphicFrames']):
+            require(isinstance(counts, list) and len(counts) == 3 and
+                    all(type(n) is int and n > 0 for n in counts), 'Empty HUD interval')
+            require(frame['panels'] + frame['reticles'] - frame['titles'] <= sum(counts) <=
+                    min(frame['panels'], frame['reticles']), 'Inconsistent HUD totals')
     names = [f"pb{r['tag']}{i}" for i in range(8)]
     require([len(g) for g in r['groups']] == [4, 4] and sorted(sum(r['groups'], [])) == names, 'Raid membership')
     for k in ('lobby', 'entered', 'maxDisplacement', 'finalPositions'):
@@ -51,6 +73,7 @@ def check_run(r):
 
 def summarize(records):
     require([r['target'] for r in records] == ORDER, 'Need three complete pairs in planned order')
+    require(len({('graphicFrames' in r, 'graphicWindows' in r) for r in records}) == 1, 'Mixed graphics measurements')
     for key in ('java', 'os', 'jvm', 'build', 'terrain', 'terrainFiles', 'pack', 'packHash', 'mineflayer', 'node'):
         require(all(r[key] == records[0][key] for r in records), f'Different {key}')
     require(len({r['tag'] for r in records}) == 3 and all(a['tag'] == b['tag'] for a, b in

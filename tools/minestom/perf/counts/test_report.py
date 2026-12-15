@@ -25,6 +25,44 @@ class CountsTest(unittest.TestCase):
         start, end = cls.record['windows']['raid']
         cls.raid = [list(row) for row in cls.rows if start <= row[0] < end]
 
+    def test_every_viewer_must_have_both_graphic_layers(self):
+        record = copy.deepcopy(self.record)
+        record.pop('graphicWindows', None)
+        frames = [dict(titles=60, panels=57, reticles=45) for _ in range(8)]
+        record['graphicFrames'] = frames
+        report.paired['check_run'](record)
+        for key in ('panels', 'reticles'):
+            for invalid in (0, -1, True, 61, 1.5, '60'):
+                broken = copy.deepcopy(record)
+                broken['graphicFrames'][7][key] = invalid
+                with self.assertRaisesRegex(ValueError, 'Missing graphic HUD'):
+                    report.paired['check_run'](broken)
+        for invalid in (None, frames[:7], frames + frames[:1]):
+            with self.assertRaisesRegex(ValueError, 'Missing HUD viewers'):
+                report.paired['check_run'](dict(record, graphicFrames=invalid))
+
+    def test_no_mixed_graphic_and_legacy_legs(self):
+        records = [dict(self.record, target=target) for target in report.paired['ORDER']]
+        records[0].pop('graphicFrames', None)
+        records[1]['graphicFrames'] = [dict(titles=12, panels=10, reticles=10)] * 8
+        with self.assertRaisesRegex(ValueError, 'Mixed graphics measurements'):
+            report.paired['summarize'](records)
+
+    def test_hud_mode_cannot_accept_six_text_runs_or_a_partial_window(self):
+        record = copy.deepcopy(self.record)
+        record.pop('graphicFrames', None)
+        record.pop('graphicWindows', None)
+        with self.assertRaisesRegex(ValueError, 'Expected six segmented HUD runs'):
+            report.paired['check_graphics']([record] * 6)
+        record['graphicFrames'] = [dict(titles=30, panels=30, reticles=30)] * 8
+        record['graphicWindows'] = [[9, 10, 11] for _ in range(8)]
+        report.paired['check_graphics']([record] * 6)
+        for invalid in ([1], [15, 0, 15], [10, False, 19], [1, 1, 1], [31, 1, 1]):
+            broken = copy.deepcopy(record)
+            broken['graphicWindows'][7] = invalid
+            with self.assertRaisesRegex(ValueError, 'HUD'):
+                report.paired['check_graphics']([record] * 5 + [broken])
+
     def test_bad_inputs(self):
         r = copy.deepcopy(self.record)
         r['inputs'][3][1] = 'forward'

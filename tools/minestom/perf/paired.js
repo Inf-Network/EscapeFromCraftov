@@ -22,7 +22,9 @@ const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('h
 const round = n => Math.round(n * 100) / 100
 const seed = path.join(root, 'build/paired-paper')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
-const zip = path.join(seed, 'plugins/CraftEngine/generated/resource_pack.zip')
+const graphics = process.env.PAIRED_GRAPHICS === '1'
+const zip = graphics ? path.join(root, 'build/minestom/pack/craftov.zip')
+  : path.join(seed, 'plugins/CraftEngine/generated/resource_pack.zip')
 const listen = ['-nP', '-a', '-iTCP:26434,26435', '-sTCP:LISTEN', '-Fpn']
 assert.equal(spawnSync('lsof', listen).status, 1, 'Need both loopback ports free')
 for (const file of [seed, lib, zip]) assert.equal(fs.realpathSync(file), file)
@@ -30,6 +32,19 @@ assert(!fs.readdirSync(path.join(seed, 'plugins/Craftov/data/players')).length, 
 const java = exec('java', '--version').split('\n')[0]
 assert.match(java, /\b25[ .]/)
 const packHash = createHash('sha1').update(fs.readFileSync(zip)).digest('hex')
+let titleLayers
+if (graphics) {
+  const manifest = path.join(root, 'platform/minestom/src/main/resources/hud/atlas.json')
+  const atlas = JSON.parse(text(manifest))
+  assert.equal(packHash, atlas.sha1, 'Use the current exported ZIP for both engines')
+  const { javaGlyphs, detector } = require('./graphic-title')
+  const inspect = detector(atlas)
+  const parser = fromBot('minecraft-protocol').createDeserializer({ version: '1.21.11', state: 'play', isServer: false })
+  const { simplify } = fromBot('prismarine-nbt')
+  titleLayers = raw => inspect(simplify(parser.parsePacketBuffer(javaGlyphs(raw)).data.params.title))
+}
+let graphicStart = null
+const graphicDuration = mode === 'smoke' ? 4000 : 30000
 const names = Array.from({ length: 8 }, (_, i) => `pb${tag}${i}`)
 const cwd = fs.mkdtempSync(path.join(root, 'build/paired-' + target + '-'))
 const content = path.join(cwd, 'content')
@@ -61,6 +76,16 @@ let args
 if (paper) {
   // Clone only this benchmark's offline bootstrap. No player accounts or permissions are reused.
   exec('cp', '-cR', seed + '/.', cwd)
+  if (graphics) {
+    // CraftEngine serves the hosted copy. Keep both test files in sync in the disposable clone.
+    for (const file of ['generated/resource_pack.zip', 'cache/hosted/default/resource_pack.zip']) {
+      const dest = path.join(cwd, 'plugins/CraftEngine', file)
+      assert.equal(fs.realpathSync(dest), dest)
+      assert.equal(fs.statSync(dest).nlink, 1)
+      fs.copyFileSync(zip, dest)
+      assert.equal(sha(dest), report.pack)
+    }
+  }
   const props = text(path.join(cwd, 'server.properties'))
   for (const line of ['server-ip=127.0.0.1', 'server-port=26434', 'online-mode=false', 'white-list=true',
     'enable-rcon=false', 'enable-query=false', 'view-distance=6', 'simulation-distance=6']) {
@@ -143,6 +168,22 @@ async function login (username) {
   bots.push(bot)
   bot.lines = []
   bot.packs = []
+  if (graphics) {
+    bot.graphicFrames = { titles: 0, panels: 0, reticles: 0 }
+    bot.graphicWindows = [0, 0, 0]
+    bot._client.on('packet', (packet, meta, raw) => {
+      if (graphicStart === null || meta.name !== 'boss_bar' || !packet.title) return
+      const elapsed = performance.now() - graphicStart
+      if (elapsed < 0 || elapsed >= graphicDuration) return
+      try {
+        const { panels, reticle } = titleLayers(raw)
+        bot.graphicFrames.titles++
+        if (panels) bot.graphicFrames.panels++
+        if (reticle) bot.graphicFrames.reticles++
+        if (panels && reticle) bot.graphicWindows[Math.floor(elapsed * 3 / graphicDuration)]++
+      } catch (error) { failure ||= error }
+    })
+  }
   bot.on('messagestr', (s, type) => { if (type !== 'game_info') bot.lines.push(s) })
   for (const ev of ['kicked', 'end', 'error']) bot.on(ev, e => { if (!stopping) failure ||= Error(`${username} ${ev} ${JSON.stringify(e)}`) })
   bot._client.on('add_resource_pack', p => {
@@ -194,6 +235,7 @@ async function phase (name, seconds) {
   verify(bots.length)
   check()
   const start = performance.now()
+  if (graphics && moving) graphicStart = start
   const points = [sample(start)]
   if (probes) report.windows[name] = [Date.now()]
   const origins = bots.map(b => b.entity.position.clone())
@@ -256,6 +298,17 @@ async function run () {
   report.entered = bots.map(b => ({ pos: b.entity.position.toArray().map(round), dimension: b.dimension, mode: b.game.gameMode }))
   report.preMoveWarnings = (output.match(/moved too quickly/g) || []).length
   await phase('raid', smoke ? 4 : 30)
+  graphicStart = null
+  if (graphics) {
+    report.graphicFrames = bots.map(bot => bot.graphicFrames)
+    report.graphicWindows = bots.map(bot => bot.graphicWindows)
+    console.error('Graphic windows', target, JSON.stringify(report.graphicWindows))
+    assert(report.graphicWindows.every(w => w.every(n => n > 0)), 'Missing graphics in one movement interval')
+    console.error('HUD', target, JSON.stringify(report.graphicFrames))
+    for (const frames of report.graphicFrames) {
+      assert(frames.panels > 0 && frames.reticles > 0, 'Missing panel or reticle traffic in the movement window')
+    }
+  }
   report.moveWarnings = (output.match(/moved too quickly/g) || []).length - report.preMoveWarnings
   report.finalPositions = bots.map(b => b.entity.position.toArray().map(round))
   report.finishedUtc = new Date().toISOString()

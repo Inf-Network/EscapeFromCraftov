@@ -1,4 +1,5 @@
 """Recompute #434 process windows and #456 server measurements from the six raw traces."""
+import argparse
 import hashlib
 import json
 import math
@@ -120,7 +121,7 @@ def summarize(records, traces):
     return result
 
 
-def collect(series):
+def collect(series, graphics=False):
     folders = list(map(Path, (series / 'legs').read_text().splitlines()))
     records, traces = [], []
     for folder in folders:
@@ -129,6 +130,8 @@ def collect(series):
         record['compassWarnings'] = log.count('Unable to update craftov_compass')
         records.append(record)
         traces.append((folder / 'paired-ticks.bin').read_bytes())
+    if graphics:
+        paired['check_graphics'](records)
     result = summarize(records, traces)
     with ZipFile(series / 'paired-456.zip', 'w') as archive:
         for i, data in enumerate(traces):
@@ -137,8 +140,10 @@ def collect(series):
     return result
 
 
-def verify(source):
+def verify(source, graphics=False):
     result = json.loads(source.read_text())
+    if graphics:
+        paired['check_graphics'](result['records'])
     with ZipFile(source.with_suffix('.zip')) as archive:
         require(archive.namelist() == [f'{i}.bin' for i in range(1, 7)], 'Wrong trace set')
         traces = [archive.read(file) for file in archive.namelist()]
@@ -147,5 +152,9 @@ def verify(source):
 
 
 if __name__ == '__main__':
-    src = Path(sys.argv[1])
-    print(json.dumps((collect(src) if src.is_dir() else verify(src))['medians'], indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path)
+    parser.add_argument('--graphics', action='store_true', help='Require both panels and the reticle in all three intervals')
+    args = parser.parse_args()
+    fn = collect if args.source.is_dir() else verify
+    print(json.dumps(fn(args.source, args.graphics)['medians'], indent=2))

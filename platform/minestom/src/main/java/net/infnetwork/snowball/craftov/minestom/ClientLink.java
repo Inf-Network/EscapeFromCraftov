@@ -12,6 +12,13 @@ final class ClientLink {
         Phase(int code) { this.code = (byte) code; }
     }
 
+    // A display-only refinement of v1 LOBBY, never a raid or a HUD lease.
+    enum PracticeBadge {
+        NONE(0), RANGE(1), TRAINING(2);
+        final byte code;
+        PracticeBadge(int code) { this.code = (byte) code; }
+    }
+
     private boolean enhanced;
     private boolean validStateSent;
     private boolean hudEnabled;
@@ -19,6 +26,7 @@ final class ClientLink {
     private boolean retryOnDeploy;
     private long deadline;
     private Phase phase = Phase.LOBBY;
+    private PracticeBadge practice = PracticeBadge.NONE;
 
     static boolean supported(byte[] message) {
         return message.length == 1 && message[0] == 1;
@@ -32,6 +40,8 @@ final class ClientLink {
         if (enhanced) return;
         enhanced = true;
         send(player);
+        // A delayed hello may arrive after the transfer into the private instance.
+        if (practice != PracticeBadge.NONE) sendPractice(player);
         if (phase == Phase.ENTRY) {
             // A client without a recognized phase cannot yet acknowledge HUD frames.
             retryOnDeploy = true;
@@ -76,7 +86,19 @@ final class ClientLink {
         player.sendPluginMessage("craftov:hud_offer", new byte[]{0});
     }
 
+    void practice(Player player, PracticeBadge badge) {
+        if (phase != Phase.LOBBY || practice == badge) return;
+        practice = badge;
+        if (enhanced) sendPractice(player);
+    }
+
+    private void sendPractice(Player player) {
+        player.sendPluginMessage("craftov:practice", new byte[]{practice.code});
+    }
+
     void update(Player player, Phase next) {
+        // Returning from practice is LOBBY -> LOBBY on the original wire protocol.
+        practice(player, PracticeBadge.NONE);
         if (phase == next) return;
         boolean entering = !inRaid() && next == Phase.RAID;
         if (enhanced && next == Phase.ENTRY && !hudEnabled) retryOnDeploy = true;

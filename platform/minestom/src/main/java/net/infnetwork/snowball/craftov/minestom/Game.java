@@ -949,6 +949,7 @@ final class Game {
             if (practice.get(id) != session || stopping) return;
             try {
                 session.arrive();
+                links.get(p).practice(p, training ? ClientLink.PracticeBadge.TRAINING : ClientLink.PracticeBadge.RANGE);
                 if (training) cooldown.put(id, now + Guide.RULES.cooldown);
             } catch (RuntimeException error) {
                 LOG.warn("Preparing practice", error);

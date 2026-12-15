@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
+import net.infnetwork.snowball.craftov.minestom.trader.Trader;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -191,12 +192,96 @@ final class TradeMenuTest {
         int previous = window();
         send(previous, 53, PICKUP);
         tick();
+        // The standard mail switch displaces one cell. Both oldest letters are still reachable.
         send(previous, 0, PICKUP);
+        send(window(), 1, PICKUP);
+        send(window(), 1, PICKUP);
+        tick();
+        assertEquals(1, orders.size());
+        assertTrue(orders.getFirst().result().message().contains("「编号0」"));
+    }
+
+    @Test void toggleInvalidatesQueuedPurchaseAndOldBottomSaleWithoutChangingProfile() {
+        menu.command(player, "trader");
+        int standard = window();
+        assertEquals(54, player.getOpenInventory().getSize());
+        send(standard, 26, PICKUP);
+        send(standard, 0, PICKUP);
+        tick();
+        int compact = window();
+        assertNotEquals(standard, compact);
+        assertTrue(StashPage.compact(player));
+        assertEquals(27, player.getOpenInventory().getSize());
+        send(standard, 0, PICKUP);
+        send(compact, 0, 0, PICKUP);
+        send(compact, revisions.get(compact) + 1, 57, QUICK_MOVE);
+        send(compact, 16, PICKUP);
+        tick();
+        assertTrue(orders.isEmpty());
+        assertEquals(150_000, profile.money);
+        send(compact, 57, QUICK_MOVE);
+        send(compact, 57, QUICK_MOVE);
+        tick();
+        assertEquals(1, orders.size());
+        assertTrue(orders.getFirst().result().message().contains("◈880"));
+        send(compact, 8, PICKUP);
+        tick();
+        assertEquals(compact, window());
+    }
+
+    @Test void compactMailStaysOnTheOriginalLetterAcrossSizeChanges() {
+        for (int i = 0; i < 47; i++) {
+            var mail = new Profile.Mail();
+            mail.id = "m" + i;
+            mail.title = "编号" + i;
+            mail.money = i + 1;
+            profile.mail.add(mail);
+        }
+        StashPage.compact(player, true);
+        menu.command(player, "mail");
+        int old = window();
+        send(old, 26, PICKUP);
+        send(old, 0, PICKUP);
+        tick();
+        send(window(), 8, PICKUP);
+        tick();
+        assertFalse(StashPage.compact(player));
+        send(window(), 26, PICKUP);
+        tick();
+        assertTrue(StashPage.compact(player));
+        send(old, 0, PICKUP);
+        send(window(), 0, 0, PICKUP);
+        tick();
+        assertTrue(orders.isEmpty());
         send(window(), 0, PICKUP);
         send(window(), 0, PICKUP);
         tick();
         assertEquals(1, orders.size());
-        assertTrue(orders.getFirst().result().message().contains("「编号0」"));
+        assertTrue(orders.getFirst().result().message().contains("「编号34」"));
+        assertFalse(profile.mail.get(34).claimed);
+    }
+
+    @Test void compactCatalogueAndAllServicesAreReachable() {
+        var trader = new Trader(CATALOG);
+        StashPage.compact(player, true);
+        menu.command(player, "trader");
+        for (var tab : Trader.Tab.values()) {
+            send(window(), 18 + tab.ordinal(), PICKUP);
+            tick();
+            var stock = trader.stock(tab);
+            for (int offset = 0; offset < stock.size(); offset += 12) {
+                if (offset > 0) {
+                    send(window(), 17, PICKUP);
+                    tick();
+                }
+                for (int i = 0; i < 12 && offset + i < stock.size(); i++) {
+                    var item = player.getOpenInventory().getItemStack(i / 6 * 9 + i % 6);
+                    assertEquals(CATALOG.model(stock.get(offset + i)), item.get(DataComponents.ITEM_MODEL));
+                }
+            }
+        }
+        for (int slot : List.of(1, 3, 5, 10, 12, 14)) assertFalse(player.getOpenInventory().getItemStack(slot).isAir());
+        assertTrue(orders.isEmpty());
     }
 
     private int window() { return player.getOpenInventory().getWindowId(); }

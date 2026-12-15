@@ -1,8 +1,8 @@
-# INF 1.5.2 对局 HUD
+# INF 1.5.3 菜单与对局 HUD
 
 ## 安装与显示
 
-在支持 Modrinth 格式的启动器中导入 `inf-client-1.21.11-1.5.2.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.5.2.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
+在支持 Modrinth 格式的启动器中导入 `inf-client-1.21.11-1.5.3.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.5.3.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
 
 在支持新协议的服务端，进入对局后会出现三个独立区域。
 
@@ -45,6 +45,28 @@ python3 -B client/tools/hud_chat_shots.py standard unicode scale2 hd4 narrow por
 `standard` 和 `unicode` 还实测了保存紧凑密度、100% 底板和隐藏坐标，再次编辑并按 Esc 后保存值不变。`ChatSpaceTest` 与 `RaidOverlayTest` 另测消息年龄、折行、滚动位置、不同聊天缩放和行距，以及撤离读秒、长队友名与状态图标同时存在时的边界。本轮实机只使用本地普通服。
 
 第一人称视野按实际帧间隔平滑过渡，反向时清除相反方向的速度。原版客户端和其他服务器的设置不变。
+
+## 短屏自动布局（#579）
+
+INF 1.5.3 登录支持此功能的独立核心后，按游戏实际 GUI 高度选择新开的菜单。可用高度低于 222 个逻辑像素时，M 打开[三行终端](compact-terminal.md)，B 打开[三行仓库](short-stash.md)。部署、交易行及定价、商人、系统邮件、暂存箱和安全箱也可跟随。窗口增高到 222 或以上，自动布局的终端恢复图形对话框，仓库默认六行。行动背包仍为六行。高度小于三行界面本身时仍可能裁切。
+
+- 手动选择 `compact`、`chest` 或 `dialog` 后，终端和部署页按玩家保留选择至服务器重启。`dialog` 不强制改变库存行数。单独切换的库存行数在当前连接有效。`/cv menu auto` 和 `/cv deploy auto` 清除这些选择，恢复自动布局。
+- 窗口缩放只影响下次打开的页面，当前窗口不会主动跳转。旧 INF 与原版玩家没有短屏提示，默认继续使用对话框和六行库存，也能手动选择三行。
+- `craftov:hello` 与有效阶段确认后，服务端向此连接发送单字节 `craftov:layout_offer` 版本 `01`。客户端首次确定状态或跨越高度阈值才发 `craftov:layout_hint`，`01` 为短屏，`00` 为普通高度。消息不包含分辨率和账号。断开时清除自动状态。这两个消息不改变报名、权限、档案、HUD 租期或赛事资格。
+
+在独立 macOS 工作树准备导出地图、包源和原版缓存，按[导入实例](inf-prepare.md)准备对应的 Fabric Loader、Fabric API 缓存。以下命令使用临时档案。图形脚本占用本机回环 27041–27043，按顺序运行。
+
+```sh
+./gradlew --offline -Djava.awt.headless=true :platform:minestom:installDist :platform:minestom:test
+./gradlew --offline -Djava.awt.headless=true -p client build
+node tools/minestom/chest-terminal-test.js
+python3 -B tools/minestom/market-compact-shots.py --inf --short-stash
+python3 -B tools/minestom/market-compact-shots.py --inf --short-stash --plain
+python3 -B tools/minestom/market-compact-shots.py --inf --stash-total --tall
+python3 -B tools/minestom/market-compact-shots.py --inf --stash-total --tall --plain
+```
+
+实机使用 1.21.11 和 Fabric 0.20.1，自动缩放并强制 Unicode。1280×720 的两轮实测逻辑尺寸 320×180，按 M、B 都是三行，仓库、定价和返回时边框高 166 个逻辑像素。1280×960 的两轮实测为 320×240，保留对话框与六行仓库。每轮上架一件，余额 75,000 减至 74,948，仓库 27 组减至 26 组。两个尺寸使用独立进程，运行中跨越高度阈值由单测和隔离回环验证。
 
 ## 菜单快捷键（#399）
 

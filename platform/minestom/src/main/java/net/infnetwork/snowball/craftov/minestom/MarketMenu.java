@@ -62,7 +62,8 @@ final class MarketMenu {
             return new Slice(current * capacity, capacity, pages);
         }
     }
-    private static boolean compact(Player player) { return Boolean.TRUE.equals(player.getTag(COMPACT)); }
+    private static boolean compact(Player player) { return TerminalLayout.compact(player, player.getTag(COMPACT)); }
+    static void autoRows(Player player) { player.removeTag(COMPACT); }
     static void compact(Player player, boolean value) { player.setTag(COMPACT, value); }
 
     // Long searches keep their full query in the text input. Bound only the title drawn

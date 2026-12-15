@@ -8,6 +8,69 @@ import static org.junit.jupiter.api.Assertions.*;
 final class InfSessionTest {
     private final InfSession session = new InfSession();
 
+    @Test void layoutRequiresHelloThenAKnownPhaseThenAVersionOneOffer() {
+        session.state(0);
+        session.offerLayout(1);
+        assertEquals(-1, session.layoutHint(180));
+        assertFalse(session.hello(2));
+        session.state(0);
+        session.offerLayout(1);
+        assertEquals(-1, session.layoutHint(180));
+        assertTrue(session.hello(1));
+        session.offerLayout(1);
+        session.state(0);
+        assertEquals(-1, session.layoutHint(180));
+        session.state(4);
+        session.offerLayout(1);
+        session.state(2);
+        assertEquals(-1, session.layoutHint(180));
+        for (int version : new int[]{-1, 0, 2, 255}) {
+            session.offerLayout(version);
+            assertEquals(-1, session.layoutHint(180));
+        }
+        session.offerLayout(1);
+        assertEquals(1, session.layoutHint(180));
+        assertEquals(Phase.RAID, session.phase());
+    }
+
+    @Test void layoutOnlyReportsCrossingsOfTheSixRowHeight() {
+        session.hello(1);
+        session.state(0);
+        session.offerLayout(1);
+        assertEquals(-1, session.layoutHint(0));
+        assertEquals(0, session.layoutHint(222));
+        assertEquals(-1, session.layoutHint(240));
+        assertEquals(1, session.layoutHint(221));
+        for (int phase : new int[]{0, 1, 2, 3, 0}) {
+            session.state(phase);
+            session.offerLayout(1);
+            assertEquals(-1, session.layoutHint(180));
+        }
+        session.state(4);
+        assertEquals(-1, session.layoutHint(222));
+        session.state(2);
+        assertEquals(0, session.layoutHint(222));
+        assertEquals(-1, session.layoutHint(222));
+    }
+
+    @Test void disconnectAndNewHelloEachRequireFreshLayoutNegotiation() {
+        session.hello(1);
+        session.state(0);
+        session.offerLayout(1);
+        assertEquals(1, session.layoutHint(221));
+        session.reset();
+        session.state(0);
+        session.offerLayout(1);
+        assertEquals(-1, session.layoutHint(222));
+        for (int i = 0; i < 2; i++) {
+            session.hello(1);
+            session.state(0);
+            assertEquals(-1, session.layoutHint(222));
+            session.offerLayout(1);
+            assertEquals(1, session.layoutHint(221));
+        }
+    }
+
     @Test void aReversalNeverCarriesTheCameraPastEitherTarget() {
         session.hello(1);
         session.state(2);

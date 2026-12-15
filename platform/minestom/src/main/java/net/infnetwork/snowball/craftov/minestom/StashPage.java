@@ -8,7 +8,8 @@ record StashPage(boolean compact, int anchor, int pages) {
     private static final Tag<Boolean> COMPACT = Tag.Transient("craftov:compact_stash");
     static final int CATEGORIES = 17;
 
-    static boolean compact(Player player) { return Boolean.TRUE.equals(player.getTag(COMPACT)); }
+    static boolean compact(Player player) { return TerminalLayout.compact(player, player.getTag(COMPACT)); }
+    static void autoRows(Player player) { player.removeTag(COMPACT); }
     static void compact(Player player, boolean value) { player.setTag(COMPACT, value); }
     void toggle(Player player) { compact(player, !compact); }
 

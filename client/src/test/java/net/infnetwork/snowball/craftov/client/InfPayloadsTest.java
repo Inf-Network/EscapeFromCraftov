@@ -3,6 +3,8 @@ package net.infnetwork.snowball.craftov.client;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.infnetwork.snowball.craftov.client.InfPayloads.Hello;
+import net.infnetwork.snowball.craftov.client.InfPayloads.LayoutHint;
+import net.infnetwork.snowball.craftov.client.InfPayloads.LayoutOffer;
 import net.infnetwork.snowball.craftov.client.InfPayloads.State;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +25,26 @@ final class InfPayloadsTest {
                 bytes.writeByte(id);
                 assertEquals(new State(id), State.CODEC.decode(bytes));
                 assertFalse(bytes.isReadable());
+            }
+        } finally {
+            bytes.release();
+        }
+    }
+
+    @Test void layoutUsesOneRawByteAndOnlyTheFitBitCanBeSent() {
+        assertEquals("craftov:layout_offer", LayoutOffer.TYPE.id().toString());
+        assertEquals("craftov:layout_hint", LayoutHint.TYPE.id().toString());
+        ByteBuf bytes = Unpooled.buffer();
+        try {
+            assertEquals(new LayoutOffer(1), LayoutOffer.CODEC.decode(bytes.writeByte(1)));
+            assertFalse(bytes.isReadable());
+            for (int value : new int[]{0, 1}) {
+                LayoutHint.CODEC.encode(bytes, new LayoutHint(value));
+                assertEquals(1, bytes.readableBytes());
+                assertEquals(value, bytes.readUnsignedByte());
+            }
+            for (int invalid : new int[]{-1, 2, 221, 222, 255, 256}) {
+                assertThrows(IllegalArgumentException.class, () -> new LayoutHint(invalid));
             }
         } finally {
             bytes.release();
@@ -66,6 +88,9 @@ final class InfPayloadsTest {
                 assertFalse(bytes.isReadable());
                 bytes.readerIndex(0);
                 assertEquals(-1, State.CODEC.decode(bytes).phase());
+                assertFalse(bytes.isReadable());
+                bytes.readerIndex(0);
+                assertEquals(-1, LayoutOffer.CODEC.decode(bytes).version());
                 assertFalse(bytes.isReadable());
             } finally {
                 bytes.release();

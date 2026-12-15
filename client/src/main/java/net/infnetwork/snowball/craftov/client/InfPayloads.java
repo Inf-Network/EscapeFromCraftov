@@ -28,6 +28,23 @@ final class InfPayloads {
         @Override public Type<State> type() { return TYPE; }
     }
 
+    record LayoutOffer(int version) implements CustomPacketPayload {
+        static final Type<LayoutOffer> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "layout_offer"));
+        static final StreamCodec<ByteBuf, LayoutOffer> CODEC = singleByte(LayoutOffer::new, LayoutOffer::version);
+        @Override public Type<LayoutOffer> type() { return TYPE; }
+    }
+
+    record LayoutHint(int compact) implements CustomPacketPayload {
+        static final Type<LayoutHint> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "layout_hint"));
+        static final StreamCodec<ByteBuf, LayoutHint> CODEC = singleByte(LayoutHint::new, LayoutHint::compact);
+
+        LayoutHint {
+            if (compact != 0 && compact != 1) throw new IllegalArgumentException("Invalid layout hint");
+        }
+
+        @Override public Type<LayoutHint> type() { return TYPE; }
+    }
+
     record HudOffer(int version) implements CustomPacketPayload {
         static final Type<HudOffer> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hud_offer"));
         static final StreamCodec<ByteBuf, HudOffer> CODEC = singleByte(HudOffer::new, HudOffer::version);

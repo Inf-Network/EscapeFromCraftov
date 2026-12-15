@@ -626,6 +626,11 @@ final class Game {
         else network.select(p, channel, args);
     }
 
+    void layoutHint(Player player, int value) {
+        ClientLink link = links.get(player);
+        if (link != null && online.get(player.getUuid()) == player) link.layoutHint(player, value);
+    }
+
     void hudCapabilities(Player player, int version) {
         ClientLink link = links.get(player);
         if (link != null) link.capabilities(version);

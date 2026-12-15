@@ -248,7 +248,7 @@ for key, label, test, enabled in [('lab','内部地图',True,True), ('draft','�
   assert.deepEqual(help.split('\n')[0].replace(/^地图 /, '').split('、').sort(), publicMaps)
   assert.match(help, /\/cv training/)
   assert.deepEqual(await a.complete('/cv queue '), publicMaps)
-  assert.deepEqual(await a.complete('/cv deploy '), ['chest', 'compact', 'dialog', ...publicMaps].sort())
+  assert.deepEqual(await a.complete('/cv deploy '), ['auto', 'chest', 'compact', 'dialog', ...publicMaps].sort())
   for (const map of ['proving', 'lab', 'training', 'draft']) {
     assert.deepEqual(await a.complete(`/cv queue ${map} `), [])
     assert.deepEqual(await a.complete(`/cv deploy ${map} NORMAL `), [])

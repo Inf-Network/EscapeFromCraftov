@@ -76,6 +76,10 @@ async function login (suffix) {
   bot.responses = new Map()
   bot.dialogs = []
   bot.windows = []
+  bot.layoutOffers = []
+  bot._client.on('custom_payload', ({ channel, data }) => {
+    if (channel === 'craftov:layout_offer') bot.layoutOffers.push([...data])
+  })
   bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
   bot.on('windowOpen', window => bot.windows.push(window))
   // Keep it on the window object, not keyed by the reusable container ID.
@@ -267,6 +271,78 @@ async function shortcuts (a, b) {
   console.log('PASS shared shortcut tokens, cross-player and stale clicks, report return, mail and overflow')
 }
 
+async function automaticRows () {
+  const player = await login('v')
+  const original = cargo(player.profile())
+  const hint = (...values) => player._client.write('custom_payload', { channel: 'craftov:layout_hint', data: Buffer.from(values) })
+  const hello = () => player._client.write('custom_payload', { channel: 'craftov:hello', data: Buffer.from([1]) })
+  hint(1)
+  await dialog(player, '/cv', '战术终端')
+  assert.deepEqual(player.layoutOffers, [])
+  hello()
+  await wait(() => player.layoutOffers.length, 'one INF layout offer')
+  hello()
+  hint(1, 0); hint(2); hint(255); hint()
+  await dialog(player, '/cv', '战术终端')
+  assert.deepEqual(player.layoutOffers, [[1]])
+  hint(1)
+  const short = await chest(player, '/cv', '战术终端')
+  assert.equal(short.inventoryStart, 27)
+  const deployment = await pick(player, 0, '部署行动')
+  assert.equal(deployment.inventoryStart, 27)
+  await pick(player, 18, '战术终端')
+  for (const [slot, name] of [[2, '安全箱'], [9, '商人'], [10, '交易行'], [14, '系统邮件'], [16, '暂存箱']]) {
+    const child = await pick(player, slot, name)
+    assert.equal(child.inventoryStart, 27, name)
+    assert(child.revision > 0, name)
+    await chest(player, '/cv', '战术终端')
+  }
+  const old = await pick(player, 1, '仓库')
+  assert.equal(old.inventoryStart, 27)
+  await unchanged(player, old, () => { hint(0); hint(0) })
+  const resized = await pick(player, 17, '仓库')
+  assert.equal(resized.inventoryStart, 54, 'resize affects only the next window')
+  await unchanged(player, resized, () => click(player, old, 8))
+  assert.equal((await chest(player, '/cv market', '交易行')).inventoryStart, 54)
+  player.closeWindow(player.currentWindow)
+  await dialog(player, '/cv', '战术终端')
+  hint(1)
+  assert.equal((await chest(player, '/cv market', '交易行')).inventoryStart, 27)
+  assert.equal((await pick(player, 16, '交易行')).inventoryStart, 54)
+  hint(0); hint(1)
+  assert.equal((await chest(player, '/cv market', '交易行')).inventoryStart, 54)
+  assert.equal((await chest(player, '/cv stash', '仓库')).inventoryStart, 27)
+  player.closeWindow(player.currentWindow)
+  await dialog(player, '/cv menu dialog', '战术终端')
+  hint(0); hint(1)
+  await dialog(player, '/cv', '战术终端')
+  assert.equal((await chest(player, '/cv menu chest', '战术终端')).inventoryStart, 54)
+  hint(1)
+  assert.equal((await chest(player, '/cv stash', '仓库')).inventoryStart, 54)
+  player.closeWindow(player.currentWindow)
+  await dialog(player, '/cv menu dialog', '战术终端')
+  assert.deepEqual(cargo(player.profile()), original)
+  player.quit()
+  await wait(() => !clients.has(player), 'automatic layout logout')
+  await sleep(450)
+  const fresh = await login('v')
+  await dialog(fresh, '/cv', '战术终端')
+  assert.equal((await chest(fresh, '/cv stash', '仓库')).inventoryStart, 54)
+  fresh.closeWindow(fresh.currentWindow)
+  fresh._client.write('custom_payload', { channel: 'craftov:hello', data: Buffer.from([1]) })
+  await wait(() => fresh.layoutOffers.length, 'repeat negotiation after reconnect')
+  fresh._client.write('custom_payload', { channel: 'craftov:layout_hint', data: Buffer.from([1]) })
+  await dialog(fresh, '/cv', '战术终端')
+  assert.equal((await chest(fresh, '/cv menu auto', '战术终端')).inventoryStart, 27)
+  await chest(fresh, '/cv menu chest', '战术终端')
+  assert.equal((await chest(fresh, '/cv deploy auto', '部署行动')).inventoryStart, 27)
+  assert.equal((await chest(fresh, '/cv stash', '仓库')).inventoryStart, 27)
+  assert.equal((await chest(fresh, '/cv market', '交易行')).inventoryStart, 27)
+  assert.deepEqual(cargo(fresh.profile()), original)
+  fresh.quit()
+  console.log('PASS INF auto rows, exact offer, malformed hints, resize, hand overrides and vanilla reconnect')
+}
+
 async function childLayouts (a, b) {
   const before = cargo(a.profile())
   const compact = await chest(a, '/cv menu compact', '战术终端')
@@ -414,8 +490,8 @@ async function exercise (a, b, c) {
   assert(JSON.stringify(old).includes('craftov:panel'))
   const plain = await dialog(b, '/cv deploy', '部署行动')
   const oldToken = plain.actions.find(x => x.label === '开始匹配').action.command
-  await expect(a, '/cv menu ', ['chest', 'compact', 'dialog'])
-  await expect(a, '/cv deploy ', ['chest', 'compact', 'dialog', 'chiyuan', 'proving', 'rustport'])
+  await expect(a, '/cv menu ', ['auto', 'chest', 'compact', 'dialog'])
+  await expect(a, '/cv deploy ', ['auto', 'chest', 'compact', 'dialog', 'chiyuan', 'proving', 'rustport'])
   await expect(a, '/cv queue ch', ['chiyuan'])
   await chest(a, '/cv menu chest', '战术终端')
   await dialog(a, '/cv deploy dialog', '部署行动')
@@ -505,7 +581,7 @@ async function exercise (a, b, c) {
   const line = await a.expect('已加入匹配 proving · NORMAL · 排位', joined)
   assert(!line.includes('自动补位'))
   await b.expect('已加入匹配 proving')
-  await expect(a, '/cv deploy ', ['chest', 'compact', 'dialog'])
+  await expect(a, '/cv deploy ', ['auto', 'chest', 'compact', 'dialog'])
   const queued = await chest(a, '/cv', '匹配中')
   assert(title(queued).includes('取消匹配'))
   const mate = await chest(b, '/cv deploy', '匹配中')
@@ -549,7 +625,7 @@ async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/chest-terminal-'))
   fs.mkdirSync(path.dirname(file('a')), { recursive: true })
-  const suffixes = ['a', 'b', 'c', 'k', 'l']
+  const suffixes = ['a', 'b', 'c', 'k', 'l', 'v']
   for (const suffix of suffixes) {
     const name = prefix + suffix
     fs.writeFileSync(file(suffix), JSON.stringify({ name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
@@ -563,6 +639,7 @@ async function run () {
   await start()
   const holder = await login('d')
   const before = await lowerInventory(holder)
+  await automaticRows()
   const primary = await login('k')
   const second = await login('l')
   await childLayouts(primary, second)

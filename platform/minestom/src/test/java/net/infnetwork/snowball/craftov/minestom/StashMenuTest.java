@@ -6,9 +6,11 @@ import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.infnetwork.snowball.craftov.storage.ProfileStore;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
+import net.minestom.server.inventory.Inventory;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.network.ConnectionState;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
@@ -87,6 +89,27 @@ final class StashMenuTest {
         bags.remove(player);
         owners.remove(player);
         pending.remove(player);
+    }
+
+    @Test void evenAnEmptyCategoryShowsOnlyTheStashNotTheRestOfTheAccount() {
+        profile.money = 999999;
+        profile.secure.add(new ItemRecord("gold_bar", 1));
+        profile.mailbox.add(new ItemRecord("battery", 1));
+        profile.claims.add(new Profile.Claim(new ItemRecord("pack_1", 1), Long.MAX_VALUE));
+        profile.loadout.put(3, new ItemRecord("screws", 1));
+        var stash = profile.stash;
+        bags.put(player, new Cargo(CATALOG, profile, false));
+        menu.open(player, CargoMenu.View.STASH);
+        click(3);
+        var window = assertInstanceOf(Inventory.class, player.getOpenInventory());
+        assertTrue(window.getItemStack(9).isAir());
+        var plain = PlainTextComponentSerializer.plainText();
+        assertEquals("仓库 26/120 · ◈1.41万", plain.serialize(window.getTitle()));
+        assertEquals("仓库总价值 ◈14,100", plain.serialize(window.getItemStack(49).get(DataComponents.CUSTOM_NAME)));
+        assertSame(stash, profile.stash);
+        assertEquals(999999, profile.money);
+        assertEquals(1, profile.claims.size());
+        assertTrue(submitted.isEmpty());
     }
 
     @Test void selectionFollowsIdentitiesAcrossPagesTabsAndSortsAndOnlyOneOrderLeaves() {

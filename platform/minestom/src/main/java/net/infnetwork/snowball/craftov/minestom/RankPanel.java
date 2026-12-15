@@ -164,7 +164,7 @@ final class RankPanel {
         return r.lostValue != 0 ? "损失 " + money(r.lostValue) : "带出 " + money(r.extractedValue);
     }
 
-    private static String shortMoney(long amount) {
+    static String shortMoney(long amount) {
         if (amount < 10_000) return "◈" + amount;
         boolean large = amount >= 100_000_000;
         return "◈" + BigDecimal.valueOf(amount, large ? 8 : 4).setScale(2, RoundingMode.HALF_UP)

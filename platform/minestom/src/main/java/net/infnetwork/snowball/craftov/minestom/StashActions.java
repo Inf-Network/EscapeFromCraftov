@@ -89,6 +89,20 @@ final class StashActions {
         selected.addAll(retained);
     }
 
+    record Appraisal(String compact, String exact) {}
+
+    /** Paper appraises the stash before filtering. The catalog already visits packed contents,
+     * and neither the trader's kit discount nor deployment eligibility applies here. */
+    Appraisal appraise(List<ItemRecord> records) {
+        long total = 0;
+        try {
+            for (var item : records) total = Math.addExact(total, catalog.carriedValue(item));
+        } catch (ArithmeticException overflow) {
+            return new Appraisal("估价超限", "超出显示范围");
+        }
+        return new Appraisal(RankPanel.shortMoney(total), Trader.money(total));
+    }
+
     void sort(List<Integer> indices, List<ItemRecord> records) {
         Comparator<Integer> value = Comparator.<Integer>comparingLong(i -> value(records.get(i))).reversed();
         Comparator<Integer> rarity = Comparator.<Integer>comparingInt(i -> QUALITY.indexOf(catalog.quality(records.get(i).id))).reversed();

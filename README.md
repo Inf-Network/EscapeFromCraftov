@@ -70,6 +70,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在 `/cv secure` 中取回物品时，随身空间不足会只取能放下的数量。旧档中的未知或异常物品可以整件移到暂存箱，原有编号和附加数据保留。详见[安全箱取回与暂存](docs/migration/secure-overflow.md)。
 
+大厅 `/cv stash` 标题显示全仓估值，悬停底栏中央的仓库图标可看精确金额。切换分类和翻页时仍统计整个仓库，容器内物品只算一次。存取、出售或上架后金额随仓库刷新。详见[全仓估值](docs/migration/stash-total.md)。
+
 大厅 `/cv stash` 支持按价值、品质、类别和最新入库排序。Shift 点击可跨页选中物品，再点击出售查看总报价，默认 5 秒内再次点击才会成交。右键穿戴保留。详见[仓库整理与批量出售](docs/migration/stash-actions.md)。
 
 用 `/cv presets` 保存最多五套[配装方案](docs/migration/cosmetic.md)。一键配装会先用仓库库存，再按商人价格补齐缺少的物品。用 `/cv skins` 切换档案外观。测试服默认开放四种形态和十二款配色，外观不占仓库和战备值，也不消耗块币。

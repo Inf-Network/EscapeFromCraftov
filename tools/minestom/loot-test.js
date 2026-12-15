@@ -179,7 +179,11 @@ async function open (cmd) {
 async function stash (saved) {
   const window = await open('stash')
   assert.equal(window.inventoryStart, 54)
-  assert.equal(text(window.title), `仓库 ${saved.stash.length}/${saved.stashCapacity}`)
+  const total = loadoutValue({ loadout: saved.stash }, true)
+  const unit = total >= 1e8 ? 1e8 : total >= 1e4 ? 1e4 : 1
+  const short = Math.round(total * 100 / unit) / 100 + (unit === 1e8 ? '亿' : unit === 1e4 ? '万' : '')
+  assert.equal(text(window.title), `仓库 ${saved.stash.length}/${saved.stashCapacity} · ◈${short}`)
+  assert.equal(text(window.slots[49].customName), `仓库总价值 ◈${total.toLocaleString('en-US')}`)
   assert(saved.stash.length <= 24, 'expected one page for this fixture')
   const cells = Array.from({ length: 24 }, (_, i) => window.slots[stashCell(i)])
   assert.deepEqual(withoutPrices(cells.filter(Boolean).map(readItem)), icons(saved.stash))

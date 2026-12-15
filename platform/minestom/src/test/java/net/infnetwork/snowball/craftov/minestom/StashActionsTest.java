@@ -23,6 +23,63 @@ final class StashActionsTest {
     private final StashActions actions = new StashActions(CATALOG, TRADER);
     private final Profile p = new Profile(UUID.randomUUID(), "Collector");
 
+    @Test void appraisalFollowsPaperItemValueWithoutConsumingTheInsuranceSnapshot() {
+        var pack = new ItemRecord("pack_1", 1);
+        var rig = new ItemRecord("rig_1", 1);
+        var kit = new ItemRecord("battery", 2);
+        kit.kit = true;
+        var worn = new ItemRecord("helmet_2", 1);
+        worn.dura = 10.5;
+        worn.insured = "owner:raid";
+        worn.insuredAs = new ItemRecord("helmet_2", 1);
+        worn.uid = "original";
+        worn.extraJson = "{\"future\":1}";
+        var sample = new ItemRecord("pack_2", 1);
+        sample.test = true;
+        sample.contents = List.of(new ItemRecord("gold_bar", 1));
+        var unknown = new ItemRecord("legacy_unknown", 1);
+        unknown.contents = List.of(new ItemRecord("gold_bar", 1));
+        rig.contents = List.of(kit, worn, sample);
+        pack.contents = List.of(rig, new ItemRecord("tape", 5), unknown);
+        // 3,000 + 2,000 + 760 + 3,075 + 2,250. Both ineligible subtrees stay out.
+        assertEquals(new StashActions.Appraisal("◈1.11万", "◈11,085"), actions.appraise(List.of(pack)));
+        assertEquals("owner:raid", worn.insured);
+        assertNotNull(worn.insuredAs);
+        assertEquals("original", worn.uid);
+        assertEquals("{\"future\":1}", worn.extraJson);
+        assertEquals(0, actions.price(pack));
+        assertEquals(0, actions.price(kit));
+        assertEquals(0, actions.price(worn));
+    }
+
+    @Test void appraisalUsesConditionAndCountsEachEmbeddedValueOnce() {
+        var key = new ItemRecord("key_dorm", 1);
+        key.dura = 0.0;
+        var med = new ItemRecord("medkit_s", 1);
+        med.dura = 60.0;
+        var record = new ItemRecord("p18", 1);
+        record.ammoType = "ammo_9_fmj";
+        record.ammo = 3;
+        record.optic = "optic_reddot";
+        record.attach = java.util.Map.of("part", "att_compensator");
+        long expected = 1500 + 1750 + CATALOG.value("p18") + 3 * 6 + 6000 + 12000;
+        assertEquals(Trader.money(expected), actions.appraise(List.of(key, med, record)).exact());
+        var legacy = new ItemRecord("knife_tactical", 1);
+        assertEquals("◈18,000", actions.appraise(List.of(legacy)).exact());
+        assertEquals(0, CATALOG.gearValue(legacy));
+        assertEquals(0, actions.price(legacy));
+    }
+
+    @Test void zeroLargeAndOverflowingTotalsHaveDistinctDisplays() {
+        assertEquals(new StashActions.Appraisal("◈0", "◈0"), actions.appraise(List.of()));
+        var chip = new ItemRecord("master_chip", 1);
+        assertEquals(new StashActions.Appraisal("◈1.08亿", "◈108,000,000"),
+                actions.appraise(java.util.Collections.nCopies(60, chip)));
+        var excessive = new ItemRecord("master_chip", Integer.MAX_VALUE);
+        assertEquals(new StashActions.Appraisal("估价超限", "超出显示范围"),
+                actions.appraise(java.util.Collections.nCopies(3000, excessive)));
+    }
+
     @Test void sortingOnlyChangesTheProjectionAndNeverLosesSelection() {
         var rows = List.of(new ItemRecord("screws", 5), new ItemRecord("bandage", 1),
                 new ItemRecord("pocket_watch", 1), new ItemRecord("bandage", 1));

@@ -405,10 +405,10 @@ final class CargoMenu {
                 .lore(List.of(text("数量 " + item.amount + "  ·  单价 ◈" + (item.isTest() || item.isKit() ? 0 : catalog.value(item.id))), text(action))).build();
     }
 
-    private Component title(Player p, Cargo c, View view, int tab) {
+    private Component title(Player p, Cargo c, View view, int tab, String stashValue) {
         return switch (view) {
             case STASH -> {
-                Component title = text("仓库 " + c.stashUsed() + "/" + c.stashLimit());
+                Component title = text("仓库 " + c.stashUsed() + "/" + c.stashLimit() + " · " + stashValue);
                 yield background(p, "stash_" + tab, title);
             }
             case MAIL -> text("暂存箱 · 点击入库");
@@ -491,7 +491,9 @@ final class CargoMenu {
         }
 
         Panel(Player p, Cargo cargo, View view, int tab, int requested, @Nullable StashActions stash) {
-            super(InventoryType.CHEST_6_ROW, CargoMenu.this.title(p, cargo, view, tab));
+            var records = view == View.MAIL ? cargo.mailbox() : stash == null ? List.<ItemRecord>of() : cargo.stash();
+            var value = stash == null ? null : stash.appraise(records);
+            super(InventoryType.CHEST_6_ROW, CargoMenu.this.title(p, cargo, view, tab, value == null ? "" : value.compact()));
             revision = WindowRevisions.issue(p, getWindowId(), true);
             this.cargo = cargo;
             this.view = view;
@@ -499,9 +501,8 @@ final class CargoMenu {
             carry = view == View.SECURE ? null : new CarrySnapshot(cargo);
             shownSecure = view == View.SECURE ? cargo.secure() : List.of();
             this.stash = stash;
-            displayed = view == View.MAIL ? cargo.mailbox() : stash == null ? List.of() : cargo.stash();
+            displayed = records;
             if (view == View.STASH || view == View.MAIL) {
-                var records = displayed;
                 List<Integer> filtered = new ArrayList<>();
                 for (int i = 0; i < records.size(); i++) {
                     if (tab == 0 || tab(records.get(i)) == tab) filtered.add(i);
@@ -553,11 +554,11 @@ final class CargoMenu {
                 setItemStack(TIDY, button("info_tidy", "一键整理").withLore(List.of(
                         text("合并胸挂与背包中的半叠"), text("快捷栏和穿戴位置不变"))));
             }
-            setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
+            if (value != null) stashButtons(value.exact());
+            else setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
             if (!cargo.inRaid()) setItemStack(50, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
             if (!cargo.inRaid()) setItemStack(52, button("icon_upgrade", "仓库与安全箱扩容 · 查看价格"));
             setItemStack(51, button("icon_secure", "安全箱 · 点击下方物资存入"));
-            if (stash != null) stashButtons();
             if (view == View.MAIL || view == View.STASH) mailboxButtons(p);
             if (view == View.STASH || view == View.BAG) {
                 var overview = getItemStack(49);
@@ -582,7 +583,7 @@ final class CargoMenu {
             return stack.withLore(lore).with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, picked);
         }
 
-        private void stashButtons() {
+        private void stashButtons(String exactValue) {
             setItemStack(46, button("icon_sort", "排序 · " + stash.label()).withLore(List.of(text("价值 → 品质 → 类别 → 最新"))));
             setItemStack(47, button("info_select", "多选 · " + (stash.selecting() ? "开" : "关") + " · 已选 " + stash.count())
                     .withLore(List.of(text("左键切换 · 右键清空已选"), text("Shift 点击也能选择")))
@@ -596,9 +597,10 @@ final class CargoMenu {
                             text(offer == null ? "需要点两次才会成交" : Math.round(StashActions.CONFIRM_TICKS / 20.0) + " 秒内不点则取消")))
                     .with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, offer != null));
             var instructions = new ArrayList<Component>();
-            instructions.add(text("Shift 点击下方物资存入同类"));
+            instructions.add(text("点击下方入库 · Shift 存同类"));
             if (trades != null) instructions.add(text("右键打开商人"));
-            setItemStack(49, getItemStack(49).withLore(instructions));
+            // A separate value line would push the last shortcut below a 180-high screen.
+            setItemStack(49, button("icon_stash", "仓库总价值 " + exactValue).withLore(instructions));
         }
 
         private void mailboxButtons(Player player) {

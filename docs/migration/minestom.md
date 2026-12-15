@@ -40,6 +40,8 @@ PORT=26142 node tools/minestom/smoke.js
 
 ## 第三方兼容
 
+[现行代理文件复测](proxy-current.md)覆盖了原版 1.21.11 和 INF 1.9.1 在有桥、无桥两种配置下的认证、资源包、重连、步行撤离和结算。
+
 Minestom 没有 Bukkit 插件宿主。保留已有 Paper 发行版及其插件目录。新服只加载独立核心，按以下边界验收。不要把原 `plugins` 整目录复制进 test。
 
 | 原来的组件 | 新服接入与待验收范围 |

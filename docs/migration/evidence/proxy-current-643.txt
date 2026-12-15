@@ -1,0 +1,115 @@
+vanilla
+local log SHA-256 1eeebe8f0e1cab7f737e771144919355eebed55b4acf0027b785e83f5875edef
+Pack SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 155bafdfcbc5a0756795d3fee9d8ceb62a610ad6128f84870e5ef349c525e642
+PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge false
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS lobby unbridged ordinary permissions
+PASS 1.21.11 register and backend transfer
+PASS solo deployment 行动 #1 · proving · 小队 1
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS 1.21.11 login and backend transfer
+PASS rejoin unbridged ordinary permissions
+PASS 1.21.11 walked into permanent exit, one successful report and one extraction
+PASS 1.21.11 solo rejoin and single settlement
+Proxy backend connected count 2
+Proxy backend disconnected count 2
+PASS single temporary account after authenticated play
+Stopped test services and released listeners
+
+inf
+local log SHA-256 83c9ae6dea657664ff6553241d6a6ffb8b1fb927453a31848e8ea601d99b9e5e
+Pack SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 155bafdfcbc5a0756795d3fee9d8ceb62a610ad6128f84870e5ef349c525e642
+PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge false
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+INF 1.9.1 Fabric 0.20.1 SHA-256 a1c1327b049af4b1bb9e8a5a328bcc98eb9b3cfc727c631786d99d97d3a30713
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS lobby unbridged ordinary permissions
+PASS INF handshake, HUD, LOBBY, no event registration
+PASS 1.21.11 register and backend transfer
+PASS solo deployment 行动 #1 · proving · 小队 1
+PASS INF handshake, HUD, RAID, no event registration
+INF 1.9.1 Fabric 0.20.1 SHA-256 a1c1327b049af4b1bb9e8a5a328bcc98eb9b3cfc727c631786d99d97d3a30713
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS INF handshake, HUD, RAID, no event registration
+PASS 1.21.11 login and backend transfer
+PASS rejoin unbridged ordinary permissions
+PASS INF handshake, HUD, LOBBY, no event registration
+PASS 1.21.11 walked into permanent exit, one successful report and one extraction
+PASS 1.21.11 solo rejoin and single settlement
+Proxy backend connected count 2
+Proxy backend disconnected count 2
+PASS single temporary account after authenticated play
+Stopped test services and released listeners
+
+vanilla-bridge
+local log SHA-256 e20510dae02925223900150015d700749958923428b9dd4b7494b1700a4a06a0
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+Pack SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 155bafdfcbc5a0756795d3fee9d8ceb62a610ad6128f84870e5ef349c525e642
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge true
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS lobby signed default group
+PASS 1.21.11 register and backend transfer
+PASS solo deployment 行动 #1 · proving · 小队 1
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS 1.21.11 login and backend transfer
+PASS rejoin signed default group
+PASS 1.21.11 walked into permanent exit, one successful report and one extraction
+PASS 1.21.11 solo rejoin and single settlement
+Proxy backend connected count 2
+Proxy backend disconnected count 2
+PASS single temporary account after authenticated play
+Stopped test services and released listeners
+
+inf-bridge
+local log SHA-256 2e53f7698128d4f5bf2640a3b793e31ecf99dfb5754a4c6ff77ffd3532f56383
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+Pack SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 155bafdfcbc5a0756795d3fee9d8ceb62a610ad6128f84870e5ef349c525e642
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge true
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+INF 1.9.1 Fabric 0.20.1 SHA-256 a1c1327b049af4b1bb9e8a5a328bcc98eb9b3cfc727c631786d99d97d3a30713
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS lobby signed default group
+PASS INF handshake, HUD, LOBBY, no event registration
+PASS 1.21.11 register and backend transfer
+PASS solo deployment 行动 #1 · proving · 小队 1
+PASS INF handshake, HUD, RAID, no event registration
+INF 1.9.1 Fabric 0.20.1 SHA-256 a1c1327b049af4b1bb9e8a5a328bcc98eb9b3cfc727c631786d99d97d3a30713
+PASS 1.21.11 PackBridge 28451747 b620938abb0b7ce1568607716d3d5991c20586b5
+PASS INF handshake, HUD, RAID, no event registration
+PASS 1.21.11 login and backend transfer
+PASS rejoin signed default group
+PASS INF handshake, HUD, LOBBY, no event registration
+PASS 1.21.11 walked into permanent exit, one successful report and one extraction
+PASS 1.21.11 solo rejoin and single settlement
+Proxy backend connected count 2
+Proxy backend disconnected count 2
+PASS single temporary account after authenticated play
+Stopped test services and released listeners

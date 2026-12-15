@@ -11,6 +11,7 @@ final class RaidOverlay {
     private static final int GOLD = 0xFFFFC758, GREEN = 0xFF6FE3B7, RED = 0xFFFF786C;
 
     private static final int EDGE = 8, EFFECTS_BOTTOM = 58, HOTBAR_CLEARANCE = 78, VITAL_WIDTH = 112;
+    private static final int RETICLE_RADIUS = 8, SKILL_HEIGHT = 20;
 
     private RaidOverlay() {}
 
@@ -94,6 +95,18 @@ final class RaidOverlay {
             }
             scale = Math.min(scale, fit);
         }
+        int panelBottom = (int) (bottom / scale);
+        int vitalsTop = panelBottom - (style.compact() ? 27 : 31);
+        boolean skill = sample.detail() != null && !sample.detail().skill().isEmpty() && !sample.has(HudFrame.DOWN);
+        int stackTop = skill ? vitalsTop - SKILL_HEIGHT : vitalsTop;
+        // Chat can lift either part of the stack over the crosshair on portrait windows.
+        // Project the same integer bounds used below back into native GUI coordinates.
+        if (!preview && (left + vitalWidth) * scale > g.guiWidth() / 2 - RETICLE_RADIUS
+                && stackTop * scale < g.guiHeight() / 2 + RETICLE_RADIUS
+                && panelBottom * scale > g.guiHeight() / 2 - RETICLE_RADIUS) {
+            summary(g, sample, style, bottom, effectsLeft);
+            return;
+        }
         int canvasWidth = (int) (g.guiWidth() / scale);
         int width = Math.min(maxWidth, canvasWidth / 2);
         int top = effectsLeft < Math.round((EDGE + width + 4) * scale) ? EFFECTS_BOTTOM : EDGE;
@@ -101,7 +114,7 @@ final class RaidOverlay {
         try {
             navigation(g, sample, left, (int) Math.ceil(top / scale), width, progress, style);
             squad(g, sample, (int) Math.ceil(squadTop / scale), canvasWidth, width, style);
-            vitals(g, sample, left, (int) (bottom / scale), vitalWidth, health, stamina, style);
+            vitals(g, sample, left, stackTop, vitalsTop, panelBottom, vitalWidth, health, stamina, style);
         } finally {
             if (scale < 1) g.pose().popMatrix();
         }
@@ -117,7 +130,7 @@ final class RaidOverlay {
             right = g.guiWidth() - EDGE;
         }
         // The full-width strip must stop before the reticle, even under two rows of effects.
-        int lines = Math.min(2, (Math.min(bottom, g.guiHeight() / 2 - 8) - top - 4) / 11);
+        int lines = Math.min(2, (Math.min(bottom, g.guiHeight() / 2 - RETICLE_RADIUS) - top - 4) / 11);
         if (lines < 1) return;
         int width = right - EDGE - 12;
         g.fill(EDGE, top, right, top + 4 + lines * 11, style.panel());
@@ -139,7 +152,7 @@ final class RaidOverlay {
     // Forced Unicode can round GUI scale up to four at 720p. Always budget for extraction and
     // a skill so the layout stays still when the timer starts. Keep five pixels for gap and rounding.
     private static float liveScale(int height, int bottom, int effectsLeft, int squadTop, int maxWidth, boolean compact) {
-        int stack = compact ? 44 + 47 : 50 + 51;
+        int stack = (compact ? 44 + 27 : 50 + 31) + SKILL_HEIGHT;
         // Use the larger fit beside the vanilla icons or below both rows.
         float beside = Math.min((bottom - EDGE - 5f) / stack, (float) effectsLeft / (EDGE + maxWidth + 4));
         float below = (bottom - EFFECTS_BOTTOM - 5f) / stack;
@@ -165,9 +178,12 @@ final class RaidOverlay {
         int seconds = Math.ceilDiv(sample.ticks(), 20);
         String clock = digits(seconds / 60) + ":" + digits(seconds % 60);
         int phaseX = right - 7 - font.width(phase);
-        int clockX = phaseX - 8 - font.width(clock);
         int x = left + 7;
-        g.text(trim(font, sample.map(), clockX - x - 6), x, top + 4, INK);
+        int space = phaseX - font.width(clock) - x;
+        // Very long timers in a portrait window may need the padding for the map ellipsis.
+        boolean tight = space < 14 + font.width("…");
+        int clockX = x + space - (tight ? 3 : 8);
+        g.text(trim(font, sample.map(), clockX - x - (tight ? 3 : 6)), x, top + 4, INK);
         g.text(clock, clockX, top + 4, seconds <= 60 ? RED : INK);
         g.text(phase, phaseX, top + 4, accent);
 
@@ -236,14 +252,12 @@ final class RaidOverlay {
         }
     }
 
-    private static void vitals(Canvas g, HudFrame sample, int left, int bottom, int width,
+    private static void vitals(Canvas g, HudFrame sample, int left, int top, int vitalsTop, int bottom, int width,
                                float health, float stamina, HudSettings style) {
         Font font = g.font();
         int inner = width - 12;
-        int vitalsTop = bottom - (style.compact() ? 27 : 31);
         var detail = sample.detail();
-        if (detail != null && !detail.skill().isEmpty() && !sample.has(HudFrame.DOWN)) {
-            int top = vitalsTop - 20;
+        if (top < vitalsTop && detail != null) {
             boolean ready = detail.cooldown() == 0;
             String text = ready ? "就绪" : detail.cooldown() + " 秒";
             int w = font.width(text);

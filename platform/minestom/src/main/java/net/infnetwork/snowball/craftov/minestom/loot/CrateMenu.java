@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -60,15 +61,25 @@ public final class CrateMenu {
             Player player = event.getPlayer();
             if (!(event.getPacket() instanceof ClientClickWindowPacket packet)
                     || !(player.getOpenInventory() instanceof Page page) || page.owner != this) return;
-            // Vanilla never starts a drag with our empty cursor. Don't let synthetic stages
-            // accumulate in the click preprocessor or carry across windows.
-            if (packet.clickType() == ClientClickWindowPacket.ClickType.QUICK_CRAFT
-                    || packet.windowId() != page.getWindowId() || packet.stateId() != page.revision) {
-                event.setCancelled(true);
-                MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
-                    if (player.isOnline() && player.getOpenInventory() == page) page.update(player);
-                });
-            }
+            // Never pass a staged drag to Minestom. Its preprocessor owns a connection-wide
+            // cache and its resync would clear the client-only cursor between packets.
+            boolean quick = packet.clickType() == ClientClickWindowPacket.ClickType.QUICK_CRAFT;
+            int revision = page.revision;
+            boolean current = packet.windowId() == page.getWindowId() && packet.stateId() == revision;
+            if (current && !quick) return;
+            event.setCancelled(true);
+            var selected = page.choice;
+            int button = packet.button(), slot = packet.slot();
+            MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
+                if (!player.isOnline() || player.getOpenInventory() != page) return;
+                if (current && page.revision == revision && page.choice == selected
+                        && player.getInventory().getCursorItem().isAir() && page.snapshot.accessible.getAsBoolean()) {
+                    page.quickCraft(player, button, slot);
+                } else {
+                    page.drag = null;
+                    page.update(player);
+                }
+            });
         });
         events.addListener(InventoryPreClickEvent.class, event -> {
             Player player = event.getPlayer();
@@ -86,7 +97,12 @@ public final class CrateMenu {
             MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
                 if (player.isOnline() && player.getOpenInventory() == page && page.snapshot == clicked
                         && page.revision == revision && player.getInventory().getCursorItem().isAir()) {
+                    page.drag = null;
                     page.click(player, click, bottom);
+                    // An ignored click may still have cleared the predicted cursor.
+                    if (player.getOpenInventory() == page && page.revision == revision && page.choice != null) {
+                        page.update(player);
+                    }
                 }
             });
         });
@@ -201,6 +217,8 @@ public final class CrateMenu {
         boolean paged() { return cells() > 54; }
     }
 
+    private record Drag(CrateCursor.Choice source, int revision, int base, List<Integer> targets) {}
+
     private final class Page extends PersonalMenu {
         private final CrateMenu owner = CrateMenu.this;
         private Snapshot snapshot;
@@ -208,6 +226,8 @@ public final class CrateMenu {
         private final int readyRevision;
         private volatile int revision;
         private volatile CrateCursor.@Nullable Choice choice;
+        private volatile List<Integer> partials = List.of();
+        private @Nullable Drag drag;
 
         Page(Player player, Snapshot snapshot, int offset) {
             super(CHESTS[Math.clamp((snapshot.cells() - 1) / 9, 0, 5)], label(snapshot.title, NamedTextColor.GOLD));
@@ -221,18 +241,33 @@ public final class CrateMenu {
             var items = new ArrayList<>(List.of(getItemStacks()));
             var inventory = player.getInventory();
             for (int i = 0; i < 36; i++) items.add(inventory.getItemStack((i + 9) % 36));
-            // The carried item in the packet is always the real (empty) cursor. Only this
-            // viewer's copy of the selected slot is highlighted, never the shared stack.
+            // Only this window projects the cursor. Close/drop handling always sees the real
+            // empty cursor, and the entire selected quantity still belongs to its source.
+            var carried = inventory.getCursorItem();
             var selected = choice;
             if (selected != null) {
                 int index = selected.bottom() ? getSize() + (selected.index() + 27) % 36 : selected.index() - offset;
                 var icon = items.get(index);
+                if (selected.draggable() && carried.isAir() && !icon.isAir()) {
+                    // Vanilla compares components, including the slot-specific quantity in the lore.
+                    // Normalize matching stacks in this packet only. Retain their actual counts.
+                    carried = icon.withAmount(selected.amount()).withLore(List.of());
+                    for (int slot : partials) {
+                        int target = getSize() + (slot + 27) % 36;
+                        var existing = items.get(target);
+                        if (!existing.isAir() && Objects.equals(existing.get(DataComponents.ITEM_MODEL),
+                                icon.get(DataComponents.ITEM_MODEL))) {
+                            items.set(target, carried.withAmount(existing.amount()));
+                        }
+                    }
+                }
                 items.set(index, icon.with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true));
                 items.set(allSlot(), items.get(allSlot()).withLore(List.of(
                         label("已选中「" + selected.name() + "」×" + selected.amount(), NamedTextColor.GOLD),
-                        label("下方逐格右键分放 · 左键放余量 · 点原格取消", NamedTextColor.AQUA))));
+                        label(selected.draggable() ? "下方拖动 · 左键均分 · 右键每格一件"
+                                : "下方逐格右键分放 · 左键放余量 · 点原格取消", NamedTextColor.AQUA))));
             }
-            player.sendPacket(new WindowItemsPacket(getWindowId(), revision, items, inventory.getCursorItem()));
+            player.sendPacket(new WindowItemsPacket(getWindowId(), revision, items, carried));
         }
 
         @Override public void sendSlotRefresh(int slot, ItemStack item) {
@@ -242,11 +277,13 @@ public final class CrateMenu {
         private int allSlot() { return snapshot.paged() ? 49 : getSize() - 1; }
 
         private void draw(Player player, Snapshot snapshot) {
+            drag = null;
             // A key pressed over a hidden cell must never select its later contents.
             revision = choice != null || snapshot.view != null && snapshot.view.hidden() > 0
                     ? WindowRevisions.issue(player, getWindowId(), false) : readyRevision;
             this.snapshot = snapshot;
             if (choice != null && (snapshot.cursor == null || !snapshot.cursor.cursor.valid(choice))) choice = null;
+            partials = choice == null ? List.of() : snapshot.cursor.cursor.partials(choice);
             int count = snapshot.paged() ? PAGE_SIZE : getSize();
             for (int slot = 0; slot < count && offset + slot < snapshot.items.length; slot++) {
                 setItemStack(slot, snapshot.items[offset + slot]);
@@ -271,6 +308,40 @@ public final class CrateMenu {
 
         private boolean navigation(int slot) {
             return snapshot.paged() && (slot == PREVIOUS || slot == NEXT);
+        }
+
+        private void quickCraft(Player player, int button, int slot) {
+            var actions = snapshot.cursor;
+            var selected = choice;
+            var pending = drag;
+            drag = null;
+            if (actions != null && selected != null && selected.draggable()) {
+                if (pending == null && slot == -999 && (button == 0 || button == 4) && actions.cursor.canDrag(selected)) {
+                    drag = new Drag(selected, revision, button, new ArrayList<>());
+                    return;
+                }
+                if (pending == null || pending.source != selected || pending.revision != revision) {
+                    update(player);
+                    return;
+                }
+                if (button == pending.base + 1 && slot >= getSize() && slot < getSize() + Cargo.PACK) {
+                    int target = (slot - getSize() + 9) % Cargo.PACK;
+                    if (pending.targets.size() < selected.amount() && !pending.targets.contains(target)) {
+                        pending.targets.add(target);
+                        drag = pending;
+                        return;
+                    }
+                }
+                if (slot == -999 && button == pending.base + 2) {
+                    // Spend the gesture before refreshing viewers or invoking any callback.
+                    choice = null;
+                    revision = WindowRevisions.issue(player, getWindowId(), false);
+                    actions.complete.accept(actions.cursor.drag(selected, pending.targets, pending.base == 4));
+                    if (player.getOpenInventory() == this && choice == null) update(player);
+                    return;
+                }
+            }
+            update(player);
         }
 
         private void click(Player player, Click click, boolean bottom) {
@@ -319,9 +390,11 @@ public final class CrateMenu {
                 // Shift+right always selects a source, even with a transferable carry stack selected.
                 var next = actions.cursor.select(bottom, index, click instanceof Click.Right);
                 if (next == null) return;
+                partials = actions.cursor.partials(next);
                 choice = next;
                 player.sendMessage("已选中「" + next.name() + "」×" + next.amount()
-                        + "，可逐格右键分放到下方，左键放置，再点原格取消。");
+                        + (next.draggable() ? "，在下方按住左键拖动均分，右键拖动每格一件。也可逐格点放，点原格取消。"
+                        : "，可逐格右键分放到下方，左键放置，再点原格取消。"));
             }
             // Reject both queued double clicks and late packets for the previous selection.
             revision = WindowRevisions.issue(player, getWindowId(), false);

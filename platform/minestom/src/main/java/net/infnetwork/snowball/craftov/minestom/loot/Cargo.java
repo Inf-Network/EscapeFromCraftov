@@ -103,6 +103,12 @@ public final class Cargo {
         return catalog.category(item.id) != Category.WEAPON && catalog.category(item.id) != Category.MELEE;
     }
 
+    /** The virtual cursor represents at most one ordinary, unbound stack. */
+    boolean draggable(ItemRecord item) {
+        return raid && ordinary(item) && divisible(item) && catalog.stack(item.id) > 1
+                && catalog.durability(item.id) == 0 && item.amount <= 99 && wear(item) < 0;
+    }
+
     boolean shareable(int slot, ItemRecord item) {
         if (protectedStock == null || slot < 0 || slot >= PACK || item == null || at(slot) != item
                 || !ordinary(item) || !fits(slot, item)) return false;

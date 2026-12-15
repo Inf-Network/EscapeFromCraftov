@@ -14,7 +14,7 @@ function verify (child, cwd, port) {
   assert(Number.isSafeInteger(child.pid) && child.pid > 1 && child.exitCode === null && !child.signalCode && !child.killed)
   const pid = String(child.pid)
   assert.equal(path.dirname(fs.realpathSync(cwd)), path.join(root, 'build'))
-  assert.match(path.basename(cwd), /^raid-(baseline|diagnostic|before|after|soak)-[a-zA-Z0-9]+$/)
+  assert.match(path.basename(cwd), /^raid-(baseline|diagnostic|rotation|before|after|soak)-[a-zA-Z0-9]+$/)
   assert.equal(read('ps', '-p', pid, '-o', 'ppid='), String(process.pid))
   assert.equal(read('lsof', '-nP', '-a', '-p', pid, '-d', 'cwd', '-Fpn').replace('\nfcwd', ''), `p${pid}\nn${cwd}`)
   const listener = read('lsof', '-nP', '-a', '-p', pid, `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn')
@@ -24,13 +24,14 @@ function verify (child, cwd, port) {
 
 function memoryMap (args) {
   const [mode] = args
-  assert(args.length === 1 && ['baseline', 'diagnostic'].includes(mode), 'run.js memory baseline|diagnostic')
+  assert(args.length === 1 && ['baseline', 'diagnostic', 'rotation'].includes(mode), 'run.js memory baseline|diagnostic|rotation')
   for (const key of ['PROFILE', 'PACING', 'SCHEDULER_TRIAL', 'HEAP_TRIAL', 'CHECK_ADMISSION', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS']) {
     assert(!process.env[key], `Unset ${key} before measuring`)
   }
   const diagnostic = mode === 'diagnostic'
   const port = diagnostic ? 27122 : 27121
   const flags = ['-Dcraftov.memoryMap=true']
+  if (mode === 'rotation') flags.push('-Dcraftov.rotationProbe=true')
   if (diagnostic) flags.push('-XX:NativeMemoryTracking=summary')
   const captures = []
   return { mode, port, flags,

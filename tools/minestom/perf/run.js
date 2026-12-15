@@ -39,7 +39,9 @@ const cwd = fs.mkdtempSync(path.join(root, 'build/raid-' + label + '-'))
 if (memory) console.log(`MEMORY_TRIAL_DIR ${cwd}`)
 const exec = (cmd, ...args) => execFileSync(cmd, args, { cwd, encoding: 'utf8', timeout: 15000 }).trim()
 const classpath = `${cwd}:${lib}/*`
-exec('javac', '-cp', classpath, '-d', cwd, path.join(__dirname, 'RaidProbe.java'))
+const sources = ['RaidProbe.java']
+if (memory?.mode === 'rotation') sources.push('RotationProbe.java')
+exec('javac', '-cp', classpath, '-d', cwd, ...sources.map(name => path.join(__dirname, name)))
 const listen = ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']
 assert.equal(spawnSync('lsof', listen).status, 1, 'Port in use')
 const tag = 'load' + randomBytes(4).toString('hex')

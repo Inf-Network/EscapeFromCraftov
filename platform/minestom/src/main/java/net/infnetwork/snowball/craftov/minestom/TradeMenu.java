@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -43,7 +44,6 @@ final class TradeMenu {
     interface Submit { void save(Player player, Trade trade, Runnable redraw); }
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
-    private static final int PAGE = 45;
     private final LootCatalog catalog;
     private final Trader trader;
     private final Letters letters;
@@ -76,7 +76,7 @@ final class TradeMenu {
             if (!(event.getPacket() instanceof ClientClickWindowPacket click)) return;
             Player player = event.getPlayer();
             if (!(player.getOpenInventory() instanceof Panel panel) || panel.owner != this
-                    || click.windowId() != panel.getWindowId() || click.stateId() == panel.revision) return;
+                    || click.windowId() == panel.getWindowId() && click.stateId() == panel.revision) return;
             event.setCancelled(true);
             Server.next(() -> {
                 if (player.isOnline() && player.getOpenInventory() == panel && !panel.retired) panel.update(player);
@@ -92,7 +92,8 @@ final class TradeMenu {
             boolean bottom = event.getInventory() == player.getInventory();
             if (!bottom && event.getInventory() != panel) return;
             Server.next(() -> {
-                if (player.getOpenInventory() != panel || panel.retired || !player.getInventory().getCursorItem().isAir()) return;
+                if (!player.isOnline() || player.isRemoved() || player.getOpenInventory() != panel || panel.retired
+                        || !player.getInventory().getCursorItem().isAir()) return;
                 Profile p = current.apply(player);
                 if (p != panel.profile || p.loadout != panel.loadout || p.mail != panel.mail) return;
                 panel.click(player, click.slot(), bottom, shift, click instanceof Click.Right);
@@ -163,7 +164,7 @@ final class TradeMenu {
         if (page != null) page.retired = true;
         submit.save(user, trade, () -> {
             if (page != null && user.getOpenInventory() == page && current.apply(user) == p) {
-                user.openInventory(new Panel(user, p, page.tab, page.page));
+                user.openInventory(new Panel(user, p, page.tab, page.layout.anchor()));
             }
             back.run();
         });
@@ -192,6 +193,18 @@ final class TradeMenu {
                 .with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, !mail.claimed);
     }
 
+    private record MailAction(String id, boolean claimed) {}
+
+    private Component title(Player player, Profile p, @Nullable Tab tab, TradePage layout) {
+        String counter = layout.pages() == 1 ? "" : " · " + (layout.page() + 1) + "/" + layout.pages();
+        if (layout.compact()) {
+            String heading = tab == null ? "系统邮件 · 未读 " + Letters.unread(p) : "商人 · " + tab.title;
+            return Component.text(heading + counter, NamedTextColor.DARK_GRAY);
+        }
+        return tab == null ? label("系统邮件 · 未读 " + Letters.unread(p) + counter)
+                : equipment.background(player, "trader", label("商人 · " + tab.title + " · " + money(p.money) + counter));
+    }
+
     private final class Panel extends PersonalMenu {
         private final TradeMenu owner = TradeMenu.this;
         private final int revision;
@@ -199,48 +212,107 @@ final class TradeMenu {
         private final Map<Integer, ItemRecord> loadout;
         private final List<Profile.Mail> mail;
         private final @Nullable Tab tab;
-        private final int page;
+        private final TradePage layout;
+        private final boolean plainCompact;
+        private final Map<Integer, MailAction> lettersBySlot = new HashMap<>();
         private final List<String> stock;
         private final @Nullable RepairOffer repair;
         private boolean retired;
 
         Panel(Player player, Profile p, @Nullable Tab tab, int requested) {
-            super(InventoryType.CHEST_6_ROW, tab == null ? label("系统邮件 · 未读 " + Letters.unread(p))
-                    : equipment.background(player, "trader", label("商人 · " + tab.title + " · " + money(p.money))));
+            var products = tab == null ? List.<String>of() : trader.stock(tab);
+            var range = new TradePage(StashPage.compact(player), tab == null,
+                    tab == null ? p.mail.size() : products.size(), requested);
+            super(range.compact() ? InventoryType.SHULKER_BOX : InventoryType.CHEST_6_ROW,
+                    TradeMenu.this.title(player, p, tab, range));
             this.revision = WindowRevisions.issue(player, getWindowId(), false);
             this.profile = p;
             this.loadout = p.loadout;
             this.mail = p.mail;
             this.tab = tab;
-            this.page = Math.clamp(requested, 0, Math.max(0, Math.ceilDiv(mail.size(), PAGE) - 1));
-            this.stock = tab == null ? List.of() : trader.stock(tab);
+            this.layout = range;
+            // Consult the same per-viewer artwork decision as the full shop, without drawing
+            // the six-row background in the short window or maintaining a second pack state.
+            this.plainCompact = range.compact() && equipment.background(player, "trader", Component.empty()).equals(Component.empty());
+            this.stock = products;
             this.repair = tab == Tab.SERVICE ? repairOffer(player, p, this, () -> {}) : null;
             if (tab == null) drawMail();
             else drawShop();
+            drawNavigation();
+        }
+
+        private ItemStack control(String id, String name, String... lines) {
+            var item = icon("craftov:ui/" + id, name, lines);
+            if (!plainCompact) return item;
+            String model = switch (id) {
+                case "tab_weapon" -> "iron_pickaxe";
+                case "tab_ammo" -> "flint";
+                case "tab_helmet" -> "iron_helmet";
+                case "tab_throwable" -> "snowball";
+                case "tab_attachment" -> "spyglass";
+                case "tab_service" -> "crafting_table";
+                case "icon_freekit" -> "bundle";
+                case "icon_sell" -> "sunflower";
+                case "icon_repair" -> "anvil";
+                case "icon_fill" -> "hopper";
+                case "icon_cancel" -> "barrier";
+                case "icon_mailbox" -> "ender_chest";
+                default -> null;
+            };
+            return model == null ? item : item.with(DataComponents.ITEM_MODEL, "minecraft:" + model);
+        }
+
+        private void drawNavigation() {
+            var toggle = ItemStack.builder(Material.CHEST).amount(layout.compact() ? 6 : 3)
+                    .customName(Component.text(layout.compact() ? "切换为六行 · 标准" : "切换为三行 · 紧凑",
+                            NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false))
+                    .lore(List.of(label("与仓库共用本次连接的选择"))).build();
+            setItemStack(layout.toggleSlot(), toggle);
+            if (layout.page() > 0) setItemStack(layout.previous(), icon("craftov:ui/arrow_left", "上一页"));
+            if (layout.page() + 1 < layout.pages()) setItemStack(layout.next(), icon("craftov:ui/arrow_right", "下一页"));
+            if (layout.compact()) {
+                var status = "第 " + (layout.page() + 1) + "/" + layout.pages() + " 页";
+                setItemStack(16, icon("craftov:ui/icon_value", "余额 " + money(profile.money), status));
+            }
+        }
+
+        private int service(int slot) {
+            if (!layout.compact()) return slot;
+            return switch (slot) {
+                case 10 -> 1;
+                case 12 -> 3;
+                case 14 -> 5;
+                case 16 -> 10;
+                case 22 -> 12;
+                case 24 -> 14;
+                default -> throw new IllegalArgumentException("Unknown service slot");
+            };
         }
 
         private void drawShop() {
             for (Tab option : Tab.values()) {
                 String name = (tab == option ? "▶ " : "") + option.title;
-                setItemStack(45 + option.ordinal(), icon("craftov:ui/tab_" + option.name().toLowerCase(Locale.ROOT),
+                setItemStack(layout.bar() + option.ordinal(), control("tab_" + option.name().toLowerCase(Locale.ROOT),
                         name, "余额 " + money(profile.money), "点击下方物品询价 · Shift 点击出售整组"));
             }
             if (tab == Tab.SERVICE) {
                 long remaining = trader.remaining(profile, System.currentTimeMillis());
                 long assets = trader.assets(profile);
-                setItemStack(10, icon("craftov:ui/icon_freekit", "免费补给",
+                setItemStack(service(10), control("icon_freekit", "免费补给",
                         "战备 " + money(trader.gear(profile)) + " / " + money(trader.maxGear),
                         assets == Long.MAX_VALUE ? "交易行资产暂不可用" : "总资产 " + money(assets) + " / " + money(trader.maxAssets),
                         remaining > 0 ? "剩余冷却 " + Math.ceilDiv(remaining, 1000) + " 秒" : "点击领取 · 补给本身不能变现"));
-                setItemStack(12, icon("craftov:ui/icon_mail", "系统邮件", "未读 " + Letters.unread(profile) + " 封"));
-                setItemStack(14, icon("craftov:ui/icon_stash", "仓库与配装"));
-                setItemStack(16, icon("craftov:ui/icon_upgrade", "仓库与安全箱扩容", "查看价格"));
-                setItemStack(22, icon("craftov:ui/icon_sell", "一键出售物资", "仅出售随身物资，不含收藏品"));
-                setItemStack(24, icon("craftov:ui/icon_repair", "维修全部护甲", "已穿戴和随身携带的护甲、头盔", repair.hint()));
+                setItemStack(service(12), control("icon_mail", "系统邮件", "未读 " + Letters.unread(profile) + " 封"));
+                setItemStack(service(14), control("icon_stash", "仓库与配装"));
+                setItemStack(service(16), control("icon_upgrade", "仓库与安全箱扩容", "查看价格"));
+                setItemStack(service(22), control("icon_sell", "一键出售物资", "仅出售随身物资，不含收藏品"));
+                setItemStack(service(24), control("icon_repair", "维修全部护甲", "已穿戴和随身携带的护甲、头盔", repair.hint()));
                 return;
             }
-            for (int i = 0; i < Math.min(PAGE, stock.size()); i++) {
-                String id = stock.get(i);
+            for (int i = 0; i < layout.bar(); i++) {
+                int index = layout.index(i);
+                if (index < 0) continue;
+                String id = stock.get(index);
                 String left = "左键购买 ×" + trader.quantity(id, false) + " · " + money(trader.price(id, false));
                 String right = "右键购买 ×" + trader.quantity(id, true) + " · " + money(trader.price(id, true));
                 setItemStack(i, icon(catalog.model(id), catalog.name(id), left, right, "优先随身，放不下的存入仓库"));
@@ -248,16 +320,19 @@ final class TradeMenu {
         }
 
         private void drawMail() {
-            for (int i = 0; i < PAGE && page * PAGE + i < mail.size(); i++) {
-                setItemStack(i, letter(mail.get(mail.size() - 1 - page * PAGE - i)));
+            for (int slot = 0; slot < layout.bar(); slot++) {
+                int index = layout.index(slot);
+                if (index < 0) continue;
+                var selected = mail.get(mail.size() - 1 - index);
+                setItemStack(slot, letter(selected));
+                lettersBySlot.put(slot, new MailAction(selected.id, selected.claimed));
             }
-            if (mail.isEmpty()) setItemStack(22, icon("craftov:ui/icon_mail", "没有系统邮件"));
-            if (page > 0) setItemStack(45, icon("craftov:ui/arrow_left", "上一页"));
-            if ((page + 1) * PAGE < mail.size()) setItemStack(53, icon("craftov:ui/arrow_right", "下一页"));
-            setItemStack(46, icon("craftov:ui/icon_stash", "返回仓库"));
-            setItemStack(48, icon("craftov:ui/icon_fill", "全部领取", "按时间从早到晚，仓库放不下时停止"));
-            setItemStack(49, icon("craftov:ui/icon_mail", "暂存箱", "点击查看暂存物品"));
-            setItemStack(50, icon("craftov:ui/icon_cancel", "删除已读邮件", "保留所有未领取的邮件"));
+            if (mail.isEmpty()) setItemStack(layout.compact() ? 4 : 22, control("icon_mail", "没有系统邮件"));
+            int bar = layout.bar();
+            setItemStack(bar + 1, control("icon_stash", "返回仓库"));
+            setItemStack(bar + 3, control("icon_fill", "全部领取", "按时间从早到晚，仓库放不下时停止"));
+            setItemStack(bar + 4, control(plainCompact ? "icon_mailbox" : "icon_mail", "暂存箱", "点击查看暂存物品"));
+            setItemStack(bar + 5, control("icon_cancel", "删除已读邮件", "保留所有未领取的邮件"));
         }
 
         @Override public void update(Player player) { CargoMenu.syncWindow(this, player, revision); }
@@ -277,27 +352,37 @@ final class TradeMenu {
                 return;
             }
             if (slot >= getSize() || getItemStack(slot).isAir()) return;
+            if (slot == layout.toggleSlot() || slot == layout.previous() || slot == layout.next()) {
+                if (shift) return;
+                int anchor = layout.anchor();
+                if (slot == layout.toggleSlot()) StashPage.compact(player, !layout.compact());
+                else anchor = layout.first() + (slot == layout.previous() ? -layout.size() : layout.size());
+                player.openInventory(new Panel(player, profile, tab, anchor));
+                return;
+            }
             if (tab == null) {
-                if (slot < PAGE && page * PAGE + slot < mail.size()) {
-                    var selected = mail.get(mail.size() - 1 - page * PAGE - slot);
+                var selected = lettersBySlot.get(slot);
+                if (selected != null) {
                     order(player, profile, p -> letters.open(p, selected.id, shift && selected.claimed), this);
-                } else if (!shift) switch (slot) {
-                    case 45, 53 -> player.openInventory(new Panel(player, profile, null, page + (slot == 45 ? -1 : 1)));
-                    case 46 -> equipment.open(player, CargoMenu.View.STASH);
-                    case 48 -> order(player, profile, letters::claimAll, this);
-                    case 49 -> equipment.open(player, CargoMenu.View.MAIL);
-                    case 50 -> order(player, profile, letters::clearRead, this);
+                } else if (!shift) switch (slot - layout.bar()) {
+                    case 1 -> equipment.open(player, CargoMenu.View.STASH);
+                    case 3 -> order(player, profile, letters::claimAll, this);
+                    case 4 -> equipment.open(player, CargoMenu.View.MAIL);
+                    case 5 -> order(player, profile, letters::clearRead, this);
                 }
             } else if (!shift) {
-                if (slot >= 45) player.openInventory(new Panel(player, profile, Tab.values()[slot - 45], 0));
-                else if (tab == Tab.SERVICE) switch (slot) {
-                    case 10 -> order(player, profile, p -> trader.kit(p, System.currentTimeMillis()), this);
-                    case 12 -> command(player, "mail");
-                    case 14 -> equipment.open(player, CargoMenu.View.STASH);
-                    case 16 -> equipment.capacity(player);
-                    case 22 -> order(player, profile, trader::sellValuables, this);
-                    case 24 -> repair.click().run();
-                } else if (slot < stock.size()) order(player, profile, p -> trader.buy(p, stock.get(slot), right), this);
+                if (slot >= layout.bar()) player.openInventory(new Panel(player, profile, Tab.values()[slot - layout.bar()], 0));
+                else if (tab == Tab.SERVICE) {
+                    if (slot == service(10)) order(player, profile, p -> trader.kit(p, System.currentTimeMillis()), this);
+                    else if (slot == service(12)) command(player, "mail");
+                    else if (slot == service(14)) equipment.open(player, CargoMenu.View.STASH);
+                    else if (slot == service(16)) equipment.capacity(player);
+                    else if (slot == service(22)) order(player, profile, trader::sellValuables, this);
+                    else if (slot == service(24)) repair.click().run();
+                } else {
+                    int index = layout.index(slot);
+                    if (index >= 0) order(player, profile, p -> trader.buy(p, stock.get(index), right), this);
+                }
             }
         }
     }

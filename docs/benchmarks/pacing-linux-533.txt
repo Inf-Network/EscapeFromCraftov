@@ -1,0 +1,22 @@
+openjdk version "25.0.5.1" 2026-11-17
+b83dfc6767fcce9da35c5952385f10af4f965f1b4b5bb345c7b852d4ebd1fb92
+7ebf3799ff495db54f53278290751d3ac898c1890d21dbc646bfd81711be9f96
+RUN default
+Craftov tick scheduler=stock tps=20
+SAMPLE intervals=600 tps=20.0001 threadMs=2363.805 workMs=1019.413 p50Ms=50.000 p99Ms=50.127 minMs=48.628 maxMs=51.385 over55=0
+RUN paced
+Craftov tick scheduler=paced tps=20
+SAMPLE intervals=600 tps=19.9988 threadMs=1395.665 workMs=1019.445 p50Ms=50.000 p99Ms=50.217 minMs=48.483 maxMs=51.988 over55=0
+RUN paced
+Craftov tick scheduler=paced tps=20
+SAMPLE intervals=600 tps=20.0001 threadMs=1381.793 workMs=1018.086 p50Ms=49.999 p99Ms=50.875 minMs=47.077 maxMs=52.903 over55=0
+RUN stock
+Craftov tick scheduler=stock tps=20
+SAMPLE intervals=600 tps=20.0001 threadMs=2270.725 workMs=1019.636 p50Ms=49.999 p99Ms=50.189 minMs=48.410 maxMs=51.442 over55=0
+RUN stock
+Craftov tick scheduler=stock tps=20
+SAMPLE intervals=600 tps=20.0001 threadMs=2368.658 workMs=1019.819 p50Ms=49.999 p99Ms=50.120 minMs=49.758 maxMs=50.237 over55=0
+RUN paced
+Craftov tick scheduler=paced tps=20
+SAMPLE intervals=600 tps=20.0001 threadMs=1379.344 workMs=1019.135 p50Ms=50.000 p99Ms=51.099 minMs=46.385 maxMs=53.625 over55=0
+Temporary directory removed

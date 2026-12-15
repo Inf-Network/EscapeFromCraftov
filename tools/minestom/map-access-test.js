@@ -10,7 +10,10 @@ const root = path.resolve(__dirname, '../..')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { simplify } = fromBot('prismarine-nbt')
-const host = '127.0.0.1', port = 26974
+const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
+const cards = process.argv[2] === '--queue-cards'
+assert(process.argv.length === (cards ? 3 : 2), 'Use map-access-test.js [--queue-cards]')
+const host = '127.0.0.1', port = cards ? 26670 : 26974
 const pack = require('./model-pack')(port)
 const prefix = 'ma' + randomBytes(5).toString('hex')
 const clients = new Set()
@@ -41,7 +44,8 @@ async function start (flag, exported) {
   const env = {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
     HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', CRAFTOV_PORT: String(port), CRAFTOV_AUTH: 'local',
-    CRAFTOV_WAIT_SECONDS: '2', CRAFTOV_CONTENT: exported ? 'maps-copy' : 'empty',
+    CRAFTOV_WAIT_SECONDS: cards ? '180' : '2', CRAFTOV_CONTENT: exported ? 'maps-copy' : 'empty',
+    ...(cards ? { CRAFTOV_MAX_SQUADS: '5' } : {}),
     ...pack.env, CRAFTOV_PACK_COMPACT_V1_SHA1: pack.env.CRAFTOV_PACK_SHA1
   }
   if (flag !== undefined) env.CRAFTOV_TEST_MAPS = String(flag)
@@ -74,6 +78,10 @@ async function login (suffix, packed = false) {
   bot.on('error', e => { error = e })
   bot.on('kicked', e => { error = Error(JSON.stringify(e)) })
   bot._client.on('show_dialog', p => { bot.page = simplify(p.dialog.data) })
+  bot._client.on('window_items', packet => {
+    const win = bot.currentWindow
+    if (win && win.id === packet.windowId) win.revision = packet.stateId
+  })
   bot._client.on('tab_complete', p => replies.set(p.transactionId, p.matches.map(m => m.match).sort()))
   bot.ask = (cmd, text) => {
     const from = lines.length
@@ -85,15 +93,127 @@ async function login (suffix, packed = false) {
     bot._client.write('tab_complete', { transactionId, text })
     return wait(() => replies.get(transactionId), text)
   }
-  bot.dialog = async () => {
+  bot.dialog = async (command = '/cv deploy dialog') => {
     const old = bot.page
-    bot.chat('/cv deploy dialog')
+    bot.chat(command)
     return wait(() => bot.page && bot.page !== old && bot.page, 'deployment dialog')
   }
   bot.profile = () => JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json')))
   await wait(() => lines.some(s => s.includes('独立测试档案')) && log.includes(`player=${bot.username} status=`), 'login')
   if (packed) await wait(() => log.includes(`player=${bot.username} status=SUCCESSFULLY_LOADED`), 'compact panel')
   return bot
+}
+
+async function queueCards () {
+  // A malformed extra map must not prevent other cards from rendering.
+  const maps = path.join(cwd, 'maps-copy/maps')
+  const invalid = fs.readFileSync(path.join(maps, 'route.yml'), 'utf8')
+    .replace('id: route', 'id: unknown').replace('name: 普通路线', 'name: 无有效难度')
+  fs.writeFileSync(path.join(maps, 'unknown.yml'), invalid + '\ntiers: [UNKNOWN]\n', { flag: 'wx' })
+  const players = path.join(cwd, 'minestom-data/players')
+  fs.mkdirSync(players, { recursive: true })
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  for (const suffix of names) {
+    const name = prefix + suffix, uuid = nameToMcOfflineUUID(name)
+    fs.writeFileSync(path.join(players, uuid + '.json'), JSON.stringify({
+      name, uuid, receivedStarter: true, briefed: true, tutorialDone: true, money: 500000, level: 9,
+      loadout: { 3: { id: 'quantum_cpu', amount: 1 } }
+    }), { flag: 'wx' })
+  }
+  await start(false, true)
+  const [a, b, c, d, e, viewer, painted] = await Promise.all(names.map(s => login(s, s === 'g')))
+  await a.ask('/party invite ' + b.username, '已发出邀请')
+  await b.ask('/party accept', '已加入小队')
+  await a.ask('/cv queue rustport NORMAL trio ranked fill', '排位')
+  await c.ask('/cv queue rustport NORMAL trio casual fill', '普通')
+  await d.ask('/cv queue rustport SECRET', '已加入匹配')
+  await e.ask('/cv queue chiyuan CONFIDENTIAL', '已加入匹配')
+  const initial = await viewer.dialog()
+  const art = await painted.dialog()
+  const rust = '锈港 · 25 分钟\n每局最多 5 队\n▶ 常规 · 等待 3 人\n机密 · 等待 0 人\n绝密 · 等待 1 人'
+  const hot = '赤渊地热站 · 25 分钟\n每局最多 5 队\n▶ 机密 · 等待 1 人\n绝密 · 等待 0 人'
+  const button = (page, label) => page.actions.find(b => b.label === label)
+  const glyphs = require('../../src/main/resources/ui/compact_deploy.json').tiles
+  function tile (page, id, variant) {
+    const part = page.body.contents.extra.find(p => p.text === glyphs[id][variant])
+    assert(part, `missing ${id} ${variant}`)
+    return part
+  }
+  function privatePage (page) {
+    const wire = JSON.stringify(page)
+    assert.doesNotMatch(wire, /试验场|内部地图|未发布|无有效难度|proving|draft/)
+    for (const char of Object.values(glyphs.proving)) assert(!wire.includes(char))
+    for (const player of [a, b, c, d, e]) assert(!wire.includes(player.username))
+  }
+  for (const page of [initial, art]) {
+    privatePage(page)
+    assert.equal(page.title.text, '部署行动 · 锈港 · 常规 · 等待 3 人 · 每局最多 5 队')
+    assert.match(button(page, '普通路线').tooltip, /每局最多 4 队\n▶ 常规 · 等待 0 人/)
+  }
+  assert.equal(button(initial, '✔ 锈港').tooltip, rust)
+  assert.equal(button(initial, '赤渊地热站').tooltip, hot)
+  assert.equal(tile(art, 'rustport', 'next').hover_event.value, rust)
+  assert.equal(tile(art, 'chiyuan', 'normal').hover_event.value, hot)
+  const route = await viewer.dialog(button(initial, '普通路线').action.command)
+  assert.equal(route.title.text, '部署行动 · 普通路线 · 常规 · 等待 0 人 · 每局最多 4 队')
+  const ranked = await viewer.dialog(button(route, '排位赛').action.command)
+  const again = await viewer.dialog(button(ranked, '锈港').action.command)
+  assert.equal(again.title.text, '部署行动 · 锈港 · 常规 · 排位 · 等待 3 人 · 每局最多 5 队')
+  console.log('PASS mixed ranked duo and casual solo, independent map and tier pools, spawn group cap and visibility')
+
+  const command = tile(art, 'chiyuan', 'normal').click_event.command
+  const active = await painted.dialog(command)
+  privatePage(active)
+  assert.equal(active.title.text, '部署行动 · 赤渊地热站 · 机密 · 等待 1 人 · 每局最多 5 队')
+  const closed = tile(active, 'NORMAL', 'dim')
+  assert(!closed.click_event)
+  assert.equal(closed.hover_event.value, '这张地图不开放该难度')
+  assert.equal(tile(active, 'CONFIDENTIAL', 'next').hover_event.value, '机密 · 等待 1 人\n每局最多 5 队')
+  painted.chat(command)
+  await painted.complete('/cv queue ')
+  assert.equal(painted.page, active, 'consumed map token reopened the page')
+  const secret = await painted.dialog(tile(active, 'SECRET', 'normal').click_event.command)
+  assert.match(secret.title.text, /赤渊地热站 · 绝密 · 等待 0 人/)
+  const retained = await painted.dialog(tile(secret, 'rustport', 'normal').click_event.command)
+  assert.match(retained.title.text, /锈港 · 绝密 · 等待 1 人/)
+  console.log('PASS packed map and tier clicks, disabled normal tier, stale token and supported tier retained')
+
+  async function chest (bot, slot) {
+    const previous = bot.currentWindow
+    if (slot === undefined) bot.chat('/cv deploy chest')
+    else bot._client.write('window_click', { windowId: previous.id, stateId: previous.revision, slot,
+      mouseButton: 0, mode: 0, changedSlots: [], cursorItem: null })
+    const window = await wait(() => bot.currentWindow !== previous && Number.isInteger(bot.currentWindow?.revision) && bot.currentWindow, 'new chest')
+    privatePage(window.slots.slice(0, window.inventoryStart).map(item => item?.components))
+    return window
+  }
+  const lore = (win, slot) => win.slots[slot].componentMap.get('lore').data.map(pack.text).join('\n')
+  for (const bot of [viewer, painted]) {
+    const first = await chest(bot)
+    assert.match(lore(first, 11), /每局最多 4 队/)
+    const chosen = await chest(bot, 10)
+    assert.equal(lore(chosen, 10), bot === viewer ? hot
+      : '赤渊地热站 · 25 分钟\n每局最多 5 队\n机密 · 等待 1 人\n▶ 绝密 · 等待 0 人')
+    assert.equal(lore(chosen, 20), '这张地图不开放该难度')
+    assert.equal(lore(chosen, 22), '机密 · 等待 1 人\n每局最多 5 队')
+    await chest(bot, 12)
+    const regular = await chest(bot, 20)
+    assert.equal(lore(regular, 12), rust)
+    bot.closeWindow(regular)
+    assert.equal(bot.profile().money, 500000)
+    assert(!bot.profile().activeRaid)
+  }
+  await b.ask('/cv cancel', '已取消匹配')
+  const remaining = await viewer.dialog()
+  assert.match(remaining.title.text, /常规 · 排位 · 等待 1 人/)
+  await c.ask('/cv cancel', '已取消匹配')
+  const empty = await painted.dialog()
+  assert.match(empty.title.text, /常规 · 等待 0 人/)
+  assert.match(tile(empty, 'rustport', 'next').hover_event.value, /绝密 · 等待 1 人/)
+  await d.ask('/cv cancel', '已取消匹配')
+  await e.ask('/cv cancel', '已取消匹配')
+  console.log('PASS packed and plain chest lore and tier clicks, whole-party cancellation, refresh and no charge')
+  await stop()
 }
 
 async function run () {
@@ -110,6 +230,7 @@ for key, label, test, enabled in [('lab','内部地图',True,True), ('draft','�
     data = dict(base, id=key, name=label, test=test, enabled=enabled)
     (dst/'maps'/(key+'.yml')).write_text(yaml.safe_dump(data, allow_unicode=True))
 `, path.join(root, 'build/world-content')], { cwd })
+  if (cards) return queueCards()
   await start(false, true)
   const a = await login('a'), b = await login('b', true)
   const publicMaps = ['chiyuan', 'route', 'rustport']

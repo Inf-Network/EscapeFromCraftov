@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 
 import static net.kyori.adventure.text.format.NamedTextColor.*;
 
@@ -52,9 +53,18 @@ final class ChestTerminal {
     private final String screen;
     private final boolean painted;
 
+    private final int offset;
+    private final @Nullable IntConsumer navigate;
+
     ChestTerminal(String screen, boolean painted) {
+        this(screen, painted, -1, null);
+    }
+
+    ChestTerminal(String screen, boolean painted, int offset, @Nullable IntConsumer navigate) {
         this.screen = screen;
         this.painted = painted;
+        this.offset = offset;
+        this.navigate = navigate;
     }
 
     static void install() {
@@ -107,7 +117,8 @@ final class ChestTerminal {
         for (int i = 0; i < maps.size(); i++) {
             if (maps.get(i).variant.equals("next")) first = i / MAPS_PER_PAGE * MAPS_PER_PAGE;
         }
-        open(player, page, exit, back, valid, first);
+        // A refreshed permission may have removed the last page while the window was open.
+        open(player, page, exit, back, valid, offset >= 0 && offset < maps.size() ? offset : first);
     }
 
     private void open(Player player, TerminalDialog page, String exit, Runnable back, BooleanSupplier valid, int first) {
@@ -121,14 +132,16 @@ final class ChestTerminal {
         } else {
             window.put(38, new Control("party", "小队成员", "normal", "", null),
                     page.roster() == null ? List.of(Component.text("当前仅你一人")) : List.of(page.roster()));
-            // Keep extra maps out of the tier and mode rows. A page turn gets a fresh window ID too.
+            // Rebuild from the live map catalog and queue. Reopening this snapshot could
+            // show a restricted map on page two after the viewer's permission expired.
+            IntConsumer turn = Objects.requireNonNull(navigate);
             for (int i = first; i < Math.min(first + MAPS_PER_PAGE, maps.size()); i++) {
                 window.put(10 + i - first, maps.get(i), List.of());
             }
             if (first > 0) window.put(9, new Control("back", "上一页地图", "normal", "",
-                    () -> open(player, page, exit, back, valid, first - MAPS_PER_PAGE)), List.of());
+                    () -> turn.accept(first - MAPS_PER_PAGE)), List.of());
             if (first + MAPS_PER_PAGE < maps.size()) window.put(17, new Control("next", "下一页地图", "normal", "",
-                    () -> open(player, page, exit, back, valid, first + MAPS_PER_PAGE)), List.of());
+                    () -> turn.accept(first + MAPS_PER_PAGE)), List.of());
         }
         window.put(main ? 53 : 36, new Control(exit.equals("关闭") ? "cancel" : "back", exit, "normal", "", back), List.of());
         player.openInventory(window);
@@ -153,9 +166,7 @@ final class ChestTerminal {
 
         void put(int slot, Control control, List<Component> lines) {
             var lore = new ArrayList<>(lines);
-            if (!control.hint.isEmpty() && lines.isEmpty()) {
-                for (String line : control.hint.lines().toList()) lore.add(Component.text(line, GRAY));
-            }
+            if (lines.isEmpty()) control.hint.lines().forEach(line -> lore.add(Component.text(line, GRAY)));
             boolean selected = control.variant.equals("next");
             boolean cancel = control.variant.equals("cancel") || control.id.equals("cancel");
             boolean dim = control.variant.equals("dim");

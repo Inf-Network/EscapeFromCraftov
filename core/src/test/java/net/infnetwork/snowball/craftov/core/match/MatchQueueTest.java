@@ -32,6 +32,26 @@ final class MatchQueueTest {
         return new Launch(pool, entries.stream().map(s -> new Team(List.of(s))).toList());
     }
 
+    @Test void poolCountsAreReadOnlyAndFollowWholePartiesUntilCancellationOrLaunch() {
+        var queue = new MatchQueue(4, 10);
+        assertEquals(4, queue.capacity(6));
+        assertEquals(2, queue.capacity(2));
+        assertEquals(1, queue.capacity(0));
+        assertEquals(0, queue.queuedCount(NORMAL));
+        assertTrue(queue.enqueue(NORMAL, new Squad(List.of(A, B), true, true), 0));
+        assertTrue(queue.enqueue(NORMAL, new Squad(List.of(C), false, true), 1));
+        assertTrue(queue.enqueue(HARD, solo(D), 2));
+        assertEquals(3, queue.queuedCount(NORMAL));
+        assertEquals(1, queue.queuedCount(HARD));
+        assertEquals(0, queue.queuedCount(OTHER));
+        assertTrue(queue.cancel(B));
+        assertEquals(1, queue.queuedCount(NORMAL));
+        assertTrue(queue.poll(200, ignored -> 2).isEmpty());
+        assertEquals(1, queue.poll(201, ignored -> 2).size());
+        assertEquals(0, queue.queuedCount(NORMAL));
+        assertEquals(1, queue.queuedCount(HARD));
+    }
+
     @Test void rankedDuoAndCasualSoloKeepTheirOwnSignups() {
         var queue = new MatchQueue(2, 10);
         var duo = new Squad(List.of(A, B), true, true);

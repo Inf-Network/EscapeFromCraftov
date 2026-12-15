@@ -130,6 +130,7 @@ final class MapAccessTest {
             // Refresh takes place every 400 ticks. Only replies to a new challenge are valid.
             tick(game, 400);
             mate.authenticate(game, wire, true);
+            assertTrue(game.queueCards(mate).containsKey("proving"));
             assertEquals(0, game.readiness(leader.getUuid(), roster, "proving", "NORMAL", false).missing());
             var balance = accounts.lobbyProfile(leader.getUuid()).money;
             var peerBalance = accounts.lobbyProfile(mate.getUuid()).money;
@@ -139,6 +140,7 @@ final class MapAccessTest {
             tick(game, 400);
             mate.authenticate(game, wire, false);
             assertFalse(game.mayPlay(mate, "proving"));
+            assertTrue(game.queueCards(mate).isEmpty(), "a page turn after revocation must not reuse the old map");
             tick(game, 50);
             assertFalse(game.queued(leader) || game.queued(mate));
             assertEquals(balance, accounts.lobbyProfile(leader.getUuid()).money);

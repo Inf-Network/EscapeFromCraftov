@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import it.unimi.dsi.fastutil.longs.LongArrayPriorityQueue;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongPriorityQueue;
 import net.minestom.server.coordinate.CoordConversion;
 import net.minestom.server.coordinate.Pos;
@@ -14,7 +15,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
-/** Cancel queued terrain before a player's smaller view is unloaded, including slow disk reads. */
+/** Keep queued terrain and late disk reads inside the player's current view. */
 final class PendingChunks {
     // Minestom 2026.05.17 has no cancellation hook. Prune under its own lock, before it
     // constructs a batch, so counts, load events and the client's flow control stay intact.
@@ -35,6 +36,7 @@ final class PendingChunks {
     private final Player player;
     private final LongArrayPriorityQueue queue;
     private final Map<Long, Instance> loading = new HashMap<>();
+    private final LongOpenHashSet offered = new LongOpenHashSet();
 
     PendingChunks(Player player) {
         this.player = player;
@@ -44,6 +46,31 @@ final class PendingChunks {
 
     static boolean inside(Pos center, int radius, int x, int z) {
         return Math.abs(x - center.chunkX()) <= radius && Math.abs(z - center.chunkZ()) <= radius;
+    }
+
+    // Movement and expansion can attach separate callbacks to one cold read. A batch may
+    // drain between them, so keep the coordinate until the client unloads it.
+    boolean offer(int x, int z) {
+        assert lock.isHeldByCurrentThread();
+        return offered.add(CoordConversion.chunkIndex(x, z));
+    }
+
+    void unload(int x, int z) {
+        lock.lock();
+        try {
+            offered.remove(CoordConversion.chunkIndex(x, z));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    void reset() {
+        lock.lock();
+        try {
+            offered.clear();
+        } finally {
+            lock.unlock();
+        }
     }
 
     void expand(Instance world, int x, int z) {
@@ -69,7 +96,7 @@ final class PendingChunks {
         });
     }
 
-    void shrink(Pos center, int radius) {
+    void retainInView(Pos center, int radius) {
         lock.lock();
         try {
             if (queue.isEmpty()) return;

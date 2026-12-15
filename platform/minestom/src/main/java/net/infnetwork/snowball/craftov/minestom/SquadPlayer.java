@@ -10,9 +10,11 @@ import net.minestom.server.event.EventDispatcher;
 import net.minestom.server.event.player.PlayerChunkUnloadEvent;
 import net.minestom.server.instance.Chunk;
 import net.minestom.server.instance.Instance;
+import net.minestom.server.instance.SharedInstance;
 import net.minestom.server.inventory.PlayerInventory;
 import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.packet.server.play.EntityMetaDataPacket;
+import net.minestom.server.network.packet.server.play.RespawnPacket;
 import net.minestom.server.network.packet.server.play.SpawnEntityPacket;
 import net.minestom.server.network.packet.server.play.UnloadChunkPacket;
 import net.minestom.server.network.packet.server.play.UpdateViewPositionPacket;
@@ -94,7 +96,7 @@ final class SquadPlayer extends Player {
         int after = effectiveViewDistance();
         if (world == null || before == after) return;
         var center = chunkCenter;
-        if (after < before) pendingChunks.shrink(center, after);
+        if (after < before) pendingChunks.retainInView(center, after);
         int inner = Math.min(before, after);
         ChunkRange.chunksInRange(center, Math.max(before, after), (x, z) -> {
             if (Math.abs(x - center.chunkX()) <= inner && Math.abs(z - center.chunkZ()) <= inner) return;
@@ -115,7 +117,9 @@ final class SquadPlayer extends Player {
             var world = getInstance();
             int x = chunk.getChunkX(), z = chunk.getChunkZ();
             if (world != null && isOnline() && PendingChunks.inside(chunkCenter, effectiveViewDistance(), x, z)
-                    && world.getChunk(x, z) == chunk) super.sendChunk(chunk);
+                    && world.getChunk(x, z) == chunk && chunk.isLoaded() && pendingChunks.offer(x, z)) {
+                super.sendChunk(chunk);
+            }
         } finally {
             pendingChunks.lock.unlock();
         }
@@ -152,7 +156,10 @@ final class SquadPlayer extends Player {
     @Override public CompletableFuture<Void> setInstance(Instance instance, Pos spawn) {
         var old = view;
         // During login even the initial chunk queue must respect the competition waiting room.
-        if (getInstance() == null) applyViewLimit(instance);
+        var current = getInstance();
+        if (current == null) applyViewLimit(instance);
+        // Minestom only keeps the existing chunk queue for linked, same-chunk transfers.
+        if (!SharedInstance.areLinked(current, instance) || !spawn.sameChunk(getPosition())) pendingChunks.reset();
         var transfer = super.setInstance(instance, spawn);
         transfer.thenRun(() -> {
             if (old != null && !old.belongsTo(instance) && view == old) view(null);
@@ -194,6 +201,13 @@ final class SquadPlayer extends Player {
         // On a quick reversal Minestom may keep the previous client center for several ticks.
         if (packet instanceof UpdateViewPositionPacket center) {
             chunkCenter = new Pos(center.chunkX() << 4, 0, center.chunkZ() << 4);
+            // Prune once before Minestom unloads the outgoing edge. A stalled batch may
+            // otherwise keep those coordinates until after the player turns back.
+            pendingChunks.retainInView(chunkCenter, effectiveViewDistance());
+        } else if (packet instanceof UnloadChunkPacket unload) {
+            pendingChunks.unload(unload.chunkX(), unload.chunkZ());
+        } else if (packet instanceof RespawnPacket) {
+            pendingChunks.reset();
         }
         var projection = view;
         if (projection != null && projection.belongsTo(getInstance())) {

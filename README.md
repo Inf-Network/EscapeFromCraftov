@@ -100,6 +100,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在[藏身处](docs/migration/hideout.md)升级发电机、工作台、医疗站和情报中心。`/cv hideout` 查看材料、制作进度和情报收益，离线也会继续生产，领取后在 `/cv mailbox` 取出。用 `/cv expand` 查看仓库和安全箱扩容价格，点击对应项目才会扣费。
 
+`/cv mail` 可以接收已下架的普通旧物品。符合拆分条件的旧堆叠按当前上限分组，整封邮件放得下才会到账。遇到「待核对」时，邮件仍保留物品和块币，请联系管理员核实归属。
+
 [商人和系统邮件](docs/migration/trader.md)会核对每次点击对应的页面。切换菜单后，迟到的旧点击不会在新窗口误购或误领。
 
 大厅输入 `/cv tasks`、`/cv season`、`/cv collection` 查看[每日任务、赛季通行证和收藏室](docs/migration/reward-ui.md)。兼容资源包会显示进度卡片，旧包和未加载资源包时仍可用原版按钮操作。

@@ -5,6 +5,8 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog.Category;
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.storage.MarketBook;
+import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.ToLongFunction;
 
 /** Paper trader prices and placement rules. Each operation is evaluated on a lobby draft. */
@@ -34,7 +37,10 @@ public final class Trader {
         }
     }
 
-    public record Result(boolean changed, String message) {
+    public record Result(boolean changed, String message, @Nullable BiFunction<Profile, MarketBook, Result> marketCheck) {
+        public Result(boolean changed, String message) { this(changed, message, null); }
+        // A full stash can still require a durable review if the UID is listed.
+        public boolean needsCommit() { return changed || marketCheck != null; }
         static Result ok(String text) { return new Result(true, text); }
         static Result reject(String text) { return new Result(false, text); }
     }

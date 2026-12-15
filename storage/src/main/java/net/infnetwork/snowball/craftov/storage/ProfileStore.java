@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.BiPredicate;
 import org.jspecify.annotations.Nullable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -36,6 +37,9 @@ public final class ProfileStore implements AutoCloseable {
     private final ProfileFiles files;
     private final MarketJournal market;
     private final BountyWrites bounties;
+    // The single writer can have at most one interrupted review. Unrelated saves need not wait.
+    private @Nullable MailReview pendingReview;
+    private @Nullable Object reviewMonitor;
     private final long compensation;
     private volatile Thread worker;
     private @Nullable ProfileBackups backups;
@@ -84,6 +88,8 @@ public final class ProfileStore implements AutoCloseable {
         files = new ProfileFiles(root);
         try {
             market = new MarketJournal(files, checkpoint);
+            var review = MailReview.read(files);
+            if (review != null) review.recover(files);
             bounties = new BountyWrites(files, market, loaded, failed);
         } catch (IOException | RuntimeException error) {
             files.close();
@@ -153,6 +159,32 @@ public final class ProfileStore implements AutoCloseable {
 
     /** Snapshot synchronously on the owner thread. Only the immutable JSON is written later. */
     public CompletableFuture<Void> save(Profile profile) {
+        return save(profile, null, null);
+    }
+
+    /** Check escrow and settle the letter on the same writer as listings and cancellations.
+     * A refused payout still requires a durable hold when a listing owns the UID. */
+    public CompletableFuture<Void> saveMailWithMarket(Profile profile, Object monitor, BiPredicate<Profile, MarketBook> edit) {
+        return save(profile, Objects.requireNonNull(edit), Objects.requireNonNull(monitor));
+    }
+
+    private void recoverReview() throws IOException {
+        var review = pendingReview;
+        if (review == null) return;
+        review.recover(files);
+        synchronized (Objects.requireNonNull(reviewMonitor)) {
+            merge(review.owner(), review);
+            var owner = loaded.get(review.owner());
+            var live = owner == null ? null : owner.get();
+            if (live != null) live.mail = new ArrayList<>(live.mail);
+        }
+        failed.remove(review.owner());
+        pendingReview = null;
+        reviewMonitor = null;
+    }
+
+    private CompletableFuture<Void> save(Profile profile, @Nullable BiPredicate<Profile, MarketBook> edit,
+                                         @Nullable Object monitor) {
         UUID uuid = Objects.requireNonNull(profile.uuid);
         var generation = loaded.get(uuid);
         String json = ProfileJson.write(profile);
@@ -160,17 +192,55 @@ public final class ProfileStore implements AutoCloseable {
             if (generation == null || generation != loaded.get(uuid) || !generation.refersTo(profile)) {
                 throw new IllegalStateException("Unknown or superseded profile: " + uuid);
             }
+            if (pendingReview != null && (edit != null || uuid.equals(pendingReview.owner()))) recoverReview();
+            var book = edit != null ? market.read() : null;
+            Profile snapshot = null;
+            MailReview review = null;
+            boolean payout = false;
             try {
-                if (revisions.containsKey(profile) || bounties.modified(profile)) {
-                    Profile snapshot = ProfileJson.read(uuid, json);
+                if (edit != null || revisions.containsKey(profile) || bounties.modified(profile)) {
+                    snapshot = ProfileJson.read(uuid, json);
                     for (var change : revisions.getOrDefault(profile, List.of())) change.accept(snapshot);
                     bounties.protect(profile, snapshot);
+                    if (edit != null) {
+                        var unheld = snapshot.mail.stream().filter(m -> !m.claimed && m.escrowReviewUid == null).toList();
+                        payout = edit.test(snapshot, book);
+                        // A partial batch can both pay an earlier letter and flag the next one.
+                        for (var mail : unheld) {
+                            if (mail.escrowReviewUid == null) continue;
+                            review = new MailReview(uuid, mail.id, mail.escrowReviewUid);
+                            pendingReview = review;
+                            reviewMonitor = monitor;
+                            review.prepare(files);
+                            break;
+                        }
+                        if (!payout && review == null) return null;
+                    }
                     files.write(uuid, ProfileJson.write(snapshot));
                 } else files.write(uuid, json);
                 failed.remove(uuid);
             } catch (IOException ex) {
                 failed.put(uuid, ex);
                 throw ex;
+            }
+            if (monitor != null) synchronized (monitor) {
+                if (!payout && review != null) {
+                    // Only merge the hold. Replay it onto already queued snapshots so unrelated
+                    // lobby changes survive and cannot silently remove the hold.
+                    merge(uuid, review);
+                    profile.mail = new ArrayList<>(profile.mail);
+                } else {
+                    profile.money = snapshot.money;
+                    profile.stash = snapshot.stash;
+                    profile.mail = snapshot.mail;
+                    // A snapshot queued before the merge must not undo a payout.
+                    loaded.put(uuid, new WeakReference<>(profile));
+                }
+            }
+            if (review != null) {
+                review.finish(files);
+                pendingReview = null;
+                reviewMonitor = null;
             }
             return null;
         });
@@ -379,6 +449,8 @@ public final class ProfileStore implements AutoCloseable {
             throw new IllegalArgumentException("Invalid market participants");
         }
         return submit(() -> {
+            // A sale or cancellation must not erase the evidence of an interrupted hold.
+            recoverReview();
             String original = market.current();
             MarketBook book = original.isEmpty() ? new MarketBook() : MarketBook.decode(original);
             var before = new LinkedHashMap<UUID, String>();
@@ -436,6 +508,7 @@ public final class ProfileStore implements AutoCloseable {
 
     private void checkWrites() throws IOException {
         market.check();
+        recoverReview();
         if (failed.isEmpty()) return;
         IOException error = new IOException("Unsaved profiles: " + failed.keySet());
         failed.values().forEach(error::addSuppressed);

@@ -44,6 +44,7 @@ final class TradeMenu {
     interface Submit { void save(Player player, Trade trade, Runnable redraw); }
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
+    private static final String LEGACY_CONTAINER = "含未知物品的容器将原样入仓，暂时无法穿戴";
     private final LootCatalog catalog;
     private final Trader trader;
     private final Letters letters;
@@ -156,7 +157,7 @@ final class TradeMenu {
             user.sendMessage("金额或数量超出范围，操作已取消。");
             return;
         }
-        if (!trade.result().changed()) {
+        if (!trade.result().needsCommit()) {
             user.sendMessage(trade.result().message());
             back.run();
             return;
@@ -187,10 +188,23 @@ final class TradeMenu {
         lines.add(WHEN.format(Instant.ofEpochMilli(mail.time)));
         lines.addAll(mail.body.lines().toList());
         if (mail.money > 0) lines.add("附件 · " + money(mail.money));
-        for (ItemRecord item : mail.items) lines.add("附件 · " + catalog.name(item.id) + " ×" + item.amount);
-        lines.add(mail.claimed ? "已读 · Shift 点击删除" : mail.hasAttachments() ? "点击领取全部附件" : "点击标为已读");
-        return icon("craftov:ui/icon_mail", (mail.claimed ? "已读 · " : "未读 · ") + mail.title, lines.toArray(String[]::new))
+        for (ItemRecord item : mail.items) {
+            // Malformed attachments must not prevent the owner from opening other letters.
+            if (item == null || item.id == null || item.id.isBlank()) lines.add("附件 · 物品记录异常");
+            else lines.add("附件 · " + catalog.name(item.id) + " ×" + item.amount);
+        }
+        if (mail.escrowReviewUid != null) lines.add("附件归属待核对，已暂停领取，请联系管理员");
+        else {
+            if (warnContainer(mail)) lines.add(LEGACY_CONTAINER);
+            lines.add(mail.claimed ? "已读 · Shift 点击删除" : mail.hasAttachments() ? "点击领取全部附件" : "点击标为已读");
+        }
+        String state = mail.escrowReviewUid != null ? "待核对" : mail.claimed ? "已读" : "未读";
+        return icon("craftov:ui/icon_mail", state + " · " + mail.title, lines.toArray(String[]::new))
                 .with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, !mail.claimed);
+    }
+
+    private boolean warnContainer(Profile.Mail mail) {
+        return !mail.claimed && mail.escrowReviewUid == null && mail.items.stream().anyMatch(i -> i != null && catalog.hasUnknownContents(i));
     }
 
     private record MailAction(String id, boolean claimed) {}
@@ -330,7 +344,10 @@ final class TradeMenu {
             if (mail.isEmpty()) setItemStack(layout.compact() ? 4 : 22, control("icon_mail", "没有系统邮件"));
             int bar = layout.bar();
             setItemStack(bar + 1, control("icon_stash", "返回仓库"));
-            setItemStack(bar + 3, control("icon_fill", "全部领取", "按时间从早到晚，仓库放不下时停止"));
+            String order = "按时间从早到晚，仓库放不下时停止";
+            setItemStack(bar + 3, mail.stream().anyMatch(TradeMenu.this::warnContainer)
+                    ? control("icon_fill", "全部领取", LEGACY_CONTAINER, order)
+                    : control("icon_fill", "全部领取", order));
             setItemStack(bar + 4, control(plainCompact ? "icon_mailbox" : "icon_mail", "暂存箱", "点击查看暂存物品"));
             setItemStack(bar + 5, control("icon_cancel", "删除已读邮件", "保留所有未领取的邮件"));
         }

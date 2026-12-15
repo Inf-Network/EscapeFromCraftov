@@ -72,7 +72,7 @@ public final class Trade {
     private final Profile owner;
     private final State before;
     private final State after;
-    private final Trader.Result result;
+    private volatile Trader.Result result;
     private boolean submitted;
 
     public Trade(Profile owner, Function<Profile, Trader.Result> action) {
@@ -125,6 +125,7 @@ public final class Trade {
             mail.title = old.title;
             mail.body = old.body;
             mail.claimed = old.claimed;
+            mail.escrowReviewUid = old.escrowReviewUid;
             mail.money = old.money;
             mail.items = old.items;
             draft.mail.add(mail);
@@ -134,7 +135,7 @@ public final class Trade {
 
     /** Called under the accounts monitor. A completion on the I/O thread takes the same lock. */
     public CompletableFuture<Void> commit(Profile p, ProfileStore store, Object monitor) {
-        if (submitted || !result.changed() || owner != p || p.activeRaid != null || p.deployment != null
+        if (submitted || !result.needsCommit() || owner != p || p.activeRaid != null || p.deployment != null
                 || !before.choices.current(p) || before.money != p.money || before.stats != p.stats || before.loadout != p.loadout
                 || before.stash != p.stash || before.mail != p.mail || before.mailbox != p.mailbox
                 || before.tasks != p.tasks || before.taskDay != p.taskDay || before.claimed != p.seasonClaimed
@@ -145,6 +146,15 @@ public final class Trade {
             return CompletableFuture.failedFuture(new IllegalStateException("Stale lobby trade"));
         }
         submitted = true;
+        var check = result.marketCheck();
+        if (check != null) {
+            // UID-bearing attachments remain invisible until checked against the writer's
+            // current market. A bulk claim may stop earlier than the lobby preview did.
+            return store.saveMailWithMarket(p, monitor, (snapshot, book) -> {
+                result = check.apply(snapshot, book);
+                return result.changed();
+            });
+        }
         after.apply(p);
         try {
             return store.save(p).whenComplete((ignored, error) -> {

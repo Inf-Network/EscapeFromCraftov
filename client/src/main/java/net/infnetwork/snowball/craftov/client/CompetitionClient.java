@@ -4,7 +4,6 @@ import com.mojang.logging.LogUtils;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.infnetwork.snowball.craftov.client.InfPayloads.Challenge;
@@ -27,39 +26,22 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.lit
 final class CompetitionClient {
     private static final Logger LOG = LogUtils.getLogger();
 
-    private static @Nullable ClientPacketListener owner;
-    private static AccountBinding binding = new AccountBinding();
-
     private CompetitionClient() {}
 
     static void install() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> dispatcher.register(literal("inf")
                 .then(literal("register").executes(ctx -> show(ctx.getSource(), true)))
                 .then(literal("key").executes(ctx -> show(ctx.getSource(), false)))));
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            owner = handler;
-            binding = new AccountBinding();
-        });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            if (owner == handler) {
-                owner = null;
-                binding = new AccountBinding();
-            }
-        });
         PayloadTypeRegistry.playS2C().register(Account.TYPE, Account.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(Account.TYPE, (message, context) -> {
-            var connection = context.client().getConnection();
-            if (connection == null || owner != connection || !connection.getConnection().isConnected()
-                    || context.responseSender() != ClientPlayNetworking.getSender()) return;
-            binding.accept(message.bytes());
+            if (InfClient.current(context)) InfClient.account().accept(message.bytes());
         });
         PayloadTypeRegistry.playS2C().register(Challenge.TYPE, Challenge.CODEC);
         PayloadTypeRegistry.playC2S().register(Proof.TYPE, Proof.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(Challenge.TYPE, (message, context) -> {
             var connection = context.client().getConnection();
             // A delayed callback from a previous server must never use the new connection's binding.
-            if (connection == null || !connection.getConnection().isConnected()
-                    || context.responseSender() != ClientPlayNetworking.getSender()) return;
+            if (connection == null || !InfClient.current(context)) return;
             var registration = current(connection);
             if (registration == null) return;
             try {
@@ -75,22 +57,16 @@ final class CompetitionClient {
 
     // A direct pre-enrolled client must still answer the challenge before hello.
     // Only the explicit registration commands wait for a confirmed Craftov backend.
-    static void ready(@Nullable ClientPacketListener connection) {
-        if (connection != null && connection == owner && connection.getConnection().isConnected()) {
-            binding.backendReady();
-        }
-    }
-
     private static @Nullable DeviceRegistration current(ClientPacketListener connection) {
         var data = connection.getServerData();
-        if (connection != owner || data == null || !(connection.getConnection() instanceof DirectLogin login)) return null;
+        if (data == null || !(connection.getConnection() instanceof DirectLogin login)) return null;
         var direct = DeviceRegistration.forServer(FabricLoader.getInstance().getGameDir().resolve("inf-event"),
                 data.ip, connection.getLocalGameProfile().id(), login.infClient$directLogin());
-        return binding.resolve(direct, Minecraft.getInstance().getUser().getProfileId());
+        return InfClient.account().resolve(direct, Minecraft.getInstance().getUser().getProfileId());
     }
 
     private static int show(FabricClientCommandSource source, boolean register) {
-        if (!binding.canRegister()) {
+        if (!InfClient.connected(source.getPlayer().connection) || !InfClient.account().canRegister()) {
             source.sendError(Component.literal("尚未确认报名账号，请进入 Craftov 大厅后重试。"));
             return 0;
         }

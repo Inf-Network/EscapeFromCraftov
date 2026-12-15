@@ -6,6 +6,7 @@ import net.minecraft.client.KeyMapping;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 import static net.infnetwork.snowball.craftov.client.InfSession.Phase.*;
@@ -20,6 +21,28 @@ final class MenuKeysTest {
         if (action == null) return null;
         assertNotNull(action.command);
         return action.command;
+    }
+
+    @Test void aNewBackendDrainsOnlyCraftovClicksAndDoesNotRearmAHeldShortcut() {
+        var menu = new KeyMapping("test.switch.menu", GLFW.GLFW_KEY_M, KeyMapping.Category.MISC);
+        var cargo = new KeyMapping("test.switch.cargo", GLFW.GLFW_KEY_B, KeyMapping.Category.MISC);
+        var editor = new KeyMapping("test.switch.editor", GLFW.GLFW_KEY_K, KeyMapping.Category.MISC);
+        var other = new KeyMapping("test.switch.other", GLFW.GLFW_KEY_M, KeyMapping.Category.MISC);
+        var bindings = List.of(menu, cargo, editor);
+        KeyMapping.resetMapping();
+        assertEquals("cv menu", command(LOBBY, true, true, false, true));
+        for (var mapping : bindings) {
+            KeyMapping.click(mapping.getDefaultKey());
+            KeyMapping.click(mapping.getDefaultKey());
+        }
+        MenuKeys.discard(bindings);
+        for (var mapping : bindings) assertFalse(mapping.consumeClick());
+        assertTrue(other.consumeClick());
+        assertTrue(other.consumeClick());
+        assertNull(command(null, true, false, false, true));
+        assertNull(command(RAID, true, true, false, true));
+        assertNull(command(RAID, true, false, false, false));
+        assertEquals("cv menu", command(RAID, true, true, false, true));
     }
 
     @Test void localEditorRequiresBothHandshakesAndIgnoresConflictsAndRepeats() {

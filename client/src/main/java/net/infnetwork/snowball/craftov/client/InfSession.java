@@ -42,6 +42,8 @@ final class InfSession {
         return negotiated;
     }
 
+    boolean negotiated() { return negotiated; }
+
     void state(int id) {
         if (!negotiated) return;
         phase = switch (id) {

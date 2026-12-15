@@ -1,0 +1,87 @@
+#617 · 独立工作树 259360a1eddf + 本次未提交改动 · 2026-12-15
+测试构建沿用 1.6.0，最终发行版本另定。Minecraft Java 1.21.11，Fabric Loader 0.20.1，Fabric API 0.141.7+1.21.11。
+1280×720，强制 Unicode，320×180 逻辑界面，无服务器资源包。JVM 客户端测试 68 项通过，零失败、零跳过。
+临时 Velocity MODERN 转发，未使用真实认证或用户档案。以下摘录省去账号名、地址、客户端路径和连接材料。
+
+SHA-256
+4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea  velocity-4.4.0-1.jar
+50e1f27bddf28c2b7bf2eccd282792ba4485d2bcfd4378eeb8da73975e8b6385  minestom.jar
+f3fbd327de14479413747ac98e270d9c23f39ac4f11d568c2e23a5afa409540d  inf-client-1.21.11-1.6.0.jar
+
+保留同名 /cv
+connected player connected / disconnected = 1 / 1
+server connection connected / disconnected = 3 / 3
+SWITCH TREE craftov cv=true craftov=true sdz=true
+SWITCH TREE plain cv=true craftov=false sdz=false
+SWITCH TREE craftov cv=true craftov=true sdz=true
+INF created PLAY handler
+INF joined PLAY
+Replied to craftov:hello 1
+Received craftov:state 0 -> LOBBY
+Enabled INF HUD v1
+INF created PLAY handler
+INF joined PLAY
+INF created PLAY handler
+INF joined PLAY
+Replied to craftov:hello 1
+Received craftov:state 0 -> LOBBY
+Enabled INF HUD v1
+Received craftov:state 1 -> QUEUE
+Received craftov:state 2 -> RAID
+Received craftov:state 0 -> LOBBY
+PEER READY
+PEER PROBE
+PEER LEFT
+PEER UNEXPECTED count 0
+大厅徽标颜色像素数（切服前、普通服、M、B、K、回服、局后大厅） 576, 0, 0, 0, 0, 576, 576
+人工核对 16 张截图。两次大厅 M/B/K 正常，普通服无新增界面，局内 B/K 正常，返厅仅一份结算。
+
+隐藏双方 Craftov 命令
+connected player connected / disconnected = 1 / 1
+server connection connected / disconnected = 3 / 3
+SWITCH TREE craftov cv=false craftov=false sdz=false
+SWITCH TREE plain cv=false craftov=false sdz=false
+SWITCH TREE craftov cv=false craftov=false sdz=false
+INF created PLAY handler
+INF joined PLAY
+Replied to craftov:hello 1
+Received craftov:state 0 -> LOBBY
+Enabled INF HUD v1
+INF left PLAY for configuration
+INF created PLAY handler
+INF joined PLAY
+INF left PLAY for configuration
+INF created PLAY handler
+INF joined PLAY
+Replied to craftov:hello 1
+Received craftov:state 0 -> LOBBY
+Enabled INF HUD v1
+Received craftov:state 1 -> QUEUE
+Received craftov:state 2 -> RAID
+Received craftov:state 0 -> LOBBY
+PEER READY
+PEER PROBE
+PEER LEFT
+PEER UNEXPECTED count 0
+大厅徽标颜色像素数（切服前、普通服、M、B、K、回服、局后大厅） 576, 0, 0, 0, 0, 576, 576
+人工核对 16 张截图。两次大厅 M/B/K 正常，普通服无新增界面，局内 B/K 正常，返厅仅一份结算。
+
+配置阶段日志只在对应回调先于其他清理路径执行时出现。两轮都实际创建了三个 PLAY 处理器。
+调试中第一次将三行终端与仓库边框视作同高，另一次遗漏隐藏命令后的原版确认框，均未计入通过轮次。
+
+合并复测，基线 f742ea0c1621，含 #619 的图标能力。Fabric 组件 1.8.1。
+SHA-256 f4289790f01401ce4dc9014efcc536d9ad9dc190793ebd05cf731c37253a9541  inf-client-1.21.11-1.8.1.jar
+客户端 69 项 JVM 测试通过。两个真实代理场景均使用本次构建，1.21.11，强制 Unicode，320×180。
+visible
+PASS initial Craftov lobby, compact M/B and K
+PASS plain backend, no Craftov badge, M/B commands, K editor or plugin messages
+PASS same client returned, fresh hello, HUD, compact M/B and K
+PASS same-backend queue, raid, B/K and lobby without a third hello, one settlement
+PASS one frontend, three backend joins, three PLAY handlers, shared /cv
+hidden
+PASS initial Craftov lobby, compact M/B and K
+PASS plain backend, no Craftov badge, M/B commands, K editor or plugin messages
+PASS same client returned, fresh hello, HUD, compact M/B and K
+PASS same-backend queue, raid, B/K and lobby without a third hello, one settlement
+PASS one frontend, three backend joins, three PLAY handlers, hidden commands
+图标协商次数随 Craftov 握手次数核对，每轮均恰好两次，普通服上没有 Craftov 插件消息。

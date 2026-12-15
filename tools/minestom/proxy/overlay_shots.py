@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shlex
 import signal
 import sys
 import tempfile
@@ -54,16 +55,55 @@ def exercise(shots, run, case, state, *, arrival, fabric):
     session.key('1')
     time.sleep(1.4)
     session.shot('raid')
-    session.xdo('click', '1')
-    for i in range(5):
-        session.shot('action-' + str(i), quick=True)
-        time.sleep(.05)
-    session.develop()
-    time.sleep(.45)
-    session.shot('after')
-    session.key('2')
-    time.sleep(1.3)
-    session.shot('second')
+    if shots.HOLD_TEST:
+        with session.mouse(3):
+            time.sleep(.85)
+            session.shot('focused')
+        time.sleep(.8)
+        session.shot('released')
+        with session.mouse(1):
+            for i in range(7):
+                time.sleep(.18)
+                session.shot('held-' + str(i), quick=True)
+        session.develop()
+        time.sleep(.6)
+        session.shot('after')
+        time.sleep(.55)
+        session.shot('idle')
+        for _ in range(3):
+            session.xdo('click', '1')
+            time.sleep(.35)
+        session.shot('clicks')
+        session.key('2')
+        time.sleep(1.3)
+        session.shot('second')
+        with session.mouse(1):
+            time.sleep(1.1)
+        time.sleep(.6)
+        session.shot('second-held')
+        session.key('1')
+        time.sleep(1.3)
+        with session.mouse(1):
+            time.sleep(.45)
+            session.key('e')
+            time.sleep(.8)
+            session.shot('inventory')
+        session.key('Escape')
+        time.sleep(.65)
+        session.shot('closed')
+        time.sleep(.7)
+        session.shot('still')
+    else:
+        session.xdo('click', '1')
+        for i in range(5):
+            session.shot('action-' + str(i), quick=True)
+            time.sleep(.05)
+        session.develop()
+        time.sleep(.45)
+        session.shot('after')
+        session.key('2')
+        time.sleep(1.3)
+        session.shot('second')
     session.key('5')
     time.sleep(.5)
     session.shot('supplies')
@@ -82,6 +122,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cases', nargs='+', choices=CASES)
     parser.add_argument('--baseline', action='store_true')
+    parser.add_argument('--hold', action='store_true', help='Check held input and release across menus and slot changes')
     args = parser.parse_args()
     if sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (mixed.ROOT / '.git').is_file():
         raise SystemExit('Use an independent macOS worktree without a server override')
@@ -92,13 +133,13 @@ def main():
     print(folder, flush=True)
     launcher = mixed.ROOT / 'build/baseline/bin/craftov' if args.baseline else driver.LAUNCHER
     wrapper = folder / 'local-server'
-    import shlex
     wrapper.write_text('#!/bin/sh\nexport CRAFTOV_STATUS_PANEL=false\nexec ' + shlex.quote(str(launcher)) + '\n')
     wrapper.chmod(0o700)
     with patch.multiple(driver, PORT=PORT, ORIGIN=ORIGIN, CONTROL=CONTROL, CASES=CASES,
                         LAUNCHER=wrapper, exercise=exercise), patch.object(mixed, 'CONTROL', CONTROL):
         for case in args.cases:
             shots = mixed.load_shots()
+            shots.HOLD_TEST = args.hold
             shots.VERSION, shots.MC_DIR = driver.VERSION, mixed.GAME
             driver.run_case(shots, folder, case, fabric=case == 'inf')
 

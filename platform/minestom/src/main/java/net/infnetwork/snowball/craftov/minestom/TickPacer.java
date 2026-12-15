@@ -4,6 +4,7 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.ServerFlag;
 import net.minestom.server.ServerProcess;
 import net.minestom.server.thread.MinestomThread;
+import org.jspecify.annotations.Nullable;
 
 import java.net.InetSocketAddress;
 import java.util.concurrent.locks.LockSupport;
@@ -44,16 +45,26 @@ final class TickPacer {
         }
     }
 
+    static boolean usePacing(String os, boolean stock, @Nullable String paced) {
+        if (stock || !(os.equals("Mac OS X") || os.equals("Linux"))) return false;
+        return paced == null ? os.equals("Mac OS X") : Boolean.parseBoolean(paced);
+    }
+
     static void start(MinecraftServer server, int port) {
-        String os = System.getProperty("os.name", "");
-        if ((!os.equals("Mac OS X") && !os.equals("Linux")) || Boolean.getBoolean("craftov.stock-tick-scheduler")) {
-            server.start("127.0.0.1", port);
-            return;
-        }
+        boolean paced = usePacing(System.getProperty("os.name", ""), Boolean.getBoolean("craftov.stock-tick-scheduler"),
+                System.getProperty("craftov.paced-tick-scheduler"));
+        var address = new InetSocketAddress("127.0.0.1", port);
+        if (paced) startPaced(address);
+        else server.start(address);
+        System.out.println("Craftov tick scheduler=" + (paced ? "paced" : "stock")
+                + " tps=" + ServerFlag.SERVER_TICKS_PER_SECOND);
+    }
+
+    private static void startPaced(InetSocketAddress address) {
         // Mirror MinecraftServer.start on the pinned Minestom version. Exactly one scheduler
         // owns the existing process ticker, dispatcher and shutdown lifecycle.
         ServerProcess process = MinecraftServer.process();
-        process.start(new InetSocketAddress("127.0.0.1", port));
+        process.start(address);
         process.dispatcher().start();
         new MinestomThread("Ms-TickScheduler") {
             @Override public void run() {

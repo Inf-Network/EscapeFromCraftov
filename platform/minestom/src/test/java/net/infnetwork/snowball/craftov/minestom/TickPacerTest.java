@@ -9,6 +9,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class TickPacerTest {
     private static final long MS = 1_000_000L;
+
+    @Test void onlyMacDefaultsToPacingAndLinuxRequiresExplicitOptIn() {
+        assertTrue(TickPacer.usePacing("Mac OS X", false, null));
+        assertFalse(TickPacer.usePacing("Mac OS X", false, "false"));
+        assertFalse(TickPacer.usePacing("Linux", false, null));
+        assertFalse(TickPacer.usePacing("Linux", false, "1"));
+        assertTrue(TickPacer.usePacing("Linux", false, "true"));
+        assertFalse(TickPacer.usePacing("Windows 11", false, "true"));
+        assertFalse(TickPacer.usePacing("", false, null));
+    }
+
+    @Test void stockOverrideWinsOnBothSupportedSystems() {
+        for (String os : List.of("Mac OS X", "Linux")) {
+            assertFalse(TickPacer.usePacing(os, true, null));
+            assertFalse(TickPacer.usePacing(os, true, "true"));
+            assertFalse(TickPacer.usePacing(os, true, "false"));
+        }
+    }
+
     private static final class Clock {
         long now;
         long extra;

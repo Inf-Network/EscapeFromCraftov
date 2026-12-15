@@ -68,7 +68,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 队长在行动中断线等待重连时，已返厅的空闲队员可在「小队」点「接任队长」，或输入 `/party lead`。原队长仍在队中。要先和其他队员再开一局，可点「移出离线 1」或输入 `/party kick #1`，再重新报名。原局重连和已锁定的护航分账不受影响。详见[离线队长接任](docs/migration/party-succession.md)。
 
-组队后打开 `/cv deploy` 查看[出发准备情况](docs/migration/party-readiness.md)。队长能看到全员是否就绪和未就绪人数，队员只能查自己的条件。切换难度或排位会重新计算，队友换装后请重开部署页。查看报价不扣费，报名和开局时会再次核对。
+打开 `/cv deploy` 查看[出发准备情况](docs/migration/party-readiness.md)。悬停「排位赛」可查看所需等级、本人等级和是否达标。默认要求 3 级，服主可在[外部配置](docs/migration/config-override.md)中设置 `rank.min-level`（1–60）。单人选中排位后，点报价可查看本人未就绪的原因。队长能看到全员是否就绪和未就绪人数，队员只能查自己的条件。切换难度或排位会重新计算，队友换装后请重开部署页。查看报价不扣费，报名和开局时会再次核对。
 
 进入对局后，只有本局队友显示[小队色轮廓和头顶名牌](docs/migration/squad-view.md)。回到机库后恢复大厅显示。 队友取得金色或红色物资、断线和重连时，会在[小队消息](docs/migration/squad-feed.md)里提示。物资只在成功拾取后播报，同一来源不会重复提醒。
 

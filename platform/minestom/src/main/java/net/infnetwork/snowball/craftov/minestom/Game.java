@@ -767,6 +767,8 @@ final class Game {
         return member == null || practicing(member) ? "离线队员" : network.name(member);
     }
 
+    int terminalLevel(Player player) { return accounts.level(player.getUuid()); }
+
     String insuranceTerms() { return accounts.insuranceTerms(); }
 
     DeploymentPolicy.Quote terminalQuote(Player p, String tier) {

@@ -38,6 +38,13 @@ final class GameConfigTest {
         assertEquals("5000", merged.get("CRAFTOV_VOID_MONEY"));
     }
 
+    @ParameterizedTest @ValueSource(ints = {1, 8, 60})
+    void rankGateDoesNotChangeExperienceTuning(int required) throws IOException {
+        var rank = (Map<?, ?>) read("rank: {min-level: " + required + "}").get("rank");
+        assertEquals(required, rank.get("min-level"));
+        assertEquals(((Map<?, ?>) ContentTables.CONFIG.get("rank")).get("extract-xp"), rank.get("extract-xp"));
+    }
+
     @Test void partialOverridesKeepSiblingsAndAreDeeplyImmutable() throws Exception {
         var config = read("""
                 tutorial:
@@ -125,7 +132,8 @@ final class GameConfigTest {
             "season: {id: ' '}", "season: {xp-per-tier: 0}", "stamina: {overload-kg: 10}",
             "match: {wait-seconds: 0}", "raid: {reconnect-seconds: 999}", "raid: {void-compensation: {money: -1}}",
             "security: {}", "CRAFTOV_AUTH: local", "items: {}", "starter: {stash: []}", "tiers: {NORMAL: {loot-shift: 0}}",
-            "loot: {}", "luck: {}", "ai: {drop: {}}", "rank: {min-level: 1}", "trader: {sell-multiplier: 0.7}",
+            "loot: {}", "luck: {}", "ai: {drop: {}}", "rank: {min-level: 0}", "rank: {min-level: 61}",
+            "rank: {min-level: 3.5}", "rank: {extract-xp: 1}", "trader: {sell-multiplier: 0.7}",
             "tutorial: {rewardd: 1}", "training: {enabled: false, 5: no}", "tutorial: !bad {reward: 1}"
     }) void malformedOrUnsupportedOverridesFailClosed(String yaml) {
         var error = assertThrows(IllegalArgumentException.class, () -> read(yaml));

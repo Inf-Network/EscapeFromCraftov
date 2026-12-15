@@ -2,8 +2,8 @@
   "formatVersion": 1,
   "game": "minecraft",
   "versionId": "${version}",
-  "name": "INF · Craftov ${minecraft}",
-  "summary": "INF 客户端 · 行动状态、体力与撤离进度、平滑视野和自愿比赛登记",
+  "name": "INF Network ${minecraft}",
+  "summary": "INF Network 增强整合包 · 已支持 Craftov 行动 HUD、快捷键和短屏布局",
   "dependencies": {
     "minecraft": "${minecraft}",
     "fabric-loader": "${loader}"

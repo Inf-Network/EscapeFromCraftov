@@ -31,7 +31,7 @@ def import_instance(game, jar, api, loader, version, first_digest=None):
     # custom pack choose output paths or trigger dependency downloads.
     jar_bytes, api_bytes = jar.read_bytes(), api.read_bytes()
     mod = inspect_inf(jar.name, jar_bytes)
-    filename = f'Craftov-INF-{version}-local.mrpack'
+    filename = f'INF-Network-{version}-local.mrpack'
     source = api.parent / filename
     expected = instance_files(mod, jar_bytes, api_bytes)[filename]
     if source.resolve() != source or source.stat().st_size != len(expected) or source.read_bytes() != expected:

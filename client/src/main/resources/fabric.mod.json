@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "inf_client",
   "version": "${version}",
-  "name": "INF · Craftov",
-  "description": "行动计时、队友、生命、体力和撤离进度，平滑视野与自愿比赛登记。",
+  "name": "INF Network",
+  "description": "INF Network 增强整合包的客户端模组。连接 Craftov 时提供行动面板、队友状态、短屏布局与视野过渡。",
   "license": "AGPL-3.0-only",
   "environment": "client",
   "entrypoints": {

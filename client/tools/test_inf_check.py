@@ -18,7 +18,7 @@ from test_inf_update import archive, digest, mod
 
 TOOLS = Path(__file__).resolve().parent
 MC = '1.21.11'
-CURRENT = '1.6.0'
+CURRENT = '1.7.0'
 LOADER = '0.20.1'
 API = '0.141.7+1.21.11'
 MANUAL = ['--minecraft', MC, '--loader', LOADER, '--java', '21']

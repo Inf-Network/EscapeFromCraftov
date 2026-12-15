@@ -111,13 +111,13 @@ def encode(data):
 def instance_files(mod, jar, api):
     # Derive every file name and version from the validated mod, never from user text or ZIP paths.
     mc, loader, fabric = inf.MC, mod.loader[2:], mod.api[2:]
-    name = f'Craftov INF {mod.version} - MC {mc}'
+    name = f'INF Network {mod.version} - MC {mc}'
     mods = {mod.name: jar, f'fabric-api-{fabric}.jar': api}
     components = [dict(uid='net.minecraft', version=mc, important=True),
                   dict(uid='net.fabricmc.intermediary', version=mc, dependencyOnly=True),
                   dict(uid='net.fabricmc.fabric-loader', version=loader, important=True)]
     index = dict(formatVersion=1, game='minecraft', versionId=mod.version, name=name,
-                 summary=f'INF {mod.version} / Fabric API {fabric} / Java 21+', files=[],
+                 summary=f'INF Network 增强整合包 / Fabric API {fabric} / Java 21+', files=[],
                  dependencies={'minecraft': mc, 'fabric-loader': loader})
     # Both mods are already local. No download directives or arbitrary release extras are forwarded.
     data = io.BytesIO()
@@ -127,7 +127,7 @@ def instance_files(mod, jar, api):
             pack.writestr(zipfile.ZipInfo('overrides/mods/' + filename), content)
     return {'instance.cfg': f'[General]\nInstanceType=OneSix\nname={name}\n'.encode(),
             'mmc-pack.json': encode(dict(formatVersion=1, components=components)),
-            f'Craftov-INF-{mod.version}-local.mrpack': data.getvalue(),
+            f'INF-Network-{mod.version}-local.mrpack': data.getvalue(),
             '.minecraft': {'mods': mods}}
 
 

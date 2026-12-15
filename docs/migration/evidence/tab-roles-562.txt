@@ -1,0 +1,240 @@
+run-wANunW --tab-roles=legacy
+Velocity 4.2.1-SNAPSHOT-36 | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents 2.14.0 + VelocityScoreboardAPI 2.1.1 | nickname fixture | six bots | TAB default
+velocity-4.2.1-SNAPSHOT-36.jar 62a06a6bbf3c48b72473ac64a1bdea38e940b82780a99998e83b42d34022b42c
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+packetevents-velocity-2.14.0.jar 0772f64b51aaf79132c76bb1503707ea0d35433713d5312e67401eaa599d271b
+VelocityScoreboardAPIv.2.1.1.jar 1235ec12f52796ea14520c4d7781c32532ddf9e8ee2ef0e39333b162eda560ce
+minestom.jar bf003a7da6b13f2b1e1bf0588224d76903d336daf95eac51616343b2fd362f7a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+TRACE peer transfer 1587 add TAB
+TRACE peer transfer 1590 update TAB
+TRACE peer transfer 1845 update TAB
+TRACE peer transfer 1935 update TAB
+TRACE peer transfer 2683 update TAB
+PASS TAB round trip 1
+TRACE peer transfer 4488 add TAB
+TRACE peer transfer 4490 update TAB
+TRACE peer transfer 4748 update TAB
+TRACE peer transfer 4838 update TAB
+TRACE peer transfer 5597 update TAB
+PASS TAB round trip 2
+TRACE peer transfer 7396 add TAB
+TRACE peer transfer 7399 update TAB
+TRACE peer transfer 7647 update TAB
+TRACE peer transfer 7730 update TAB
+TRACE peer transfer 8498 update TAB
+PASS TAB round trip 3
+TRACE peer transfer 10291 add TAB
+TRACE peer transfer 10293 update TAB
+TRACE peer transfer 10526 update TAB
+TRACE peer transfer 10645 update TAB
+TRACE peer transfer 11392 update TAB
+PASS TAB round trip 4
+TRACE peer transfer 13186 add TAB
+TRACE peer transfer 13188 update TAB
+TRACE peer transfer 13450 update TAB
+TRACE peer transfer 13541 update TAB
+TRACE peer transfer 14290 update TAB
+PASS TAB round trip 5
+PASS TAB labels replace aliases on both backends
+PASS TAB team prefixes, display names and squad visibility, reconnect and ten transfers
+Stopped test services and released listeners
+
+run-DgDoCy --tab-roles=legacy-game
+Velocity 4.2.1-SNAPSHOT-36 | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents 2.14.0 + VelocityScoreboardAPI 2.1.1 | nickname fixture | six bots | TAB default
+velocity-4.2.1-SNAPSHOT-36.jar 62a06a6bbf3c48b72473ac64a1bdea38e940b82780a99998e83b42d34022b42c
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+packetevents-velocity-2.14.0.jar 0772f64b51aaf79132c76bb1503707ea0d35433713d5312e67401eaa599d271b
+VelocityScoreboardAPIv.2.1.1.jar 1235ec12f52796ea14520c4d7781c32532ddf9e8ee2ef0e39333b162eda560ce
+minestom.jar bf003a7da6b13f2b1e1bf0588224d76903d336daf95eac51616343b2fd362f7a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+TRACE peer transfer 1611 add TAB
+TRACE peer transfer 1614 update TAB
+TRACE peer transfer 1614 update login
+TRACE peer transfer 1847 update other
+TRACE peer transfer 1933 update alias
+TRACE peer transfer 2708 update alias
+PASS TAB round trip 1
+TRACE peer transfer 4648 add TAB
+TRACE peer transfer 4651 update TAB
+TRACE peer transfer 4651 update login
+TRACE peer transfer 4886 update other
+TRACE peer transfer 5004 update alias
+TRACE peer transfer 5758 update alias
+PASS TAB round trip 2
+TRACE peer transfer 7748 add TAB
+TRACE peer transfer 7752 update TAB
+TRACE peer transfer 7752 update login
+TRACE peer transfer 8008 update other
+TRACE peer transfer 8096 update alias
+TRACE peer transfer 8842 update alias
+PASS TAB round trip 3
+TRACE peer transfer 10834 add TAB
+TRACE peer transfer 10837 update TAB
+TRACE peer transfer 10838 update login
+TRACE peer transfer 11096 update other
+TRACE peer transfer 11187 update alias
+TRACE peer transfer 11934 update alias
+PASS TAB round trip 4
+TRACE peer transfer 12559 update login
+TRACE peer transfer 13961 add TAB
+TRACE peer transfer 13965 update TAB
+TRACE peer transfer 13965 update login
+TRACE peer transfer 14192 update other
+TRACE peer transfer 14306 update alias
+TRACE peer transfer 15049 update alias
+PASS TAB round trip 5
+PASS backend aliases on Craftov and TAB labels on peer
+PASS TAB team prefixes, display names and squad visibility, reconnect and ten transfers
+Stopped test services and released listeners
+
+run-SzdxxF --tab-roles=candidate
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents 2.15.1 + VelocityScoreboardAPI 2.1.2 | nickname fixture | six bots | TAB default
+velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPI.v2.1.2.jar 8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a
+ViaVersion-5.13.0.jar ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f
+PackBridge-0.1.0.jar f1f8426256a4e7cc07d2bdcb6f7b62aba6707f2c32043d672c24bd2e2d3f0ab7
+minestom.jar bf003a7da6b13f2b1e1bf0588224d76903d336daf95eac51616343b2fd362f7a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+PASS PacketEvents 2.15.1 loaded
+PASS VelocityScoreboardAPI 2.1.2 injected
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+TRACE peer transfer 1541 add TAB
+TRACE peer transfer 1544 update TAB
+TRACE peer transfer 1802 update TAB
+TRACE peer transfer 1888 update TAB
+TRACE peer transfer 2643 update TAB
+PASS TAB round trip 1
+TRACE peer transfer 4406 add TAB
+TRACE peer transfer 4409 update TAB
+TRACE peer transfer 4640 update TAB
+TRACE peer transfer 4755 update TAB
+TRACE peer transfer 5504 update TAB
+PASS TAB round trip 2
+TRACE peer transfer 7298 add TAB
+TRACE peer transfer 7301 update TAB
+TRACE peer transfer 7556 update TAB
+TRACE peer transfer 7643 update TAB
+TRACE peer transfer 8395 update TAB
+PASS TAB round trip 3
+TRACE peer transfer 10190 add TAB
+TRACE peer transfer 10193 update TAB
+TRACE peer transfer 10445 update TAB
+TRACE peer transfer 10563 update TAB
+TRACE peer transfer 11314 update TAB
+PASS TAB round trip 4
+TRACE peer transfer 13158 add TAB
+TRACE peer transfer 13161 update TAB
+TRACE peer transfer 13395 update TAB
+TRACE peer transfer 13508 update TAB
+TRACE peer transfer 14252 update TAB
+PASS TAB round trip 5
+PASS TAB labels replace aliases on both backends
+PASS TAB team prefixes, display names and squad visibility, reconnect and ten transfers
+Stopped test services and released listeners
+
+run-1ErbY6 --tab-roles=candidate-game
+Velocity 4.4.0-1 + ViaVersion 5.13.0 + PackBridge | LuckPerms + TAB + TrChat + Craftov Bridge + PacketEvents 2.15.1 + VelocityScoreboardAPI 2.1.2 | nickname fixture | six bots | TAB default
+velocity-4.4.0-1.jar 4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea
+TAB.v6.2.0.jar f94331947134242efa478b9b9bf04b29e37861721dee58c32b7ea57779aa735e
+TrChat-2.5.4.jar 8df2b9814ae5b33dd01ba48173426387e5672be4ac3b6dc9fb0e8c5c07cd1b14
+LuckPerms-Velocity-5.5.71.jar a3ac92ef4e29fd87a4d706dc92445fd946f1caf1d33526ca18422a62554fa18a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+packetevents-velocity-2.15.1.jar c6e191886b41da2c3925346833e5f9925a6685b1b1b3fe76db643b20374fb073
+VelocityScoreboardAPI.v2.1.2.jar 8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a
+ViaVersion-5.13.0.jar ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f
+PackBridge-0.1.0.jar f1f8426256a4e7cc07d2bdcb6f7b62aba6707f2c32043d672c24bd2e2d3f0ab7
+minestom.jar bf003a7da6b13f2b1e1bf0588224d76903d336daf95eac51616343b2fd362f7a
+craftov-velocity.jar adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b
+PASS Velocity 4.4.0-1 + ViaVersion + Craftov Bridge + PackBridge
+PASS PacketEvents 2.15.1 loaded
+PASS VelocityScoreboardAPI 2.1.2 injected
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS real TrChat /ac both directions
+PASS real TrChat /sc both directions
+PASS real TrChat /bc both directions
+PASS lobby, party and opposing squad, both network directions, real TAB header and listed flags
+PASS LuckPerms denied all three channels in both directions, local lobby unaffected
+PASS raid reconnect retained party chat and TAB
+PASS lobby restored and previous channel selection cleared
+PASS lobby-only presence
+TRACE peer transfer 1536 add TAB
+TRACE peer transfer 1540 update TAB
+TRACE peer transfer 1540 update login
+TRACE peer transfer 1791 update other
+TRACE peer transfer 1881 update alias
+TRACE peer transfer 2623 update alias
+PASS TAB round trip 1
+TRACE peer transfer 4639 add TAB
+TRACE peer transfer 4643 update TAB
+TRACE peer transfer 4643 update login
+TRACE peer transfer 4877 update other
+TRACE peer transfer 4963 update alias
+TRACE peer transfer 5726 update alias
+PASS TAB round trip 2
+TRACE peer transfer 7767 add TAB
+TRACE peer transfer 7771 update TAB
+TRACE peer transfer 7771 update login
+TRACE peer transfer 8029 update other
+TRACE peer transfer 8116 update alias
+TRACE peer transfer 8880 update alias
+PASS TAB round trip 3
+TRACE peer transfer 10875 add TAB
+TRACE peer transfer 10880 update TAB
+TRACE peer transfer 10880 update login
+TRACE peer transfer 11133 update other
+TRACE peer transfer 11221 update alias
+TRACE peer transfer 11990 update alias
+PASS TAB round trip 4
+TRACE peer transfer 13979 add TAB
+TRACE peer transfer 13985 update TAB
+TRACE peer transfer 13985 update login
+TRACE peer transfer 14215 update other
+TRACE peer transfer 14335 update alias
+TRACE peer transfer 15078 update alias
+PASS TAB round trip 5
+PASS backend aliases on Craftov and TAB labels on peer
+PASS TAB team prefixes, display names and squad visibility, reconnect and ten transfers
+Stopped test services and released listeners

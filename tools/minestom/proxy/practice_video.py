@@ -122,6 +122,9 @@ def check_events(timeline, pcm, first, refs):
     require(extra['correlation'] < .40, 'Additional confirmation in practice clip')
     for event in events:
         primary, confirm = event['primary'], event['confirm']
+        for cue in (primary, confirm):
+            start = cue['offset_frames']
+            require(rms(clip[start:start + round(.07 * RATE)]) > .001, 'Low stereo RMS in practice event')
         require(primary['correlation'] >= .25 and confirm['correlation'] >= .40
                 and abs(primary['offset_frames'] - confirm['offset_frames']) <= .10 * RATE,
                 'Missing mixed input or confirmation')

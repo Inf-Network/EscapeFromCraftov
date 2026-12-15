@@ -117,6 +117,13 @@ class PracticeAudio(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Low stereo RMS after'):
             self.check(muted)
 
+    def test_later_cues_cannot_hide_a_quiet_click_or_series(self):
+        for begin, end in ((0, LATE), (0, RATE), (round(1.85 * RATE), LATE)):
+            muted = self.pcm.copy()
+            muted[begin:end] /= 500
+            with self.subTest(start=begin), self.assertRaisesRegex(ValueError, 'Low stereo RMS in practice event'):
+                self.check(muted)
+
     def test_focus_and_completion_must_be_audible_and_in_their_own_windows(self):
         for cue, start, label in [(2, self.focus, 'focus'), (3, self.restored, 'restored')]:
             for gain in (0, 1):

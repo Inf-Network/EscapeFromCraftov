@@ -44,7 +44,7 @@ def main():
     wrapper.write_text(f"#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{policy}' /usr/bin/java \"$@\"\n")
     wrapper.chmod(0o700)
     subprocess.run(['javac', '-J-Djava.awt.headless=true', '-proc:none', '-cp', str(LIB/'*'), '-d', run,
-                    HERE/'DragProbe.java'], check=True)
+                    HERE/'DragProbe.java', HERE/'ProbeIcons.java'], check=True)
     log = run / 'trace.log'
     with log.open('wb') as out:
         host = subprocess.Popen(['java', '-Djava.awt.headless=true', '-cp', f'{run}:{LIB}/*',
@@ -81,13 +81,14 @@ def main():
         time.sleep(2)
         assert session.link.call('ping').split()[1] == cfg.size
 
-        def gesture(button):
+        def gesture(button, name):
             session.mouse_to(*session.slot_center(40, 1))
             time.sleep(.18)
             with session.mouse(button):
                 for slot in (40, 41, 42):
                     session.mouse_to(*session.slot_center(slot, 1))
                     time.sleep(.17)
+                if name != "control": session.shot(f"{name}-{button}-drag")
             time.sleep(.45)
 
         def trace(menu, end):
@@ -98,27 +99,56 @@ def main():
                     for kind, button, slot, window, version in re.findall(
                         r'CLICK (\w+) (\d+) (-?\d+) window=(\d+) revision=(\d+)', text)]
 
-        for menu, slot in [('control', 0), ('search', 39)]:
+        def choose_crate():
+            session.xdo('keydown', 'Shift_L')
+            try:
+                session.click_slot(0, 1, button=3)
+            finally:
+                session.xdo('keyup', 'Shift_L')
+
+        # A carry stack has different lore from a crate record, even for the same id.
+        step('partial')
+        choose_crate()
+        step('selected')
+        gesture(1, 'partial')
+        released = step('released')
+        packets = trace('partial', 'released')
+        assert 'released cursor=0 slots=[5, 0, 5, 2, 0] crate=[2]' in released
+        assert sorted(p[2] for p in packets if p[:2] == ('QUICK_CRAFT', 1)) == [41, 42]
+        session.park_mouse()
+        session.shot('partial-released')
+
+        for name in ('control', 'carry', 'crate'):
             for button in (1, 3):
+                menu = 'control' if name == 'control' else 'search'
                 step(menu)
-                session.click_slot(slot, 1)
+                if name == 'crate':
+                    choose_crate()
+                else:
+                    session.click_slot(0 if name == 'control' else 39, 1)
                 selected = step('selected')
-                gesture(button)
+                gesture(button, name)
                 released = step('released')
                 packets = trace(menu, 'released')
-                assert packets[0][:3] == ('PICKUP', 0, slot)
-                if menu == 'control':
+                base = 0 if button == 1 else 4
+                assert all(p[0] == 'QUICK_CRAFT' for p in packets[1:])
+                assert [p[1] for p in packets[1:]] == [base, base+1, base+1, base+2]
+                assert sorted(p[2] for p in packets[2:-1]) == [41, 42]
+                assert len({p[3:] for p in packets[1:]}) == 1
+                left = 1 if button == 1 else 3
+                if name == 'control':
                     assert 'selected cursor=5' in selected
-                    base = 0 if button == 1 else 4
-                    assert all(p[0] == 'QUICK_CRAFT' for p in packets[1:])
-                    assert [p[1] for p in packets[1:]] == [base, base+1, base+1, base+2]
-                    assert sorted(p[2] for p in packets[2:-1]) == [41, 42]
-                    assert 'released cursor=' + ('1' if button == 1 else '3') in released
-                else:
-                    assert 'selected cursor=0' in selected
-                    assert [p[:3] for p in packets[1:]] == [('PICKUP', button // 2, 40)]
-                    slots = [0, 5, 0, 0, 0] if button == 1 else [4, 1, 0, 0, 0]
-                    assert f'released cursor=0 slots={slots}' in released
+                    assert f'released cursor={left}' in released
+                    continue
+                assert packets[0][:3] == (('QUICK_MOVE', 1, 0) if name == 'crate' else ('PICKUP', 0, 39))
+                assert 'selected cursor=0 slots=[5, 0, 0, 0, 0] crate=[5]' in selected
+                each = 2 if button == 1 else 1
+                slots = [5 if name == 'crate' else left, 0, each, each, 0]
+                crate = left if name == 'crate' else 5
+                assert f'released cursor=0 slots={slots} crate=[{crate}]' in released
+                session.park_mouse()
+                time.sleep(.15)
+                session.shot(f'{name}-{button}-released')
 
         step('search')
         session.click_slot(39, 1)
@@ -132,11 +162,7 @@ def main():
         session.click_slot(43, 1)
         assert 'cursor=0 slots=[0, 1, 1, 1, 2]' in step('finished')
         step('search')
-        session.xdo('keydown', 'Shift_L')
-        try:
-            session.click_slot(0, 1, button=3)
-        finally:
-            session.xdo('keyup', 'Shift_L')
+        choose_crate()
         for n in range(1, 4):
             session.click_slot(39 + n, 1, button=3)
             slots = [5] + [1] * n + [0] * (4 - n)
@@ -144,7 +170,7 @@ def main():
         packets = trace('search', 'pickup3')
         assert [p[:3] for p in packets] == [('QUICK_MOVE', 1, 0)] + [('PICKUP', 1, i) for i in (40, 41, 42)]
         assert len({p[3] for p in packets}) == 1 and len({p[4] for p in packets}) == 4
-        print('PASS vanilla drag control, empty cursor, repeated carry and crate splits, left finish')
+        print('PASS vanilla left/right carry and crate drags, empty server cursor, repeated splits and left finish')
     finally:
         if 'child' in state:
             mixed.stop_child(state['child'])

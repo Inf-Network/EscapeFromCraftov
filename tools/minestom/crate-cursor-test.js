@@ -13,8 +13,9 @@ const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
-const spread = process.argv.includes('--spread')
-const port = spread ? 26565 : 26455
+const native = process.argv.includes('--native')
+const spread = native || process.argv.includes('--spread')
+const port = native ? 26568 : spread ? 26565 : 26455
 const crash = process.argv.includes('--crash')
 const modelPack = require('./model-pack')(port)
 const host = '127.0.0.1'
@@ -161,7 +162,16 @@ async function login (suffix) {
     const page = bot.currentWindow
     if (!page || packet.windowId !== page.id) return
     page.state = packet.stateId
-    if (event === 'window_items' && packet.carriedItem?.itemCount) server.error = Error('non-empty real cursor')
+    if (event === 'window_items' && packet.carriedItem?.itemCount) {
+      // Our listener can run before mineflayer applies the packet. Check the wire snapshot itself.
+      const component = (i, key) => i?.components?.find(c => c.type === key)?.data
+      const projection = component(packet.carriedItem, 'item_model')
+      const selected = packet.items.find(item => component(item, 'enchantment_glint_override') &&
+        component(item, 'item_model') === projection && item.itemCount >= packet.carriedItem.itemCount)
+      if (!selected || !packet.windowId || ![screws, 'craftov:tape'].includes(projection)) {
+        server.error = Error('unexpected cursor outside the selected stack ' + projection)
+      }
+    }
   })
   bot.on('windowOpen', page => opened.add(page))
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
@@ -249,7 +259,9 @@ async function select (bot, index, lower = false, half = false) {
   await wait(() => page.state !== state, 'selection revision')
   assert.equal(bot.currentWindow, page)
   assert.equal(page.slots[slot].componentMap.get('enchantment_glint_override')?.data, true)
-  assert(!page.selectedItem)
+  const amount = page.slots[slot].count
+  const selected = half ? Math.ceil(amount / 2) : amount
+  assert.equal(page.selectedItem?.count || 0, selected > 1 ? selected : 0)
   return view(page)
 }
 
@@ -292,8 +304,14 @@ async function split (bot, slot, remaining) {
   assert.equal(next, page)
   assert.notEqual(next.state, old.state)
   await bot.expect(`还可分放 ${remaining} 件`, mark)
-  assert(!page.selectedItem)
+  assert.equal(page.selectedItem?.count || 0, remaining > 1 ? remaining : 0)
   return next
+}
+
+function drag (bot, snapshot, slots, base, release = true) {
+  click(bot, snapshot, -999, base, 5)
+  for (const slot of slots) click(bot, snapshot, bottom(bot.currentWindow, slot), base + 1, 5)
+  if (release) click(bot, snapshot, -999, base + 2, 5)
 }
 
 async function spreadTest (a, b, c) {
@@ -305,30 +323,43 @@ async function spreadTest (a, b, c) {
   const page = await search(b, 'safe')
   assert.deepEqual(top(page), donated)
   const selected = await select(b, 1)
-  for (const [slot, button] of [[-999, 4], [bottom(page, 6), 5], [bottom(page, 7), 5], [-999, 6]]) {
+  // The wrong end button must invalidate both previously visited cells.
+  for (const [slot, button] of [[-999, 4], [bottom(page, 6), 5], [bottom(page, 7), 5], [-999, 2], [-999, 6]]) {
     click(b, selected, slot, button, 5)
   }
   await sleep(180)
   assert.deepEqual(top(page), donated)
   assert(!cell(page, 6) && !cell(page, 7))
   assert.equal(page.state, selected.state)
-  await split(b, 3, 4)
-  click(b, selected, bottom(page, 5), 1)
-  await split(b, 4, 3)
+  if (native) {
+    const mark = b.lines.length
+    drag(b, selected, [3, 4], 4)
+    drag(b, selected, [5, 6], 4)
+    await b.expect('还可分放 3 件', mark)
+    await wait(() => page.state !== selected.state, 'drag revision')
+    assert.equal(page.selectedItem.count, 3)
+    assert.deepEqual([3, 4, 5, 6].map(i => cell(page, i)?.count || 0), [1, 1, 0, 0])
+  } else {
+    await split(b, 3, 4)
+    click(b, selected, bottom(page, 5), 1)
+    await split(b, 4, 3)
+  }
   assert.deepEqual(top(page), [[cpu, 1], [screws, 3]])
   const stale = view(page)
+  if (native) drag(b, stale, [5, 6], 0, false)
   await wait(() => pageOf(c) && top(c.currentWindow)[1]?.[1] === 3, 'other viewer sees the remainder')
   assert.deepEqual(top(c.currentWindow), [...top(page), reward])
   await select(c, 1)
   const privatePage = await commit(c, bottom(c.currentWindow, 3))
   await wait(() => pageOf(b) && b.currentWindow !== page && top(b.currentWindow).length === 1, 'competing pickup')
+  if (native) click(b, stale, -999, 2, 5)
   click(b, stale, bottom(page, 5), 1)
   await sleep(180)
   assert.deepEqual([3, 4, 5].map(i => cell(b.currentWindow, i)?.count || 0), [1, 1, 0])
   assert.equal(cell(privatePage, 3).count, 3)
   assert.deepEqual(top(privatePage), [[cpu, 1], reward])
   assert.deepEqual([a.saved(), b.saved(), c.saved()], profiles)
-  console.log('PASS empty cursor rejects synthetic drag, two real splits, stale replay and a rival taking the rest')
+  console.log('PASS malformed drag rejected, two units distributed, stale replay and a rival taking the rest')
 
   // Return all five to the same deposited origin. The private award must remain private.
   await select(c, 3, true)
@@ -347,6 +378,7 @@ async function spreadTest (a, b, c) {
   await select(a, 3, true, true)
   const carry = await split(a, 6, 2)
   const old = view(carry)
+  if (native) drag(a, old, [4, 5], 4, false)
   assert.equal(cell(carry, 3).count, 4)
   assert.equal(cell(carry, 6).count, 1)
   a.quit()
@@ -354,6 +386,7 @@ async function spreadTest (a, b, c) {
   a = await login('A')
   await a.expect('· handoff · 小队')
   const fresh = await search(a, 'safe')
+  if (native) click(a, old, -999, 6, 5)
   click(a, old, bottom(fresh, 6), 1)
   await sleep(180)
   assert.equal(cell(fresh, 3).count, 4)
@@ -547,8 +580,22 @@ async function run () {
   console.log('PASS extraction while selected, stale lobby replay, numeric take, conserved quantities and profit', rolled)
 
   await search(d, 'test_meds')
-  await select(d, 7, true)
-  if (spread) {
+  const unfinished = await select(d, 7, true)
+  if (native) {
+    drag(d, unfinished, [3, 4], 0, false)
+    await close(d)
+    const fresh = await search(d, 'test_meds')
+    click(d, unfinished, -999, 2, 5)
+    await sleep(180)
+    assert.equal(cell(fresh, 7).count, 5)
+    assert(!cell(fresh, 3) && !cell(fresh, 4) && !fresh.selectedItem)
+    const staged = await select(d, 7, true)
+    drag(d, staged, [3, 4], 0)
+    await wait(() => fresh.state !== staged.state, 'left distribution')
+    assert.deepEqual([3, 4, 7].map(i => cell(fresh, i).count), [2, 2, 1])
+    assert(!fresh.selectedItem)
+    console.log('PASS close aborts an unfinished drag, fresh left drag spends four of five carry units')
+  } else if (spread) {
     await split(d, 3, 4)
     await split(d, 4, 3)
     assert.deepEqual([3, 4, 7].map(i => cell(d.currentWindow, i).count), [1, 1, 3])

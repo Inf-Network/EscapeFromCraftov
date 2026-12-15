@@ -26,6 +26,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)。输入 `/cv guide 1`、`/cv guide 2` 或 `/cv guide 3` 可直达目标、规则或操作页。每页保留两步进度，短屏上无需滚动即可开始或跳过。可从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 
+Craftov Enhancement 1.9.3 在支持[练习状态提示](docs/migration/practice-phase.md)的服务器上，进入个人靶场后右上角显示「INF · 靶场」，进入单人训练后显示「INF · 训练」。返回机库后恢复「INF · 大厅」。
+
 [个人靶场](docs/migration/range-visual.md)里，命中后靶面会短暂亮起金色轮廓。固定靶和移动靶各自记录本次命中次数。复位靶显示剩余点数，倒下后显示倒计时，默认 3 秒后重新立起。
 
 开启指引后，机库会在下一站上方显示仅自己能看到的[金色箭头和距离](docs/migration/guide-waypoint.md)。靠近时右键展台即可进入。用 `/cv guide skip` 关闭提示，`/cv guide start` 恢复。

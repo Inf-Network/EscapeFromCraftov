@@ -8,6 +8,40 @@ import static org.junit.jupiter.api.Assertions.*;
 final class InfSessionTest {
     private final InfSession session = new InfSession();
 
+    @Test void practiceOnlyRefinesAConfirmedLobbyAndKeepsTheCameraStream() {
+        session.practice(1);
+        assertNull(session.phase());
+        session.hello(1);
+        session.practice(2);
+        session.state(0);
+        assertEquals("大厅", session.badgeLabel());
+        session.cameraTick(.75f, true, 10);
+        session.practice(1);
+        for (int invalid : new int[]{-1, 3, 255}) session.practice(invalid);
+        assertEquals("靶场", session.badgeLabel());
+        assertEquals(Phase.LOBBY, session.phase());
+        assertEquals(.75f, session.cameraFrame(1f, true, 11));
+        session.practice(0);
+        assertEquals("大厅", session.badgeLabel());
+        session.practice(2);
+        assertEquals("训练", session.badgeLabel());
+        assertEquals(.75f, session.cameraFrame(1f, true, 12));
+        for (int state : new int[]{1, 2, 3, 4, 255}) {
+            session.state(state);
+            var phase = session.phase();
+            session.practice(1);
+            assertSame(phase, session.phase());
+            assertEquals(phase == null ? "" : phase.label, session.badgeLabel());
+            session.state(0);
+            assertEquals("大厅", session.badgeLabel());
+            session.practice(2);
+        }
+        session.hello(1);
+        assertEquals("", session.badgeLabel());
+        session.state(0);
+        assertEquals("大厅", session.badgeLabel());
+    }
+
     @Test void layoutRequiresHelloThenAKnownPhaseThenAVersionOneOffer() {
         session.state(0);
         session.offerLayout(1);

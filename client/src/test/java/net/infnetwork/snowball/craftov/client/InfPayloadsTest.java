@@ -5,12 +5,32 @@ import io.netty.buffer.Unpooled;
 import net.infnetwork.snowball.craftov.client.InfPayloads.Hello;
 import net.infnetwork.snowball.craftov.client.InfPayloads.LayoutHint;
 import net.infnetwork.snowball.craftov.client.InfPayloads.LayoutOffer;
+import net.infnetwork.snowball.craftov.client.InfPayloads.Practice;
 import net.infnetwork.snowball.craftov.client.InfPayloads.State;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class InfPayloadsTest {
+    @Test void practiceOnlyAcceptsASingleUnsignedByteAndConsumesMalformedFrames() {
+        assertEquals("craftov:practice", Practice.TYPE.id().toString());
+        var bytes = Unpooled.buffer();
+        try {
+            for (int mode : new int[]{0, 1, 2, 255}) {
+                Practice.CODEC.encode(bytes, new Practice(mode));
+                assertEquals(1, bytes.readableBytes());
+                assertEquals(mode, Practice.CODEC.decode(bytes).mode());
+                assertFalse(bytes.isReadable());
+            }
+            assertEquals(-1, Practice.CODEC.decode(bytes).mode());
+            bytes.writeByte(1).writeByte(2);
+            assertEquals(-1, Practice.CODEC.decode(bytes).mode());
+            assertFalse(bytes.isReadable());
+        } finally {
+            bytes.release();
+        }
+    }
+
     @Test void localIconsOnlyAfterAConfirmedPhaseAndOncePerHandshake() {
         var session = new InfSession();
         session.state(2);

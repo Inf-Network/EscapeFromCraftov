@@ -36,9 +36,9 @@ final class RaidOverlay {
         }
     }
 
-    private static void badge(Canvas g, InfSession.Phase phase, float entrance, int effects) {
+    private static void badge(Canvas g, InfSession.Phase phase, String label, float entrance, int effects) {
         int right = g.guiWidth() - EDGE;
-        int divider = right - 14 - g.font().width(phase.label);
+        int divider = right - 14 - g.font().width(label);
         int left = divider - 22 - g.font().width("INF");
         int top = (effects == 0 ? EDGE : EFFECTS_BOTTOM) - Math.round(6 * (1 - entrance));
         g.fill(left, top, right, top + 18, 0xD3101923);
@@ -48,7 +48,7 @@ final class RaidOverlay {
         }
         g.text("INF", left + 17, top + 5, 0xFFF2F6FA);
         g.fill(divider, top + 4, divider + 1, top + 14, 0xFF506171);
-        g.text(phase.label, divider + 7, top + 5, phase.color);
+        g.text(label, divider + 7, top + 5, phase.color);
     }
 
     static void draw(Canvas g, InfSession.Phase phase, HudMotion motion, long now, int effects, HudSettings style) {
@@ -56,9 +56,14 @@ final class RaidOverlay {
     }
 
     static void draw(Canvas g, InfSession.Phase phase, HudMotion motion, long now, int effects, HudSettings style, int chatTop) {
+        draw(g, phase, motion, now, effects, style, chatTop, phase.label);
+    }
+
+    static void draw(Canvas g, InfSession.Phase phase, HudMotion motion, long now, int effects, HudSettings style,
+                     int chatTop, String badgeLabel) {
         HudFrame sample = motion.current(now);
         if (sample == null) {
-            badge(g, phase, motion.entrance(now), effects);
+            badge(g, phase, badgeLabel, motion.entrance(now), effects);
             return;
         }
         panels(g, sample, style, EDGE - Math.round(6 * (1 - motion.entrance(now))), effects,

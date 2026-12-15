@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.infnetwork.snowball.craftov.client.InfPayloads.Hello;
+import net.infnetwork.snowball.craftov.client.InfPayloads.Practice;
 import net.infnetwork.snowball.craftov.client.InfPayloads.State;
 import net.infnetwork.snowball.craftov.client.InfPayloads.Display;
 import net.infnetwork.snowball.craftov.client.InfPayloads.HudAck;
@@ -67,6 +68,7 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playS2C().register(Hello.TYPE, Hello.CODEC);
         PayloadTypeRegistry.playC2S().register(Hello.TYPE, Hello.CODEC);
         PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
+        PayloadTypeRegistry.playS2C().register(Practice.TYPE, Practice.CODEC);
         PayloadTypeRegistry.playS2C().register(LayoutOffer.TYPE, LayoutOffer.CODEC);
         PayloadTypeRegistry.playC2S().register(LayoutHint.TYPE, LayoutHint.CODEC);
         PayloadTypeRegistry.playS2C().register(HudOffer.TYPE, HudOffer.CODEC);
@@ -131,6 +133,9 @@ public final class InfClient implements ClientModInitializer {
             HUD.phase(SESSION.phase(), System.nanoTime());
             LOG.debug("Received craftov:state {} -> {}", state.phase(), SESSION.phase());
         });
+        ClientPlayNetworking.registerGlobalReceiver(Practice.TYPE, (practice, context) -> {
+            if (current(context)) SESSION.practice(practice.mode());
+        });
         ClientPlayNetworking.registerGlobalReceiver(LayoutOffer.TYPE, (offer, context) -> {
             if (!current(context)) return;
             SESSION.offerLayout(offer.version());
@@ -182,6 +187,6 @@ public final class InfClient implements ClientModInitializer {
         int height = graphics.guiHeight();
         int chatTop = HUD.current(now) == null ? height : ChatSpace.top(game, height);
         RaidOverlay.draw(new RaidOverlay.Screen(graphics, game.font), phase, HUD, now,
-                game.player.getActiveEffects().size(), settings, chatTop);
+                game.player.getActiveEffects().size(), settings, chatTop, SESSION.badgeLabel());
     }
 }

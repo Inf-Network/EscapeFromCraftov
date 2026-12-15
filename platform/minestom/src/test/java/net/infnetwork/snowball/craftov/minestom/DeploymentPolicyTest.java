@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -249,6 +250,121 @@ final class DeploymentPolicyTest {
             assertEquals(count, restored.insuranceResults.getFirst().returned);
             assertEquals(count, restored.claims.size());
             assertEquals(balance + 32000, restored.money);
+        } finally { accounts.shutdown(); }
+    }
+
+    private void loss(Accounts accounts, Profile p, String raid) {
+        p.loadout.clear();
+        p.loadout.put(Cargo.PACK, ITEMS.create("pack_1", 1));
+        p.loadout.put(5, new ItemRecord("gramophone", 1));
+        var bag = accounts.cargo(id, true);
+        accounts.begin(id, raid, new Pool(raid, POOL.tier()), bag).join();
+        accounts.settle(id, raid, null, false, false, bag).join();
+    }
+
+    private List<String> historyMaps(Accounts accounts) {
+        return accounts.insuranceHistory(id).stream().map(line -> line.split(" · ")[1]).toList();
+    }
+
+    @Test void lateCloseBecomesNewestEvenAfterPruningAndReload(@TempDir Path root) throws Exception {
+        var store = ProfileStore.open(root, 5000);
+        var accounts = new Accounts(store, 5000, ITEMS, immediate(0));
+        try {
+            var p = load(accounts);
+            p.money = 500000;
+            var sent = new ArrayList<String>();
+            loss(accounts, p, "A");
+            for (String raid : List.of("B", "C", "D")) {
+                loss(accounts, p, raid);
+                accounts.closeRaid(raid);
+                store.flush().join();
+                accounts.announceInsurance(id, sent::add);
+            }
+            assertEquals(List.of("D", "C", "B"), historyMaps(accounts));
+            accounts.release(id);
+            accounts.closeRaid("A");
+            store.flush().join();
+            p = accounts.load(id, "Fixture").join();
+            accounts.attach(p);
+            accounts.announceInsurance(id, sent::add);
+            assertEquals(4, sent.size());
+            assertEquals(List.of("A", "D", "C"), historyMaps(accounts));
+            store.closeClaims(id, "B", 100).join(); // A repeated close must not reorder history.
+            assertEquals(List.of("A", "D", "C"), historyMaps(accounts));
+            loss(accounts, p, "E"); // Prune previously announced receipts while E is pending.
+            accounts.release(id);
+            accounts.attach(accounts.load(id, "Fixture").join());
+            assertEquals(List.of("A", "D", "C"), historyMaps(accounts));
+            assertEquals(4, accounts.lobbyProfile(id).insuranceResults.size());
+            accounts.closeRaid("E");
+            store.flush().join();
+            assertEquals(List.of("E", "A", "D"), historyMaps(accounts));
+        } finally { accounts.shutdown(); }
+    }
+
+    @Test void failedAcknowledgementThenImmediateDisconnectDoesNotReplayChat(@TempDir Path root) throws Exception {
+        var store = ProfileStore.open(root, 5000);
+        var accounts = new Accounts(store, 5000, ITEMS, immediate(0));
+        try {
+            var p = load(accounts);
+            loss(accounts, p, "A");
+            accounts.closeRaid("A");
+            store.flush().join();
+            var marker = root.resolve("minestom-data/players/" + id + ".json.unsaved");
+            Files.createFile(marker);
+            var sent = new ArrayList<String>();
+            accounts.announceInsurance(id, sent::add);
+            accounts.release(id); // No ordinary save to persist the in-memory flag.
+            store.flush().join();
+            Files.delete(marker);
+            var next = accounts.load(id, "Fixture").join();
+            assertFalse(next.insuranceResults.getFirst().announced);
+            accounts.attach(next);
+            accounts.announceInsurance(id, sent::add);
+            assertEquals(1, sent.size());
+            accounts.retryClaims();
+            accounts.retryClaims();
+            store.flush().join();
+            accounts.release(id);
+            var saved = accounts.load(id, "Fixture").join();
+            assertTrue(saved.insuranceResults.getFirst().announced);
+            assertEquals(1, saved.claims.size());
+            assertTrue(saved.mailbox.isEmpty());
+            accounts.attach(saved);
+            var lobby = accounts.cargo(id, false);
+            assertEquals(1, accounts.deliver(id, lobby));
+            assertEquals(0, accounts.deliver(id, lobby));
+        } finally { accounts.shutdown(); }
+    }
+
+    @Test void offlineRetryAcknowledgesOnlyTheNoticeThatWasSent(@TempDir Path root) throws Exception {
+        var store = ProfileStore.open(root, 5000);
+        var accounts = new Accounts(store, 5000, ITEMS, immediate(0));
+        try {
+            var p = load(accounts);
+            loss(accounts, p, "A");
+            loss(accounts, p, "B");
+            accounts.closeRaid("A");
+            store.flush().join();
+            var marker = root.resolve("minestom-data/players/" + id + ".json.unsaved");
+            Files.createFile(marker);
+            var sent = new ArrayList<String>();
+            accounts.announceInsurance(id, sent::add);
+            store.flush().join();
+            accounts.release(id);
+            Files.delete(marker);
+            accounts.closeRaid("B");
+            accounts.retryClaims();
+            store.flush().join();
+            var saved = accounts.load(id, "Fixture").join();
+            assertEquals(2, saved.claims.size());
+            assertTrue(saved.insuranceResults.getFirst().announced);
+            assertFalse(saved.insuranceResults.getLast().announced);
+            accounts.attach(saved);
+            accounts.announceInsurance(id, sent::add);
+            assertEquals(2, sent.size());
+            assertTrue(sent.getFirst().contains(" · A · "));
+            assertTrue(sent.getLast().contains(" · B · "));
         } finally { accounts.shutdown(); }
     }
 

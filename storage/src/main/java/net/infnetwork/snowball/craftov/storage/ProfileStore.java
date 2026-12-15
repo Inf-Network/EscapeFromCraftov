@@ -129,7 +129,8 @@ public final class ProfileStore implements AutoCloseable {
                 changed |= EscortPayment.reclaim(profile);
                 // After redo replay no seat from a previous process can extract another UID.
                 // Preserve the original absolute fallback deadlines, even on a late login.
-                for (var result : profile.insuranceResults) {
+                // Closing moves pending receipts to the end, so visit a stable snapshot.
+                for (var result : List.copyOf(profile.insuranceResults)) {
                     if (result.returned < 0) changed |= profile.closeInsurance(result.raid, null);
                 }
                 for (var line : profile.luck.raids) changed |= rules.close(profile.luck, line, System.currentTimeMillis());

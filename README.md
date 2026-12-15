@@ -144,7 +144,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 排队前可用 `/cv quote SECRET` 查看战备门槛、费用与余额。常规免入场费，机密和绝密按原表收费。悬停部署页的投保按钮可查看本服保费费率、找回率和到账时间。大厅输入 `/cv insurance on` 或 `/cv insurance off` 设置自动投保。
 
-原局结束后，大厅会提示投保装备找回和未找回的件数，离线时下次登录补报。被他人带出的装备不重复赔付，作废退费不理赔。用 `/cv insurance` 可复查最近三次结果，到账装备在 `/cv mailbox` 查收。详见[入场和保险](docs/migration/insurance.md)。
+原局结束后，大厅会提示投保装备找回和未找回的件数，离线时下次登录补报。被他人带出的装备不重复赔付，作废退费不理赔。用 `/cv insurance` 可按结案顺序复查最近三次结果，到账装备在 `/cv mailbox` 查收。详见[入场和保险](docs/migration/insurance.md)。
 
 [启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [大厅性能基线](docs/benchmarks/README.md) · [8 人并发对局与区块回收](docs/benchmarks/raid-272.md) · [守卫与首次开局性能对照](docs/benchmarks/raid-288.md)
 

@@ -68,6 +68,28 @@ final class ProfileStoreTest {
     }
 
     @Test
+    void restartClosesEveryPendingReceiptOnceAfterEarlierFinalResults() throws Exception {
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            for (String raid : List.of("A", "B", "C")) {
+                var result = new Profile.InsuranceResult();
+                result.raid = raid;
+                result.eligible = 1;
+                p.insuranceResults.add(result);
+            }
+            p.closeInsurance("B", 123L);
+            store.save(p).join();
+        }
+        for (int i = 0; i < 2; i++) {
+            try (var store = open()) {
+                var p = store.load(id, "Owner").join();
+                assertEquals(List.of("B", "A", "C"), p.insuranceResults.stream().map(r -> r.raid).toList());
+                assertTrue(p.insuranceResults.stream().allMatch(r -> r.returned == 0 && !r.announced));
+            }
+        }
+    }
+
+    @Test
     void closingAnOldClaimNeverWritesUncommittedActivity() throws Exception {
         try (var store = open()) {
             var profile = store.load(id, "Test").join();

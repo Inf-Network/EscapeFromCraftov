@@ -45,7 +45,7 @@ public final class Profile extends ProfileRecord {
     public List<Mail> mail = new ArrayList<>();
     /** Insured gear on its way back (InsuranceService): moves to the mailbox once it is ready. */
     public List<Claim> claims = new ArrayList<>();
-    /** Informational receipts only. Never a source of items, payments or recovery credit. */
+    /** Informational only. Closed receipts are ordered by closure, oldest first. */
     public List<InsuranceResult> insuranceResults = new ArrayList<>();
 
     public Set<String> collected = new LinkedHashSet<>();
@@ -300,14 +300,18 @@ public final class Profile extends ProfileRecord {
             if (deadline != null) claim.readyAt = deadline;
             found++;
         }
-        boolean changed = found > 0;
-        for (var result : insuranceResults) {
-            if (result.returned < 0 && raid.equals(result.raid)) {
-                result.returned = found;
-                changed = true;
+        for (int i = 0; i < insuranceResults.size(); i++) {
+            var result = insuranceResults.get(i);
+            if (result.returned >= 0 || !raid.equals(result.raid)) continue;
+            result.returned = found;
+            // History and retention both read from the tail. Only the first close moves a receipt.
+            if (i != insuranceResults.size() - 1) {
+                insuranceResults.remove(i);
+                insuranceResults.add(result);
             }
+            return true;
         }
-        return changed;
+        return found > 0;
     }
 
     /** One insured item coming back: it reaches the mailbox once {@code readyAt} (epoch millis) has passed. */

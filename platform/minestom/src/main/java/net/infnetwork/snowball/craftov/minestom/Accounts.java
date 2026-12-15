@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -57,8 +58,11 @@ final class Accounts {
     private final Map<String, RaidOwnership> ownership = new HashMap<>();
     private final Map<String, Set<UUID>> insured = new HashMap<>();
     private record PendingReturn(UUID owner, String raid) {}
-    private final Map<PendingReturn, Long> deadlines = new HashMap<>();
+    private final Map<PendingReturn, Long> deadlines = new LinkedHashMap<>();
     private final Set<PendingReturn> submitting = new HashSet<>();
+    // Keep only identifiers across disconnects. A chat send and its disk acknowledgement are separate.
+    private final Set<PendingReturn> sentNotices = new HashSet<>();
+    private final Set<PendingReturn> writingNotices = new HashSet<>();
     private boolean closed;
     private boolean stoppingMarket;
     private CompletableFuture<?> lastExchange = CompletableFuture.completedFuture(null);
@@ -327,19 +331,33 @@ final class Accounts {
         var p = lobbyProfile(id);
         if (p == null) return;
         for (var result : p.insuranceResults) {
-            if (result.announced || result.returned < 0 || deadlines.containsKey(new PendingReturn(id, result.raid))) continue;
-            try {
-                send.accept(resultLine(result));
-            } catch (RuntimeException error) {
-                // A bad connection must not break login, delivery or a later claim settlement.
-                LOG.warn("Could not send insurance notice to {}", id, error);
-                return;
+            if (result.announced || result.returned < 0) continue;
+            var key = new PendingReturn(id, result.raid);
+            if (deadlines.containsKey(key)) continue;
+            if (!sentNotices.contains(key)) {
+                try {
+                    send.accept(resultLine(result));
+                } catch (RuntimeException error) {
+                    // A failed send remains unread. Only a successful send may suppress a later attempt.
+                    LOG.warn("Could not send insurance notice to {}", id, error);
+                    return;
+                }
+                sentNotices.add(key);
             }
             result.announced = true;
-            store.acknowledgeInsurance(id, result.raid, this).whenComplete((ignored, error) -> {
-                if (error != null) LOG.warn("Insurance notice acknowledgement deferred for {}", id, error);
-            });
+            submitNoticeAck(key);
         }
+    }
+
+    private void submitNoticeAck(PendingReturn key) {
+        if (!writingNotices.add(key)) return;
+        store.acknowledgeInsurance(key.owner(), key.raid(), this).whenComplete((ignored, error) -> {
+            synchronized (Accounts.this) {
+                writingNotices.remove(key);
+                if (error == null) sentNotices.remove(key);
+                else LOG.warn("Insurance notice acknowledgement deferred for {}", key.owner(), error);
+            }
+        });
     }
 
     synchronized CompletableFuture<Void> autoInsure(UUID id, boolean enabled) {
@@ -387,7 +405,9 @@ final class Accounts {
     }
 
     synchronized void retryClaims() {
-        if (!closed) for (PendingReturn key : Set.copyOf(deadlines.keySet())) submitDeadline(key);
+        if (closed) return;
+        for (PendingReturn key : List.copyOf(deadlines.keySet())) submitDeadline(key);
+        for (PendingReturn key : Set.copyOf(sentNotices)) submitNoticeAck(key);
     }
 
     synchronized void score(UUID id, String counter) {

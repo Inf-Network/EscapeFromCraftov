@@ -1,0 +1,108 @@
+"""Capture the server HUD on a private vanilla client with the proxy sidebar policy."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import signal
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import dialog_matrix as driver
+import mixed
+
+PORT, ORIGIN, CONTROL = 27242, 27243, 27244
+CASES = {'normal': (1600, 900, 3), 'short': (1280, 720, 4), 'plain': (1280, 720, 4),
+         'wide': (1920, 1080, 2), 'inf': (1600, 900, 3)}
+
+
+def exercise(shots, run, case, state, *, arrival, fabric):
+    width, height, scale = CASES[case]
+    packed = case != 'plain'
+    shots.OPTIONS['forceUnicodeFont'] = str(case in ('plain', 'short')).lower()
+    name = 'View' + secrets.token_hex(4)
+    cfg = SimpleNamespace(port=PORT, java=str(run / 'local-java'), size=f'{width}x{height}',
+                          lang='zh_cn', gui_scale=scale, name=name, managed_group=True)
+    shots.GAME_DIR, shots.AGENT_DIR, shots.OUT = run / 'client', run / 'agent', run / 'shots'
+    mixed.client_wrapper(run, allow_pack=packed, proxy_port=PORT, pack_port=ORIGIN)
+    mixed.launch_glfw(shots, cfg, state, fabric=fabric)
+    session = shots.Session(cfg, None, state['agent'])
+    log = shots.GAME_DIR / 'client-console.log'
+    profile = run / 'server/minestom-data/players' / f'{shots.offline_uuid(name)}.json'
+
+    def connected():
+        text = log.read_text(errors='replace')
+        if state['child'].poll() is not None or 'Client disconnected with reason:' in text:
+            raise RuntimeError('Lost local client')
+        return text
+
+    session.wait_until(lambda: '独立测试档案' in connected(), 65, 'first join')
+    if packed:
+        session.wait_until(lambda: 'status=SUCCESSFULLY_LOADED' in (run / 'server.log').read_text(), 60, 'pack')
+    time.sleep(8)
+    session.key('Escape')
+    time.sleep(.6)
+    session.clear_chat()
+    session.cmd('cv queue proving NORMAL')
+    session.wait_until(lambda: '行动 #' in connected(), 20, 'raid')
+    time.sleep(3.5)
+    session.clear_chat()
+    session.key('1')
+    time.sleep(1.4)
+    session.shot('raid')
+    session.xdo('click', '1')
+    for i in range(5):
+        session.shot('action-' + str(i), quick=True)
+        time.sleep(.05)
+    session.develop()
+    time.sleep(.45)
+    session.shot('after')
+    session.key('2')
+    time.sleep(1.3)
+    session.shot('second')
+    session.key('5')
+    time.sleep(.5)
+    session.shot('supplies')
+    session.cmd('cv leave confirm')
+    session.wait_until(lambda: '行动结算' in connected(), 12, 'settlement')
+    time.sleep(1)
+    session.key('Escape')
+    time.sleep(.8)
+    session.clear_chat()
+    session.shot('return')
+    data = json.loads(profile.read_text())
+    assert not data.get('activeRaid') and not data.get('deployment')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('cases', nargs='+', choices=CASES)
+    parser.add_argument('--baseline', action='store_true')
+    args = parser.parse_args()
+    if sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (mixed.ROOT / '.git').is_file():
+        raise SystemExit('Use an independent macOS worktree without a server override')
+    jar = mixed.GAME / 'versions' / driver.VERSION / f'{driver.VERSION}.jar'
+    if hashlib.sha1(jar.read_bytes()).hexdigest() != mixed.VERSIONS[driver.VERSION]:
+        raise RuntimeError('Unexpected cached client')
+    folder = Path(tempfile.mkdtemp(dir=mixed.ROOT / 'build', prefix='overlay-'))
+    print(folder, flush=True)
+    launcher = mixed.ROOT / 'build/baseline/bin/craftov' if args.baseline else driver.LAUNCHER
+    wrapper = folder / 'local-server'
+    import shlex
+    wrapper.write_text('#!/bin/sh\nexport CRAFTOV_STATUS_PANEL=false\nexec ' + shlex.quote(str(launcher)) + '\n')
+    wrapper.chmod(0o700)
+    with patch.multiple(driver, PORT=PORT, ORIGIN=ORIGIN, CONTROL=CONTROL, CASES=CASES,
+                        LAUNCHER=wrapper, exercise=exercise), patch.object(mixed, 'CONTROL', CONTROL):
+        for case in args.cases:
+            shots = mixed.load_shots()
+            shots.VERSION, shots.MC_DIR = driver.VERSION, mixed.GAME
+            driver.run_case(shots, folder, case, fabric=case == 'inf')
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    main()

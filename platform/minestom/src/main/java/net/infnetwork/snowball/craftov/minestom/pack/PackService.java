@@ -29,6 +29,7 @@ public final class PackService {
     private final Map<Player, Session> sessions = new ConcurrentHashMap<>();
     private final @Nullable ResourcePackRequest request;
     private final boolean rewardPanels;
+    private final String fingerprint;
 
     // A pre-compact reward declaration could still match an old ZIP after a server upgrade.
     public PackService() {
@@ -52,6 +53,7 @@ public final class PackService {
 
     PackService(String url, String sha1, String required, boolean rewardPanels) {
         this.rewardPanels = rewardPanels;
+        fingerprint = sha1;
         if (!required.isEmpty() && !required.equalsIgnoreCase("true") && !required.equalsIgnoreCase("false")) {
             throw new IllegalArgumentException("craftov.pack.required must be true or false");
         }
@@ -77,6 +79,8 @@ public final class PackService {
                 .prompt(Component.text("加载 Craftov 的模型、贴图、声音和界面字体"))
                 .build();
     }
+
+    public boolean loaded(Player player, String hash) { return fingerprint.equalsIgnoreCase(hash) && loaded(player); }
 
     public boolean enabled() {
         return request != null;

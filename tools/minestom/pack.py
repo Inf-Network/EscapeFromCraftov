@@ -90,6 +90,33 @@ def has_reward_panels(pack):
     return seen == expected.keys()
 
 
+def responsive_hud(data):
+    """Lift the two edge panels above the vanilla hotbar on narrow GUI layouts."""
+    marker = b'pos.x += xGui;'
+    # BetterHud assigns these cases to the two corner anchors in the Craftov export.
+    # Adjust GUI pixels on the client so resizing never needs a server round trip.
+    offset = (b'if (ui.x < 428.0 && yGui == ui.y && (xGui == 0.0 || xGui == ui.x)) {pos.y -= 24.0;}'
+              b'if (id == 6 && ui.x < 384.0) {pos.x += (384.0 - ui.x) * 0.5;}')
+    result = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        edits = {}
+        for name in source.namelist():
+            if not name.startswith('betterhud_') or not name.endswith(('/core/rendertype_text.vsh', '/core/text.vsh')):
+                continue
+            shader = source.read(name)
+            if offset in shader:
+                continue
+            if shader.count(marker) != 1 or b'pos.y += yGui;' not in shader:
+                raise ValueError('无法识别 HUD 锚点 ' + name)
+            edits[name] = shader.replace(marker, offset + marker)
+        if not edits:
+            return data
+        with zipfile.ZipFile(result, 'w') as out:
+            for info in source.infolist():
+                out.writestr(info, edits[info.filename] if info.filename in edits else source.read(info))
+    return result.getvalue()
+
+
 def compatible(data):
     """Keep the original line effect through 26.2. Newer renderers use their built-in shader."""
     shader = 'assets/minecraft/shaders/core/rendertype_lines.fsh'
@@ -119,7 +146,7 @@ def export(source, output):
     if source.resolve() == output.resolve():
         raise ValueError('请将资源包导出到独立位置')
     # Take a single snapshot. A rebuild replacing the source must not change the bytes after validation.
-    data = compatible(source.read_bytes())
+    data = responsive_hud(compatible(source.read_bytes()))
     with zipfile.ZipFile(io.BytesIO(data)) as pack:
         counts = validate(pack)
         rewards = has_reward_panels(pack)

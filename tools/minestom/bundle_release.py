@@ -166,7 +166,10 @@ def backend(build):
             for entry in entries:
                 if entry.endswith('.class') or entry.startswith('META-INF/'):
                     continue
-                if name == 'lib/minestom.jar' and entry.startswith('content/'):
+                if name == 'lib/minestom.jar' and entry == 'hud/atlas.json':
+                    require(z.read(entry) == read(build / 'platform/minestom/src/main/resources' / entry),
+                            'HUD 图集与当前服务端不一致')
+                elif name == 'lib/minestom.jar' and entry.startswith('content/'):
                     source = entry.removeprefix('content/')
                     require((source in ('config.yml', 'items.yml', 'loot.yml', 'skins.yml')
                              or re.fullmatch(r'ui/[\w-]+\.json', source))

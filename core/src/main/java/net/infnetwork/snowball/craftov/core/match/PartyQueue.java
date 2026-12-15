@@ -66,6 +66,12 @@ public final class PartyQueue<T> {
         return Optional.ofNullable(byMember.get(member)).map(Entry::party);
     }
 
+    // Use the queue entry's generation, even when a caller reuses its immutable signup.
+    long soloTicket(UUID member) {
+        var entry = byMember.get(member);
+        return entry != null && members.apply(entry.party()).size() == 1 ? entry.sequence() : -1;
+    }
+
     public Optional<T> cancel(UUID member) {
         Entry<T> entry = byMember.get(member);
         if (entry == null) {

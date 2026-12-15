@@ -32,6 +32,30 @@ final class MatchQueueTest {
         return new Launch(pool, entries.stream().map(s -> new Team(List.of(s))).toList());
     }
 
+    @Test void onlyTheExactWaitingSoloCanWithdrawBeforePoll() {
+        var queue = new MatchQueue(4, 10);
+        var solo = solo(A);
+        var pair = new Squad(List.of(B, C), true, true);
+        var fill = new Squad(List.of(D), true, true);
+        assertTrue(queue.enqueue(NORMAL, solo, 0));
+        long old = queue.soloTicket(A);
+        assertTrue(queue.cancel(A));
+        assertTrue(queue.enqueue(NORMAL, solo, 2));
+        long replacement = queue.soloTicket(A);
+        assertTrue(queue.enqueue(NORMAL, pair, 2));
+        assertTrue(queue.enqueue(NORMAL, fill, 2));
+        assertFalse(queue.cancelSolo(A, old));
+        assertFalse(queue.cancelSolo(B, -1));
+        assertFalse(queue.cancelSolo(C, replacement));
+        assertEquals(-1, queue.soloTicket(B));
+        assertTrue(queue.cancelSolo(D, queue.soloTicket(D)));
+        assertEquals(3, queue.queuedCount(NORMAL));
+        assertTrue(queue.poll(201, ignored -> 4).isEmpty());
+        var launch = queue.poll(202, ignored -> 4).getFirst();
+        assertFalse(queue.cancelSolo(A, replacement));
+        assertEquals(List.of(A, B, C), launch.squads().stream().flatMap(t -> t.members().stream()).sorted().toList());
+    }
+
     @Test void poolCountsAreReadOnlyAndFollowWholePartiesUntilCancellationOrLaunch() {
         var queue = new MatchQueue(4, 10);
         assertEquals(4, queue.capacity(6));

@@ -20,6 +20,9 @@ public final class RaidProbe {
         boolean pacing = Boolean.getBoolean("craftov.pacingProbe");
         if (pacing && !memory.isThreadCpuTimeEnabled()) throw new IllegalStateException("Missing thread CPU counters");
         boolean soak = Boolean.getBoolean("craftov.soak");
+        boolean memoryMap = Boolean.getBoolean("craftov.memoryMap");
+        var buffers = memoryMap ? ManagementFactory.getPlatformMXBeans(java.lang.management.BufferPoolMXBean.class)
+                .stream().filter(pool -> pool.getName().equals("direct")).findFirst().orElseThrow() : null;
         var collectors = ManagementFactory.getGarbageCollectorMXBeans();
         var runtime = Runtime.getRuntime();
         var events = MinecraftServer.getGlobalEventHandler();
@@ -49,6 +52,11 @@ public final class RaidProbe {
                 }
             }
             String extra = pacing ? " " + observed + " " + memory.getCurrentThreadCpuTime() : "";
+            if (memoryMap) {
+                long committed = runtime.totalMemory();
+                extra += " " + (committed - runtime.freeMemory()) + " " + committed + " " + bases
+                        + " " + buffers.getMemoryUsed() + " " + buffers.getCount();
+            }
             if (soak) {
                 long gcCount = 0, gcMillis = 0;
                 for (var gc : collectors) {

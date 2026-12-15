@@ -11,7 +11,10 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26305
+const short = process.argv.includes('--short')
+assert.deepEqual(process.argv.slice(2), short ? ['--short'] : [])
+const port = Number(process.env.PORT ?? (short ? 27021 : 26305))
+assert([26305, 27021, 27022].includes(port))
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
 const username = 'Mail' + randomBytes(4).toString('hex')
@@ -137,11 +140,12 @@ async function open (cmd, title) {
   return pageAfter(previous, title)
 }
 
-async function pageAfter (previous, title) {
+async function pageAfter (previous, title, size = 54) {
   const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) &&
     Number.isInteger(bot.currentWindow.revision) && bot.currentWindow, title)
   assert(text(page.title).startsWith(title), text(page.title))
-  assert.equal(page.inventoryStart, 54)
+  assert.equal(page.inventoryStart, size)
+  if (size === 27) assert(page.revision > 0)
   return page
 }
 
@@ -376,11 +380,121 @@ async function failedSave () {
   console.log('PASS failed save without acknowledgement, original disk state and one clean retry')
 }
 
+async function shortMailbox () {
+  await stop()
+  const records = Array.from({ length: 61 }, (_, i) => ({ ...screws(1), uid: 'parcel-' + i, extra: { n: i } }))
+  const equipped = { id: pack.id, amount: 1, uid: pack.uid }
+  const loadout = { 36: equipped, 18: screws(2) }
+  seed({ briefed: true, tutorialDone: true, loadout, stash: [], secure: [], mailbox: records, claims })
+  await start()
+  async function next (slot, title = '暂存箱', duplicate = false, button = 0) {
+    const old = bot.currentWindow
+    tap(old, slot, 0, button)
+    if (duplicate) tap(old, slot, 0, button)
+    return pageAfter(old, title, 27)
+  }
+  const standard = await open('stash', '仓库')
+  const small = await next(25, '仓库')
+  const first = await next(23, '暂存箱 1/6')
+  assert(lore(first.slots[23]).includes('理赔途中 2 件'))
+  assert.equal(model(first.slots[16]), 'craftov:pack_1')
+  assert.equal(model(first.slots[21]), 'craftov:ui/icon_fill')
+  const initial = profile()
+  await next(22, '仓库')
+  await next(23)
+  // Two opens above, 120 refreshes and five page turns wrap the ID on a different parcel.
+  for (let i = 0; i < 120; i++) await next(23, '暂存箱 1/6')
+  for (let i = 2; i <= 6; i++) await next(26, `暂存箱 ${i}/6`)
+  const last = bot.currentWindow
+  assert.equal(model(last.slots[0]), 'craftov:screws')
+  assert(!last.slots[1] && !last.slots[26])
+  assert.equal(first.id, last.id)
+  assert(first.revision > 0 && last.revision > 0 && first.revision !== last.revision)
+  const syncs = last.syncs
+  tap(first, 0, 0, 1)
+  await wait(() => last.syncs > syncs, 'old right click resync on reused short window')
+  await sleep(180)
+  assert(bot.currentWindow === last)
+  assert.deepEqual(profile(), initial)
+  for (const old of [standard, small, first, { id: last.id, revision: 0 }, { id: last.id, revision: last.revision + 1 }]) {
+    tap(old, 0)
+    tap(old, 21)
+    tap(old, 16)
+  }
+  await sleep(300)
+  assert(bot.currentWindow === last)
+  assert.deepEqual(profile(), initial)
+  const shrunk = await next(0, '暂存箱 5/5', true, 1)
+  tap(last, 0, 0, 1)
+  assert.deepEqual(profile(), { ...initial, mailbox: records.slice(0, 60), stash: records.slice(60) })
+  assert(!shrunk.slots[26] && shrunk.slots[18])
+  console.log(`PASS short pages 1 and 6 reused ID ${first.id}, right click ${first.revision} refused, ${last.revision} claimed parcel-60 once`)
+  await next(18, '暂存箱 4/5')
+  const empty = await next(21, '暂存箱 1/1', true)
+  const saved = { ...initial, stash: [records[60], ...records.slice(0, 60)], mailbox: [] }
+  assert.deepEqual(profile(), saved)
+  assert(!empty.slots[0] && !empty.slots[18] && !empty.slots[26])
+  await reject(21, '暂存箱为空')
+  const removed = await next(16, '暂存箱', true)
+  assert.equal(removed.slots[16].name, 'gray_stained_glass_pane')
+  const final = { ...saved, loadout: {}, stash: [...saved.stash, pack] }
+  assert.deepEqual(profile(), final)
+  await next(22, '仓库')
+  await next(24, '安全箱')
+  await next(23, '暂存箱')
+  await rejoin(final)
+  await open('mailbox', '暂存箱')
+  const terminal = bot.currentWindow
+  bot.chat('/cv menu compact')
+  await pageAfter(terminal, '战术终端', 27)
+  await next(16, '暂存箱')
+  await next(22, '仓库')
+  const stash = bot.currentWindow
+  bot.chat('/cv')
+  await pageAfter(stash, '战术终端', 27)
+  await next(2, '安全箱')
+  await next(22, '仓库')
+  const smallAgain = bot.currentWindow
+  tap(smallAgain, 8)
+  await pageAfter(smallAgain, '仓库', 54)
+  await open('secure', '安全箱')
+  await open('mailbox', '暂存箱')
+  await rejoin(final)
+  bot.chat('/cv mailbox')
+  await pageAfter(null, '暂存箱', 27)
+  await next(24, '安全箱')
+  await open('menu chest', '战术终端')
+  await open('mailbox', '暂存箱')
+  await open('secure', '安全箱')
+  console.log('PASS compact terminal shortcuts, stash override, reconnect restores terminal choice and explicit six rows')
+  await stop()
+  await start()
+  assert.deepEqual(profile(), final)
+  await stop()
+  console.log('PASS short mailbox, six pages, stale clicks, exact single and bulk order, packed deposit, reconnect and restart')
+
+  seed({ claims: [], stashCapacity: 2, stash: [], mailbox: [screws(1), pack, screws(2)] })
+  await start()
+  await open('stash', '仓库')
+  await next(25, '仓库')
+  await next(23)
+  await next(21, '暂存箱', true)
+  assert.deepEqual(profile().stash, [screws(1)])
+  assert.deepEqual(profile().mailbox, [pack, screws(2)])
+  await reject(21, '仓库空间不足')
+  await next(1, '暂存箱', true)
+  assert.deepEqual(profile().stash, [screws(3)])
+  assert.deepEqual(profile().mailbox, [pack])
+  await stop()
+  console.log('PASS short bulk stops at full carrier, later single claim merges without losing the carrier')
+}
+
 async function run () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use an independent worktree')
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/mailbox-bulk-'))
   await start()
+  if (short) return shortMailbox()
   await exercise()
   await conflictingCarrier(child)
   await conflictingCarrier(worn)

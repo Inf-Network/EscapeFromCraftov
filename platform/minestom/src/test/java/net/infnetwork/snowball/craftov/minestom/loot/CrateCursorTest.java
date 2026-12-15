@@ -27,6 +27,103 @@ final class CrateCursorTest {
         return new CrateCursor(box, view, bag, new CrateKeys(bag, handoff), handoff, pickups, finds::addAll, CATALOG);
     }
 
+    @Test void evenDragCapsEachDestinationAndCountsOneDiscoveryAcrossTheRemainder() {
+        owner.loadout.put(4, new ItemRecord("screws", 4));
+        var bag = new Cargo(CATALOG, owner, true);
+        var first = cursor(bag);
+        var selected = first.select(false, 0, false);
+        var result = first.drag(selected, List.of(3, 4), false);
+        assertTrue(result.moved());
+        assertEquals(2, bag.at(3).amount);
+        assertEquals(5, bag.at(4).amount);
+        assertEquals(2, result.remaining().amount());
+        assertEquals(2, box.search().getFirst().amount);
+        assertFalse(first.drag(selected, List.of(5, 6), false).moved());
+        var next = cursor(bag).drag(result.remaining(), List.of(5, 6), true);
+        assertTrue(next.moved());
+        assertNull(next.remaining());
+        assertEquals(1, bag.at(5).amount);
+        assertEquals(1, bag.at(6).amount);
+        assertTrue(box.depleted());
+        assertEquals(2, finds.size());
+        assertEquals(finds.getFirst(), finds.getLast());
+    }
+
+    @Test void carryDragSpendsOnlyTheSelectedHalfAndNeverAuthorizesADeposit() {
+        owner.loadout.put(3, new ItemRecord("tape", 5));
+        var bag = new Cargo(CATALOG, owner, true);
+        var c = cursor(bag);
+        var half = c.select(true, 3, true);
+        assertFalse(c.drag(half, List.of(4, 3), false).moved());
+        assertFalse(c.drag(half, List.of(4, 5, 6, 7), true).moved());
+        var result = c.drag(half, List.of(4, 5, 6), true);
+        assertTrue(result.moved());
+        assertNull(result.remaining());
+        assertEquals(2, bag.at(3).amount);
+        for (int slot : List.of(4, 5, 6)) {
+            assertEquals(1, bag.at(slot).amount);
+            assertFalse(bag.shareable(slot, bag.at(slot)));
+        }
+        assertFalse(c.drag(half, List.of(6, 7), true).moved());
+        assertEquals(0, box.revision());
+        assertTrue(finds.isEmpty());
+    }
+
+    @Test void invalidLaterCellsNeverLeaveAnEarlierCellChanged() {
+        owner.loadout.put(4, new ItemRecord("tape", 2));
+        owner.loadout.put(5, new ItemRecord("screws", 5));
+        var bag = new Cargo(CATALOG, owner, true);
+        var c = cursor(bag);
+        var selected = c.select(false, 0, false);
+        assertFalse(c.drag(selected, List.of(), false).moved());
+        for (int slot : List.of(-1, 0, 1, 2, 3, 4, 5, 8, 9, 18, 36)) {
+            assertFalse(c.drag(selected, List.of(3, slot), false).moved());
+            assertNull(bag.at(3));
+        }
+        assertTrue(bag.consume(4, bag.at(4), 2));
+        assertFalse(c.drag(selected, List.of(3, 4), true).moved());
+        assertNull(bag.at(3));
+        assertEquals(0, box.revision());
+        assertTrue(finds.isEmpty());
+    }
+
+    @Test void aFullBagCannotTurnADragIntoAnExchange() {
+        for (int i = 3; i <= 7; i++) owner.loadout.put(i, new ItemRecord("screws", 5));
+        var bag = new Cargo(CATALOG, owner, true);
+        var c = cursor(bag);
+        assertFalse(c.drag(c.select(false, 0, false), List.of(4, 5), false).moved());
+        for (int i = 3; i <= 7; i++) assertEquals(5, bag.at(i).amount);
+        assertEquals(5, box.search().getFirst().amount);
+        assertEquals(0, box.revision());
+    }
+
+    @Test void sourceMetadataOrAnIdenticalReplacementCannotAuthorizeTheGesture() {
+        var bag = new Cargo(CATALOG, owner, true);
+        assertTrue(bag.accept(new ItemRecord("tape", 5), -1));
+        var c = cursor(bag);
+        var selected = c.select(true, 3, false);
+        assertTrue(c.canDrag(selected));
+        assertTrue(bag.consume(3, bag.at(3), 5));
+        assertTrue(bag.accept(new ItemRecord("tape", 5), -1));
+        assertFalse(c.drag(selected, List.of(4, 5), true).moved());
+        var top = c.select(false, 0, false);
+        box.search().getFirst().extraJson = "{}";
+        assertFalse(c.drag(top, List.of(4, 5), false).moved());
+        assertFalse(c.select(false, 0, false).draggable());
+        var item = box.search().getFirst();
+        item.extraJson = null;
+        item.uid = "unique";
+        assertFalse(c.select(false, 0, false).draggable());
+        item.uid = null;
+        item.kit = true;
+        assertFalse(c.select(false, 0, false).draggable());
+        item.kit = null;
+        item.test = true;
+        assertFalse(c.select(false, 0, false).draggable());
+        assertEquals(1, bag.used());
+        assertTrue(finds.isEmpty());
+    }
+
     @Test void twoSelectionsGrantNothingAndOnlyOneCanCommit() {
         var a = new Cargo(CATALOG, owner, true);
         var b = new Cargo(CATALOG, new Profile(UUID.randomUUID(), "Rival"), true);

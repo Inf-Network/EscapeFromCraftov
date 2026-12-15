@@ -3,12 +3,16 @@ package net.infnetwork.snowball.craftov.minestom.loot;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** One private search view. A selection identifies the source but never removes or reserves it. */
 final class CrateCursor {
-    record Choice(boolean bottom, int index, int amount, String name, CrateKeys.Cell source, boolean spreading) {}
+    record Choice(boolean bottom, int index, int amount, String name, CrateKeys.Cell source,
+                  boolean spreading, boolean draggable) {}
     record Placement(boolean moved, @Nullable Choice remaining) {}
 
     private final Crate crate;
@@ -42,7 +46,8 @@ final class CrateCursor {
         var source = item(bottom, index);
         if (source == null || source.amount <= 0 || source.hasContents()) return null;
         int amount = half && Cargo.divisible(source) ? Math.ceilDiv(source.amount, 2) : source.amount;
-        return new Choice(bottom, index, amount, catalog.name(source.id), new CrateKeys.Cell(source), false);
+        return new Choice(bottom, index, amount, catalog.name(source.id), new CrateKeys.Cell(source), false,
+                amount > 1 && bag.draggable(source) && (bottom || view.shared(index)));
     }
 
     boolean valid(Choice choice) {
@@ -55,19 +60,78 @@ final class CrateCursor {
         }
         var source = choice.source.record();
         if (source == null || !Cargo.divisible(source)) return new Placement(false, null);
+        return distribute(choice, source, 1, () -> place(choice, true, index, true));
+    }
+
+    /** Only matching partial stacks need the projected cursor's components for vanilla prediction. */
+    List<Integer> partials(Choice choice) {
+        var source = choice.source.record();
+        if (!choice.draggable || source == null) return List.of();
+        var slots = new ArrayList<Integer>();
+        for (int slot = 0; slot < Cargo.PACK; slot++) {
+            var target = bag.at(slot);
+            if (target != null && target != source && Cargo.canMerge(source, target) && keys.unchanged(slot)
+                    && bag.draggable(target) && bag.planCell(slot, source, 1, false) != null) slots.add(slot);
+        }
+        return List.copyOf(slots);
+    }
+
+    boolean canDrag(Choice choice) {
+        var source = choice.source.record();
+        return choice.draggable && choice.amount > 1 && source != null && choice.amount <= source.amount
+                && valid(choice) && bag.draggable(source) && (choice.bottom || view.shared(choice.index));
+    }
+
+    /** Stage every cell before spending the source once. Client predictions never supply quantities. */
+    Placement drag(Choice choice, List<Integer> targets, boolean single) {
+        var source = choice.source.record();
+        if (source == null || !canDrag(choice) || targets.isEmpty() || targets.size() > choice.amount) {
+            return new Placement(false, null);
+        }
+        int each = single ? 1 : choice.amount / targets.size();
+        var moves = new LinkedHashMap<Integer, Cargo.KeyMove>();
+        int total = 0;
+        for (int slot : targets) {
+            if (!keys.unchanged(slot) || moves.containsKey(slot) || choice.bottom && slot == choice.index) {
+                return new Placement(false, null);
+            }
+            var old = bag.at(slot);
+            if (old != null && (!bag.draggable(old) || old == source)) return new Placement(false, null);
+            var move = bag.planCell(slot, source, each, false);
+            if (move == null || move.returned() != null) return new Placement(false, null);
+            moves.put(slot, move);
+            total += move.count();
+        }
+        int moved = total;
+        return distribute(choice, source, moved, () -> {
+            if (choice.bottom) {
+                if (!bag.consume(choice.index, source, moved)) return false;
+                moves.forEach(bag::applyKey);
+                return true;
+            }
+            return pickups.collect(crate, view, choice.index, false, item -> {
+                if (item != source) return 0;
+                moves.forEach(bag::applyKey);
+                return moved;
+            }, observer) > 0;
+        });
+    }
+
+    private Placement distribute(Choice choice, ItemRecord source, int count, BooleanSupplier apply) {
         // A partial pickup replaces the crate record. A carry split mutates it in place.
-        // Bind the next click to the exact remainder, never to a fresh occupant of this slot.
+        // Bind the next action to the exact remainder, never to a fresh occupant of this slot.
         var origin = choice.bottom ? source : crate.discovery(source);
-        int expected = source.amount - 1;
+        int expected = source.amount - count;
         int revision = crate.revision() + (choice.bottom ? 0 : 1);
-        if (!place(choice, true, index, true)) return new Placement(false, null);
-        if (crate.revision() != revision) return new Placement(true, null);
+        if (!apply.getAsBoolean()) return new Placement(false, null);
+        int left = choice.amount - count;
+        if (left == 0 || crate.revision() != revision) return new Placement(true, null);
         var rest = choice.bottom ? bag.at(choice.index) : crate.search().get(choice.index);
         if (rest == null || rest.amount != expected || (choice.bottom ? rest : crate.discovery(rest)) != origin) {
             return new Placement(true, null);
         }
-        return new Placement(true, new Choice(choice.bottom, choice.index, choice.amount - 1, choice.name,
-                new CrateKeys.Cell(rest), true));
+        return new Placement(true, new Choice(choice.bottom, choice.index, left, choice.name,
+                new CrateKeys.Cell(rest), true, left > 1 && choice.draggable && bag.draggable(rest)));
     }
 
     boolean place(Choice choice, boolean bottom, int index, boolean one) {

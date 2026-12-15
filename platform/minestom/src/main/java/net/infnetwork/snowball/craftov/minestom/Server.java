@@ -206,7 +206,7 @@ public final class Server {
         command(new Command("nc"), (p, args) -> game.channel(p, null, args));
         MinecraftServer.getSchedulerManager().scheduleTask(game::tick, TaskSchedule.nextTick(), TaskSchedule.nextTick());
         try {
-            server.start("127.0.0.1", settings.port());
+            TickPacer.start(server, settings.port());
             store.startBackups(backups);
         } catch (RuntimeException error) {
             MinecraftServer.stopCleanly();

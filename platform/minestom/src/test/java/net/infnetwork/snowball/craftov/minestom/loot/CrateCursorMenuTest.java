@@ -42,12 +42,12 @@ final class CrateCursorMenuTest {
     }
 
     private int revision;
-    private boolean sawCursor;
+    private ItemStack projected = ItemStack.AIR;
     private final PlayerConnection connection = new PlayerConnection() {
         @Override public void sendPacket(SendablePacket packet) {
             if (packet instanceof WindowItemsPacket full && full.windowId() > 0) {
                 revision = full.stateId();
-                sawCursor |= !full.carriedItem().isAir();
+                projected = full.carriedItem();
             }
             if (packet instanceof SetSlotPacket slot && slot.windowId() > 0) revision = slot.stateId();
         }
@@ -103,6 +103,135 @@ final class CrateCursorMenuTest {
     private int bottom() { return player.getOpenInventory().getSize() + 27 + 3; }
     private void open() { assertTrue(show(box.view(null, "crate", 0, new Random(1), 0))); }
 
+    private void quick(int version, int slot, int button) {
+        MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                player.getOpenInventory().getWindowId(), version, (short) slot, (byte) button,
+                QUICK_CRAFT, Map.of(), ItemStack.Hash.AIR), connection);
+    }
+
+    private int begin() {
+        open();
+        send(revision, 0, true);
+        tick();
+        assertEquals(3, projected.amount());
+        int version = revision;
+        quick(version, -999, 4);
+        quick(version, bottom(), 5);
+        quick(version, bottom() + 1, 5);
+        tick();
+        assertEquals(0, bag.used());
+        assertTrue(results.isEmpty());
+        assertTrue(player.getInventory().getCursorItem().isAir());
+        return version;
+    }
+
+    @Test void aSingleReportedCellTakesOneOnRightDragAndNoClientStackEscapesOnClose() {
+        open();
+        send(revision, 0, true);
+        tick();
+        int version = revision;
+        quick(version, -999, 4);
+        quick(version, bottom(), 5);
+        quick(version, -999, 6);
+        tick();
+        assertEquals(1, bag.at(3).amount);
+        assertEquals(2, projected.amount());
+        assertEquals(2, box.search().getFirst().amount);
+        assertTrue(player.getInventory().getCursorItem().isAir());
+        MENU.close(player);
+        assertTrue(player.getInventory().getCursorItem().isAir());
+        for (var item : player.getInventory().getItemStacks()) assertTrue(item.isAir());
+    }
+
+    @Test void anOccupiedServerCursorInterruptsTheDragAndIsNeverConsumed() {
+        int version = begin();
+        player.getInventory().setCursorItem(ItemStack.of(Material.APPLE));
+        quick(version, -999, 6);
+        tick();
+        assertTrue(results.isEmpty());
+        assertEquals(Material.APPLE, player.getInventory().getCursorItem().material());
+        player.getInventory().setCursorItem(ItemStack.AIR);
+        quick(version, -999, 6);
+        tick();
+        assertEquals(0, bag.used());
+        assertEquals(0, box.revision());
+    }
+
+    @Test void releaseCommitsOnlyOnceEvenWithRepeatedPackets() {
+        int version = begin();
+        quick(version, -999, 6);
+        quick(version, -999, 6);
+        tick();
+        assertEquals(List.of(true), results);
+        assertEquals(1, bag.at(3).amount);
+        assertEquals(1, bag.at(4).amount);
+        assertEquals(1, box.search().getFirst().amount);
+        assertEquals(1, box.revision());
+        assertEquals(1, finds.size());
+        assertNotEquals(version, revision);
+        assertTrue(projected.isAir());
+        assertTrue(player.getInventory().getCursorItem().isAir());
+    }
+
+    @Test void newWindowEvenWithTheSameSelectionCannotInheritAnUnfinishedGesture() {
+        int version = begin();
+        quick(version, -999, 6);
+        MENU.close(player);
+        open();
+        send(revision, 0, true);
+        tick();
+        quick(revision, -999, 6);
+        tick();
+        assertTrue(results.isEmpty());
+        assertEquals(0, box.revision());
+        assertEquals(0, bag.used());
+    }
+
+    @Test void mixedButtonsInvalidStagesAndInterleavedStalePacketsDiscardThePath() {
+        int version = begin();
+        for (int[] packet : List.of(new int[]{version, -999, 2}, new int[]{version, bottom(), 5},
+                new int[]{version, 0, 5}, new int[]{version, -999, 10}, new int[]{version + 1, -999, 6})) {
+            quick(packet[0], packet[1], packet[2]);
+            quick(version, -999, 6);
+            tick();
+            assertTrue(results.isEmpty());
+            assertEquals(0, bag.used());
+            quick(version, -999, 4);
+            quick(version, bottom(), 5);
+            quick(version, bottom() + 1, 5);
+            tick();
+        }
+        accessible = false;
+        quick(version, -999, 6);
+        tick();
+        assertEquals(0, box.revision());
+        assertTrue(results.isEmpty());
+    }
+
+    @Test void revealKeepsTheSelectionButRetiresThePreviousPath() {
+        int version = begin();
+        open();
+        assertNotEquals(version, revision);
+        quick(revision, -999, 6);
+        tick();
+        assertTrue(results.isEmpty());
+        assertEquals(3, projected.amount());
+        assertEquals(0, bag.used());
+    }
+
+    @Test void aRemovedSharedSlotCannotTransferItsSuccessorOnRelease() {
+        int version = begin();
+        var rival = new ArrayList<ItemRecord>();
+        assertTrue(box.take(box.revision(), 0, rival));
+        quick(version, -999, 6);
+        tick();
+        assertEquals(List.of(false), results);
+        assertEquals(0, bag.used());
+        assertEquals(3, rival.getFirst().amount);
+        assertEquals("tape", box.search().getFirst().id);
+        assertTrue(finds.isEmpty());
+    }
+
     @Test void consecutiveSinglesRejectQueuedAndLateClicksThenCancelOnTheOriginalCell() {
         open();
         var window = player.getOpenInventory();
@@ -134,7 +263,8 @@ final class CrateCursorMenuTest {
         tick();
         assertNull(bag.at(5));
         assertEquals(List.of(true, true), results);
-        assertFalse(sawCursor);
+        assertTrue(projected.isAir());
+        assertTrue(player.getInventory().getCursorItem().isAir());
     }
 
     @Test void closeDuringDistributionKeepsTheCommittedPieceAndDropsThePendingClick() {
@@ -153,16 +283,19 @@ final class CrateCursorMenuTest {
         assertEquals(1, bag.at(3).amount);
         assertNull(bag.at(4));
         assertEquals(2, box.search().getFirst().amount);
-        assertFalse(sawCursor);
+        assertTrue(projected.isAir());
+        assertTrue(player.getInventory().getCursorItem().isAir());
     }
 
-    @Test void selectingAndCancellingInvalidateQueuedClicksAndNeverPopulateTheCursor() {
+    @Test void selectingAndCancellingInvalidateQueuedClicksAndOnlyProjectTheCursor() {
         open();
         int original = revision;
         send(original, 0, true);
         send(original, bottom(), false);
         tick();
         int selected = revision;
+        assertEquals(3, projected.amount());
+        assertTrue(player.getInventory().getCursorItem().isAir());
         assertNotEquals(original, selected);
         send(selected, 0, false);
         send(selected, bottom(), false);
@@ -170,7 +303,7 @@ final class CrateCursorMenuTest {
         assertNotEquals(selected, revision);
         send(selected, bottom(), false);
         tick();
-        assertFalse(sawCursor);
+        assertTrue(projected.isAir());
         assertTrue(player.getInventory().getCursorItem().isAir());
         assertEquals(0, bag.used());
         assertTrue(results.isEmpty());
@@ -207,7 +340,8 @@ final class CrateCursorMenuTest {
         assertEquals(0, box.revision());
         assertTrue(results.isEmpty());
         assertTrue(finds.isEmpty());
-        assertFalse(sawCursor);
+        assertTrue(projected.isAir());
+        assertTrue(player.getInventory().getCursorItem().isAir());
     }
 
     @Test void shiftRightOnPrivateRewardOnlyChangesSelectionUntilAnOrdinaryClick() {
@@ -246,7 +380,8 @@ final class CrateCursorMenuTest {
         assertEquals(publicItems, box.view(luck, "crate", 0, new Random(3), 3).items());
         assertEquals(List.of(new LootPickups.Find(reward.id, "uid:" + reward.uid)), finds);
         assertEquals(1, luck.searches());
-        assertFalse(sawCursor);
+        assertTrue(projected.isAir());
+        assertTrue(player.getInventory().getCursorItem().isAir());
     }
 
     @Test void closeLostAccessAndAnOccupiedCursorInvalidateDestinationClicks() {
@@ -295,6 +430,7 @@ final class CrateCursorMenuTest {
         assertEquals(List.of(true), results);
         assertEquals("tape", bag.at(3).id);
         assertEquals("battery", box.search().get(1).id);
-        assertFalse(sawCursor);
+        assertTrue(projected.isAir());
+        assertTrue(player.getInventory().getCursorItem().isAir());
     }
 }

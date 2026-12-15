@@ -17,6 +17,8 @@ public final class RaidProbe {
         var memory = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
         if (!memory.isThreadAllocatedMemoryEnabled()) throw new IllegalStateException("Allocation tracking is disabled");
         var os = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
+        boolean pacing = Boolean.getBoolean("craftov.pacingProbe");
+        if (pacing && !memory.isThreadCpuTimeEnabled()) throw new IllegalStateException("Missing thread CPU counters");
         boolean soak = Boolean.getBoolean("craftov.soak");
         var collectors = ManagementFactory.getGarbageCollectorMXBeans();
         var runtime = Runtime.getRuntime();
@@ -33,6 +35,7 @@ public final class RaidProbe {
             else if (soak) System.out.println("base-close " + e.getInstance().getUuid());
         });
         events.addListener(ServerTickMonitorEvent.class, e -> {
+            long observed = pacing ? System.nanoTime() : 0;
             int raids = 0, players = 0, entities = 0, chunks = 0, attached = 0, bases = 0;
             for (var instance : MinecraftServer.getInstanceManager().getInstances()) {
                 if (instance instanceof InstanceContainer base) {
@@ -45,7 +48,7 @@ public final class RaidProbe {
                     entities += instance.getEntities().size();
                 }
             }
-            String extra = "";
+            String extra = pacing ? " " + observed + " " + memory.getCurrentThreadCpuTime() : "";
             if (soak) {
                 long gcCount = 0, gcMillis = 0;
                 for (var gc : collectors) {

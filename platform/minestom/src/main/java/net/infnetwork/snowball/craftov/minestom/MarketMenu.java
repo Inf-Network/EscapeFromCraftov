@@ -22,6 +22,7 @@ import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.server.play.SetSlotPacket;
+import net.minestom.server.tag.Tag;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -45,7 +46,35 @@ final class MarketMenu {
     private static final Category[] TABS = {null, Category.WEAPON, Category.AMMO, Category.ARMOR,
             Category.HELMET, Category.MEDICAL, Category.VALUABLE, Category.COLLECTIBLE};
     private static final String[] LABELS = {"全部", "主装备", "弹药", "护甲", "头盔", "医疗", "物资", "收藏品"};
-    private static final int PAGE = 36;
+    // Player tags belong to a connection. Closing a screen keeps the choice, reconnecting resets it.
+    private static final Tag<Boolean> COMPACT = Tag.Transient("craftov:compact_market");
+    private static final String[] TAB_ICONS = {"tab_all", "tab_weapon", "tab_ammo", "tab_armor",
+            "tab_helmet", "tab_medical", "tab_loot", "icon_collection"};
+    private record Browse(int tab, String query, int anchor) {}
+    private static final Browse ALL = new Browse(0, "", 0);
+
+    // Use absolute entry offsets, so switching layouts keeps the same group in view.
+    record Slice(int start, int capacity, int pages) {
+        static Slice of(int count, int anchor, boolean compact) {
+            int capacity = compact ? 9 : 36;
+            int pages = Math.max(1, Math.ceilDiv(count, capacity));
+            int current = Math.clamp(anchor / capacity, 0, pages - 1);
+            return new Slice(current * capacity, capacity, pages);
+        }
+    }
+    private static boolean compact(Player player) { return Boolean.TRUE.equals(player.getTag(COMPACT)); }
+
+    // Long searches keep their full query in the text input. Bound only the title drawn
+    // on the light 176 px shulker background, reserving room for the page counter.
+    static String compactTitle(String title, Slice slice) {
+        String suffix = slice.pages() > 1 ? "  " + (slice.start() / slice.capacity() + 1) + "/" + slice.pages() : "";
+        int limit = Math.max(5, 17 - suffix.length());
+        if (title.codePointCount(0, title.length()) > limit) {
+            title = title.substring(0, title.offsetByCodePoints(0, limit - 1)) + "…";
+        }
+        return title + suffix;
+    }
+
     private final Game game;
     private final LootCatalog catalog;
     private final MarketRules rules;
@@ -123,11 +152,11 @@ final class MarketMenu {
         try {
             String sub = args.length < 2 ? "browse" : args[1].toLowerCase(Locale.ROOT);
             switch (sub) {
-                case "browse" -> browse(player, actor, 0, "", 0);
+                case "browse" -> browse(player, actor, ALL);
                 case "search" -> search(player, actor, args.length > 2 ? args[2] : "");
-                case "mine" -> offers(player, actor, null, 0, null);
+                case "mine" -> offers(player, actor, null, 0, ALL);
                 case "list" -> {
-                    if (args.length == 2) stash(player, actor, 0);
+                    if (args.length == 2) stash(player, actor, 0, ALL);
                     else if (args.length == 4) {
                         int index = Integer.parseInt(args[2]) - 1;
                         if (index < 0 || index >= actor.stash.size()) throw new NumberFormatException();
@@ -189,8 +218,8 @@ final class MarketMenu {
             else p.sendMessage(result.refusal());
             Profile current = game.lobbyEditor(p);
             if (page != null && current != null && p.getOpenInventory() == page) {
-                if (ids.size() == 1) offers(p, current, null, 0, null);
-                else browse(p, current, 0, "", 0);
+                if (ids.size() == 1) offers(p, current, null, 0, page.origin);
+                else browse(p, current, ALL);
             }
         })) {
             p.sendMessage("交易双方当前有其他操作，请稍后重试。");
@@ -233,10 +262,12 @@ final class MarketMenu {
     }
 
     private void search(Player player, Profile actor, String keyword) {
-        browse(player, actor, 0, keyword.toLowerCase(Locale.ROOT), 0);
+        browse(player, actor, new Browse(0, keyword.toLowerCase(Locale.ROOT), 0));
     }
 
-    private void browse(Player player, Profile actor, int tab, String query, int page) {
+    private void browse(Player player, Profile actor, Browse location) {
+        int tab = location.tab();
+        String query = location.query();
         var groups = new TreeMap<String, List<Listing>>();
         long now = System.currentTimeMillis();
         for (var l : book.listings.values()) {
@@ -246,9 +277,10 @@ final class MarketMenu {
             groups.computeIfAbsent(id, ignored -> new ArrayList<>()).add(l);
         }
         var ids = List.copyOf(groups.keySet());
-        Runnable redraw = () -> browse(player, actor, tab, query, page);
-        var window = new Page(player, actor, "交易行 · " + (query.isBlank() ? LABELS[tab] : query), query, redraw);
-        window.rows(ids.size(), page, next -> browse(player, actor, tab, query, next), (slot, index) -> {
+        Runnable redraw = () -> browse(player, actor, location);
+        var window = new Page(player, actor, "交易行 · " + (query.isBlank() ? LABELS[tab] : query),
+                ids.size(), location.anchor(), query, location, redraw);
+        window.rows(next -> browse(player, actor, new Browse(tab, query, next)), (slot, index) -> {
             String id = ids.get(index);
             var listings = groups.get(id);
             long lowest = listings.stream().mapToLong(MarketMenu::unit).min().orElseThrow();
@@ -256,21 +288,21 @@ final class MarketMenu {
                     "最低单价 " + money(lowest), "在售 " + listings.size() + " 组",
                     "参考单价 " + money(rules.unitAnchor(id)),
                     book.reference.containsKey(id) ? "玩家成交均价 " + money(Math.round(rules.reference(book, id))) : "暂无玩家成交均价",
-                    "点击查看挂单"), () -> offers(player, actor, id, 0, redraw));
+                    "点击查看挂单"), () -> offers(player, actor, id, 0, location));
         });
         player.openInventory(window);
     }
 
     private static long unit(Listing l) { return l.price / l.item.amount; }
 
-    private void offers(Player p, Profile actor, @Nullable String itemId, int page, @Nullable Runnable back) {
+    private void offers(Player p, Profile actor, @Nullable String itemId, int anchor, Browse origin) {
         var listings = book.listings.values().stream().filter(l -> itemId == null ? l.seller.equals(actor.uuid)
                 : l.item.id.equals(itemId) && rules.allowed(l.item) && l.expires > System.currentTimeMillis())
                 .sorted(Comparator.comparingLong(MarketMenu::unit)).toList();
-        var window = new Page(p, actor, itemId == null ? "我的上架" : "交易行 · " + catalog.name(itemId), "",
-                () -> offers(p, actor, itemId, page, back));
-        if (back != null) window.button(42, icon("craftov:ui/arrow_left", "返回商品列表"), back);
-        window.rows(listings.size(), page, next -> offers(p, actor, itemId, next, back), (slot, index) -> {
+        var window = new Page(p, actor, itemId == null ? "我的上架" : "交易行 · " + catalog.name(itemId),
+                listings.size(), anchor, "", origin, () -> offers(p, actor, itemId, anchor, origin));
+        window.back("返回商品列表", () -> browse(p, actor, origin));
+        window.rows(next -> offers(p, actor, itemId, next, origin), (slot, index) -> {
             var l = listings.get(index);
             String hint = itemId == null ? "点击撤单 · 手续费不退" : "点击购买 · 双方等级需达到 " + rules.minimumLevel();
             // A full listing ID on one line clips the tooltip near the middle of a 320 px screen.
@@ -288,49 +320,54 @@ final class MarketMenu {
         p.openInventory(window);
     }
 
-    private void stash(Player p, Profile actor, int page) {
-        var window = new Page(p, actor, "交易行 · 从仓库上架", "", () -> stash(p, actor, page));
-        window.rows(actor.stash.size(), page, next -> stash(p, actor, next), (slot, index) -> {
+    private void stash(Player p, Profile actor, int anchor, Browse origin) {
+        var window = new Page(p, actor, "交易行 · 从仓库上架", actor.stash.size(), anchor,
+                "", origin, () -> stash(p, actor, anchor, origin));
+        window.back("返回商品列表", () -> browse(p, actor, origin));
+        window.rows(next -> stash(p, actor, next, origin), (slot, index) -> {
             var item = actor.stash.get(index);
             var price = actor.level < rules.minimumLevel() ? rules.virtualPrice(item) : rules.anchor(item);
             window.button(slot, icon(catalog.model(item.id), "从仓库上架", stackInfo(item, (index + 1) + " · "),
                     rules.allowed(item) ? "点击设置整组售价" : "该物品无法上架"),
-                    () -> price(p, actor, index, price));
+                    () -> price(p, actor, index, price, origin));
         });
         p.openInventory(window);
     }
 
-    private void price(Player p, Profile actor, int index, long requested) {
+    private void price(Player p, Profile actor, int index, long requested, Browse origin) {
         var item = actor.stash.get(index);
         long anchor = rules.anchor(item);
         long price = Math.clamp(requested, 1, rules.ceiling(item));
-        var window = new Page(p, actor, "整组定价 · " + catalog.name(item.id), "", () -> price(p, actor, index, price));
+        var window = new Page(p, actor, "整组定价 · " + catalog.name(item.id), 0, 0, "", origin,
+                () -> price(p, actor, index, price, origin));
+        window.back("返回仓库选物", () -> stash(p, actor, index, origin));
         var history = book.history.getOrDefault(item.id, List.of());
         var stack = stackInfo(item, "");
         var buyers = MarketPreview.buyers(rules, book, actor, item, price, System.currentTimeMillis());
-        window.setItemStack(4, icon(catalog.model(item.id), "整组定价", stack));
+        window.setItemStack(window.compact ? 0 : 4, icon(catalog.model(item.id), "整组定价", stack));
         var amounts = new ArrayList<>(List.of("手续费 " + money(rules.fee(price)), "税后入账 " + money(rules.payout(price)),
                 "最高售价 " + money(rules.ceiling(item)), history.isEmpty() ? "暂无近期成交" : "近期成交单价"));
         for (long value : history.subList(Math.max(0, history.size() - 3), history.size())) amounts.add(money(value));
-        window.setItemStack(13, icon("craftov:ui/icon_value", "售价 " + money(price), buyers, amounts.toArray(String[]::new)));
+        window.setItemStack(window.compact ? 4 : 13, icon("craftov:ui/icon_value", "售价 " + money(price), buyers, amounts.toArray(String[]::new)));
         for (int delta : new int[]{-10, -1, 1, 10}) {
             long step = Math.max(1, Math.round(price * Math.abs(delta) / 100.0));
             int slot = switch (delta) { case -10 -> 10; case -1 -> 11; case 1 -> 15; default -> 16; };
-            window.button(slot, icon("craftov:ui/arrow_" + (delta > 0 ? "right" : "left"), (delta > 0 ? "+" : "") + delta + "%"),
-                    () -> price(p, actor, index, price + Long.signum(delta) * step));
+            window.button(window.compact ? slot - 9 : slot, icon("craftov:ui/arrow_" + (delta > 0 ? "right" : "left"), (delta > 0 ? "+" : "") + delta + "%"),
+                    () -> price(p, actor, index, price + Long.signum(delta) * step, origin));
         }
         long limit = rules.virtualPrice(item);
-        if (limit > 0) window.button(20, icon("craftov:ui/icon_value", "系统收购价 " + money(limit), "点击按此定价"),
-                () -> price(p, actor, index, limit));
-        else window.setItemStack(20, icon("craftov:ui/icon_value", "系统不收此物品"));
+        int system = window.compact ? 9 : 20;
+        if (limit > 0) window.button(system, icon("craftov:ui/icon_value", "系统收购价 " + money(limit), "点击按此定价"),
+                () -> price(p, actor, index, limit, origin));
+        else window.setItemStack(system, icon("craftov:ui/icon_value", "系统不收此物品"));
         for (int i = 0; i < 3; i++) {
             long value = Math.round(anchor * new double[]{0.9, 1, 1.2}[i]);
-            window.button(21 + i, icon("craftov:ui/icon_value", "参考价 ×" + new String[]{"0.9", "1", "1.2"}[i] + " · " + money(value)),
-                    () -> price(p, actor, index, value));
+            window.button(system + 1 + i, icon("craftov:ui/icon_value", "参考价 ×" + new String[]{"0.9", "1", "1.2"}[i] + " · " + money(value)),
+                    () -> price(p, actor, index, value, origin));
         }
         var summary = new ArrayList<>(stack);
         summary.addAll(buyers);
-        window.button(26, icon("craftov:ui/icon_start", "确认上架", summary, "整组 " + money(price),
+        window.button(window.compact ? 8 : 26, icon("craftov:ui/icon_start", "确认上架", summary, "整组 " + money(price),
                 "上架手续费 " + money(rules.fee(price)), "税后入账 " + money(rules.payout(price))),
                 () -> list(p, actor, index, item, price, window));
         p.openInventory(window);
@@ -360,24 +397,57 @@ final class MarketMenu {
     private final class Page extends PersonalMenu {
         private final MarketMenu owner = MarketMenu.this;
         private final int revision;
+        private final boolean compact;
+        private final int size;
+        private final Slice slice;
+        private final Browse origin;
         private final Profile actor;
         private final List<ItemRecord> stash;
         private final Map<Integer, Runnable> buttons = new HashMap<>();
         private boolean used;
 
-        Page(Player p, Profile actor, String title, String query, Runnable redraw) {
-            super(InventoryType.CHEST_6_ROW, Component.text(title, NamedTextColor.GOLD));
+        Page(Player p, Profile actor, String title, int size, int anchor, String query, Browse origin, Runnable redraw) {
+            // Vanilla's generic three-row chest is 168 px high. The same 27 cells in a
+            // shulker screen occupy 166 px and fit above the bottom edge at 320 x 180.
+            boolean small = compact(p);
+            var range = Slice.of(size, anchor, small);
+            super(small ? InventoryType.SHULKER_BOX : InventoryType.CHEST_6_ROW,
+                    small ? Component.text(compactTitle(title, range), NamedTextColor.DARK_GRAY)
+                            : Component.text(title, NamedTextColor.GOLD));
             revision = WindowRevisions.issue(p, getWindowId(), false);
+            compact = small;
+            this.size = size;
+            slice = range;
             this.actor = actor;
+            this.origin = origin;
             stash = actor.stash;
+            int bar = getSize() - 18;
             for (int tab = 0; tab < TABS.length; tab++) {
                 int index = tab;
-                button(45 + tab, icon("craftov:ui/tab_market", LABELS[tab]), () -> browse(p, actor, index, "", 0));
+                String model = compact ? TAB_ICONS[tab] : "tab_market";
+                button(bar + 9 + tab, icon("craftov:ui/" + model, LABELS[tab]),
+                        () -> browse(p, actor, new Browse(index, "", 0)));
             }
-            button(40, icon("craftov:ui/icon_market", "从仓库上架", "余额 " + money(actor.money)), () -> stash(p, actor, 0));
-            button(41, icon("craftov:ui/icon_value", "按名称或物品 ID 搜索", "点击输入关键词"),
+            button(bar + 4, icon("craftov:ui/icon_market", "从仓库上架", "余额 " + money(actor.money)),
+                    () -> stash(p, actor, 0, origin));
+            button(bar + 5, icon("craftov:ui/icon_value", "按名称或物品 ID 搜索", "点击输入关键词"),
                     () -> openSearch(p, actor, query, redraw));
-            button(53, icon("craftov:ui/icon_mail", "我的上架", "点击挂单撤回暂存箱"), () -> offers(p, actor, null, 0, null));
+            // A vanilla chest with the destination row count stays recognizable without a pack.
+            var toggle = ItemStack.builder(Material.CHEST).amount(compact ? 6 : 3)
+                    .customName(Component.text(compact ? "切换为六行 · 标准" : "切换为三行 · 紧凑", NamedTextColor.AQUA)
+                            .decoration(TextDecoration.ITALIC, false))
+                    .lore(List.of(Component.text("本次连接内记住选择", NamedTextColor.GRAY)
+                            .decoration(TextDecoration.ITALIC, false))).build();
+            button(bar + 7, toggle, () -> {
+                p.setTag(COMPACT, !compact);
+                redraw.run();
+            });
+            button(bar + 17, icon("craftov:ui/icon_mail", "我的上架", "点击挂单撤回暂存箱"),
+                    () -> offers(p, actor, null, 0, origin));
+        }
+
+        private void back(String label, Runnable action) {
+            button(getSize() - 12, icon("craftov:ui/arrow_left", label), action);
         }
 
         private void button(int slot, ItemStack icon, Runnable action) {
@@ -385,13 +455,15 @@ final class MarketMenu {
             buttons.put(slot, action);
         }
 
-        private void rows(int size, int page, java.util.function.IntConsumer change,
-                          java.util.function.BiConsumer<Integer, Integer> show) {
-            int current = Math.clamp(page, 0, Math.max(0, (size - 1) / PAGE));
-            for (int i = 0; i < PAGE && i + current * PAGE < size; i++) show.accept(i, i + current * PAGE);
-            if (size == 0) setItemStack(22, icon("craftov:ui/icon_market", "暂无商品"));
-            if (current > 0) button(36, icon("craftov:ui/arrow_left", "上一页"), () -> change.accept(current - 1));
-            if ((current + 1) * PAGE < size) button(44, icon("craftov:ui/arrow_right", "下一页"), () -> change.accept(current + 1));
+        private void rows(java.util.function.IntConsumer change, java.util.function.BiConsumer<Integer, Integer> show) {
+            int start = slice.start(), capacity = slice.capacity();
+            for (int i = 0; i < capacity && start + i < size; i++) show.accept(i, start + i);
+            if (size == 0) setItemStack(compact ? 4 : 22, icon("craftov:ui/icon_market", "暂无商品"));
+            if (slice.pages() > 1) setItemStack(capacity + 1, icon("craftov:ui/icon_catalog",
+                    "第 " + (start / capacity + 1) + " / " + slice.pages() + " 页", "每页 " + capacity + " 组"));
+            if (start > 0) button(capacity, icon("craftov:ui/arrow_left", "上一页"), () -> change.accept(start - capacity));
+            if (start + capacity < size) button(capacity + 8, icon("craftov:ui/arrow_right", "下一页"),
+                    () -> change.accept(start + capacity));
         }
 
         @Override public void update(Player p) { CargoMenu.syncWindow(this, p, revision); }

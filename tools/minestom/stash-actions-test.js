@@ -183,7 +183,7 @@ async function exercise () {
   for (const [slot, title] of [[49, '商人'], [50, '系统邮件']]) {
     const stash = await open('stash', '仓库')
     tap(stash, slot, 0, 1)
-    bot.closeWindow(await pageAfter(stash, title))
+    bot.closeWindow(await pageAfter(stash, title, 27))
     await sleep(150)
   }
   console.log('PASS retained trader and system mail shortcuts')

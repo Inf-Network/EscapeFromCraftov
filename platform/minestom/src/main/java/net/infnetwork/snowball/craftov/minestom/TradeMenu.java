@@ -235,7 +235,7 @@ final class TradeMenu {
 
         Panel(Player player, Profile p, @Nullable Tab tab, int requested) {
             var products = tab == null ? List.<String>of() : trader.stock(tab);
-            var range = new TradePage(StashPage.compact(player), tab == null,
+            var range = new TradePage(StashPage.compactTrade(player), tab == null,
                     tab == null ? p.mail.size() : products.size(), requested);
             super(range.compact() ? InventoryType.SHULKER_BOX : InventoryType.CHEST_6_ROW,
                     TradeMenu.this.title(player, p, tab, range));

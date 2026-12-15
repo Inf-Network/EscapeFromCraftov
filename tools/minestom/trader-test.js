@@ -68,7 +68,12 @@ async function start () {
   }
   // A port collision must fail before the bot attempts to connect.
   await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
-  if (port >= 27014) assert.deepEqual(listener(), [`p${child.pid}`, `n127.0.0.1:${port}`])
+  await login()
+}
+
+// Vanilla pack acknowledgements only. Never negotiate an INF viewport hint.
+async function login () {
+  if (port >= 27014) assert.deepEqual(listener(), [`p${server.child.pid}`, `n127.0.0.1:${port}`])
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   const modelsReady = modelPack.attach(session)
   bot = session
@@ -89,13 +94,22 @@ async function start () {
   session.on('kicked', reason => { session.failure = Error(`Kicked: ${JSON.stringify(reason)}`) })
   session.once('end', () => {
     session.ended = true
-    session.failure ??= Error('Unexpected disconnect')
+    if (!session.reconnecting) session.failure ??= Error('Unexpected disconnect')
   })
   await message('独立测试档案', 0)
   await wait(modelsReady, 'Craftov pack and inventory projection')
   uuid ??= bot._client.uuid
   assert.match(uuid, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
   assert.equal(bot._client.uuid, uuid)
+}
+
+async function reconnect () {
+  if (bot.failure) throw bot.failure
+  bot.reconnecting = true
+  bot.quit()
+  await wait(() => bot.ended, 'viewport logout')
+  await sleep(450)
+  await login()
 }
 
 async function stop () {
@@ -143,8 +157,13 @@ async function open (cmd, title, size = 54) {
 }
 
 async function pageAfter (previous, title, size = 54) {
-  const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && bot.currentWindow, title)
+  const page = await nextWindow(previous, title, size)
   assert(text(page.title).startsWith(title), text(page.title))
+  return page
+}
+
+async function nextWindow (previous, title, size) {
+  const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && bot.currentWindow, title)
   assert.equal(page.inventoryStart, size)
   return page
 }
@@ -155,6 +174,17 @@ function tap (page, slot, mode = 0, mouseButton = 0) {
   bot._client.write('window_click', {
     windowId: page.id, stateId: page.revision, slot, mouseButton, mode, changedSlots: [], cursorItem: null
   })
+}
+
+// Use the row control before exercising the original six-row transaction slots.
+// Opening the terminal here would also advance a new player's tutorial.
+async function openStandard (cmd, title) {
+  const compact = await open(cmd, title, 27)
+  assert.equal(compact.slots[8].count, 6)
+  tap(compact, 8)
+  const standard = await pageAfter(compact, title, 54)
+  assert.equal(standard.slots[26].count, 3)
+  return standard
 }
 
 async function twice (slot, result, title, mode = 0, button = 0, size = 54) {
@@ -182,7 +212,7 @@ async function shopping () {
   assert.equal(first.money, 150000)
   await command('kit', '战备值超过')
   assert.deepEqual(profile(), first)
-  const home = await open('trader', '商人')
+  const home = await openStandard('trader', '商人')
   assert.equal(model(home.slots[50]), 'craftov:ui/tab_medical')
   await bot.clickWindow(50, 0, 0)
   const meds = await pageAfter(home, '商人 · 医疗')
@@ -229,7 +259,7 @@ async function letters () {
   ] })
   await start()
   await message('3 封未读系统邮件', 0)
-  const mail = await open('mail', '系统邮件 · 未读 3')
+  const mail = await openStandard('mail', '系统邮件 · 未读 3')
   assert(text(mail.slots[0].customName).includes('parcel'))
   assert(mail.slots[0].customLore.some(line => text(line) === '第二段 <gold>'))
   await twice(0, '已领取「测试信 parcel」', '系统邮件 · 未读 2')
@@ -249,7 +279,7 @@ async function letters () {
   await stop()
   await start()
   assert.deepEqual(profile(), afterRead)
-  await open('mail', '系统邮件 · 未读 1')
+  await openStandard('mail', '系统邮件 · 未读 1')
   from = bot.lines.length
   await bot.clickWindow(0, 0, 0)
   await message('邮件已读', from)
@@ -271,7 +301,7 @@ async function letters () {
     letter('unknown', 500, [bandage, missing])
   ] })
   await start()
-  const legacy = await open('mail', '系统邮件 · 未读 4')
+  const legacy = await openStandard('mail', '系统邮件 · 未读 4')
   const warned = icon => icon.customLore.some(line => text(line).includes('暂时无法穿戴'))
   assert(warned(legacy.slots[3]) && warned(legacy.slots[48]))
   assert(!warned(legacy.slots[0]))
@@ -287,7 +317,7 @@ async function letters () {
   await stop()
   await start()
   assert.deepEqual(profile(), saved)
-  await open('mail', '系统邮件 · 未读 2')
+  await openStandard('mail', '系统邮件 · 未读 2')
   from = bot.lines.length
   tap(bot.currentWindow, 3)
   await message('邮件已读', from)
@@ -309,7 +339,7 @@ async function letters () {
   ] })
   await start()
   const invalid = profile()
-  await open('mail', '系统邮件 · 未读 3')
+  await openStandard('mail', '系统邮件 · 未读 3')
   for (const slot of [0, 1, 2, 48]) {
     const mark = bot.lines.length
     tap(bot.currentWindow, slot)
@@ -328,7 +358,7 @@ async function letters () {
     letter('oversized', 100, [six]), letter('escrow', 900, [escrow]), letter('last', 400, [])
   ] })
   await start()
-  const preview = await open('mail', '系统邮件 · 未读 3')
+  const preview = await openStandard('mail', '系统邮件 · 未读 3')
   from = bot.lines.length
   tap(preview, 2)
   await message('仓库空间不足，附件需要 2 格', from)
@@ -345,7 +375,7 @@ async function letters () {
   assert.deepEqual(order.item, escrow)
   assert.equal(profile().money, 4994)
   assert.deepEqual(profile().stash, [])
-  await open('mail', '系统邮件 · 未读 3')
+  await openStandard('mail', '系统邮件 · 未读 3')
   await twice(1, '邮件附件编号与交易行托管物品冲突', '系统邮件 · 未读 3')
   assert.deepEqual(profile().stash, [])
   assert.equal(profile().money, 4994)
@@ -375,7 +405,7 @@ async function letters () {
   assert.deepEqual(returned.stash, split.stash)
   assert.equal(returned.money, 5094)
   assert.deepEqual(returned.mail, split.mail)
-  const afterCancel = await open('mail', '系统邮件 · 未读 2')
+  const afterCancel = await openStandard('mail', '系统邮件 · 未读 2')
   assert(text(afterCancel.slots[1].customName).includes('待核对'))
   from = bot.lines.length
   tap(afterCancel, 1)
@@ -399,7 +429,7 @@ async function supplies () {
   assert(saved.stats.free_kit_at > 0)
   assert.equal(saved.money, 0)
   assert.equal(bot.lines.slice(from).filter(line => line.includes('已领取免费补给')).length, 1)
-  const page = await open('trader', '商人')
+  const page = await openStandard('trader', '商人')
   const slot = page.slots.findIndex((item, i) => i >= 54 && model(item) === 'craftov:bandage')
   assert(slot >= 54)
   const mark = bot.lines.length
@@ -423,7 +453,7 @@ async function supplies () {
 async function failedSave () {
   seed({ money: 2500, loadout: {}, stash: [], mail: [] })
   await start()
-  const home = await open('trader', '商人')
+  const home = await openStandard('trader', '商人')
   await bot.clickWindow(50, 0, 0)
   const meds = await pageAfter(home, '商人 · 医疗')
   const file = path.join(cwd, 'minestom-data', 'players', uuid + '.json')
@@ -463,7 +493,7 @@ async function armorService () {
     return button
   }
   async function service () {
-    const home = await open('trader', '商人')
+    const home = await openStandard('trader', '商人')
     assert.equal(model(home.slots[53]), 'craftov:ui/tab_service')
     tap(home, 53)
     const tab = await pageAfter(home, '商人 · 服务')
@@ -575,6 +605,58 @@ async function rejectReplayed (old, panel, slot) {
   assert(fresh > 0 && fresh !== old.revision)
 }
 
+async function vanillaViewport () {
+  const saved = profile()
+  async function defaults () {
+    const shop = await open('trader', '商人', 27)
+    const mail = await open('mail', '系统邮件', 27)
+    for (const page of [shop, mail]) {
+      assert.equal(page.slots[8].count, 6)
+      assert(text(page.slots[8].customName).includes('切换为六行'))
+    }
+    // Merely opening a short trade window must not set a shared row override.
+    await open('stash', '仓库', 54)
+    await open('market', '交易行', 54)
+    assert.deepEqual(profile(), saved, 'browsing changed the account')
+  }
+
+  await defaults()
+  await openStandard('mail', '系统邮件')
+  const wide = await open('trader', '商人', 54)
+  assert.equal(wide.slots[26].count, 3)
+  tap(wide, 26)
+  await pageAfter(wide, '商人', 27)
+  await open('mail', '系统邮件', 27)
+  await openStandard('trader', '商人')
+  await reconnect()
+  await defaults()
+
+  // A terminal preference survives a new connection. A later per-window
+  // override deliberately disagrees with it and must expire on logout.
+  const previous = bot.currentWindow
+  bot.chat('/cv menu chest')
+  const terminal = await nextWindow(previous, 'six-row terminal', 54)
+  // The painted terminal prefixes its title with both the backdrop and translated labels.
+  assert(text(terminal.title).includes('战术终端'), text(terminal.title))
+  await open('trader', '商人', 54)
+  const letters = await open('mail', '系统邮件', 54)
+  tap(letters, 26)
+  await pageAfter(letters, '系统邮件', 27)
+  await open('trader', '商人', 27)
+  await reconnect()
+  await open('mail', '系统邮件', 54)
+  await open('trader', '商人', 54)
+
+  await bot.closeWindow(bot.currentWindow)
+  const mark = bot.dialogs.length
+  bot.chat('/cv menu auto')
+  await wait(() => bot.dialogs.slice(mark).some(page => text(page.title).includes('战术终端')), 'automatic vanilla dialog')
+  await defaults()
+  await reconnect()
+  await defaults()
+  console.log('PASS unreported viewport, local row toggles, explicit six rows, auto and same-server reconnect')
+}
+
 async function compactWindows () {
   await stop()
   const mail = Array.from({ length: 46 }, (_, i) => ({ id: 'fixture-' + i, title: '物资 ' + i,
@@ -583,6 +665,7 @@ async function compactWindows () {
   mail[21].items = [parcel]
   seed({ money: 150000, stash: [], loadout: {}, mail, tutorialDone: true, briefed: true })
   await start()
+  await vanillaViewport()
   const click = async (slot, title, size = 27) => {
     const old = bot.currentWindow
     tap(old, slot)
@@ -592,7 +675,7 @@ async function compactWindows () {
   const shop = '商人'
   const shown = page => page.slots.slice(0, page.inventoryStart).filter(i => i && i.customName &&
     /^(已读|未读) · 物资 /.test(text(i.customName))).map(i => Number(text(i.customName).split(' ').at(-1)))
-  // Each explicit compact choice starts at six rows, including after a manual override.
+  // An explicit compact choice restores three rows even after a manual override.
   const initial = profile()
   for (const [slot, name] of [[9, shop], [14, title]]) {
     const terminal = await open('menu compact', '战术终端', 27)
@@ -689,9 +772,11 @@ async function compactWindows () {
   await click(8, title, 54)
   const saved = profile()
   await click(26, title)
+  await click(8, title, 54)
   await stop()
   await start()
-  await open('trader', shop)
+  await open('trader', shop, 27)
+  await open('mail', title, 27)
   assert.deepEqual(profile(), saved)
   await stop()
   assert.deepEqual(saved.stash, [parcel])
@@ -704,6 +789,8 @@ async function reusedWindows () {
     { id: 'late', time: Date.now(), title: '回执', body: '测试', money: 350, items: [], claimed: false }
   ] })
   await start()
+  // Set the preference before capturing the first ID so exactly 127 opens follow it.
+  await openStandard('trader', '商人')
   for (const mail of [true, false]) {
     const old = await open('stash', '仓库')
     assert(Number.isInteger(old.revision))

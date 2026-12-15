@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 from types import SimpleNamespace
-from PIL import Image
+from PIL import Image, ImageChops
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -20,6 +20,26 @@ import mixed
 
 PORT, PACK = 27011, 27012
 mixed.CONTROL = 27013
+
+
+def default_view(frame, tag):
+    # The unmodified shulker texture begins at (72, 6) in the 320 x 180 viewport.
+    # Check for actual title glyphs with clear margins, not just the outer frame.
+    band = frame.crop((78 * 4, 9 * 4, 242 * 4, 23 * 4))
+    background = Image.new('RGB', band.size, band.getpixel((0, 0)))
+    bounds = ImageChops.difference(band, background).getbbox()
+    assert bounds is not None, f'{tag}: empty title'
+    left, top, right, bottom = bounds
+    assert 0 < left < right < band.width and 0 < top < bottom < band.height, (tag, bounds)
+    # The pack tints occupied slots. Check bevel contrast and the visible panel below
+    # each slot, allowing the highlights to be grey as well as white.
+    pixels = frame.convert('L').load()
+    for i in range(9):
+        x = (80 + 18 * i) * 4
+        top, bottom, panel = (pixels[x + 32, y * 4] for y in (147, 164, 165))
+        left, right = (pixels[x + dx * 4, 156 * 4] for dx in (-1, 16))
+        assert top < 80 and top + 100 < panel < bottom, (tag, 'hotbar row', i, top, bottom, panel)
+        assert left < 80 and left + 20 < right, (tag, 'hotbar column', i, left, right)
 
 
 def main(plain):
@@ -78,6 +98,8 @@ def main(plain):
             time.sleep(.1)
         if shots.listener_pid(PORT) != server.pid or shots.process_cwd(server.pid) != run:
             raise RuntimeError('Unexpected listener')
+        if shots.listener_pid(PACK) != (None if plain else server.pid):
+            raise RuntimeError('Unexpected pack listener')
         mixed.launch_glfw(shots, cfg, state)
         session = shots.Session(cfg, None, state['agent'])
         client_log = shots.GAME_DIR / 'client-console.log'
@@ -85,6 +107,7 @@ def main(plain):
         if not plain:
             session.wait_until(lambda: 'status=SUCCESSFULLY_LOADED' in log.read_text(), 60, 'pack accepted')
         time.sleep(11)  # Let the first-join chat warning clear the header.
+        assert shots.pack_state(client_log.read_text(errors='replace'))[0] == (None if plain else 'applied')
         session.clear_chat()
 
         def aim(slot, rows=3):
@@ -136,11 +159,24 @@ def main(plain):
         def saved():
             return json.loads(profile.read_text())
 
+        # Neither command may inherit a manual row preference from the other test.
         session.cmd('cv trader')
         time.sleep(.8)
+        default_shop = capture('trade-default')
+        default_view(default_shop, 'trader')
+        reopen('mail')
+        default_mail = capture('mail-default')
+        default_view(default_mail, 'mail')
+        assert title(default_mail) != title(default_shop)
+        assert saved()['money'] == 75000 and not any(letter['claimed'] for letter in saved()['mail'])
+
+        reopen('trader')
+        assert title(capture('trade-reopened')) == title(default_shop)
+        click(8)
         capture('trade-switch', 26, 6)
         click(26, 6)
         shop = capture('trade-home')
+        assert title(shop) == title(default_shop)
         click(8)
         capture('trade-standard', 26, 6)
         reopen('menu compact')
@@ -166,6 +202,7 @@ def main(plain):
         capture('service-mail', 3)
         click(3)
         inbox = capture('mail')
+        assert title(inbox) == title(default_mail)
         click(8)
         capture('mail-standard', 26, 6)
         reopen('menu compact')

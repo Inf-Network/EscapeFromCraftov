@@ -230,9 +230,9 @@ public final class Vitals {
         if (periods > 0) damage(s, s.wounds.source(), bleed * periods, "失血");
     }
 
-    public void hit(Player victim, @Nullable UUID source, double points, String cause) {
+    public boolean hit(Player victim, @Nullable UUID source, double points, String cause) {
         if (!active(victim) || !Double.isFinite(points) || points <= 0
-                || source != null && access.allies(victim.getUuid(), source)) return;
+                || source != null && access.allies(victim.getUuid(), source)) return false;
         State s = bind(victim);
         interrupt(s.id);
         if (s.downTicks > 0) {
@@ -244,20 +244,22 @@ public final class Vitals {
             // The latest event can differ from the existing elimination credit.
             record(s, cause, s.hp, s.downTicks <= 0 ? Result.ELIMINATED : Result.DOWN_HIT);
             if (s.downTicks <= 0) eliminate(s, s.source, s.cause);
-            return;
+            return true;
         }
         s.wounds.roll(source, points, cause, random);
         damage(s, source, points, cause);
         if (states.get(s.id) == s) display(s);
+        return true;
     }
 
     /** A detached seat has no connection or rescue prompt. Keep the same health across reconnects. */
-    public void detachedHit(UUID id, @Nullable UUID source, double points) {
-        if (closed || finished.contains(id) || !Double.isFinite(points) || points <= 0) return;
-        if (source != null && (source.equals(id) || access.allies(id, source))) return;
+    public boolean detachedHit(UUID id, @Nullable UUID source, double points) {
+        if (closed || finished.contains(id) || !Double.isFinite(points) || points <= 0) return false;
+        if (source != null && (source.equals(id) || access.allies(id, source))) return false;
         State s = states.computeIfAbsent(id, key -> new State(key, now));
-        if (s.player != null || s.downTicks > 0) return;
+        if (s.player != null || s.downTicks > 0) return false;
         damage(s, source, points, source == null ? "区域事件" : "留场角色");
+        return true;
     }
 
     public boolean pulse(Player player) {

@@ -37,6 +37,23 @@ def check_schedulers(records):
     assert len(configs) == 1, 'Other JVM flags changed between schedulers'
 
 
+def check_heap(records):
+    assert {r['label'] for r in records} == {'before', 'after'}, 'Need both heap sizes'
+    assert len({r['jar'] for r in records}) == 1, 'Different builds in a heap comparison'
+    assert len({'heapTicks' in r for r in records}) == 1, 'Mixed heap probes'
+    if 'heapTicks' in records[0]:
+        assert len({(r['inputs'], r['java'], r['node'], r['os'], r['spawnSeed'], r['heapScheduler'])
+                    for r in records}) == 1, 'Unmatched heap trial input'
+    for r in records:
+        initial = '-Xms128m' if r['label'] == 'before' else '-Xms64m'
+        flags = ['-Djava.awt.headless=true', '-Dminestom.chunk-view-distance=6', initial,
+                 '-Xmx1024m', '-XX:+UseG1GC']
+        if 'heapTicks' in r:
+            flags += ['-Dcraftov.pacingProbe=true', '-Xlog:gc:file=gc.log']
+            assert r['settlements'] == [8, 8, 8] and not r['checkAdmission'], 'Incomplete settlement checks'
+        assert flags == r['jvm'], 'Unexpected JVM settings'
+
+
 def collect(folder, heap_trial=False):
     record = json.loads((folder / 'report.json').read_text())
     log = (folder / 'server.log').read_text()
@@ -55,6 +72,22 @@ def collect(folder, heap_trial=False):
     if 'totalAllocatedMiB' in record:
         measured = log.rsplit('在线 8', 1)[0]
         rows = [line.split() for line in measured.splitlines() if line.startswith('tick ')]
+        if 'heapTicks' in record:
+            # A tick may end between the last driver sample and the server's list reply.
+            # Use exactly the observations that produced the CPU and allocation deltas.
+            count = record['heapTicks']
+            assert heap_trial and 1 < count <= len(rows), folder
+            extra = len(rows) - count
+            assert extra < len(ticks), folder
+            ticks = ticks[:len(ticks) - extra]
+            rows = rows[:count]
+            assert len(ticks) >= 290 and ticks[-1] == rows[-1], folder
+            schedulers = [line.split('=')[1].split()[0] for line in log.splitlines()
+                          if line.startswith('Craftov tick scheduler=') and line.endswith(' tps=20')]
+            assert len(schedulers) == 1 and schedulers[0] in ('paced', 'stock'), folder
+            record['heapScheduler'] = schedulers[0]
+            assert abs((int(rows[-1][10]) - int(rows[0][10])) / 1e9 - record['processCpuSec']) < .006, folder
+            assert abs((int(rows[-1][9]) - int(rows[0][9])) / 2**20 - record['totalAllocatedMiB']) < .006, folder
         if 'schedulerCpuSec' in record:
             pacing_metrics(record, rows)
         times = [float(row[2]) for row in rows]
@@ -62,6 +95,15 @@ def collect(folder, heap_trial=False):
         record['measuredMaxMs'] = round(max(times), 3)
         record['ticksOver50ms'] = sum(ms > 50 for ms in times)
         record['actualTps'] = round(1000 * (len(times) - 1) / (int(rows[-1][1]) - int(rows[0][1])), 3)
+        if 'heapTicks' in record:
+            record['tickWorkP99'] = round(sorted(times)[ceil(len(times) * .99) - 1], 3)
+            elapsed = (int(rows[-1][11]) - int(rows[0][11])) / 1e9
+            record['monotonicTps'] = round((len(times) - 1) / elapsed, 4)
+            record['slowTicks'] = [dict(elapsedSec=round((int(row[11]) - int(rows[0][11])) / 1e9, 3),
+                                        workMs=round(float(row[2]), 3), raids=int(row[4]), chunks=int(row[7]))
+                                   for row in rows if float(row[2]) > 50]
+            assert log.count('在线 8 · 活动对局 0 · 保留席位 0') == 4, folder
+            assert all(int(t[6]) == 0 for t in ticks), folder
         assert log.count('\nopen ') == log.count('\nclose ') == 9, folder
         assert log.count('\nspawn ') == 24, folder
         assert all(int(t[3]) == 8 and int(t[4]) == int(t[5]) == int(t[8]) == 0 for t in ticks), folder
@@ -109,11 +151,7 @@ if __name__ == '__main__':
         assert not heap_trial
         check_schedulers(records)
     elif heap_trial:
-        assert len({r['jar'] for r in records}) == 1, 'Different builds in a heap comparison'
-        for r in records:
-            initial = '-Xms128m' if r['label'] == 'before' else '-Xms64m'
-            assert r['jvm'] == ['-Djava.awt.headless=true', '-Dminestom.chunk-view-distance=6', initial,
-                                '-Xmx1024m', '-XX:+UseG1GC'], 'Unexpected JVM settings'
+        check_heap(records)
     else:
         assert len({tuple(r['jvm']) for r in records}) == 1
     assert len({'totalAllocatedMiB' in r for r in records}) == 1, 'Mixed probe versions'

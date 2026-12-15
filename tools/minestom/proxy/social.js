@@ -7,7 +7,6 @@ const path = require('node:path')
 const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../../..')
 const build = path.join(root, 'build/social')
-const input = path.join(build, 'input')
 const common = path.join(root, 'build/proxy/input')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const adapter = path.join(root, 'platform/velocity/build/libs/craftov-velocity.jar')
@@ -47,8 +46,13 @@ if (solo && (args.length !== 1 || !clients.some(v => solo === `${singleFlag}=${v
   process.exit(2)
 }
 if (solo) supported.push(solo)
-const infPlay = args.find(arg => arg === '--inf-play' || arg === '--inf-import-play' || arg === '--inf-enroll' || arg === '--inf-match' || arg === '--inf-route')
-const route = infPlay === '--inf-route'
+const infPlay = args.find(arg => ['--inf-play', '--inf-import-play', '--inf-enroll', '--inf-match', '--inf-route', '--inf-route-first'].includes(arg))
+const firstBay = infPlay === '--inf-route-first'
+const route = infPlay === '--inf-route' || firstBay
+// A targeted run may borrow an existing test cache. Only the disposable plugin directory
+// receives links, and both JVMs are denied writes to the source by their sandbox.
+const input = firstBay && process.env.CRAFTOV_ROUTE_INPUT
+  ? path.resolve(process.env.CRAFTOV_ROUTE_INPUT) : path.join(build, 'input')
 if (infPlay && args.length !== 1) {
   console.error(`Use ${infPlay} alone with the built client and local Fabric cache`)
   process.exit(2)
@@ -212,11 +216,16 @@ servers:
   craftov-test:
     upstream: "http://${host}:${port.origin}"
 `)
-    for (const file of [velocity, ...jars]) console.log(path.basename(file), digest(file))
+    for (const file of [velocity, ...jars]) {
+      if (firstBay && path.dirname(file) === input) continue
+      console.log(path.basename(file), digest(file))
+    }
     console.log('Pack SHA-1', digest(pack, 'sha1'))
   }
   for (const file of jars) {
-    fs.copyFileSync(local(file), path.join(plugins, path.basename(file)))
+    const target = path.join(plugins, path.basename(file))
+    if (firstBay && path.dirname(file) === input) fs.symlinkSync(local(file), target)
+    else fs.copyFileSync(local(file), target)
   }
   const defaults = (jar, entry) => execFileSync('unzip', ['-p', jar, entry], { encoding: 'utf8' }).replaceAll('\r', '')
   // Keep TAB's real header as a positive check and give Craftov sole ownership of listed flags.
@@ -284,6 +293,7 @@ async function start (base, name, args, variables, number, ready) {
   if (combined && name === 'game') ports.push(port.origin)
   if (combined && name === 'proxy') ports.push(port.bridge)
   const policy = `(version 1)(allow default)(deny network*)
+    ${firstBay ? `(deny file-write* (subpath ${JSON.stringify(input)}))` : ''}
     (allow network-bind (local ip "localhost:*"))
     (allow network-inbound ${ports.map(n => `(local ip "localhost:${n}")`).join(' ')})
     (allow network-outbound ${Object.values(port).map(n => `(remote ip "localhost:${n}")`).join(' ')})`
@@ -449,7 +459,7 @@ async function main () {
       const enrollment = infPlay === '--inf-enroll' || match
       const players = match ? 2 : solo || enrollment ? 1 : 2
       const script = ['-B', path.join(__dirname, match ? 'competition_raid.py' : enrollment ? 'enroll.py' : 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
-      if (route) script.push('--original')
+      if (route) script.push(firstBay ? '--first-bay' : '--original')
       if (extract) script.push('--extract')
       if (solo) script.push(solo.split('=')[1])
       if (infPlay && !enrollment) script.push(infPlay)
@@ -468,7 +478,7 @@ async function main () {
           services.splice(services.indexOf(game), 1)
           fs.renameSync(game.log, path.join(run, 'game', restart ? 'first-match.log' : 'ordinary.log'))
           game = await startGame({ CRAFTOV_TOURNAMENT_ROSTER: roster,
-            ...(match ? { CRAFTOV_CONTENT: route ? content : local(path.join(run, 'game', 'event-content')),
+            ...(match ? { CRAFTOV_CONTENT: route && !firstBay ? content : local(path.join(run, 'game', 'event-content')),
               CRAFTOV_GAME_CONFIG: local(path.join(run, 'game', 'event.yml')) } : {}) })
           switches++
           write(run, 'game/ready.tmp', String(game.child.pid))

@@ -86,9 +86,9 @@ public final class Actions {
     }
 
     /** Called on the raid tick after the current model and its owner were checked together. */
-    public void detachedHit(UUID id, UUID source, double points) {
-        if (id.equals(source) || access.allies(id, source) || access.rejoinBlocksHit(id, source)
-                || !Double.isFinite(points) || points <= 0) return;
+    public void detachedHit(UUID id, @Nullable UUID source, double points) {
+        if (source != null && (id.equals(source) || access.allies(id, source))) return;
+        if (access.rejoinBlocksHit(id, source) || !Double.isFinite(points) || points <= 0) return;
         wear(id, points);
         vitals.detachedHit(id, source, points);
     }

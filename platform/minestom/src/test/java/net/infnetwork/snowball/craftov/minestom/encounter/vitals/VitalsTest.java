@@ -272,6 +272,24 @@ final class VitalsTest implements RaidAccess {
         assertTrue(lost.isEmpty());
     }
 
+    @Test void offlineEventKeepsItsSourceAndDoesNotCreditAnEarlierOpponent() {
+        join(UUID.randomUUID());
+        vitals.tick(5);
+        detach(id);
+        vitals.detachedHit(id, SOURCE, 20);
+        vitals.detachedHit(id, null, 80);
+        vitals.detachedHit(id, null, 80);
+        assertEquals(List.of(id), lost);
+        assertNull(credit);
+        assertFalse(downed(id));
+        var history = vitals.recap(id);
+        assertEquals(2, history.total());
+        var last = history.entries().getLast();
+        assertTrue(last.offline());
+        assertEquals("区域事件", last.source());
+        assertEquals(InjuryRecap.Result.ELIMINATED, last.result());
+    }
+
     @Test void detachedDamageBelongsToTheSeatAndStopsAtRejoinOrSettlement() {
         var helper = join(UUID.randomUUID());
         vitals.tick(5);

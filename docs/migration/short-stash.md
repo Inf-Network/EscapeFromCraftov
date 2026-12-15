@@ -56,4 +56,18 @@ python3 -B tools/minestom/market-compact-shots.py --short-stash --plain
 python3 -B tools/minestom/market-compact-shots.py --short-stash
 ```
 
-1280×720 窗口、强制 Unicode、自动缩放下，逻辑尺寸为 320×180。两轮 `short-stash.png` 中窗口边框均从第 24 到第 687 个物理像素行（从零计），高度 664 ÷ 4 = 166 个逻辑像素。两轮均实际点击切换、分类和翻页，使用默认 F 键定价，核对返回、上架、穿戴、存回与切回六行。六行窗口在这个尺寸下仍会裁切，三行入口可见。未验证第三方界面模组及其他游戏版本。
+1280×720 窗口、强制 Unicode、自动缩放下，逻辑尺寸为 320×180。两轮 `short-stash.png` 中窗口边框均从第 24 到第 687 个物理像素行（从零计），高度 664 ÷ 4 = 166 个逻辑像素。两轮均实际点击切换、分类和翻页，使用默认 F 键定价，核对返回、上架、穿戴、存回与切回六行。六行窗口在这个尺寸下仍会裁切，三行入口可见。此轮未覆盖第三方界面模组。
+
+
+### 26.4 对照（#572）
+
+在 `f2f5f9f2f881` 上用同一套合成库存复测了 1.21.11 和 26.4，各自加载资源包和不加载资源包各一轮。26.4 需在 `build/clients/mc` 备齐该版离线缓存，在 `build/proxy/input` 放置 `velocity-4.4.0-1.jar` 与 `ViaVersion-5.13.0.jar`。脚本核对摘要，启动只监听回环 26986 的临时代理。后端端口和资源包端口仍为 26981、26982。1.21.11 直接连接后端。
+
+```sh
+python3 -B tools/minestom/market-compact-shots.py --short-stash --version 26.4 --plain
+python3 -B tools/minestom/market-compact-shots.py --short-stash --version 26.4
+python3 -B tools/minestom/settlement-shots.py unicode 26.4 --terminal packed
+python3 -B tools/minestom/settlement-shots.py unicode 26.4 --terminal plain
+```
+
+26.4 从[三行终端](compact-terminal.md)进入部署，返回后点仓库。1.21.11 从 `/cv stash` 开始。每轮按相同顺序选择防具、排序、翻两页，在第三页按 F 定价、返回、再按 F 上架。上架一件后穿戴另一件同名物品，再存回仓库并切回六行。26.4 额外通过 SDL 核对分类、页码、定价、返回和切回标准模式的实际标题。1.21.11 使用截图、窗口边界和档案变化核对。逐轮结果见[隔离记录](evidence/compact-572.txt)。

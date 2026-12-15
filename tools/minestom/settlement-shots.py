@@ -18,6 +18,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'proxy'))
 import mixed
 import sdl
+from ui_proxy import proxy_command, sandbox
 
 ROOT = mixed.ROOT
 BUILD = ROOT / 'build'
@@ -69,44 +70,6 @@ def extraction_map(run):
                 spawns=[dict(group=1, x=13.5, y=65, z=95.5, yaw=180), dict(group=2, x=13.5, y=65, z=93, yaw=0)])
     (content / 'maps/proving.yml').write_text(yaml.safe_dump(data, allow_unicode=True))
     return content
-
-
-def proxy(folder):
-    velocity, via = INPUT / 'velocity-4.4.0-1.jar', INPUT / 'ViaVersion-5.13.0.jar'
-    for jar, expected in [(velocity, '4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea'),
-                          (via, 'ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f')]:
-        if hashlib.sha256(jar.read_bytes()).hexdigest() != expected:
-            raise ValueError(f'Unexpected local dependency {jar}')
-    plugins = folder / 'plugins'
-    (plugins / 'viaversion').mkdir(parents=True)
-    shutil.copyfile(via, plugins / via.name)
-    (plugins / 'viaversion/config.yml').write_text('checkforupdates: false\nvelocity-ping-interval: -1\n'
-                                                 'velocity-ping-save: false\nvelocity-servers:\n  local: 774\n')
-    (plugins / 'bStats').mkdir()
-    (plugins / 'bStats/config.txt').write_text('enabled=false\n')
-    (folder / 'velocity.toml').write_text(f'''config-version = "2.9"
-bind = "127.0.0.1:{PROXY}"
-online-mode = false
-force-key-authentication = false
-player-info-forwarding-mode = "NONE"
-[servers]
-local = "127.0.0.1:{BACKEND}"
-try = ["local"]
-[forced-hosts]
-[query]
-enabled = false
-[metrics]
-enabled = false
-''')
-    return ['-Dterminal.jline=false', '-Dterminal.ansi=false', '-jar', velocity]
-
-
-def sandbox(*ports):
-    allowed = ' '.join(f'(remote ip "localhost:{port}")' for port in ports)
-    policy = '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))'
-    if allowed:
-        policy += f'(allow network-outbound {allowed})'
-    return policy + '(deny network-inbound (local ip "*:*"))(allow network-inbound (local ip "localhost:*"))'
 
 
 def button_tops(frame, offset, unit, *, plain=False):
@@ -496,7 +459,7 @@ def run_case(case, version, full, esc_lobby, terminal=None):
                                         stdout=log, stderr=subprocess.STDOUT)
             services.append((peer, None))
         if version in sdl.VERSIONS:
-            start(run / 'proxy', [PROXY], proxy(run / 'proxy'), b'shutdown\n')
+            start(run / 'proxy', [PROXY], proxy_command(run / 'proxy', INPUT, BACKEND, PROXY), b'shutdown\n')
         exercise(shots, run, case, version, account, cfg, state, peer)
     finally:
         signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})

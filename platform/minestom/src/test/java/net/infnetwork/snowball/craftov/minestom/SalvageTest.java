@@ -102,6 +102,31 @@ final class SalvageTest {
         assertEquals(uid, accounts.load(third.uuid, "Third").join().loadout.get(Cargo.PACK).uid);
     }
 
+    @Test void offlineOwnerOnlySeesTheFinalSplitAfterOneItemWasCarriedOut() throws IOException {
+        owner.loadout.put(Cargo.HEAD, ITEMS.create("helmet_2", 1));
+        var remains = lose(owner, deploy(owner));
+        assertEquals(2, owner.claims.size());
+        accounts.release(owner.uuid);
+        var bag = deploy(carrier);
+        assertTrue(bag.accept(remains.getFirst(), -1));
+        accounts.settle(carrier.uuid, "r", HOME, false, false, bag).join();
+        accounts.closeRaid("r");
+        close(); open();
+        var restored = accounts.load(owner.uuid, "Owner").join();
+        accounts.attach(restored);
+        var messages = new java.util.ArrayList<String>();
+        accounts.announceInsurance(owner.uuid, messages::add);
+        assertEquals(1, messages.size());
+        assertTrue(messages.getFirst().contains("找回 1 件，未找回 1 件（其中 1 件因被带出撤销理赔）"));
+        assertEquals(1, restored.claims.size());
+        assertNotEquals(remains.getFirst().uid, restored.claims.getFirst().item.uid);
+        close(); open();
+        accounts.attach(accounts.load(owner.uuid, "Owner").join());
+        accounts.announceInsurance(owner.uuid, line -> fail("Replayed notice"));
+        assertEquals(messages, accounts.insuranceHistory(owner.uuid));
+        assertEquals(1, accounts.deliver(owner.uuid, accounts.cargo(owner.uuid, false)));
+    }
+
     @Test void voidedCarrierLosesTheFindAndOwnerRecoversExactlyOnce() throws IOException {
         take();
         close(); open();

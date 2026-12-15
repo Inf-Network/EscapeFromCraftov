@@ -507,6 +507,7 @@ final class Game {
             progress(player);
             Cargo cargo = accounts.cargo(id, false);
             lobby.put(id, cargo);
+            accounts.announceInsurance(id, player::sendMessage);
             int arrived = accounts.deliver(id, cargo);
             if (arrived > 0) player.sendMessage("保险理赔到账，已将 " + arrived + " 件装备放入暂存箱。");
             equipment.render(player, cargo);
@@ -706,6 +707,8 @@ final class Game {
         var member = online.get(id);
         return member == null || practicing(member) ? "离线队员" : network.name(member);
     }
+
+    String insuranceTerms() { return accounts.insuranceTerms(); }
 
     DeploymentPolicy.Quote terminalQuote(Player p, String tier) {
         return accounts.quote(p.getUuid(), tier);
@@ -1158,8 +1161,11 @@ final class Game {
                 if (error != null) failure(player, error);
                 else player.sendMessage(enabled ? "自动投保已开启。" : "自动投保已关闭。");
             }));
-        } else if (TIERS.contains(option)) player.sendMessage(accounts.quote(id, option).summary());
-        else player.sendMessage("/cv insurance [on|off] · /cv quote [NORMAL|CONFIDENTIAL|SECRET]");
+        } else if (TIERS.contains(option)) {
+            player.sendMessage(accounts.quote(id, option).summary());
+            player.sendMessage(insuranceTerms());
+            if (args[0].equalsIgnoreCase("insurance")) accounts.insuranceHistory(id).forEach(player::sendMessage);
+        } else player.sendMessage("/cv insurance [on|off] · /cv quote [NORMAL|CONFIDENTIAL|SECRET]");
     }
 
     // The published map flag is authoritative, including for custom maps. Never cache a
@@ -1422,6 +1428,12 @@ final class Game {
                     }
                 }
                 raids.values().removeIf(this::closeIfIdle);
+            }
+            if (now % 20 == 0) {
+                for (UUID id : lobby.keySet()) {
+                    Player player = online.get(id);
+                    if (player != null && player.isOnline() && !busy(id)) accounts.announceInsurance(id, player::sendMessage);
+                }
             }
             if (now % 200 == 0) {
                 cooldowns.prune(now);

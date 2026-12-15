@@ -34,6 +34,99 @@ final class ProfileStoreTest {
     }
 
     @Test
+    void interruptedCloseUsesTheOriginalDeadlineAndKeepsTheReceiptAfterDelivery() throws Exception {
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            var result = new Profile.InsuranceResult();
+            result.raid = "closed";
+            result.eligible = 3;
+            result.rolled = 2;
+            p.insuranceResults.add(result);
+            var claim = new Profile.Claim(new ItemRecord("pack_1", 1), 45678);
+            claim.waitingFor = "closed";
+            p.claims.add(claim);
+            store.save(p).join();
+        }
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            assertEquals(1, p.insuranceResults.getFirst().returned);
+            assertNull(p.claims.getFirst().waitingFor);
+            assertEquals(45678, p.claims.getFirst().readyAt);
+            p.mailbox.add(p.claims.removeFirst().item);
+            store.save(p).join();
+            store.closeClaims(id, "closed", 99999).join();
+            p.money += 90000; // Uncommitted lobby state must stay out of the acknowledgement.
+            store.acknowledgeInsurance(id, "closed", this).join();
+            store.acknowledgeInsurance(id, "closed", this).join();
+            var saved = ProfileJson.read(id, Files.readString(path()));
+            assertEquals(0, saved.money);
+            assertTrue(saved.insuranceResults.getFirst().announced);
+            assertEquals(1, saved.insuranceResults.getFirst().returned);
+            assertEquals(1, saved.mailbox.size());
+            assertTrue(saved.claims.isEmpty());
+        }
+    }
+
+    @Test
+    void restartClosesEveryPendingReceiptOnceAfterEarlierFinalResults() throws Exception {
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            for (String raid : List.of("A", "B", "C")) {
+                var result = new Profile.InsuranceResult();
+                result.raid = raid;
+                result.eligible = 1;
+                p.insuranceResults.add(result);
+            }
+            p.closeInsurance("B", 123L);
+            store.save(p).join();
+        }
+        for (int i = 0; i < 2; i++) {
+            try (var store = open()) {
+                var p = store.load(id, "Owner").join();
+                assertEquals(List.of("B", "A", "C"), p.insuranceResults.stream().map(r -> r.raid).toList());
+                assertTrue(p.insuranceResults.stream().allMatch(r -> r.returned == 0 && !r.announced));
+            }
+        }
+    }
+
+    @Test
+    void restartBeforeRetryKeepsReservedOrderAndOriginalFallbackDeadline() throws Exception {
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            // Older files have no reservation field. B lost first, but A closed first.
+            for (String raid : List.of("B", "A", "old")) {
+                var result = new Profile.InsuranceResult();
+                result.raid = raid;
+                result.eligible = 1;
+                result.rolled = 1;
+                p.insuranceResults.add(result);
+            }
+            p.insuranceResults.getLast().returned = 1;
+            var claim = new Profile.Claim(new ItemRecord("pack_1", 1), 12345);
+            claim.waitingFor = "A";
+            p.claims.add(claim);
+            store.save(p).join();
+            assertFalse(Files.readString(path()).contains("positionReserved"));
+            store.closeClaims(id, "B", 99999, new LuckRules(Map.of()), this, List.of("A")).join();
+            var pending = ProfileJson.read(id, Files.readString(path()));
+            assertEquals(List.of("old", "A", "B"), pending.insuranceResults.stream().map(r -> r.raid).toList());
+            assertEquals(-1, pending.insuranceResults.get(1).returned);
+            assertEquals("A", pending.claims.getFirst().waitingFor);
+            assertEquals(12345, pending.claims.getFirst().readyAt);
+            assertTrue(pending.mailbox.isEmpty());
+        }
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            assertEquals(List.of("old", "A", "B"), p.insuranceResults.stream().map(r -> r.raid).toList());
+            assertEquals(1, p.insuranceResults.get(1).returned);
+            assertEquals(0, p.insuranceResults.getLast().returned);
+            assertNull(p.claims.getFirst().waitingFor);
+            assertEquals(12345, p.claims.getFirst().readyAt);
+            assertFalse(Files.readString(path()).contains("positionReserved"));
+        }
+    }
+
+    @Test
     void closingAnOldClaimNeverWritesUncommittedActivity() throws Exception {
         try (var store = open()) {
             var profile = store.load(id, "Test").join();

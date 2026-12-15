@@ -22,7 +22,7 @@ PORT, PACK = 26916, 26917
 mixed.CONTROL = 26918
 
 
-def main(plain, direct):
+def main(plain, direct, total, tall):
     shots = mixed.load_shots()
     if not shots.MACOS or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
         raise RuntimeError('Use the independent macOS worktree with no server override')
@@ -66,7 +66,8 @@ def main(plain, direct):
     policy = f'(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:{PORT}") (remote ip "localhost:{PACK}"))'
     wrapper.write_text(f"#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{policy}' /usr/bin/java \"$@\"\n")
     wrapper.chmod(0o700)
-    cfg = SimpleNamespace(java=str(wrapper), name=name, size='1280x720', lang='zh_cn', port=PORT,
+    height = 960 if tall else 720
+    cfg = SimpleNamespace(java=str(wrapper), name=name, size=f'1280x{height}', lang='zh_cn', port=PORT,
                           gui_scale=0, managed_group=True)
     log = run / 'server.log'
     launcher = ROOT / 'platform/minestom/build/install/craftov/bin/craftov'
@@ -97,7 +98,7 @@ def main(plain, direct):
         session.clear_chat()
 
         def aim(slot, rows=3):
-            top = 6 if rows == 3 else -21
+            top = (6 if rows == 3 else -21) + (height - 720) // 8
             session.mouse_to((88 + slot % 9 * 18) * 4, (top + 26 + slot // 9 * 18) * 4)
             time.sleep(.22)
 
@@ -114,7 +115,7 @@ def main(plain, direct):
             time.sleep(.3)
             path = session.shot(tag)
             with Image.open(path) as image:
-                assert image.size == (1280, 720)
+                assert image.size == (1280, height)
                 # First and last pixels of the central column of the shulker frame.
                 if tag == 'compact':
                     rgb = image.convert('RGB')
@@ -126,9 +127,13 @@ def main(plain, direct):
         if direct:
             session.cmd('cv stash')
             time.sleep(1)
+            if total:
+                capture('stash-all', 49, 6)
             click(3, 6)   # Armour category
             click(46, 6)  # Sort by value
             click(53, 6)
+            if total:
+                capture('stash-filtered', 49, 6)
             capture('stash-source', 10, 6)
             session.key('f')
             time.sleep(.6)
@@ -142,6 +147,8 @@ def main(plain, direct):
             time.sleep(.6)
             click(8)
             capture('stash-listed', 9, 6)
+            if total:
+                capture('stash-after-listing', 49, 6)
             result = json.loads(profile.read_text())
             assert result['money'] == 74948 and result['stash'] == stock[:1] + stock[2:]
             sale, = [l for l in json.loads(book.read_text())['listings'].values() if l['seller'] == uid]
@@ -195,8 +202,15 @@ if __name__ == '__main__':
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser()
     parser.add_argument('--plain', action='store_true')
-    parser.add_argument('--stash', action='store_true')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--stash', action='store_true')
+    modes.add_argument('--stash-total', action='store_true')
+    parser.add_argument('--tall', action='store_true')
     args = parser.parse_args()
     if args.stash:
         PORT, PACK, mixed.CONTROL = 26939, 26940, 26941
-    main(args.plain, args.stash)
+    if args.tall and not args.stash_total:
+        parser.error('--tall needs --stash-total')
+    if args.stash_total:
+        PORT, PACK, mixed.CONTROL = 26955, 26956, 26957
+    main(args.plain, args.stash or args.stash_total, args.stash_total, args.tall)

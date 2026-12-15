@@ -174,6 +174,10 @@ async function click (slot, mode = 0, button = 0) {
   return pageAfter(previous, '仓库')
 }
 
+function appraisal (window, expected) {
+  assert.equal(text(window.slots[49].customName), `仓库总价值 ◈${expected.toLocaleString('en-US')}`)
+}
+
 async function exercise () {
   for (const [slot, title] of [[49, '商人'], [50, '系统邮件']]) {
     const stash = await open('stash', '仓库')
@@ -187,14 +191,15 @@ async function exercise () {
   stash.push({ id: 'pack_1', amount: 1 }, { id: 'screws', amount: 1 })
   seed({ money: 2500, loadout: {}, stash, stats: { sold_value: 7 } })
   await start()
-  await open('stash', '仓库')
+  appraisal(await open('stash', '仓库'), 14100)
   await click(9, 1)
-  await click(53)
+  appraisal(await click(53), 14100)
   await click(47)
   await click(10)
-  await click(6)
-  await click(46)
+  appraisal(await click(6), 14100)
+  appraisal(await click(46), 14100)
   const sorted = await click(0)
+  appraisal(sorted, 14100)
   assert.equal(model(sorted.slots[9]), 'craftov:pack_1')
   assert.equal(model(sorted.slots[10]), 'craftov:tape')
   assert.equal(sorted.slots[10].componentMap.get('enchantment_glint_override').data, true)
@@ -209,6 +214,7 @@ async function exercise () {
   tap(armed, 48)
   await click(48)
   const worn = await click(9, 0, 1)
+  appraisal(worn, 11100)
   assert.equal(model(worn.slots[42]), 'craftov:pack_1')
   assert.equal(model(worn.slots[48]), 'craftov:ui/icon_sell')
   await wait(() => profile().loadout[36]?.id === 'pack_1', 'worn backpack saved')
@@ -216,6 +222,7 @@ async function exercise () {
   console.log('PASS cross-page selection and quote, stale window, timeout and right-click equipment')
   await click(48)
   const sold = await twice(48, '已出售 2 件，获得 ◈413', '仓库')
+  appraisal(sold, 10350)
   assert.equal(model(sold.slots[48]), 'craftov:ui/icon_sell')
   assert.equal(profile().money, 2913)
   assert.equal(profile().stats.sold_value, 420)
@@ -283,6 +290,7 @@ async function carrierSwaps () {
   seed(setup)
   await start()
   let page = await open('stash', '仓库')
+  appraisal(page, 15900)
   const initial = profile()
   for (const [field, value] of Object.entries(setup)) assert.deepEqual(initial[field], value)
   await click(11, 1)
@@ -292,6 +300,7 @@ async function carrierSwaps () {
   assert.equal(bot.currentWindow, page)
   assert.deepEqual(profile(), initial)
   const next = await twice(9, '已取出容器', '仓库')
+  appraisal(next, 19730)
   const after = { 36: second, 18: incoming[0], 19: incoming[1], 37: oldRig, 14: pocket }
   const repacked = { ...first, contents: inside }
   assert.deepEqual(profile().loadout, after)
@@ -332,7 +341,7 @@ async function carrierSwaps () {
   seed({ ...setup, stashCapacity: 13 })
   await start()
   await open('stash', '仓库')
-  await twice(42, '容器和内容已入库', '仓库')
+  appraisal(await twice(42, '容器和内容已入库', '仓库'), 32730)
   assert.deepEqual(profile().stash, [...stored, repacked])
   assert.deepEqual(profile().loadout, { 37: oldRig, 14: pocket })
   bot.closeWindow(bot.currentWindow)
@@ -421,8 +430,10 @@ async function partialWithdrawal () {
   await click(9, 1)
   await click(11, 1)
   const quoted = await click(48)
+  appraisal(quoted, 3380)
   assert.equal(model(quoted.slots[48]), 'craftov:ui/info_sell_confirm')
   const changed = await twice(9, '已取出 1 件，原叠剩余 4 件', '仓库')
+  appraisal(changed, 3080)
   assert.equal(model(changed.slots[48]), 'craftov:ui/icon_sell')
   assert(!changed.slots[9].componentMap.get('enchantment_glint_override')?.data)
   assert(changed.slots[11].componentMap.get('enchantment_glint_override')?.data)
@@ -441,6 +452,7 @@ async function partialWithdrawal () {
   assert.deepEqual(profile(), saved)
   await open('stash', '仓库')
   const room = await click(54 + 27 + 4)
+  appraisal(room, 5330)
   await wait(() => !profile().loadout[4], 'free pocket')
   const before = profile()
   tap(quoted, 9)
@@ -450,6 +462,7 @@ async function partialWithdrawal () {
   assert.equal(bot.currentWindow, room)
   assert.deepEqual(profile(), before)
   const next = await twice(9, '已取出 4 件', '仓库', 0, 1)
+  appraisal(next, 4130)
   assert.equal(model(next.slots[9]), 'craftov:screws')
   tap(room, 9) // Same icon in the same screen position, now a different stash record.
   await sleep(240)

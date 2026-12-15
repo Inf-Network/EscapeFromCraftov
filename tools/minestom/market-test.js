@@ -323,6 +323,10 @@ async function stashWindows () {
   const category = await pick(seller, 3, '仓库')
   const ordered = await pick(seller, 46, '仓库')
   const secondPage = await pick(seller, 53, '仓库')
+  for (const window of [initial, category, ordered, secondPage]) {
+    tooltip(window, 49, '仓库总价值 ◈151,880')
+    assert(modelPack.text(window.title).endsWith(' · ◈15.19万'))
+  }
   function checkPage (window) {
     tooltip(window, 45, '上一页')
     tooltip(window, 46, '排序 · 价值')
@@ -347,6 +351,7 @@ async function stashWindows () {
   assert.deepEqual(tooltip(resumed, 8), tooltip(dearer, 8))
   const back = await pick(seller, 15, '仓库')
   checkPage(back)
+  tooltip(back, 49, '仓库总价值 ◈151,880')
   assert.deepEqual(profile(seller).stash, stock)
   assert.equal(profile(seller).money, 10000)
   console.log('PASS category page two, sorted original record, compact quote, search and free return')
@@ -361,6 +366,8 @@ async function stashWindows () {
   assert.equal(profile(seller).money, 10000)
   const listed = await page(seller, () => { click(seller, price, 8); click(seller, price, 8) }, '仓库')
   checkPage(listed)
+  tooltip(listed, 49, '仓库总价值 ◈148,805')
+  assert(modelPack.text(listed.title).endsWith(' · ◈14.88万'))
   assert(!listed.slots[10])
   click(seller, price, 8)
   await sleep(180)
@@ -377,7 +384,9 @@ async function stashWindows () {
   assert.deepEqual(profile(buyer).stash, [worn])
   console.log('PASS stale confirmations and duplicate clicks, one fee and one tax, exact item including extension')
   const latest = await page(seller, () => seller.chat('/cv stash'), '仓库')
+  tooltip(latest, 49, '仓库总价值 ◈148,805')
   const valuables = await pick(seller, 6, '仓库')
+  tooltip(valuables, 49, '仓库总价值 ◈148,805')
   assert.equal(model(valuables.slots[10]), 'craftov:battery')
   const mark = seller.lines.length
   shortcut(valuables, 10)

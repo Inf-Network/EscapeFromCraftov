@@ -218,10 +218,16 @@ final class Game {
             if (active(victim) && guard.getInstance() == world() && !rejoinProtected(victim.getUuid())) {
                 if (points > 0 && Double.isFinite(points)) seats.get(victim.getUuid()).avatar.received(now, null);
                 replay.hit(world(), now, guard.getUuid(), victim.getUuid(), name);
-                hit(victim, null, points, name);
+                receive(victim, null, points, name, guard.getPosition());
             }
         }
         @Override public void hit(Player victim, @Nullable UUID source, double points, String cause) {
+            Player actor = source == null ? null : online.get(source);
+            Pos origin = actor != null && actor != victim && actor.getInstance() == world() && active(actor)
+                    ? actor.getPosition() : null;
+            receive(victim, source, points, cause, origin);
+        }
+        private void receive(Player victim, @Nullable UUID source, double points, String cause, @Nullable Pos origin) {
             Actions match = actions.get(world());
             // Reject before recording contact: a blocked event must not penalize another disconnect.
             if (match == null || !active(victim) || rejoinBlocksHit(victim.getUuid(), source)) return;
@@ -235,6 +241,9 @@ final class Game {
             }
             boolean wasDown = match.downed(victim.getUuid());
             boolean accepted = match.hit(victim, source, points, cause);
+            if (accepted && origin != null && !wasDown && active(victim) && !downed(victim.getUuid())) {
+                hud.incoming(victim, origin);
+            }
             if (accepted && source != null) {
                 var actor = online.get(source);
                 if (actor != null) ActionCues.hit(this, actor, !wasDown && downed(victim.getUuid())

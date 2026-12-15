@@ -62,6 +62,31 @@ final class BackendSessionTest {
         assertNull(keys.poll(session.phase(), true, false, false, new MenuKeys.EditorInput(true, false), true, false));
     }
 
+    @Test void practiceLabelsExpireOnBackendChangeAndDisconnectWithoutChangingRaidAccess() {
+        backend.join(handler);
+        var commands = tree("craftov");
+        assertTrue(backend.hello(1, commands));
+        state(0);
+        session.practice(1);
+        assertEquals("靶场", session.badgeLabel());
+        assertTrue(hud.offer(1, 2));
+        hud.receive(FRAME, 3);
+        assertNull(hud.current(4));
+        backend.observe(tree("hub"));
+        session.practice(2);
+        assertEquals("", session.badgeLabel());
+        assertTrue(backend.hello(1, commands));
+        state(0);
+        assertEquals("大厅", session.badgeLabel());
+        session.practice(2);
+        backend.leave(handler);
+        assertEquals("", session.badgeLabel());
+        backend.join(new Object());
+        assertTrue(backend.hello(1, commands));
+        state(0);
+        assertEquals("大厅", session.badgeLabel());
+    }
+
     @Test void aPeerOnTheSamePlayHandlerClearsHudKeysFovLayoutAndEditorUntilFreshHello() {
         backend.join(handler);
         var craftov = tree("cv", "craftov", "sdz");

@@ -28,6 +28,12 @@ final class InfPayloads {
         @Override public Type<State> type() { return TYPE; }
     }
 
+    record Practice(int mode) implements CustomPacketPayload {
+        static final Type<Practice> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "practice"));
+        static final StreamCodec<ByteBuf, Practice> CODEC = singleByte(Practice::new, Practice::mode);
+        @Override public Type<Practice> type() { return TYPE; }
+    }
+
     record LayoutOffer(int version) implements CustomPacketPayload {
         static final Type<LayoutOffer> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "layout_offer"));
         static final StreamCodec<ByteBuf, LayoutOffer> CODEC = singleByte(LayoutOffer::new, LayoutOffer::version);

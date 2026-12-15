@@ -586,6 +586,27 @@ final class RaidOverlayTest {
         System.out.println("641x481 at 2x " + probe.panels);
     }
 
+    @Test void privateWorldBadgesReplaceOnlyTheLobbyTextAndAvoidEffects() throws IOException {
+        var session = new InfSession();
+        session.hello(1);
+        session.state(0);
+        var hud = new HudMotion();
+        hud.phase(session.phase(), 0);
+        var font = font(1);
+        for (int mode : new int[]{1, 0, 2, 0}) {
+            session.practice(mode);
+            for (int effects : new int[]{0, 2}) {
+                var probe = new Probe(font, new Viewport(1280, 720, 4));
+                RaidOverlay.draw(probe, session.phase(), hud, 180_000_000, effects, HudSettings.DEFAULT,
+                        probe.guiHeight(), session.badgeLabel());
+                probe.check(effects);
+                assertEquals(List.of("INF", mode == 1 ? "靶场" : mode == 2 ? "训练" : "大厅"),
+                        probe.labels.stream().map(Label::value).toList());
+                assertEquals(1, probe.panels.size());
+            }
+        }
+    }
+
     @Test void fallbackBadgeKeepsEachOriginalPhaseBelowTheEffects() throws IOException {
         var font = font(1);
         for (var phase : InfSession.Phase.values()) {

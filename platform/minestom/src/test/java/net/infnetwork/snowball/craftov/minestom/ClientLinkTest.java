@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
 import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.common.PluginMessagePacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
 import org.junit.jupiter.api.BeforeAll;
@@ -10,9 +11,12 @@ import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static net.infnetwork.snowball.craftov.minestom.ClientLink.Phase.*;
+import static net.infnetwork.snowball.craftov.minestom.ClientLink.PracticeBadge.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ClientLinkTest {
@@ -20,10 +24,47 @@ final class ClientLinkTest {
         if (MinecraftServer.process() == null) MinecraftServer.init();
     }
 
+    private final List<String> messages = new ArrayList<>();
     private final Player player = new Player(new PlayerConnection() {
-        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof PluginMessagePacket payload && payload.channel().startsWith("craftov:")) {
+                assertEquals(1, payload.data().length);
+                messages.add(payload.channel() + "=" + payload.data()[0]);
+            }
+        }
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     }, new GameProfile(UUID.randomUUID(), "InfHudTest"));
+
+    @Test void lateHelloReceivesTheCurrentBadgeAfterLobbyAndReturnClearsItOnce() {
+        var link = new ClientLink();
+        link.practice(player, RANGE);
+        assertTrue(messages.isEmpty());
+        link.accept(player);
+        link.accept(player);
+        link.practice(player, RANGE);
+        assertEquals(List.of("craftov:state=0", "craftov:layout_offer=1", "craftov:practice=1", "craftov:hud_offer=1"), messages);
+        messages.clear();
+        link.acknowledge(1, 1);
+        link.update(player, LOBBY);
+        link.update(player, LOBBY);
+        link.practice(player, TRAINING);
+        assertFalse(link.drawsHud(player, 100));
+        link.update(player, QUEUED);
+        link.practice(player, RANGE);
+        link.update(player, RAID);
+        link.practice(player, TRAINING);
+        assertTrue(link.drawsHud(player, 200));
+        assertEquals(List.of("craftov:practice=0", "craftov:practice=2", "craftov:practice=0",
+                "craftov:state=1", "craftov:state=2"), messages);
+    }
+
+    @Test void practiceThatEndedBeforeHelloIsNeverReplayed() {
+        var link = new ClientLink();
+        link.practice(player, TRAINING);
+        link.update(player, LOBBY);
+        link.accept(player);
+        assertEquals(List.of("craftov:state=0", "craftov:layout_offer=1", "craftov:hud_offer=1"), messages);
+    }
 
     @Test void compactMenusNeedAnOfferAndOnlyAffectUnspecifiedChoices() {
         var link = new ClientLink();

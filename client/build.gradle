@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'net.infnetwork.snowball.craftov'
-version = '1.9.2'
+version = '1.9.3'
 
 // Keep the client standalone and compile only the dependency-free HUD wire format from core.
 sourceSets.main.java {

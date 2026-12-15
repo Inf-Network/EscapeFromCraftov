@@ -21,6 +21,7 @@ final class InfSession {
 
     private boolean negotiated;
     private @Nullable Phase phase;
+    private String lobbyLabel = Phase.LOBBY.label;
     private boolean layoutEnabled;
     private boolean iconsReported;
     private int lastLayout = -1;
@@ -33,6 +34,7 @@ final class InfSession {
     void reset() {
         negotiated = false;
         phase = null;
+        lobbyLabel = Phase.LOBBY.label;
         layoutEnabled = false;
         iconsReported = false;
         lastLayout = -1;
@@ -49,6 +51,7 @@ final class InfSession {
 
     void state(int id) {
         if (!negotiated) return;
+        lobbyLabel = Phase.LOBBY.label;
         phase = switch (id) {
             case 0 -> Phase.LOBBY;
             case 1 -> Phase.QUEUE;
@@ -61,6 +64,20 @@ final class InfSession {
 
     @Nullable Phase phase() {
         return phase;
+    }
+
+    // Only the badge changes. Camera, menus and the HUD stream keep their v1 phase.
+    void practice(int mode) {
+        if (phase != Phase.LOBBY) return;
+        switch (mode) {
+            case 0 -> lobbyLabel = Phase.LOBBY.label;
+            case 1 -> lobbyLabel = "靶场";
+            case 2 -> lobbyLabel = "训练";
+        }
+    }
+
+    String badgeLabel() {
+        return phase == null ? "" : phase == Phase.LOBBY ? lobbyLabel : phase.label;
     }
 
     static boolean needsCompact(int guiHeight) { return guiHeight > 0 && guiHeight < SIX_ROW_HEIGHT; }

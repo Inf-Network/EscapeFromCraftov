@@ -42,6 +42,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局。加载配套资源包后，即使原版窗口只有 [320×180](docs/migration/terminal-short-screen.md)，大厅终端首屏也能完整看到并点击每日任务、赛季通行证、排位战绩和收藏室。邮件、个人战报和暂存箱在顶部和底部都有入口。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮，仓库和随身物资使用[原版图标](docs/migration/inventory-fallback.md)。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
 
+报名之前，在 `/cv deploy` 或 `/cv deploy chest` 里把鼠标移到地图上，可查看[各开放难度的等待人数和每局小队上限](docs/migration/queue-cards.md)。同一地图、同一难度的普通与排位玩家一起计数。切换地图、难度或重新打开部署页可更新人数。
+
 报名后，动作栏会显示[个人等待时间、同场人数、预计小队数和出发倒计时](docs/migration/queue-feedback.md)。开局前输入 `/cv cancel` 可以取消本次报名。进入地图准备阶段后名单锁定。
 
 在仓库分类首页或行动背包左下角点击[一键整理](docs/migration/carry-order.md)，可合并半叠并整理胸挂和背包。大厅仓库中对下方随身物资按住 Shift 点击，可批量存入同类物品。仓库放不下的部分会留在身上。

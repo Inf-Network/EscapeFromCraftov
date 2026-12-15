@@ -31,6 +31,12 @@ def window(points, seconds):
 
 def check_run(r):
     require(r['mode'] == 'measure' and re.fullmatch('[0-9a-f]{10}', r['tag']), 'Invalid run')
+    if 'graphicFrames' in r:
+        frames = r['graphicFrames']
+        require(isinstance(frames, list) and len(frames) == 8, 'Missing HUD viewers')
+        for frame in frames:
+            require(isinstance(frame, dict) and set(frame) == {'titles', 'panels', 'reticles'} and
+                    all(type(n) is int and 0 < n <= frame['titles'] for n in frame.values()), 'Missing graphic HUD')
     names = [f"pb{r['tag']}{i}" for i in range(8)]
     require([len(g) for g in r['groups']] == [4, 4] and sorted(sum(r['groups'], [])) == names, 'Raid membership')
     for k in ('lobby', 'entered', 'maxDisplacement', 'finalPositions'):
@@ -51,6 +57,7 @@ def check_run(r):
 
 def summarize(records):
     require([r['target'] for r in records] == ORDER, 'Need three complete pairs in planned order')
+    require(len({'graphicFrames' in r for r in records}) == 1, 'Mixed graphics measurements')
     for key in ('java', 'os', 'jvm', 'build', 'terrain', 'terrainFiles', 'pack', 'packHash', 'mineflayer', 'node'):
         require(all(r[key] == records[0][key] for r in records), f'Different {key}')
     require(len({r['tag'] for r in records}) == 3 and all(a['tag'] == b['tag'] for a, b in

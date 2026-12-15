@@ -7,6 +7,7 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.profile.Profile;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Entity;
@@ -46,12 +47,17 @@ final class ItemActionsTest {
 
     private final UUID id = UUID.randomUUID();
     private final List<SetCooldownPacket> animations = new ArrayList<>();
+    private final List<String> strips = new ArrayList<>();
     private final Player player = new Player(new PlayerConnection() {
         @Override public void sendPacket(SendablePacket packet) {
             if (packet instanceof SetCooldownPacket cooldown) animations.add(cooldown);
         }
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
-    }, new GameProfile(id, "ItemTest"));
+    }, new GameProfile(id, "ItemTest")) {
+        @Override public void sendActionBar(Component line) {
+            strips.add(PlainTextComponentSerializer.plainText().serialize(line));
+        }
+    };
     private final Profile profile = new Profile(id, "ItemTest");
     private final TestAccess access = new TestAccess();
     private final ItemActions actions = new ItemActions(access);
@@ -78,6 +84,7 @@ final class ItemActionsTest {
         @Override public boolean rushing(UUID id) { return rushing; }
         int casts;
         int syncs;
+        int hints;
         double points;
         double range;
 
@@ -90,6 +97,10 @@ final class ItemActionsTest {
         @Override public boolean allies(UUID first, UUID second) { throw new AssertionError(); }
         @Override public Cargo inventory(UUID uuid) { return id.equals(uuid) ? bag : null; }
         @Override public boolean downed(UUID uuid) { return down; }
+        @Override public void itemHintSent(Player user) {
+            assertSame(player, user);
+            assertEquals(++hints, strips.size(), "notify only after sending exactly one action bar");
+        }
         @Override public void sync(Player user) {
             syncs++;
             for (int slot = 0; slot < 2; slot++) {
@@ -133,6 +144,43 @@ final class ItemActionsTest {
         assertFalse(held().has(DataComponents.CAN_BREAK));
         view.clear();
         assertEquals(before, held());
+    }
+
+    @Test void fullAndUnavailableHintsNotifyWithOrWithoutThePack() {
+        ready();
+        for (boolean packed : List.of(false, true)) {
+            access.pointer = packed;
+            item.ammo = skill.capacity();
+            assertTrue(actions.dropKey(player));
+            item.ammo = 0;
+            bag.at(9).test = false;
+            assertTrue(actions.primary(player));
+            bag.at(9).test = true;
+            assertTrue(actions.primary(player));
+            assertTrue(actions.dropKey(player));
+        }
+        assertEquals(List.of("已补满", "物资已用尽 · 按 Q 补充", "没有可用的补充物资", "没有可用的补充物资",
+                "已补满", "没有可用的补充物资"), strips);
+        assertEquals(strips.size(), access.hints);
+    }
+
+    @Test void onlyVisibleStartAndCompletionMessagesNotifyEvenWhenAnActionIsCancelled() {
+        ready();
+        item.ammo--;
+        access.pointer = true;
+        assertTrue(actions.dropKey(player));
+        assertEquals(0, access.hints, "a graphical start has no action bar");
+        assertTrue(bag.move(9, 11));
+        access.pointer = false;
+        actions.tick(250);
+        assertEquals(0, access.syncs);
+        assertEquals(1, access.hints);
+        assertTrue(actions.dropKey(player));
+        assertTrue(actions.dropKey(player));
+        assertEquals(2, access.hints, "a busy repeat is silent");
+        actions.tick(500);
+        assertEquals(List.of("物资位置已变化，补充取消", "补充中", "已补充 1 份物资"), strips);
+        assertEquals(strips.size(), access.hints);
     }
 
     @Test void aSingleInputNeverCreatesAnAutomaticTimer() {

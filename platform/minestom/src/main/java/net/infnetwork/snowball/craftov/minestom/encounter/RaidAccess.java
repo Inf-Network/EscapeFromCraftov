@@ -35,6 +35,8 @@ public interface RaidAccess {
     Collection<Player> players();
     boolean active(Player player);
     default void handFrame(Player player, Reticle reticle, HandProgress progress) {}
+    /** A personal item hint just occupied the action bar, including rejected or cancelled actions. */
+    default void itemHintSent(Player player) {}
     default boolean marker(Player player, HitMarker marker) { return false; }
     default boolean canBorrowSupply(Player player) { return false; }
     default boolean pointerEnabled(Player player) { return false; }

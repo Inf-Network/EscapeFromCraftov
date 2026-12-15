@@ -36,11 +36,25 @@ final class PracticeRangeBarTest {
     @Test void anExplicitHintPostponesTheObjectiveButNeverAConfirmation() {
         var bar = new Practice.RangeBar(() -> "个人靶场");
         bar.hit("移动靶", 1);
-        bar.defer(19);
+        bar.itemHintSent();
         assertEquals("命中移动靶 · 共 1 次", bar.poll(20));
-        bar.defer(49);
+        bar.itemHintSent();
+        assertNull(bar.poll(50));
+        assertNull(bar.poll(79));
+        assertEquals("个人靶场", bar.poll(80));
+    }
+
+    @Test void itemHintsWinTheFirstRefreshAndRestartTheHoldWithoutBeingReplayed() {
+        var bar = new Practice.RangeBar(() -> "练习目标");
+        assertNull(bar.poll(19));
+        bar.itemHintSent();
+        assertNull(bar.poll(20));
+        assertNull(bar.poll(40));
+        bar.itemHintSent();
+        assertNull(bar.poll(49));
         assertNull(bar.poll(50));
         assertNull(bar.poll(78));
-        assertEquals("个人靶场", bar.poll(79));
+        assertEquals("练习目标", bar.poll(79));
+        assertEquals("练习目标", bar.poll(99));
     }
 }

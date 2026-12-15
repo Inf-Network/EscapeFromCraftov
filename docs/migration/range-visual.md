@@ -15,7 +15,9 @@
 
 `/cv range` 每次命中后，练习者在动作栏看到一行「命中复位靶 · 共 4 次」。靶名取自本次命中的靶标，数字是本人本轮练习的累计次数。聊天栏不再逐次追加消息，各靶标旁的独立数字照常更新。
 
-`Practice` 在处理输入的同一游戏刻，等物品和界面更新完成后发出最新确认。连续命中从最后一次重新计时。30 刻（正常节拍约 1.5 秒）后重新读取 `objective()`，恢复当前引导步骤或最新累计数。后续无包动作的独立提示会推迟常规刷新。离场清空动作栏，没有跨实例的延迟回调。`/cv training` 继续使用原来的课程提示。
+`Practice` 在处理输入的同一游戏刻，等物品和界面更新完成后发出最新确认。连续命中从最后一次重新计时。30 刻（正常节拍约 1.5 秒）后重新读取 `objective()`，恢复当前引导步骤或最新累计数。离场清空动作栏，没有跨实例的延迟回调。
+
+有包和无包都按实际发送的物品提示推迟目标刷新。`ItemActions` 发出物资用尽、已补满、无可用物资、补充中、完成或取消等动作栏消息后，通过 `RaidAccess.itemHintSent` 通知个人练习场。`RangeBar` 从本刻起留出 30 刻，避免同刻的周期目标覆盖消息。只有图形变化或操作静默时，原刷新期限保持不变。训练课程和正式行动沿用原有提示逻辑。
 
 实机自动化可在隔离 JVM 使用 `-Djava.util.logging.config.file=/绝对路径/logging.properties`。`java.util.logging.Logger` 名为 `net.infnetwork.snowball.craftov.minestom.Practice`，级别为 `FINE`，默认启动不输出逐次确认。以下配置让控制台每次只输出日志正文，便于按整行匹配。
 
@@ -41,7 +43,7 @@ java.util.logging.SimpleFormatter.format=%5$s%n
 
 ## 复跑
 
-使用 JDK 25、缓存的 Gradle 依赖、`tools/bot/node_modules` 及本树 `build/world-content` 内的地图和模板。两条 bot 命令依次使用同一个空闲回环端口。
+使用 JDK 25、缓存的 Gradle 依赖、`tools/bot/node_modules` 及本树 `build/world-content` 内的地图和模板。展示专项还需要本树的 `build/minestom/pack/craftov.zip`，独占回环端口 `27820` 和 `27821`。
 
 ```sh
 export JAVA_TOOL_OPTIONS=-Djava.awt.headless=true
@@ -49,10 +51,11 @@ export JAVA_TOOL_OPTIONS=-Djava.awt.headless=true
   --tests '*RangeVisualTest' --tests '*GuideTest' --tests '*TrainingSummaryTest' \
   --tests '*PracticeRangeBarTest' --tests '*PracticeSocialTest' --tests '*PracticeWorldTest' \
   --tests '*PeerAudioTest' --tests '*ActionCuesTest' --tests '*ItemActionsTest'
+node tools/minestom/range-visual-test.js
 PORT=27908 node tools/minestom/training-test.js --range-counter
 PORT=27908 node tools/minestom/training-test.js
 ```
 
-#708 定向 JVM 测试 51 项通过。`--range-counter` 使用两个原版协议连接，模拟匹配包加载和拒绝，验证引导步骤变化、连续计数、提前退出、重进归零和 6 条逐字匹配的 FINE 日志。常规训练脚本验证默认日志静默、无包动作提示、实例隔离、课程完成、断线和重启。bot 不渲染画面或播放音频。
+#708 定向 JVM 测试 54 项通过，覆盖即时提示与周期刷新同刻、连续延期、补充取消、静默操作和重复输入。`--range-counter` 使用两个原版协议连接，模拟匹配包加载和拒绝，验证引导步骤变化、连续计数、提前退出、重进归零和 6 条逐字匹配的 FINE 日志。常规训练脚本验证默认日志静默、无包动作提示、实例隔离、课程完成、断线和重启。bot 不渲染画面或播放音频。
 
-原 #683 的 6 项 `RangeVisualTest` 仍覆盖模型宽度、标签位置、移动折返、高亮、包状态、复位和清理。旧 `range-visual-test.js` 的 `hit()` 仍等待聊天消息。#708 复核时仅在内存里将等待和起始下标改为动作栏，使用 `27908`、`27909` 和本树导出包 `build/minestom/pack/craftov.zip`，九个原目标、移动显示、单靶计数、六次旋转更新、音效隔离和重新进入均通过。旧脚本原件仍需同步接收通道。
+原 #683 的 6 项 `RangeVisualTest` 仍覆盖模型宽度、标签位置、移动折返、高亮、包状态、复位和清理。`range-visual-test.js` 直接读取 `action_bar`，验证有包和拒包时「已补满」跨过下一次周期刷新后仍可见，随后恢复常规目标。逐次计数、聊天静默、九个原目标、移动显示、单靶计数、六次旋转更新、音效隔离和重新进入均通过。

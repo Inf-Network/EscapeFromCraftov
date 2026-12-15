@@ -143,6 +143,7 @@ final class Practice implements RaidAccess {
     static final class RangeBar {
         private final Supplier<String> objective;
         private @Nullable String pending;
+        private boolean itemHint;
         private long nextObjective;
 
         RangeBar(Supplier<String> objective) { this.objective = objective; }
@@ -152,13 +153,16 @@ final class Practice implements RaidAccess {
             LOG.fine(pending);
         }
 
-        void defer(long tick) { nextObjective = tick + 30; }
+        // Inputs precede tick(), while completion notices arrive inside it. Both
+        // use the clock of the poll that would otherwise replace the notice.
+        void itemHintSent() { itemHint = true; }
 
         @Nullable String poll(long tick) {
-            if (pending != null) {
+            if (pending != null || itemHint) {
                 String line = pending;
                 pending = null;
-                defer(tick);
+                itemHint = false;
+                nextObjective = tick + 30;
                 return line;
             }
             if (tick < nextObjective || nextObjective == 0 && tick % 20 != 0) return null;
@@ -260,8 +264,7 @@ final class Practice implements RaidAccess {
                     lend(trial(bag.at(0).ammoType, 60));
                     sync(owner);
                 }
-                // A later explicit action can put a new message on the fallback strip.
-                if (items.dropKey(owner) && course == null && !pointerEnabled(owner)) rangeBar.defer(now);
+                items.dropKey(owner);
             }
             case RELEASE -> items.release(owner);
             case SWITCH -> items.switched(owner);
@@ -377,10 +380,12 @@ final class Practice implements RaidAccess {
     @Override public void defeated(Player user, Entity npc) {}
     @Override public void eliminated(UUID id, @Nullable UUID source, String cause) {}
 
+    @Override public void itemHintSent(Player player) {
+        if (course == null && player == owner) rangeBar.itemHintSent();
+    }
+
     @Override public void sync(Player p) {
         int current = bag.at(0).ammo;
-        // ItemActions sends its completion notice immediately after synchronising the kit.
-        if (course == null && current > previous) rangeBar.defer(now);
         if (course != null && looted && !refilled && current > previous) {
             refilled = true;
             if (hits == 3) openGate(45);

@@ -38,7 +38,7 @@ final class ReticleTest {
         motion.confirm(111);
         assertNotSame(idle, motion.frame(112, false, false, false, false, true));
         motion.confirm(113);
-        assertSame(Reticle.HIDDEN, motion.frame(114, true, false, false, false, true));
+        assertSame(Reticle.FOCUSED, motion.frame(114, true, false, false, false, true));
         assertSame(idle, new Reticle.Motion(8, 8).frame(114, false, false, false, false, true));
         assertSame(idle, motion.frame(130, false, false, false, false, true));
     }

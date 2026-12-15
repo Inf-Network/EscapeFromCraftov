@@ -6,6 +6,7 @@ public final class Reticle {
     private static final Reticle[] FRAMES = new Reticle[GAPS.length];
     public static final Reticle DOT = new Reticle(GAPS.length);
     public static final Reticle HIDDEN = new Reticle(-1);
+    public static final Reticle FOCUSED = new Reticle(-1);
     private final String icon;
 
     static {
@@ -23,7 +24,7 @@ public final class Reticle {
     }
 
     void draw(OverlayAtlas layer) {
-        if (this != HIDDEN) layer.icon(-46, icon);
+        if (this != HIDDEN && this != FOCUSED) layer.icon(-46, icon);
     }
 
     /** A presentation clock owned by one uninterrupted hand. No simulation reads these pixels. */
@@ -54,7 +55,7 @@ public final class Reticle {
             decay(now);
             double target = moving ? (sprint ? 1.5 : 1) : 0;
             stride += Math.clamp(target - stride, -.25, .5);
-            if (focused) return HIDDEN;
+            if (focused) return FOCUSED;
             double gap = idle + stride * travel + pulse;
             return nearest(!grounded ? gap * 1.6 : sneak ? gap * .75 : gap);
         }

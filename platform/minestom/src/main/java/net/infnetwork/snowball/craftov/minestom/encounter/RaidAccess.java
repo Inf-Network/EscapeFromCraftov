@@ -36,6 +36,7 @@ public interface RaidAccess {
     boolean active(Player player);
     default void handFrame(Player player, Reticle reticle, HandProgress progress) {}
     default boolean marker(Player player, HitMarker marker) { return false; }
+    default boolean canBorrowSupply(Player player) { return false; }
     default boolean pointerEnabled(Player player) { return false; }
     /** Inputs can be drained before the vitals simulation catches up to the game clock. */
     default long feedbackTick(long simulationTick) { return simulationTick; }

@@ -1,37 +1,29 @@
 package net.infnetwork.snowball.craftov.minestom.hud;
 
-/** One of the original 32 animation frames, evaluated from the current action's own clock. */
-public final class HandProgress {
+/** The original 32 animation frames and the remaining time share the action's actual deadline. */
+public record HandProgress(String icon, String label, long tenths) {
     public static final HandProgress IDLE = new HandProgress("", "", 0);
-    private static final HandProgress[] DRAW = frames("draw_bar", "切换中");
-    private static final HandProgress[] RESTORE = frames("reload_bar", "补充中");
-    private final String icon;
-    private final String text;
-    private final int frame;
+    private static final String[] DRAW = frames("draw_bar");
+    private static final String[] RESTORE = frames("reload_bar");
 
-    private HandProgress(String bar, String label, int frame) {
-        this.frame = frame;
-        icon = bar + "_left_32_" + frame;
-        text = label;
-    }
-
-    private static HandProgress[] frames(String bar, String label) {
-        HandProgress[] values = new HandProgress[32];
-        for (int i = 0; i < values.length; i++) values[i] = new HandProgress(bar, label, i + 1);
+    private static String[] frames(String bar) {
+        String[] values = new String[32];
+        for (int i = 0; i < values.length; i++) values[i] = bar + "_left_32_" + (i + 1);
         return values;
     }
 
-    public static HandProgress draw(long start, long end, long now) { return at(DRAW, start, end, now); }
-    public static HandProgress restore(long start, long end, long now) { return at(RESTORE, start, end, now); }
+    public static HandProgress draw(long start, long end, long now) { return at(DRAW, "拔枪中", start, end, now); }
+    public static HandProgress restore(long start, long end, long now) { return at(RESTORE, "换弹中", start, end, now); }
 
-    private static HandProgress at(HandProgress[] frames, long start, long end, long now) {
+    private static HandProgress at(String[] frames, String label, long start, long end, long now) {
         if (now < start || now >= end) return IDLE;
-        return frames[(int) ((now - start) * 31 / Math.max(1L, end - start - 1))];
+        int frame = (int) ((now - start) * 31 / Math.max(1L, end - start - 1));
+        return new HandProgress(frames[frame], label, Math.ceilDiv(end - now, 2));
     }
 
     void draw(OverlayAtlas layer) {
-        if (frame == 0) return;
+        if (tenths <= 0) return;
         layer.icon(-118, icon);
-        layer.text("6_12", -6, -110, 0xF2B544, text);
+        layer.text("6_12", -6, -110, 0xF2B544, label + " " + tenths / 10 + "." + tenths % 10 + "秒");
     }
 }

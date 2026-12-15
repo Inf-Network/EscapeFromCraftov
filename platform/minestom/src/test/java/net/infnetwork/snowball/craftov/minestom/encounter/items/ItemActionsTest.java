@@ -207,7 +207,7 @@ final class ItemActionsTest {
 
     @Test void progressFollowsTheConfirmedActionAndNeverSpendsOrFinishesIt() {
         actions.tick(0);
-        assertSame(HandProgress.draw(0, skill.drawTicks(), 0), actions.progress(player));
+        assertEquals(HandProgress.draw(0, skill.drawTicks(), 0), actions.progress(player));
         actions.tick(100);
         assertSame(HandProgress.IDLE, actions.progress(player));
         item.ammo -= 1;
@@ -218,7 +218,7 @@ final class ItemActionsTest {
         int duration = animations.getLast().cooldownTicks();
         for (int elapsed = 0; elapsed < duration; elapsed++) {
             actions.tick(100 + elapsed);
-            assertSame(HandProgress.restore(100, 100 + duration, 100 + elapsed), actions.progress(player));
+            assertEquals(HandProgress.restore(100, 100 + duration, 100 + elapsed), actions.progress(player));
             assertEquals(original, bag.at(9).amount);
         }
         actions.tick(100 + duration);
@@ -285,6 +285,32 @@ final class ItemActionsTest {
         actions.dropKey(player);
         actions.tick(300);
         assertEquals(2, second.amount);
+    }
+
+    @Test void previewKeepsThePreviousTypeAndDoesNotConsumeAnAlternative() {
+        ready();
+        var original = bag.at(9);
+        original.amount = 7;
+        var alternative = new ItemRecord("ammo_762_bp", 3);
+        assertTrue(bag.accept(alternative, 9));
+        assertEquals(alternative.id, bag.at(5).id);
+        item.ammo = 0;
+        assertEquals(7, ItemActions.readout(item, bag).reserve());
+        assertEquals(7, original.amount);
+        assertEquals(3, bag.at(5).amount);
+        original.test = true;
+        assertEquals(3, ItemActions.readout(item, bag).reserve());
+        item.ammo = 1;
+        assertEquals(0, ItemActions.readout(item, bag).reserve());
+        item.ammo = 0;
+        item.ammoType = null;
+        assertEquals(3, ItemActions.readout(item, bag).reserve());
+        assertTrue(actions.dropKey(player));
+        actions.tick(300);
+        assertEquals(3, item.ammo);
+        assertEquals(alternative.id, item.ammoType);
+        assertEquals(0, ItemActions.readout(item, bag).reserve());
+        assertEquals(7, original.amount);
     }
 
     @Test void trialAndOrdinarySuppliesStaySeparate() {

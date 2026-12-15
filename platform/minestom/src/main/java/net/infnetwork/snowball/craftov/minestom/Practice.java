@@ -150,7 +150,7 @@ final class Practice implements RaidAccess {
             return;
         }
         if (visible == null) items.tick(now);
-        game.practiceOverlay(owner, bag, items.reticle(owner), items.progress(owner));
+        game.practiceOverlay(owner, bag, items.reticle(owner), items.progress(owner), canBorrowSupply(owner));
         if (movement != null) movement.tick(now);
         if (course == null) {
             boolean packed = packLoaded(owner);
@@ -206,6 +206,10 @@ final class Practice implements RaidAccess {
         hint();
     }
 
+    @Override public boolean canBorrowSupply(Player player) {
+        return player == owner && (looted || course == null) && bag.at(3) == null;
+    }
+
     void input(Game.Input action) {
         if (visible != null || !active(owner)) return;
         switch (action) {
@@ -215,7 +219,7 @@ final class Practice implements RaidAccess {
             }
             case DROP -> {
                 // A beginner may use up every trial supply before finishing the three targets.
-                if ((looted || course == null) && bag.at(3) == null) {
+                if (canBorrowSupply(owner)) {
                     lend(trial(bag.at(0).ammoType, 60));
                     sync(owner);
                 }

@@ -181,6 +181,7 @@ def backend(build):
                             f'未知运行时资源 {name}/{entry}')
             if name == 'lib/minestom.jar':
                 require('net/infnetwork/snowball/craftov/minestom/Server.class' in entries, '缺少服务端入口')
+                require('hud/atlas.json' in entries, '服务端缺少 HUD 图集')
                 require('content/ui/reward-panels.json' in entries, '服务端缺少奖励面板清单')
     return result
 
@@ -338,6 +339,9 @@ def release(check):
     content = worlds()
     content['craftov.zip'] = resources()
     with fresh_build(revision) as build:
+        atlas = json.loads(read(build / 'platform/minestom/src/main/resources/hud/atlas.json'))
+        require(atlas.get('sha1') == hashlib.sha1(content['craftov.zip']).hexdigest(),
+                'HUD 图集与发行资源包不匹配，请运行 tools/minestom/hud_atlas.py 后重新构建')
         artifacts = clients(build)
         contents = server_files(build, revision, content)
     require(clean_revision() == revision, '构建期间提交已变更，请重新执行')

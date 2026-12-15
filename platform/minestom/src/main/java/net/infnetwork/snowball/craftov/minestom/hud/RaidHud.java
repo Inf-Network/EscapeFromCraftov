@@ -59,39 +59,8 @@ public final class RaidHud {
 
     private final PackService packs;
     private final boolean statusPanel;
-    private final Map<Player, BossBar> overlays = new IdentityHashMap<>();
     private record Layers(RaidOverlay state, @Nullable OverlayBoard board) {}
     private final Map<Player, Layers> previous = new IdentityHashMap<>();
-
-    public boolean compatible(Player player) { return packs.loaded(player, OverlayAtlas.SHA1); }
-
-    /** Practice and the INF client only need the hand layer. Neither owns a vanilla sidebar. */
-    public void handOnly(Player viewer, @Nullable RaidOverlay state) {
-        clearNavigation(viewer);
-        overlay(viewer, state == null || state.held().isEmpty() ? null : state, null);
-    }
-
-    private void overlay(Player viewer, @Nullable RaidOverlay state, @Nullable OverlayBoard board) {
-        if (state == null) {
-            BossBar old = overlays.remove(viewer);
-            previous.remove(viewer);
-            if (old != null) MinecraftServer.getBossBarManager().destroyBossBar(old);
-            return;
-        }
-        var layers = new Layers(state, board);
-        if (layers.equals(previous.get(viewer))) return;
-        BossBar bar = overlays.get(viewer);
-        if (bar == null) {
-            // On a late pack acknowledgement the navigation bar may already be first.
-            // Reinsert it below the glyph bar, whose vertical origin is the first title.
-            BossBar navigation = bars.remove(viewer);
-            if (navigation != null) MinecraftServer.getBossBarManager().destroyBossBar(navigation);
-            bar = BossBar.bossBar(state.render(board), 0f, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
-            overlays.put(viewer, bar);
-            viewer.showBossBar(bar);
-        } else bar.name(state.render(board));
-        previous.put(viewer, layers);
-    }
     private final Map<Player, StatusPanel> panels = new IdentityHashMap<>();
     // A delayed quit must only remove the old connection's display.
     private final Map<Player, BossBar> bars = new IdentityHashMap<>();
@@ -99,6 +68,32 @@ public final class RaidHud {
     public RaidHud(PackService packs, boolean statusPanel) {
         this.statusPanel = statusPanel;
         this.packs = packs;
+    }
+
+    public boolean compatible(Player player) { return packs.loaded(player, OverlayAtlas.SHA1); }
+
+    /** Practice and enhanced clients supply their own navigation and status displays. */
+    public void handOnly(Player viewer, @Nullable RaidOverlay state) {
+        if (state == null || state.held().isEmpty()) clear(viewer);
+        else overlay(viewer, new Layers(state, null), 0);
+    }
+
+    private void overlay(Player viewer, Layers layers, float progress) {
+        // Preserve the existing bar's position on late pack loading. The shader reads row one.
+        StatusPanel panel = panels.remove(viewer);
+        if (panel != null) panel.close(viewer::sendPacket);
+        BossBar bar = bars.get(viewer);
+        Layers before = previous.get(viewer);
+        if (bar == null) {
+            bar = BossBar.bossBar(layers.state.render(layers.board), progress, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
+            bars.put(viewer, bar);
+            viewer.showBossBar(bar);
+        } else {
+            if (before == null) viewer.sendActionBar(Component.empty());
+            if (!layers.equals(before)) bar.name(layers.state.render(layers.board));
+            bar.color(BossBar.Color.YELLOW).progress(progress);
+        }
+        previous.put(viewer, layers);
     }
 
     /** Call on the game tick while the viewer is in the raid instance. */
@@ -109,11 +104,13 @@ public final class RaidHud {
     public void update(Player viewer, View view, @Nullable Status status, @Nullable RaidOverlay state,
                        String tier, String operator, long value) {
         if (state != null && status != null) {
-            clearNavigation(viewer);
-            overlay(viewer, state, OverlayBoard.capture(view, status, tier, operator, value));
+            Target target = view.target();
+            float progress = target != null && !target.blocked() && target.holdLeft() > 0 && target.holdTicks() > 0
+                    ? 1 - ratio(target.holdLeft(), target.holdTicks()) : ratio(view.ticksLeft() / 20, view.durationTicks() / 20);
+            overlay(viewer, new Layers(state, OverlayBoard.capture(view, status, tier, operator, value)), progress);
             return;
         }
-        overlay(viewer, null, null);
+        previous.remove(viewer);
         if (statusPanel && status != null) {
             panels.computeIfAbsent(viewer, ignored -> new StatusPanel())
                     .update(viewer::sendPacket, status, view.mates(), packs.loaded(viewer));
@@ -132,11 +129,7 @@ public final class RaidHud {
 
     /** Clear both surfaces before the lobby transfer, including when settlement still has to save. */
     public void clear(Player viewer) {
-        overlay(viewer, null, null);
-        clearNavigation(viewer);
-    }
-
-    private void clearNavigation(Player viewer) {
+        previous.remove(viewer);
         StatusPanel panel = panels.remove(viewer);
         if (panel != null && viewer.isOnline()) panel.close(viewer::sendPacket);
         BossBar bar = bars.remove(viewer);

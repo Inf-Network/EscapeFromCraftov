@@ -35,6 +35,21 @@ class CompatiblePackTest(unittest.TestCase):
             with zipfile.ZipFile(io.BytesIO(output.getvalue())) as archive:
                 self.assertEqual(skip is None, pack.has_reward_panels(archive))
 
+    def test_responsive_hud_is_idempotent_and_scoped_to_betterhud(self):
+        out = io.BytesIO()
+        target = 'betterhud_1_21_6/assets/minecraft/shaders/core/rendertype_text.vsh'
+        other = target.replace('betterhud_1_21_6', 'other')
+        shader = b'pos.x += xGui;pos.y += yGui;'
+        with zipfile.ZipFile(out, 'w') as archive:
+            for name in (target, other):
+                archive.writestr(name, shader)
+        converted = pack.responsive_hud(out.getvalue())
+        self.assertEqual(converted, pack.responsive_hud(converted))
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+            self.assertEqual(shader, archive.read(other))
+            self.assertIn(b'pos.y -= 24.0;', archive.read(target))
+            self.assertIn(b'id == 6', archive.read(target))
+
     def test_versioned_shader(self):
         original = self.source([{'directory': 'existing'}])
         converted = pack.compatible(original)

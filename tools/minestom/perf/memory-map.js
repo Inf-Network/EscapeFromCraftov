@@ -24,13 +24,15 @@ function verify (child, cwd, port) {
 
 function memoryMap (args) {
   const [mode] = args
-  assert(args.length === 1 && ['baseline', 'diagnostic', 'rotation'].includes(mode), 'run.js memory baseline|diagnostic|rotation')
+  const guards = mode === 'baseline' && args.length === 2 && args[1] === '--guards'
+  assert(guards || (args.length === 1 && ['baseline', 'diagnostic', 'rotation'].includes(mode)), 'run.js memory baseline [--guards]|diagnostic|rotation')
   for (const key of ['PROFILE', 'PACING', 'SCHEDULER_TRIAL', 'HEAP_TRIAL', 'CHECK_ADMISSION', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS']) {
     assert(!process.env[key], `Unset ${key} before measuring`)
   }
   const diagnostic = mode === 'diagnostic'
-  const port = diagnostic ? 27122 : 27121
+  const port = guards ? 26215 : diagnostic ? 27122 : 27121
   const flags = ['-Dcraftov.memoryMap=true']
+  if (guards) flags.push('-Dcraftov.guardProbe=true')
   if (mode === 'rotation') flags.push('-Dcraftov.rotationProbe=true')
   if (process.env.ROTATION_JFR) {
     assert(mode === 'rotation' && process.env.ROTATION_JFR === '1')
@@ -38,7 +40,7 @@ function memoryMap (args) {
   }
   if (diagnostic) flags.push('-XX:NativeMemoryTracking=summary')
   const captures = []
-  return { mode, port, flags,
+  return { mode, port, flags, guards,
     async capture ({ child, cwd, ticks, start, summary, sample }) {
       const window = ticks.slice(start)
       const last = window.at(-1)

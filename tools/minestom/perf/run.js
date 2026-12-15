@@ -42,6 +42,7 @@ if (memory) console.log(`MEMORY_TRIAL_DIR ${cwd}`)
 const exec = (cmd, ...args) => execFileSync(cmd, args, { cwd, encoding: 'utf8', timeout: 15000 }).trim()
 const classpath = `${cwd}:${lib}/*`
 const sources = ['RaidProbe.java']
+if (memory?.guards) sources.push('GuardProbe.java')
 if (memory?.mode === 'rotation') sources.push('RotationProbe.java')
 exec('javac', '-cp', classpath, '-d', cwd, ...sources.map(name => path.join(__dirname, name)))
 const listen = ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']
@@ -100,6 +101,7 @@ const bots = []
 const ticks = []
 const raids = new Map()
 const visibleGuards = new Set()
+const guards = memory?.guards ? { server: [], packets: [], events: [] } : null
 let markerUpdates = 0
 let emptyConfirmations = 0
 let ready, failure
@@ -107,6 +109,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure =
 child.on('error', error => { failure = error })
 child.stdin.on('error', error => { failure = error })
 createInterface({ input: child.stdout }).on('line', line => {
+  if (guards && line.startsWith('guard ')) guards.server.push([ticks.length, ...line.split(' ').slice(1)])
   const [kind, id, time, clock] = line.split(' ')
   if (line.includes('在线 8 · 活动对局 0 · 保留席位 0')) emptyConfirmations++
   if (schedulerTrial && line.startsWith('Craftov tick scheduler=')) {
@@ -183,8 +186,17 @@ async function phase (name, seconds, count, moving = false) {
 async function join (i) {
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + i, auth: 'offline', version: '1.21.11', viewDistance: 8, logErrors: false })
   bots.push(bot)
+  if (guards) {
+    const types = new Set(bot.registry.entitiesArray.filter(e => ['zombie', 'husk', 'drowned'].includes(e.name)).map(e => e.internalId))
+    bot._client.on('spawn_entity', packet => {
+      if (types.has(packet.type)) guards.packets.push([ticks.length, i, packet.entityId])
+    })
+  }
   bot.on('entitySpawn', entity => {
-    if (['zombie', 'husk', 'drowned'].includes(entity.name)) visibleGuards.add(entity.id)
+    if (['zombie', 'husk', 'drowned'].includes(entity.name)) {
+      visibleGuards.add(entity.id)
+      if (guards) guards.events.push([ticks.length, i, entity.id])
+    }
   })
   bot._client.on('sync_entity_position', ({ entityId }) => {
     const name = bot.entities[entityId]?.name
@@ -246,6 +258,7 @@ async function roundTrip (name, concurrent) {
   const destinations = bots.map((_, i) => pools[concurrent ? Math.floor(i / 2) : 0])
   const quotes = checkAdmission && await Promise.all(bots.map((bot, i) => quote(bot, destinations[i])))
   visibleGuards.clear()
+  if (guards && name === 'same') guards.begin = ticks.length
   const n = concurrent ? 4 : 1
   const start = performance.now()
   const first = ticks.length
@@ -259,7 +272,12 @@ async function roundTrip (name, concurrent) {
   const launchAllocatedMiB = round((ticks.at(-1)[8] - ticks[first - 1][8]) / 2 ** 20)
   const launchMaxTick = round(Math.max(...ticks.slice(first).map(r => r[1])))
   await sleep(1500)
+  if (guards && name === 'same') guards.moving = ticks.length
   await phase(name, soak ? 16 : 10, n, true)
+  if (guards && name === 'same') {
+    Object.assign(guards, { end: ticks.length, visible: visibleGuards.size, jar: report.jar, inputs: report.inputs, seed })
+    fs.writeFileSync(path.join(cwd, 'guards.json'), JSON.stringify(guards, null, 2) + '\n')
+  }
   // Random spawns can be out of sight. Keep every round in a continuous run.
   if (!soak) assert(visibleGuards.size > 0, `${name} had no visible guards`)
   if (soak || heapTrial || label === 'after') assert.equal(markerUpdates, 0, `${name} streamed stationary markers`)

@@ -14,6 +14,9 @@ import net.minestom.server.instance.SharedInstance;
 public final class RaidProbe {
     public static void main(String[] args) throws Exception {
         Server.main(args);
+        if (Boolean.getBoolean("craftov.guardProbe")) {
+            Class.forName("net.infnetwork.snowball.craftov.minestom.encounter.ai.GuardProbe").getMethod("install").invoke(null);
+        }
         if (Boolean.getBoolean("craftov.rotationProbe")) {
             Class.forName("RotationProbe").getMethod("install").invoke(null);
         }

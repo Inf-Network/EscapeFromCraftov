@@ -42,6 +42,7 @@ def native(text):
 
 def collect(folder, mode):
     report = json.loads((folder / 'report.json').read_text())
+    assert '-Dcraftov.guardProbe=true' not in report['jvm'], 'Guard diagnostics are not memory measurements'
     log = (folder / 'server.log').read_text()
     gc = (folder / 'gc.log').read_text()
     assert 'Using G1' in gc and 'Craftov tick scheduler=paced tps=20' in log
@@ -100,6 +101,7 @@ def attempt(output, mode):
     path = match[1]
     folder = Path(path).resolve(strict=True)
     assert folder == Path(path) and folder.parent == BUILD and re.fullmatch(f'raid-{mode}-[a-zA-Z0-9]+', folder.name)
+    assert not (folder / 'guards.json').exists(), 'Guard diagnostics are not memory measurements'
     if (folder / 'report.json').is_file():
         return folder, collect(folder, mode)
     failed = re.search(r'AssertionError \[ERR_ASSERTION\]: (same|parallel|repeat) had no visible guards', output)

@@ -189,6 +189,8 @@ final class ChestTerminal {
             Material base = material(control.id, dim, cancel);
             if (compact && !painted && !dim && !cancel) base = CompactChest.icon(control.id, base);
             var item = ItemStack.builder(base).customName(label).lore(compact ? CompactChest.wrap(slot, lore) : lore);
+            // The vanilla ranking icon must not advertise an armor bonus on the eligibility tooltip.
+            if (base == Material.GOLDEN_HELMET) item.remove(DataComponents.ATTRIBUTE_MODIFIERS);
             if (painted) {
                 String icon = compact && control.id.equals("start") ? (cancel ? "icon_cancel" : "icon_start")
                         : compact && control.id.equals("deploy") ? "icon_deploy" : model(control.id);

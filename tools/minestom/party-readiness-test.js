@@ -1,4 +1,4 @@
-// Four offline clients, one fresh Minestom process. Pack replies exercise the UI packets without a download.
+// Five offline clients, one fresh Minestom process. Pack replies exercise the UI packets without a download.
 const assert = require('node:assert/strict')
 const { spawn, spawnSync } = require('node:child_process')
 const { createHash, randomBytes } = require('node:crypto')
@@ -12,7 +12,10 @@ const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const { simplify } = fromBot('prismarine-nbt')
 const host = '127.0.0.1'
-const port = 26457
+const custom = process.argv[2] === '--rank-override'
+assert.equal(process.argv.length, custom ? 3 : 2)
+const port = custom ? 27265 : 26457
+const threshold = custom ? 8 : 3
 const prefix = 'ready' + randomBytes(5).toString('hex')
 const clients = []
 let cwd, server, closed, failure, log = ''
@@ -41,7 +44,9 @@ async function start () {
   const hash = createHash('sha1').update(fs.readFileSync(path.join(root, 'build/minestom/pack/craftov.zip'))).digest('hex')
   cwd = fs.mkdtempSync(path.join(root, 'build/party-readiness-'))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
+  if (custom) fs.writeFileSync(path.join(cwd, 'rank.yml'), `rank: {min-level: ${threshold}}\n`, { flag: 'wx' })
   server = spawn(path.join(root, 'platform/minestom/build/install/craftov/bin/craftov'), [], { cwd, env: {
+    ...(custom ? { CRAFTOV_GAME_CONFIG: 'rank.yml' } : {}),
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     JAVA_OPTS: '-Djava.awt.headless=true', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '5',
     CRAFTOV_CONTENT: path.join(root, 'build/world-content'), CRAFTOV_PACK_URL: `http://${host}:${port}/fixture.zip`,
@@ -116,12 +121,73 @@ async function moveGold (b, take) {
   b.closeWindow(changed)
 }
 
+async function soloRank (bot, level) {
+  const ready = level >= threshold
+  const rank = `排位赛需要账号等级 ${threshold}`
+  const gate = `本人等级 ${level} · ${ready ? '已达到' : '未达到'}`
+  const status = ready ? '本人就绪' : '本人未就绪'
+  const preview = text => {
+    assert(text.includes(rank), text.slice(0, 240))
+    assert(text.includes(gate), text.slice(0, 240))
+    assert(text.includes('排位不影响匹配池'))
+  }
+  const dialog = await bot.dialog()
+  preview(JSON.stringify(dialog))
+  const full = await bot.window()
+  preview(label(full, 32))
+  assert(full.slots[32].removedComponents.some(c => c.type === 'attribute_modifiers'))
+  const ranked = await bot.window(bot.click(32))
+  assert(label(ranked, 42).includes(status))
+  preview(label(ranked, 32))
+  const details = await bot.ask(bot.click(42), status)
+  if (!ready) assert(details.includes(rank))
+  const active = await bot.dialog()
+  assert(JSON.stringify(active.body).includes(status))
+  const compact = await bot.window('/cv deploy compact')
+  assert.equal(compact.inventoryStart, 27)
+  preview(label(compact, 14))
+  assert(compact.slots[14].removedComponents.some(c => c.type === 'attribute_modifiers'))
+  assert(label(compact, 20).includes(status))
+  if (!ready) {
+    await bot.ask(bot.click(22), rank)
+    assert(!bot.lines.some(line => line.includes('已加入匹配')))
+    bot.unpaid()
+    await bot.window('/cv deploy compact')
+  }
+  const casual = await bot.window(bot.click(14))
+  assert.doesNotMatch(label(casual, 20), /就绪/)
+  bot.closeWindow(casual)
+  bot.unpaid()
+}
+
+async function soloNeedsCash (bot) {
+  await bot.window()
+  await bot.window(bot.click(22)) // Confidential costs 32,000; this Lv.8 account has 21,743.
+  const gate = await bot.window(bot.click(32))
+  assert(label(gate, 32).includes('本人等级 8 · 已达到'))
+  assert.match(label(gate, 42), /本人未就绪/)
+  const rejection = '余额不足，入场费为 ◈32000'
+  await bot.ask(bot.click(42), '本人未就绪 · ' + rejection)
+  await bot.window()
+  await bot.ask(bot.click(40), rejection)
+  bot.unpaid()
+  await bot.window()
+  await bot.window(bot.click(32))
+  const normal = await bot.window(bot.click(20))
+  bot.closeWindow(normal)
+  console.log('PASS enough levels but insufficient funds still blocks a solo signup')
+}
+
 async function run () {
   await start()
   const gold = { id: 'gold_bar', amount: 1 }
   const a = await login('a', 678921, 8, gold)
   const b = await login('b', 993247, 1, { id: 'circuit', amount: 3 }, [gold])
   const c = await login('c', 21743, 8, { id: 'gold_bar', amount: 2 })
+  await soloRank(a, 8)
+  await soloRank(b, 1)
+  await soloNeedsCash(c)
+  console.log('PASS solo level gate', threshold, 'in both dialogs and five/three rows, no fees')
   await a.window()
   const solo = await a.window(a.click(22))
   for (const mate of [b, c]) {
@@ -170,15 +236,25 @@ async function run () {
   assert.match(label(ready, 42), /全员就绪/)
   assert.match(JSON.stringify((await b.dialog()).body), /本人就绪/)
   const rankPage = await b.dialog(button(b.page, '排位赛'))
-  await b.ask(button(rankPage, '查看报价'), '本人未就绪 · 排位赛需要账号等级 3')
+  await b.ask(button(rankPage, '查看报价'), `本人未就绪 · 排位赛需要账号等级 ${threshold}`)
   await moveGold(b, false)
   privateLeaderView(await a.ask(a.click(40, ready), '未就绪 1 人'))
   await moveGold(b, true)
-  const rankError = await a.ask('/cv queue rustport CONFIDENTIAL ranked', '排位赛需要账号等级 3')
+  const rankError = await a.ask('/cv queue rustport CONFIDENTIAL ranked', `排位赛需要账号等级 ${threshold}`)
   assert(rankError.includes(a.username) && rankError.includes(b.username) && !rankError.includes('尚未达到'))
   privateLeaderView(rankError)
   assert(!clients.some(bot => bot.lines.some(line => line.includes('已加入匹配'))))
   console.log('PASS loadout, rank and party changes, stale ready page cannot enqueue, no named reason')
+
+  const boundary = await login('e', 450000, 7, gold)
+  await soloRank(boundary, 7)
+  const terminal = await boundary.dialog('/cv menu dialog')
+  const panel = JSON.stringify(await boundary.dialog(button(terminal, '排位战绩')))
+  assert(panel.includes(custom ? '排位需 Lv.8' : '可报名排位'))
+  await boundary.ask('/cv queue rustport NORMAL solo ranked nofill', custom ? '排位赛需要账号等级 8' : '已加入匹配')
+  if (!custom) await boundary.ask('/cv cancel', '已取消匹配')
+  boundary.unpaid()
+  console.log('PASS level 7 signup and rank panel', custom ? 'rejected at 8' : 'accepted at 3, cancelled before charge')
 
   const d = await login('d', 32000, 1, gold)
   await d.ask('/cv queue rustport CONFIDENTIAL trio casual fill', '自动补位')

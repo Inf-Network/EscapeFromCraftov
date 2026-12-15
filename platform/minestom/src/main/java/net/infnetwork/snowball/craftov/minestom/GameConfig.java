@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -128,11 +129,12 @@ final class GameConfig {
     private static boolean allowed(String path) {
         String section = path.split("\\.", 2)[0];
         if (SECTIONS.contains(section)) return true;
-        if (path.equals(section)) return Set.of("raid", "starter", "range", "stash", "tiers", "slide").contains(section);
+        if (path.equals(section)) return Set.of("raid", "starter", "range", "stash", "tiers", "slide", "rank").contains(section);
         return switch (section) {
             case "raid" -> Set.of("raid.reconnect-seconds", "raid.extract-ring-range", "raid.combat-logout-seconds",
                     "raid.void-compensation", "raid.void-compensation.money").contains(path);
             case "starter" -> path.equals("starter.money");
+            case "rank" -> path.equals("rank.min-level");
             case "range" -> path.equals("range.moving-speeds") || path.equals("range.targets") || path.startsWith("range.targets.");
             case "stash" -> path.equals("stash.sell-confirm-seconds");
             case "tiers" -> path.matches("tiers\\.[^.]+(\\.(min-value|entry-fee))?");
@@ -193,6 +195,7 @@ final class GameConfig {
         switch (path) {
             case "match.max-squads" -> range(path, n, 1, 32);
             case "match.wait-seconds" -> range(path, n, 1, 600);
+            case "rank.min-level" -> range(path, n, 1, RankRules.MAX_LEVEL);
             case "raid.reconnect-seconds" -> range(path, n, 0, 600);
             case "raid.extract-ring-range" -> range(path, n, 0, 256);
             case "stamina.recover-at", "slide.min-stamina" -> range(path, n, 0, 100);

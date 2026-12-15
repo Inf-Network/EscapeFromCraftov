@@ -32,12 +32,12 @@ export CRAFTOV_GAME_CONFIG=./game.yml
 | 功能 | 支持的配置 |
 | --- | --- |
 | 初始余额、指引和训练 | `starter.money`、`tutorial`、`training`、`range.targets`、`range.moving-speeds` |
-| 匹配和对局 | `match`、`raid.reconnect-seconds`、`raid.combat-logout-seconds`、`raid.extract-ring-range`、`raid.void-compensation.money` |
+| 匹配和对局 | `rank.min-level`（排位所需账号等级，1–60 的整数，默认 3）、`match`、`raid.reconnect-seconds`、`raid.combat-logout-seconds`、`raid.extract-ring-range`、`raid.void-compensation.money` |
 | 入场与保险 | `tiers` 各现有难度下的 `min-value`、`entry-fee`，以及 `insurance`。分品质覆盖限已有的 `GOLD`、`RED` |
 | 任务与经济 | `tasks`、`season`、`bounty`、`escort`、`market`、`hideout`、`stash.sell-confirm-seconds` |
 | 行动规则 | `events`、`replay`、`search`、`downed`、`medical`、`stamina`、`footsteps`、`slide`（不含 `leg-hitbox`） |
 
-`starter.money` 只参与首次建档。已有档案不因启动而重新发放初始余额。排位 `rank` 和商人 `trader` 仍有独立读取逻辑，本入口拒绝这些字段。备份仍沿用原有 `CRAFTOV_BACKUP_*` 环境变量。物品表、配装物资、掉落、运气、资源包、认证、网络和 Paper 的配置均不在本入口内。
+`starter.money` 只参与首次建档。已有档案不因启动而重新发放初始余额。排位按钮、战绩页和报名检查共用同一个 `rank.min-level`。本入口拒绝 `rank` 下的其他字段以及整个 `trader` 段。备份仍沿用原有 `CRAFTOV_BACKUP_*` 环境变量。物品表、配装物资、掉落、运气、资源包、认证、网络和 Paper 的配置均不在本入口内。
 
 显式提供的下列主机环境变量优先于文件。文件自身仍需通过校验。
 

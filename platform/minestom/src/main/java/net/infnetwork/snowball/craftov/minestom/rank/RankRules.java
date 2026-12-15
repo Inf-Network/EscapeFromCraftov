@@ -1,17 +1,13 @@
 package net.infnetwork.snowball.craftov.minestom.rank;
 
+import net.infnetwork.snowball.craftov.minestom.ContentTables;
 import net.infnetwork.snowball.craftov.minestom.rewards.SeasonPass;
 import net.infnetwork.snowball.craftov.profile.Profile;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Account XP and ranked points for one raider, using the Paper rules and the bundled tuning. */
+/** Account XP and ranked points for one raider, using the shared startup configuration. */
 public final class RankRules {
     public static final int MAX_LEVEL = 60;
     private static final int[] THRESHOLDS = {0, 1100, 1250, 1400, 1550, 1700, 1850};
@@ -25,23 +21,16 @@ public final class RankRules {
     private final long minGear;
 
     private RankRules() {
-        try (var input = RankRules.class.getResourceAsStream("/content/config.yml")) {
-            if (input == null) throw new IllegalStateException("Missing /content/config.yml");
-            var options = new LoaderOptions();
-            options.setAllowDuplicateKeys(false);
-            Map<?, ?> data = new Yaml(new SafeConstructor(options)).load(input);
-            Map<?, ?> rank = (Map<?, ?>) data.get("rank");
-            minLevel = ((Number) rank.get("min-level")).intValue();
-            extractXp = ((Number) rank.get("extract-xp")).doubleValue();
-            minGear = ((Number) rank.get("extract-xp-min-gear")).longValue();
-            ((Map<?, ?>) data.get("tiers")).forEach((id, raw) -> {
-                var tier = (Map<?, ?>) raw;
-                tiers.put(id.toString(), new Tier(tier.get("name").toString(), ((Number) tier.get("loot-shift")).intValue(),
-                        ((Number) tier.get("xp")).doubleValue()));
-            });
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        var data = ContentTables.CONFIG;
+        Map<?, ?> rank = (Map<?, ?>) data.get("rank");
+        minLevel = ((Number) rank.get("min-level")).intValue();
+        extractXp = ((Number) rank.get("extract-xp")).doubleValue();
+        minGear = ((Number) rank.get("extract-xp-min-gear")).longValue();
+        ((Map<?, ?>) data.get("tiers")).forEach((id, raw) -> {
+            var tier = (Map<?, ?>) raw;
+            tiers.put(id.toString(), new Tier(tier.get("name").toString(), ((Number) tier.get("loot-shift")).intValue(),
+                    ((Number) tier.get("xp")).doubleValue()));
+        });
     }
 
     public int minLevel() { return minLevel; }

@@ -390,7 +390,8 @@ final class TerminalMenu {
         page.tile("fill", "自动补位", options.fill() ? "next" : !options.trio() ? "dim" : "normal",
                 options.trio() ? "仅与同意补位的玩家组队" : "仅三人小队可选",
                 queued || !options.trio() ? null : () -> deploy(p, choice.mode(true, !options.fill())));
-        page.tile("ranked", options.ranked() ? "取消排位" : "排位赛", options.ranked() ? "next" : "normal", "排位不影响匹配池",
+        page.tile("ranked", options.ranked() ? "取消排位" : "排位赛", options.ranked() ? "next" : "normal",
+                PartyReadiness.rankHint(game.terminalLevel(p)),
                 queued ? null : () -> deploy(p, new Choice(choice.map, choice.tier,
                         new QueueOptions(requested.options.trio(), !options.ranked(), requested.options.fill()))));
         var quote = game.terminalQuote(p, choice.tier.name());
@@ -402,7 +403,9 @@ final class TerminalMenu {
                     game.command(p, new String[]{"insurance", quote.insured() ? "off" : "on"});
                     deploy(p, requested);
                 });
-        var check = queued || members == 1 ? null : game.readiness(p.getUuid(), roster, choice.map, choice.tier.name(), options.ranked());
+        // Ranked solo players need the same eligibility preview as a team, without a team count.
+        var check = queued || members == 1 && !options.ranked() ? null
+                : game.readiness(p.getUuid(), roster, choice.map, choice.tier.name(), options.ranked());
         String hint = check == null ? quote.summary() : check.details() + "\n" + quote.summary();
         page.info(summary(members, quote, check), hint, queued ? null : () -> {
             game.command(p, new String[]{"quote", choice.tier.name()});
@@ -413,7 +416,10 @@ final class TerminalMenu {
         });
         String start = queued ? "退出当前匹配" : "按当前配装和难度出发";
         if (compactQueue) start += "\n" + mode;
-        if (check != null) start = (check.leader() ? check.status() : "由队长报名") + " · 点击报价查看本人条件";
+        if (check != null) {
+            String status = members == 1 ? check.details() : check.leader() ? check.status() : "由队长报名";
+            start = status + " · 点击报价查看本人条件";
+        }
         page.tile("start", queued ? "取消匹配" : "开始匹配", queued ? "cancel" : "normal", start, () -> {
             if (queued) {
                 game.command(p, new String[]{"cancel"});
@@ -433,7 +439,7 @@ final class TerminalMenu {
         String balance = "余额 ◈" + money(quote.balance());
         // Keep the status before the variable-width balance so it survives clipping on the 153 px card.
         Component last = check == null ? Component.text(balance + " · 小队 " + members + " 人", NamedTextColor.WHITE)
-                : Component.text(check.status(),
+                : Component.text(members == 1 ? check.ownStatus() : check.status(),
                         check.missing() == 0 ? NamedTextColor.GREEN : NamedTextColor.RED)
                         .append(Component.text(" · " + balance, NamedTextColor.WHITE));
         boolean shortOnEntry = quote.balance() < quote.entry();

@@ -159,6 +159,10 @@ async function login (suffix) {
     if (packet.contents?.itemCount) server.error = Error('non-empty cursor packet')
   })
   for (const event of ['window_items', 'set_slot']) bot._client.on(event, packet => {
+    // The player inventory remains observable even after the crate has closed.
+    if (event === 'window_items' && packet.windowId === 0 && packet.carriedItem?.itemCount) {
+      server.error = Error('crate projection reached the player inventory cursor')
+    }
     const page = bot.currentWindow
     if (!page || packet.windowId !== page.id) return
     page.state = packet.stateId

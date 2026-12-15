@@ -357,7 +357,7 @@ public final class Cargo {
 
     // Copying a record to split its amount can also duplicate an identity or a one-off value.
     // Unknown extensions cannot safely be assumed to apply to every unit in the stack.
-    static boolean divisible(ItemRecord item) {
+    public static boolean divisible(ItemRecord item) {
         return item.uid == null && !hasAdditions(item) && item.dura == null && !item.hasContents()
                 && item.insured == null && item.insuredAs == null && item.extraJson == null;
     }

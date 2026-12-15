@@ -129,6 +129,13 @@ public final class LootCatalog {
     }
 
     public boolean known(String id) { return items.containsKey(id); }
+    public boolean hasUnknownContents(ItemRecord item) {
+        if (!item.hasContents()) return false;
+        for (var child : item.contents) {
+            if (child == null || child.id == null || !known(child.id) || hasUnknownContents(child)) return true;
+        }
+        return false;
+    }
     public String name(String id) { return known(id) ? items.get(id).name : id; }
     public String model(String id) { return known(id) ? items.get(id).model : "minecraft:paper"; }
     public long value(String id) { return known(id) ? items.get(id).value : 0; }

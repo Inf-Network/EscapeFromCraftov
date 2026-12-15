@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
@@ -178,6 +179,50 @@ final class TradeMenuTest {
         tick();
         assertEquals(1, orders.size());
         assertTrue(orders.getFirst().result().message().contains("◈880"));
+    }
+
+    @Test void heldLetterShowsReviewInsteadOfClaimAndDoesNotExposeTheConflictingId() {
+        var held = new Profile.Mail();
+        held.id = "blocked";
+        held.title = "旧奖励";
+        held.escrowReviewUid = UUID.randomUUID().toString();
+        var item = new ItemRecord("screws", 1);
+        item.uid = held.escrowReviewUid;
+        held.items.add(item);
+        held.money = 123;
+        profile.mail.add(held);
+        menu.command(player, "mail");
+        var icon = player.getOpenInventory().getItemStack(0);
+        assertTrue(icon.get(DataComponents.CUSTOM_NAME).toString().contains("待核对"));
+        String lore = icon.get(DataComponents.LORE).toString();
+        assertTrue(lore.contains("联系管理员"));
+        assertFalse(lore.contains("点击领取") || lore.contains(held.escrowReviewUid));
+        send(window(), 0, PICKUP);
+        tick();
+        assertTrue(orders.isEmpty());
+        assertFalse(held.claimed);
+    }
+
+    @Test void warnBeforeClaimIncludingAContainerOnAnotherPage() {
+        var unknown = new ItemRecord("missing_old_item", 2);
+        var rig = new ItemRecord("rig_1", 1);
+        rig.contents = List.of(unknown);
+        var pack = new ItemRecord("pack_1", 1);
+        pack.contents = List.of(rig);
+        for (int i = 0; i < 13; ++i) {
+            var mail = new Profile.Mail();
+            mail.id = "letter" + i;
+            if (i == 0) mail.items.add(pack);
+            profile.mail.add(mail);
+        }
+        StashPage.compact(player, true);
+        menu.command(player, "mail");
+        assertTrue(player.getOpenInventory().getItemStack(21).get(DataComponents.LORE).toString().contains("暂时无法穿戴"));
+        send(window(), 26, PICKUP);
+        tick();
+        assertTrue(player.getOpenInventory().getItemStack(0).get(DataComponents.LORE).toString().contains("暂时无法穿戴"));
+        assertFalse(profile.mail.getFirst().claimed);
+        assertTrue(orders.isEmpty());
     }
 
     @Test void newestFirstMailPagesRetainTheSelectedId() {

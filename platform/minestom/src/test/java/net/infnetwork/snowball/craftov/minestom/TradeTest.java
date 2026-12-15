@@ -144,9 +144,47 @@ final class TradeTest {
         assertEquals(money + 1234, p.money);
     }
 
-    @Test void unknownAttachmentRejectsTheWholeLetterWithoutChangingTheOriginal() {
+    @Test void untypedLegacyRewardAndMoneySurviveRollbackRetryAndRestart() throws Exception {
+        var item = new ItemRecord("retired_reward", 2);
+        item.extraJson = "{\"future\":{\"opaque\":true,\"keep\":null}}";
+        var mail = letter("legacy", 700, new ItemRecord("bandage", 2), item);
+        p.stashCapacity = p.stashUsed() + 2;
+        accounts.save(id, accounts.cargo(id, false)).join();
+        long balance = p.money;
+        int size = p.stash.size();
+        var file = root.resolve("minestom-data/players/" + id + ".json");
+        var original = Files.readAllBytes(file);
+        var first = new Trade(p, draft -> LETTERS.open(draft, mail.id, false));
+        assertTrue(first.result().changed());
+        var journal = Files.createFile(Path.of(file + ".unsaved"));
+        try {
+            assertThrows(CompletionException.class, () -> accounts.trade(id, first).join());
+            assertSame(mail, p.mail.getFirst());
+            assertFalse(mail.claimed);
+            assertEquals(balance, p.money);
+            assertEquals(size, p.stash.size());
+            assertArrayEquals(original, Files.readAllBytes(file));
+        } finally {
+            Files.delete(journal);
+        }
+        var duplicate = new Trade(p, draft -> LETTERS.open(draft, mail.id, false));
+        accounts.trade(id, new Trade(p, draft -> LETTERS.open(draft, mail.id, false))).join();
+        assertThrows(CompletionException.class, () -> accounts.trade(id, duplicate).join());
+        close();
+        open();
+        assertEquals(balance + 700, p.money);
+        assertEquals(size + 2, p.stash.size());
+        assertEquals("retired_reward", p.stash.getLast().id);
+        assertEquals(2, p.stash.getLast().amount);
+        assertEquals(item.extraJson, p.stash.getLast().extraJson);
+        assertEquals(item.extraJson, p.mail.getFirst().items.getLast().extraJson);
+        assertFalse(LETTERS.claimAll(p).changed());
+    }
+
+    @Test void invalidUnknownAttachmentRejectsTheWholeLetterWithoutChangingTheOriginal() {
         var first = new ItemRecord("bandage", 2);
         var unknown = new ItemRecord("retired_reward", 1);
+        unknown.insured = "old-raid";
         var mail = letter("retired", 700, first, unknown);
         long balance = p.money;
         var stash = List.copyOf(p.stash);
@@ -162,9 +200,36 @@ final class TradeTest {
         }
     }
 
-    @Test void unknownNestedAttachmentStopsBatchAndRemainsIntactAfterRestart() throws Exception {
+    @Test void nestedLegacyRewardFillsLastCellBeforeBatchStopsAtFirstConflict() throws Exception {
         var unknown = new ItemRecord("retired_nested_reward", 3);
         unknown.extraJson = "{\"future\":true}";
+        var rig = new ItemRecord("rig_1", 1);
+        rig.contents = List.of(new ItemRecord("screws", 1), unknown);
+        var pack = new ItemRecord("pack_1", 1);
+        pack.contents = List.of(rig);
+        letter("nested", 1234, pack);
+        letter("blocked", 333, new ItemRecord("retired_other", 1));
+        letter("later", 500);
+        p.stashCapacity = p.stashUsed() + 4;
+        long balance = p.money;
+        accounts.trade(id, new Trade(p, LETTERS::claimAll)).join();
+        assertNotSame(unknown, p.stash.getLast().contents.getFirst().contents.getLast());
+        close();
+        open();
+        assertEquals(List.of(true, false, false), p.mail.stream().map(m -> m.claimed).toList());
+        assertEquals(balance + 1234, p.money);
+        assertEquals(p.stashCapacity, p.stashUsed());
+        var child = p.stash.getLast().contents.getFirst().contents.getLast();
+        assertEquals(unknown.id, child.id);
+        assertEquals(unknown.amount, child.amount);
+        assertEquals(unknown.extraJson, child.extraJson);
+        assertFalse(LETTERS.claimAll(p).changed());
+    }
+
+    @Test void invalidNestedAttachmentStopsBatchAndRemainsIntactAfterRestart() throws Exception {
+        var unknown = new ItemRecord("retired_nested_reward", 3);
+        unknown.extraJson = "{\"future\":true}";
+        unknown.dura = -1.0;
         var rig = new ItemRecord("rig_1", 1);
         rig.contents = List.of(new ItemRecord("screws", 1), unknown);
         var pack = new ItemRecord("pack_1", 1);
@@ -193,6 +258,16 @@ final class TradeTest {
         assertEquals("retired_nested_reward", child.id);
         assertEquals(3, child.amount);
         assertEquals(unknown.extraJson, child.extraJson);
+    }
+
+    @Test void anAlreadyOwnedUidCannotPayAnOtherwiseValidLetter() {
+        var item = new ItemRecord("screws", 1);
+        item.uid = UUID.randomUUID().toString();
+        p.secure.add(item);
+        var mail = letter("duplicate", 500, item.copy());
+        assertFalse(LETTERS.open(p, mail.id, false).changed());
+        assertFalse(mail.claimed);
+        assertEquals(150_000, p.money);
     }
 
     @Test void badAttachmentsAndOverflowCannotPayOut() {

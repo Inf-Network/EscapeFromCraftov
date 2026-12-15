@@ -2,7 +2,7 @@
 // Use local exported templates. Fixtures are only written while the private server is stopped.
 const assert = require('node:assert/strict')
 const { spawn, spawnSync } = require('node:child_process')
-const { randomBytes } = require('node:crypto')
+const { randomBytes, randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
 const path = require('node:path')
@@ -14,7 +14,7 @@ const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('min
 const port = Number(process.env.PORT || 26210)
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
-assert([26210, 26223, 26290, 27014, 27015, 27016, 27017].includes(port))
+assert([26210, 26223, 26290, 27014, 27015, 27016, 27017, 27221].includes(port))
 const username = 'shop' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -258,26 +258,130 @@ async function letters () {
   assert.deepEqual(profile().mail.map(m => m.id), ['blocked'])
   console.log('PASS plain mail, nested parcel, full stash rejection, read-only replay after restart')
 
-  // Give the unknown items plenty of room so only catalog validation can reject them.
+  // These letters survived the removal of two definitions from a local catalog.
   await stop()
-  const missing = { id: 'retired_reward', amount: 2, futureField: { opaque: true } }
-  seed({ stash: [], stashCapacity: 120, mail: [
-    letter('nested', 1000, [{ id: 'pack_1', amount: 1, contents: [{ id: 'rig_1', amount: 1, contents: [missing] }] }]),
-    letter('unknown', 500, [{ id: 'bandage', amount: 1 }, missing])
+  const missing = { id: 'retired_reward', amount: 2, futureField: { opaque: true, kept: null } }
+  const item = { id: 'retired_nested', amount: 1, uid: randomUUID(), futureField: [true, 42] }
+  const pack = { id: 'pack_1', amount: 1, contents: [{ id: 'rig_1', amount: 1, contents: [item] }] }
+  const bandage = { id: 'bandage', amount: 1 }
+  seed({ money: 123, stash: [], stashCapacity: 5, mail: [
+    letter('nested', 1000, [pack]),
+    letter('conflict', 700, [{ ...item, uid: randomUUID(), dura: -1 }]),
+    letter('later', 800, []),
+    letter('unknown', 500, [bandage, missing])
+  ] })
+  await start()
+  const legacy = await open('mail', '系统邮件 · 未读 4')
+  const warned = icon => icon.customLore.some(line => text(line).includes('暂时无法穿戴'))
+  assert(warned(legacy.slots[3]) && warned(legacy.slots[48]))
+  assert(!warned(legacy.slots[0]))
+  await twice(0, '已领取「测试信 unknown」', '系统邮件 · 未读 3')
+  assert.deepEqual(profile().stash, [bandage, missing])
+  await twice(48, '已领取 1 封邮件，邮件附件异常', '系统邮件 · 未读 2')
+  const saved = profile()
+  assert.deepEqual(saved.stash, [bandage, missing, pack])
+  assert.deepEqual(saved.mail.map(m => m.claimed), [true, false, false, true])
+  assert.deepEqual(saved.mail[0].items, [pack])
+  assert.deepEqual(saved.mail[3].items, [bandage, missing])
+  assert.equal(saved.money, 1623)
+  await stop()
+  await start()
+  assert.deepEqual(profile(), saved)
+  await open('mail', '系统邮件 · 未读 2')
+  from = bot.lines.length
+  tap(bot.currentWindow, 3)
+  await message('邮件已读', from)
+  assert.deepEqual(profile(), saved)
+  const stash = await open('stash', '仓库')
+  const bagSlot = slotOf(stash, 'pack_1')
+  assert(warned(stash.slots[bagSlot]))
+  from = bot.lines.length
+  tap(stash, bagSlot, 0, 1)
+  await message('无法移动', from)
+  assert.deepEqual(profile(), saved)
+  console.log('PASS opaque legacy stacks, nested UID, exact capacity, partial batch, duplicate clicks and restart')
+
+  await stop()
+  seed({ stashCapacity: 120, mail: [
+    letter('duplicate', 700, [bandage, item]),
+    letter('invalid', 500, [bandage, { ...missing, amount: -1 }]),
+    letter('broken', 400, [{ amount: 1 }])
   ] })
   await start()
   const invalid = profile()
-  await open('mail', '系统邮件 · 未读 2')
-  for (const slot of [0, 1, 48]) {
+  await open('mail', '系统邮件 · 未读 3')
+  for (const slot of [0, 1, 2, 48]) {
     const mark = bot.lines.length
-    await bot.clickWindow(slot, 0, 0)
-    await message('邮件附件异常', mark)
-    assert.deepEqual(profile(), invalid, 'unknown attachment changed the original profile')
+    tap(bot.currentWindow, slot)
+    await message(slot < 2 ? '邮件附件异常' : '邮件附件编号与已有物品冲突', mark)
+    assert.deepEqual(profile(), invalid, 'rejected attachment changed the original profile')
   }
   await stop()
   await start()
-  assert.deepEqual(profile(), invalid, 'unknown attachments must survive a restart')
-  console.log('PASS unknown and nested unknown rewards rejected without consuming either letter')
+  assert.deepEqual(profile(), invalid, 'rejected attachments must survive a restart')
+  console.log('PASS invalid and conflicting attachments rejected intact across restart')
+
+  await stop()
+  const escrow = { id: 'screws', amount: 1, uid: randomUUID() }
+  const six = { id: 'screws', amount: 6 }
+  seed({ money: 5000, level: 5, stash: [escrow], stashCapacity: 2, mailbox: [], mail: [
+    letter('oversized', 100, [six]), letter('escrow', 900, [escrow]), letter('last', 400, [])
+  ] })
+  await start()
+  const preview = await open('mail', '系统邮件 · 未读 3')
+  from = bot.lines.length
+  tap(preview, 2)
+  await message('仓库空间不足，附件需要 2 格', from)
+  assert.equal(profile().money, 5000)
+  assert.deepEqual(profile().stash, [escrow])
+  // Leave a spare cell after splitting so capacity cannot hide an escrow conflict.
+  await stop()
+  seed({ stashCapacity: 3 })
+  await start()
+  await command('market list 1 300', '已上架')
+  const market = () => JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/market.json'), 'utf8'))
+  const listed = market()
+  const [order] = Object.values(listed.listings)
+  assert.deepEqual(order.item, escrow)
+  assert.equal(profile().money, 4994)
+  assert.deepEqual(profile().stash, [])
+  await open('mail', '系统邮件 · 未读 3')
+  await twice(1, '邮件附件编号与交易行托管物品冲突', '系统邮件 · 未读 3')
+  assert.deepEqual(profile().stash, [])
+  assert.equal(profile().money, 4994)
+  assert.equal(profile().mail[1].escrowReviewUid, escrow.uid)
+  assert.equal(profile().mail[1].claimed, false)
+  from = bot.lines.length
+  await twice(48, '已领取 1 封邮件', '系统邮件 · 未读 2')
+  assert(bot.lines.slice(from).some(line => line.includes('已领取 1 封邮件') && line.includes('待核对')))
+  const split = profile()
+  assert.deepEqual(split.stash, [{ id: 'screws', amount: 5 }, { id: 'screws', amount: 1 }])
+  assert.deepEqual(split.mail[0].items, [six])
+  assert.deepEqual(split.mail[1].items, [escrow])
+  assert.equal(split.mail[1].escrowReviewUid, escrow.uid)
+  assert.deepEqual(split.mail.map(m => m.claimed), [true, false, false])
+  assert.equal(split.money, 5094)
+  assert.deepEqual(market(), listed)
+  await stop()
+  await start()
+  assert.deepEqual(profile(), split)
+  await command('market cancel ' + order.id, '已下架')
+  assert.deepEqual(market().listings, {})
+  assert.deepEqual(profile().mailbox, [escrow])
+  await stop()
+  await start()
+  const returned = profile()
+  assert.deepEqual(returned.mailbox, [escrow])
+  assert.deepEqual(returned.stash, split.stash)
+  assert.equal(returned.money, 5094)
+  assert.deepEqual(returned.mail, split.mail)
+  const afterCancel = await open('mail', '系统邮件 · 未读 2')
+  assert(text(afterCancel.slots[1].customName).includes('待核对'))
+  from = bot.lines.length
+  tap(afterCancel, 1)
+  await message('邮件附件归属待核对', from)
+  assert.deepEqual(profile(), returned)
+  console.log('PASS live listing, single and bulk refusal, 5+1 split, cancellation and restart without duplicate UID')
 }
 
 async function supplies () {
@@ -635,6 +739,7 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(root, 'build/trader-'))
   console.log('Isolated Minestom', port, cwd, username)
   await start()
+  if (process.argv.includes('--letters')) return letters()
   if (process.argv.includes('--compact')) return compactWindows()
   if (process.argv.includes('--reused')) return reusedWindows()
   if (process.argv.includes('--armor')) return armorService()

@@ -645,6 +645,10 @@ final class CargoMenu {
 
         private ItemStack stored(ItemRecord item) {
             boolean picked = stash.picked(item);
+            if (catalog.hasUnknownContents(item)) {
+                return icon(item, "内含未知物品，原件保留在仓库，暂时无法穿戴")
+                        .with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, picked);
+            }
             long price = stash.price(item);
             var stack = icon(item, (stash.selecting() ? "左键选择" : "左键取出") + " · 右键穿戴 · Shift 选择");
             var lore = new ArrayList<>(stack.get(DataComponents.LORE));

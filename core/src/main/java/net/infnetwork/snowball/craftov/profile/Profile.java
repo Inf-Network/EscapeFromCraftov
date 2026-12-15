@@ -275,6 +275,8 @@ public final class Profile extends ProfileRecord {
         public List<ItemRecord> items = new ArrayList<>();
         /** Opened and, if anything was attached, paid out. */
         public boolean claimed;
+        /** A foreign escrow match holds the whole unpaid letter until ownership is reconciled offline. */
+        public @Nullable String escrowReviewUid;
 
         public boolean hasAttachments() {
             return money > 0 || items != null && !items.isEmpty();

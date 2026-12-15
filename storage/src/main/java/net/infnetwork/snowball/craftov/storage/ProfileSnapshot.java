@@ -38,6 +38,9 @@ final class ProfileSnapshot implements AutoCloseable {
         ProfileFiles.requireLocal(data);
         Path players = data.resolve("players");
         ProfileFiles.requireLocal(players);
+        if (!Files.notExists(data.resolve(MailReview.FILE), LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Pending mail review");
+        }
         if (!Files.notExists(data.resolve("market.pending"), LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Cannot snapshot a pending transaction");
         }

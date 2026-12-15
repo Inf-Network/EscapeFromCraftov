@@ -7,6 +7,7 @@ import re
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -104,6 +105,34 @@ def attempt(output, mode):
                         serverSha256=hashlib.sha256(log.encode()).hexdigest())
 
 
+def finish_trial(result, mode, seen):
+    """Only the live runner can vouch for a stopped child. Never clean up imported logs."""
+    paths = re.findall(r'^MEMORY_TRIAL_DIR (.+)$', result.stdout, re.M)
+    if len(paths) != 1:
+        raise RuntimeError(f'Cannot identify the trial directory. Check {BUILD} for a retained raid-{mode}-* folder')
+    folder = Path(paths[0])
+    if (folder.parent != BUILD or not re.fullmatch(f'raid-{mode}-[a-zA-Z0-9]+', folder.name)
+            or not folder.is_dir() or folder.resolve(strict=True) != folder or folder in seen):
+        raise RuntimeError(f'Unrecognized or repeated trial directory. No cleanup performed: {folder}')
+    before = folder.stat()
+    try:
+        starts = re.findall(r'^' + re.escape(str(folder)) + r' ([1-9][0-9]*)$', result.stdout, re.M)
+        stops = re.findall(r'^MEMORY_TRIAL_STOPPED (.+)$', result.stdout, re.M)
+        if len(starts) != 1 or stops != [f'{folder} {starts[0]}']:
+            raise RuntimeError('Missing matching JVM exit and listener release receipt')
+        source, data = attempt(result.stdout, mode)
+        if source != folder or result.returncode != int('rejected' in data):
+            raise RuntimeError('Trial output does not match the completed child')
+        after = folder.lstat()
+        if folder.resolve(strict=True) != folder or (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
+            raise RuntimeError('Trial directory changed during verification')
+        shutil.rmtree(folder)
+        return folder, data
+    except BaseException:
+        print(f'Trial files may remain at {folder}. Inspect before removal.', file=sys.stderr)
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pairs', type=int, choices=range(1, 6), default=3)
@@ -119,18 +148,14 @@ def main():
     for mode in ('baseline', 'diagnostic') * args.pairs:
         for _ in range(4):
             if args.collect:
-                output = next(logs).read_text()
+                folder, data = attempt(next(logs).read_text(), mode)
             else:
                 result = subprocess.run(['node', 'tools/minestom/perf/run.js', 'memory', mode], cwd=ROOT,
                                         text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                output = result.stdout
-            folder, data = attempt(output, mode)
+                folder, data = finish_trial(result, mode, seen)
             assert folder not in seen, 'Repeated trial'
             seen.add(folder)
             trials.append(data)
-            if not args.collect:
-                assert bool(result.returncode) == ('rejected' in data)
-                shutil.rmtree(folder)
             print(mode, data.get('rejected', 'passed'), flush=True)
             if 'rejected' not in data:
                 break

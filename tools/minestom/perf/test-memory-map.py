@@ -1,5 +1,13 @@
 """Offline audit of the memory parsers. No process enumeration or diagnostic attachment."""
+import contextlib
+import io
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
+
+import memory_report
 
 from memory_report import histogram, native
 
@@ -37,6 +45,71 @@ Total 5 272
             native(source.replace('170024KB', '180024KB'))
         with self.assertRaises(AssertionError):
             native(source.replace('- Code', '- Unrecognized category'))
+
+
+class CleanupTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.folder = self.root / 'raid-baseline-X1'
+        self.folder.mkdir()
+        self.marker = self.folder / 'sample.txt'
+        self.marker.write_text('synthetic')
+        self.output = (f'MEMORY_TRIAL_DIR {self.folder}\n{self.folder} 1234\n'
+                       f'MEMORY_TRIAL_STOPPED {self.folder} 1234\n')
+        override = patch.object(memory_report, 'BUILD', self.root)
+        override.start()
+        self.addCleanup(override.stop)
+
+    def result(self, text=None, status=0):
+        return subprocess.CompletedProcess(['node'], status, self.output if text is None else text)
+
+    def test_matching_receipt_removes_only_this_run(self):
+        sibling = self.root / 'raid-baseline-Y2'
+        sibling.mkdir()
+        with patch.object(memory_report, 'attempt', return_value=(self.folder, {'mode': 'baseline'})):
+            memory_report.finish_trial(self.result(), 'baseline', set())
+        self.assertFalse(self.folder.exists())
+        self.assertTrue(sibling.is_dir())
+
+    def test_missing_or_wrong_receipts_preserve_the_trial(self):
+        for text in (self.output.split('MEMORY_TRIAL_STOPPED')[0], self.output.replace('1234', '5678', 1),
+                     self.output + self.output, self.output.replace('raid-baseline', 'raid-diagnostic')):
+            with self.subTest(text=text), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError):
+                memory_report.finish_trial(self.result(text), 'baseline', set())
+            self.assertEqual(self.marker.read_text(), 'synthetic')
+
+    def test_changed_directory_is_never_removed(self):
+        def replace_folder(output, mode):
+            self.folder.rename(self.root / 'original')
+            self.folder.mkdir()
+            self.marker.write_text('replacement')
+            return self.folder, {}
+
+        errors = io.StringIO()
+        with patch.object(memory_report, 'attempt', side_effect=replace_folder), contextlib.redirect_stderr(errors):
+            with self.assertRaisesRegex(RuntimeError, 'directory changed'):
+                memory_report.finish_trial(self.result(), 'baseline', set())
+        self.assertIn(str(self.folder), errors.getvalue())
+        self.assertEqual(self.marker.read_text(), 'replacement')
+        self.assertEqual((self.root / 'original/sample.txt').read_text(), 'synthetic')
+
+    def test_invalid_report_is_retained_and_identified(self):
+        errors = io.StringIO()
+        with patch.object(memory_report, 'attempt', side_effect=ValueError('invalid')), contextlib.redirect_stderr(errors):
+            with self.assertRaises(ValueError):
+                memory_report.finish_trial(self.result(), 'baseline', set())
+        self.assertIn(str(self.folder), errors.getvalue())
+        self.assertTrue(self.marker.exists())
+
+    def test_rejected_sample_needs_consistent_exit_status(self):
+        with patch.object(memory_report, 'attempt', return_value=(self.folder, {'rejected': 'no guards'})):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'completed child'):
+                memory_report.finish_trial(self.result(), 'baseline', set())
+            self.assertTrue(self.marker.exists())
+            memory_report.finish_trial(self.result(status=1), 'baseline', set())
+            self.assertFalse(self.folder.exists())
 
 
 if __name__ == '__main__':

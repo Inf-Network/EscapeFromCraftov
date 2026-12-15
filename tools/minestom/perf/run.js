@@ -36,6 +36,7 @@ const jar = path.join(lib, 'minestom.jar')
 for (const file of [jar, content]) assert.equal(fs.realpathSync(file), file)
 for (const id of ['proving', 'rustport', 'chiyuan']) assert(fs.existsSync(path.join(content, 'maps', id + '.yml')))
 const cwd = fs.mkdtempSync(path.join(root, 'build/raid-' + label + '-'))
+if (memory) console.log(`MEMORY_TRIAL_DIR ${cwd}`)
 const exec = (cmd, ...args) => execFileSync(cmd, args, { cwd, encoding: 'utf8', timeout: 15000 }).trim()
 const classpath = `${cwd}:${lib}/*`
 exec('javac', '-cp', classpath, '-d', cwd, path.join(__dirname, 'RaidProbe.java'))
@@ -387,7 +388,12 @@ run().catch(error => { console.error(error); process.exitCode = 1 }).finally(asy
   child.stdin.write('stop\n')
   for (let i = 0; i < 120 && child.exitCode === null && !child.signalCode; i++) await sleep(100)
   if (child.exitCode !== 0) { child.kill('SIGKILL'); process.exitCode = 1 }
-  if ((heapPacing || schedulerTrial) && !process.exitCode) {
+  // Rejected samples still need an explicit shutdown receipt before their files can be removed.
+  if (memory && child.exitCode === 0 && !child.signalCode) {
+    const listener = spawnSync('lsof', listen, { encoding: 'utf8' })
+    assert(listener.status === 1 && !listener.error && !listener.stderr && !listener.stdout, 'unconfirmed port release')
+    console.log(`MEMORY_TRIAL_STOPPED ${cwd} ${child.pid}`)
+  } else if ((heapPacing || schedulerTrial) && !process.exitCode) {
     assert.equal(spawnSync('lsof', listen).status, 1, 'listener still open')
     if (schedulerTrial) console.log(`PASS scheduler=${report.scheduler} jar=${report.jar} clean shutdown and listener released`)
   }

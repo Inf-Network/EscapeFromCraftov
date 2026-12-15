@@ -5,13 +5,17 @@ import net.infnetwork.snowball.craftov.minestom.ContentTables;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Only the action and display fields of the shared game tables are needed here. */
 final class ItemRules {
     record Skill(String group, int capacity, int interval, int restoreTicks, int drawTicks, int focusTicks,
                  @Nullable String defaultView, double zoom, double points, double range, String audio) {}
 
+    private final Set<String> continuous = new HashSet<>();
     private final Map<String, Skill> skills = new HashMap<>();
     private final Map<String, String> resources = new HashMap<>();
     private final Map<String, Double> zooms = new HashMap<>();
@@ -32,6 +36,8 @@ final class ItemRules {
             }
             if (!data.containsKey("gun")) continue;
             var action = section(data, "gun");
+            if (action.get("modes") instanceof List<?> modes && !modes.isEmpty()
+                    && "AUTO".equals(modes.getFirst())) continuous.add(id);
             double speed = Math.clamp(number(action, "handling", 50).doubleValue(), 0, 100) / 100;
             int rate = Math.max(1, number(action, "rpm", 600).intValue());
             String style = action.getOrDefault("ads-class", "default").toString();
@@ -45,6 +51,8 @@ final class ItemRules {
         }
         if (skills.isEmpty() || resources.isEmpty()) throw new IllegalStateException("Missing item action data");
     }
+
+    boolean continuous(String id) { return continuous.contains(id); }
 
     @Nullable Skill skill(String id) { return skills.get(id); }
 

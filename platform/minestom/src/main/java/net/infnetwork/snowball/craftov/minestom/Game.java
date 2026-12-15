@@ -110,6 +110,8 @@ final class Game {
     private final HideoutMenu hideout;
     private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
+    private final List<Intent> inputFrame = new ArrayList<>();
+    private final Map<Player, Instance> explicitUse = new java.util.IdentityHashMap<>();
     private final Map<Instance, Actions> actions = new HashMap<>();
     private final Map<Instance, Crates> crates = new HashMap<>();
     private final Map<Instance, GroundHandoff> ground = new HashMap<>();
@@ -145,6 +147,7 @@ final class Game {
     private final class Access implements RaidAccess {
         private final Raid raid;
         Access(Raid raid) { this.raid = raid; }
+        @Override public boolean pointerEnabled(Player player) { return hud.compatible(player); }
         @Override public boolean packLoaded(Player player) { return packs.loaded(player); }
         @Override public String name(Player player) { return network.name(player); }
         @Override public Instance world() { return raid.world(); }
@@ -424,6 +427,7 @@ final class Game {
         if (Files.isDirectory(settings.content().resolve("templates/craftov_lobby/region"))) stations.install(catalog);
     }
 
+    boolean pointerEnabled(Player player) { return hud.compatible(player); }
     boolean packLoaded(Player player) { return packs.loaded(player); }
 
     void packChanged(Player player) {
@@ -1488,13 +1492,7 @@ final class Game {
             if (now % 200 == 0) market.tick();
             // Drain the previous input phase before the clock advances any exit. A valid down
             // or elimination must win over a simultaneous extraction deadline.
-            for (Intent intent; (intent = inputs.poll()) != null;) {
-                try {
-                    process(intent);
-                } catch (RuntimeException error) {
-                    LOG.warn("Invalid action for {}", intent.player().getUuid(), error);
-                }
-            }
+            drainInputs();
             if (!practice.isEmpty()) tickPractice();
             if (now % 200 == 0) cooldown.values().removeIf(until -> until <= now);
             for (var entry : actions.entrySet()) {
@@ -1758,7 +1756,33 @@ final class Game {
         }
     }
 
-    enum Input { SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH }
+    enum Input { SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH, SWING, INTERACT }
+
+    // An interaction animation and an explicit use may arrive in either order. Suppress only
+    // ambiguous swings on the same connection in the same instance for this one input frame.
+    private void drainInputs() {
+        if (inputs.isEmpty()) return;
+        try {
+            for (Intent intent; (intent = inputs.poll()) != null;) {
+                if (intent.action() == Input.INTERACT || intent.action() == Input.DROP) {
+                    explicitUse.put(intent.player(), intent.source());
+                }
+                if (intent.action() != Input.INTERACT) inputFrame.add(intent);
+            }
+            for (Intent intent : inputFrame) {
+                if (intent.action() == Input.SWING && explicitUse.get(intent.player()) == intent.source()) continue;
+                try {
+                    process(intent);
+                } catch (RuntimeException error) {
+                    LOG.warn("Invalid action for {}", intent.player().getUuid(), error);
+                }
+            }
+        } finally {
+            explicitUse.clear();
+            inputFrame.clear();
+        }
+    }
+
     private record Intent(Player player, Instance source, Input action, int slot, ItemStack item) {}
 
     void input(Player player, Instance source, Input input) {
@@ -1770,7 +1794,9 @@ final class Game {
         Player player = intent.player();
         Input input = intent.action();
         if (intent.source() != player.getInstance() || online.get(player.getUuid()) != player) return;
-        boolean held = input != Input.SWITCH && input != Input.RELEASE;
+        // Operator input is seat-scoped. A hand animation can replace the display stack in
+        // this frame, but must never invalidate the same player's operator shortcut.
+        boolean held = input != Input.SWITCH && input != Input.RELEASE && input != Input.SKILL;
         if (held && player.getHeldSlot() != intent.slot()) return;
         var session = practice.get(player.getUuid());
         if (session != null && session.world == intent.source()) {
@@ -1784,7 +1810,7 @@ final class Game {
         if (match == null) return;
         switch (input) {
             case SKILL -> match.skill(player, now);
-            case PRIMARY -> match.primary(player, now);
+            case PRIMARY, SWING -> match.primary(player, now);
             case SECONDARY -> match.secondary(player);
             case DROP -> match.drop(player);
             case RELEASE -> match.release(player);

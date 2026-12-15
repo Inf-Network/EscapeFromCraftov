@@ -51,6 +51,7 @@ public final class ItemActions implements AutoCloseable {
             // The vanilla client may suppress repeated uses during the transition cooldown.
             if (hand.focused && now > Math.max(hand.focusAt, hand.lastUse) + RULES.releaseTimeout) release(player);
             hand.view.show(hand.item, hand.mark(now));
+            hand.view.point(now);
         }
     }
 
@@ -210,7 +211,7 @@ public final class ItemActions implements AutoCloseable {
         if (item == null || item.amount != 1) return null;
         ItemRules.Skill skill = RULES.skill(item.id);
         if (skill == null) return null;
-        var view = new HandView(user, slot, access.catalog().model(item.id));
+        var view = new HandView(user, slot, access.catalog().model(item.id), access, RULES.continuous(item.id));
         Hand hand = new Hand(user, bag, slot, item, skill, view, now + skill.drawTicks());
         hands.put(id, hand);
         view.show(item, HandView.DRAW);

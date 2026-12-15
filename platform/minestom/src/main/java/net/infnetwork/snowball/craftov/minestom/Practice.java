@@ -206,7 +206,7 @@ final class Practice implements RaidAccess {
     void input(Game.Input action) {
         if (visible != null || !active(owner)) return;
         switch (action) {
-            case PRIMARY -> { if (course == null || looted && hits < 3) items.primary(owner); }
+            case PRIMARY, SWING -> { if (course == null || looted && hits < 3) items.primary(owner); }
             case SECONDARY -> {
                 if (!items.secondary(owner)) heal();
             }
@@ -314,6 +314,7 @@ final class Practice implements RaidAccess {
 
     @Override public boolean inside(Pos pos) { return world.inside(pos); }
     @Override public PracticeWorld world() { return world; }
+    @Override public boolean pointerEnabled(Player p) { return game.pointerEnabled(p); }
     @Override public boolean packLoaded(Player p) { return game.packLoaded(p); }
     @Override public String map() { return course == null ? "range" : "training"; }
     @Override public String tier() { return "TRAINING"; }

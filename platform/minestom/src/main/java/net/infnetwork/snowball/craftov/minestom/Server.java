@@ -132,7 +132,7 @@ public final class Server {
             if (event.getEntity() instanceof Player player) input(game, player, Game.Input.PRIMARY);
         });
         events.addListener(PlayerHandAnimationEvent.class, event -> {
-            if (event.getHand() == PlayerHand.MAIN) input(game, event.getPlayer(), Game.Input.PRIMARY);
+            if (event.getHand() == PlayerHand.MAIN) input(game, event.getPlayer(), Game.Input.SWING);
         });
         events.addListener(PlayerUseItemEvent.class, event -> {
             if (event.getHand() != PlayerHand.MAIN) return;
@@ -187,6 +187,8 @@ public final class Server {
                 return;
             }
             var block = event.getBlockPosition();
+            // A client-only pointer reports air here. It must not mask a held gesture.
+            if (!event.getBlock().isAir()) input(game, event.getPlayer(), Game.Input.INTERACT);
             next(() -> game.pull(event.getPlayer(), source, block));
         });
         events.addListener(PlayerResourcePackStatusEvent.class, event -> {
@@ -196,6 +198,7 @@ public final class Server {
             if (event.getHand() != PlayerHand.MAIN) return;
             var player = event.getPlayer();
             var target = event.getTarget();
+            input(game, player, Game.Input.INTERACT);
             var source = player.getInstance();
             next(() -> {
                 if (source != player.getInstance()) return;

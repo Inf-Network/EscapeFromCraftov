@@ -70,6 +70,8 @@ final class ItemActionsTest {
 
     private final class TestAccess implements RaidAccess {
         boolean active = true;
+        boolean pointer;
+        @Override public boolean pointerEnabled(Player p) { return pointer && p == player; }
         boolean down;
         boolean rushing;
         @Override public boolean rushing(UUID id) { return rushing; }
@@ -114,6 +116,35 @@ final class ItemActionsTest {
         assertEquals(HandView.DRAW, held().get(DataComponents.DAMAGE));
         actions.tick(100);
         assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
+    }
+
+    @Test void latePackAcknowledgementCanAddAndRevokeTheTemporaryHint() {
+        var view = new HandView(player, 0, CATALOG.model(item.id), access, true);
+        ItemStack before = held();
+        view.show(item, HandView.IDLE);
+        assertFalse(held().has(DataComponents.CAN_BREAK));
+        access.pointer = true;
+        view.show(item, HandView.IDLE);
+        assertEquals(PointerSurface.ALLOWED, held().get(DataComponents.CAN_BREAK));
+        assertTrue(held().get(DataComponents.TOOLTIP_DISPLAY).hiddenComponents().contains(DataComponents.CAN_BREAK));
+        access.pointer = false;
+        view.show(item, HandView.IDLE);
+        assertFalse(held().has(DataComponents.CAN_BREAK));
+        view.clear();
+        assertEquals(before, held());
+    }
+
+    @Test void aSingleInputNeverCreatesAnAutomaticTimer() {
+        ready();
+        assertTrue(RULES.continuous(item.id));
+        assertFalse(RULES.continuous("p18"));
+        assertFalse(RULES.continuous("unknown"));
+        assertTrue(actions.primary(player));
+        int remaining = item.ammo;
+        for (int i = 101; i <= 201; i++) actions.tick(i);
+        assertEquals(remaining, item.ammo);
+        assertEquals(1, access.casts);
+        assertFalse(held().has(DataComponents.CAN_BREAK));
     }
 
     @Test void spendsOncePerAcceptedInputAndNeverCastsOnEmpty() {

@@ -32,6 +32,10 @@ function memoryMap (args) {
   const port = diagnostic ? 27122 : 27121
   const flags = ['-Dcraftov.memoryMap=true']
   if (mode === 'rotation') flags.push('-Dcraftov.rotationProbe=true')
+  if (process.env.ROTATION_JFR) {
+    assert(mode === 'rotation' && process.env.ROTATION_JFR === '1')
+    flags.push('-XX:StartFlightRecording=filename=rotation.jfr,settings=profile,dumponexit=true,jdk.ObjectAllocationSample#throttle=off')
+  }
   if (diagnostic) flags.push('-XX:NativeMemoryTracking=summary')
   const captures = []
   return { mode, port, flags,

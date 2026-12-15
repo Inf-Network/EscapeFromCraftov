@@ -1,5 +1,8 @@
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
@@ -24,6 +27,28 @@ public final class RotationProbe {
     private static final UUID[] generation = new UUID[LIMIT];
     private static final int[] xs = new int[LIMIT], zs = new int[LIMIT];
     private static final long[] start = new long[LIMIT], finish = new long[LIMIT];
+
+    private static final MethodHandle COPIED = copyCounter();
+
+    // The original host has no copy API. Use the same probe binary for both builds.
+    private static MethodHandle copyCounter() {
+        try {
+            var type = Class.forName("net.infnetwork.snowball.craftov.minestom.world.Worlds");
+            return MethodHandles.publicLookup().findStatic(type, "copiedTerrain", MethodType.methodType(boolean.class, Chunk.class));
+        } catch (NoSuchMethodException absent) {
+            return null;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static boolean copied(Chunk chunk) {
+        try {
+            return COPIED != null && (boolean) COPIED.invokeExact(chunk);
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     public static void install() throws ReflectiveOperationException {
         var template = Class.forName("net.infnetwork.snowball.craftov.minestom.world.Worlds$Template");
@@ -83,6 +108,7 @@ public final class RotationProbe {
             long from = System.nanoTime();
             Chunk chunk = original.loadChunk(instance, x, z);
             record("load", name, instance.getUuid(), x, z, from, System.nanoTime());
+            if (copied(chunk)) mark("copied", instance, x, z);
             return chunk;
         }
         @Override public void loadInstance(Instance instance) { original.loadInstance(instance); }

@@ -1,0 +1,1044 @@
+{
+  "warmChunks": 371,
+  "environment": {
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "os": "Darwin 27.2.0 arm64",
+    "spawnSeed": "96488"
+  },
+  "unprofiledRotationMedians": {
+    "control": {
+      "totalAllocatedMiB": 244.39,
+      "releasedRssMiB": 338.38,
+      "releasedAllocatedMiB": 27.98,
+      "recoveryMs": 5799,
+      "workP99ms": 5.662042,
+      "intervalP99": 53.92,
+      "processCpuSec": 7.67,
+      "windowBytes": 26583640
+    },
+    "candidate": {
+      "totalAllocatedMiB": 229.83,
+      "releasedRssMiB": 333.7,
+      "releasedAllocatedMiB": 7.97,
+      "recoveryMs": 5799,
+      "workP99ms": 5.716208,
+      "intervalP99": 53.3,
+      "processCpuSec": 7.47,
+      "windowBytes": 5585960
+    }
+  },
+  "trials": [
+    {
+      "arm": "control",
+      "mode": "rotation",
+      "jar": "4eb1417432e62da04ae533b190224f8341f73ce9056f1f57d5afecc3a8f56dc7",
+      "inputs": "ec26aba758ad2c14e857ab76d738d463ddabb91b3d2251b8f4a1e8b771d43062",
+      "logSha256": {
+        "server": "a65b4e9fe12c4aa942cdae1606fcfcdddc547caba88bce1665908f432b604713",
+        "gc": "506bffd7934b1af121693be6768b045b5bb26b9cf19a242b278a2bac6828cd47"
+      },
+      "totalAllocatedMiB": 244.39,
+      "recoveryMs": 5799,
+      "workP99ms": 5.418333,
+      "workMaxMs": 26.843542,
+      "intervalP99": 53.21,
+      "processCpuSec": 7.46,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 336.87,
+      "releasedAllocatedMiB": 27.95,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1151.202,
+        "allocatedBytes": 26562408,
+        "cpuMs": 164.619
+      },
+      "traceSha256": "0e950a1f56d3c331cd93b484e5127c361ecf6c9abba660ac48ab744e76fdb7ff",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 0,
+          "unloaded": 266,
+          "warmMs": 4.742,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 0,
+          "unloaded": 240,
+          "warmMs": 1.678,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 0,
+          "unloaded": 518,
+          "warmMs": 4.373,
+          "payloadBytes": 83350
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "mode": "rotation",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "09562b896f349b2ef564f566a3fe587ce7c4de04d4c56dbc8ec12b7163dff3f2",
+        "gc": "a98bfe54cea6b97123418866ed68f196a6481216a078c55be20385fcbc6df85b"
+      },
+      "totalAllocatedMiB": 230.66,
+      "recoveryMs": 5799,
+      "workP99ms": 10.047458,
+      "workMaxMs": 34.762083,
+      "intervalP99": 56.67,
+      "processCpuSec": 6.96,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        587,
+        1051,
+        1465,
+        1465,
+        587
+      ],
+      "releasedRssMiB": 335.19,
+      "releasedAllocatedMiB": 7.96,
+      "warmChunks": 587,
+      "activeChunks": 1465,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1148.808,
+        "allocatedBytes": 5611680,
+        "cpuMs": 127.189
+      },
+      "traceSha256": "92d4f074be9c62cd7e2db93a99192cfd3d9a568e81f3b0fb69a60cf358146418",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 64,
+          "unloaded": 266,
+          "warmMs": 59.458,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 28,
+          "unloaded": 240,
+          "warmMs": 46.282,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 54,
+          "unloaded": 518,
+          "warmMs": 1.138,
+          "payloadBytes": 83350
+        }
+      },
+      "excluded": "different warm chunk count"
+    },
+    {
+      "arm": "candidate",
+      "mode": "rotation",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "a69f2e1959c64d68a0f9f45e2727878e30d4cc0465c8735490a6bf74529746a5",
+        "gc": "4703af8b4acf9c0396a0996aa3bf2f51334aad82630c6213a035e4094eeece9a"
+      },
+      "totalAllocatedMiB": 229.83,
+      "recoveryMs": 5799,
+      "workP99ms": 6.411,
+      "workMaxMs": 28.054667,
+      "intervalP99": 54.39,
+      "processCpuSec": 8.81,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 332.22,
+      "releasedAllocatedMiB": 7.9,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1150.447,
+        "allocatedBytes": 5585960,
+        "cpuMs": 225.488
+      },
+      "traceSha256": "b07bac2c1999381980fd4fe508b8e1f73392633276670288498d9dc3f47b8dde",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 64,
+          "unloaded": 266,
+          "warmMs": 12.288,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 28,
+          "unloaded": 240,
+          "warmMs": 5.685,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 54,
+          "unloaded": 518,
+          "warmMs": 5.482,
+          "payloadBytes": 83350
+        }
+      }
+    },
+    {
+      "arm": "control",
+      "mode": "rotation",
+      "jar": "4eb1417432e62da04ae533b190224f8341f73ce9056f1f57d5afecc3a8f56dc7",
+      "inputs": "ec26aba758ad2c14e857ab76d738d463ddabb91b3d2251b8f4a1e8b771d43062",
+      "logSha256": {
+        "server": "3d5817e3560e24448fc59fcdb63ef36aa7977eff8b017740b9fa8f77c5930844",
+        "gc": "f19bb2f7574938a86b861ae126a4df0b967e508bbda0243a817038388389069b"
+      },
+      "totalAllocatedMiB": 243.65,
+      "recoveryMs": 5799,
+      "workP99ms": 8.078833,
+      "workMaxMs": 39.063583,
+      "intervalP99": 54.59,
+      "processCpuSec": 8.77,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 338.38,
+      "releasedAllocatedMiB": 27.99,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1150.289,
+        "allocatedBytes": 26583640,
+        "cpuMs": 128.079
+      },
+      "traceSha256": "c1ec3081e9039c691da9df213a60a6875970c178419964dbdde27292dd4b0d0f",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 0,
+          "unloaded": 266,
+          "warmMs": 3.711,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 0,
+          "unloaded": 240,
+          "warmMs": 3.057,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 0,
+          "unloaded": 518,
+          "warmMs": 1.704,
+          "payloadBytes": 83350
+        }
+      }
+    },
+    {
+      "arm": "control",
+      "mode": "rotation",
+      "rejected": "same had no visible guards",
+      "serverSha256": "7fdb9548aec8db9ff18c5c57fbddbb6f9062edd2a5cd7cdf4aa891ce2e9f4cd8"
+    },
+    {
+      "arm": "control",
+      "mode": "rotation",
+      "rejected": "same had no visible guards",
+      "serverSha256": "9a7f4da638499533e3e0e991dd0fc5a0612cfa4bd3bb9cd30077ae6bf8f8dc97"
+    },
+    {
+      "arm": "control",
+      "mode": "rotation",
+      "rejected": "same had no visible guards",
+      "serverSha256": "b1710f243b0984383c4a0b7db89fd771873c60ea647116e95024ac027be50049"
+    },
+    {
+      "arm": "control",
+      "mode": "rotation",
+      "jar": "4eb1417432e62da04ae533b190224f8341f73ce9056f1f57d5afecc3a8f56dc7",
+      "inputs": "ec26aba758ad2c14e857ab76d738d463ddabb91b3d2251b8f4a1e8b771d43062",
+      "logSha256": {
+        "server": "bf314bdf495ece58033b13a1744dfe6daac269548da75c5d9fe3aa044002a192",
+        "gc": "2515da7b6248dd9dd15ff1249ac03bfde806bbd60c47774d3e744542f27601a4"
+      },
+      "totalAllocatedMiB": 247.73,
+      "recoveryMs": 5799,
+      "workP99ms": 5.662042,
+      "workMaxMs": 36.690792,
+      "intervalP99": 53.92,
+      "processCpuSec": 7.67,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 338.77,
+      "releasedAllocatedMiB": 27.98,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1149.068,
+        "allocatedBytes": 26596352,
+        "cpuMs": 338.347
+      },
+      "traceSha256": "9f4ab8ac9979a37c09577c163a23739b035e8a9966046fbc1db651220f191cc6",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 0,
+          "unloaded": 266,
+          "warmMs": 6.0,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 0,
+          "unloaded": 240,
+          "warmMs": 2.592,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 0,
+          "unloaded": 518,
+          "warmMs": 5.555,
+          "payloadBytes": 83350
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "mode": "rotation",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "a29508b36e15cb2446962de9f856d57710dedd286d2495ad86a32ff6fbf56fc4",
+        "gc": "5fca3f914a8b4f808dc55cc4e61d59d9d84b7a4ea2df5fbd6f8b926ef37f22cb"
+      },
+      "totalAllocatedMiB": 228.14,
+      "recoveryMs": 5799,
+      "workP99ms": 5.588666,
+      "workMaxMs": 40.14225,
+      "intervalP99": 53.3,
+      "processCpuSec": 7.47,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 343.25,
+      "releasedAllocatedMiB": 8.04,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1149.868,
+        "allocatedBytes": 5669616,
+        "cpuMs": 103.948
+      },
+      "traceSha256": "e62ea0920b73b13d9e842616ee55e98acf605ef8a27648963dc5e2a085074070",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 64,
+          "unloaded": 266,
+          "warmMs": 3.393,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 28,
+          "unloaded": 240,
+          "warmMs": 2.773,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 54,
+          "unloaded": 518,
+          "warmMs": 1.105,
+          "payloadBytes": 83350
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "mode": "rotation",
+      "rejected": "same had no visible guards",
+      "serverSha256": "179fcb7ee105e8a13d5e6b9648a572aaef6e07cd3e83cab4f88a56da22076e85"
+    },
+    {
+      "arm": "candidate",
+      "mode": "rotation",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "b571b2ec8245154ca9503a31a157362b81ad0c351640709dc7cbbf3fea0dc9cd",
+        "gc": "3e9c8d71df38b4c5bd55a88e403fff03b706c588f2720f1566693de42d1edd04"
+      },
+      "totalAllocatedMiB": 234.52,
+      "recoveryMs": 5799,
+      "workP99ms": 7.140375,
+      "workMaxMs": 32.112041,
+      "intervalP99": 53.45,
+      "processCpuSec": 8.11,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 382.19,
+      "releasedAllocatedMiB": 8.26,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1149.618,
+        "allocatedBytes": 5722736,
+        "cpuMs": 125.074
+      },
+      "traceSha256": "7a28c9a2cd36684ce6c23137be45a95ce3cbdc4207055679bb4b3c8cef8b7af9",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 64,
+          "unloaded": 266,
+          "warmMs": 4.363,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 28,
+          "unloaded": 240,
+          "warmMs": 3.255,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 54,
+          "unloaded": 518,
+          "warmMs": 1.404,
+          "payloadBytes": 83350
+        }
+      },
+      "allocationSamples": {
+        "chunk": {
+          "samples": 30,
+          "estimatedBytes": 3026464
+        },
+        "other": {
+          "samples": 3,
+          "estimatedBytes": 316808
+        },
+        "region": {
+          "samples": 12,
+          "estimatedBytes": 1346048
+        },
+        "template": {
+          "samples": 3,
+          "estimatedBytes": 722472
+        },
+        "unload": {
+          "samples": 1,
+          "estimatedBytes": 296024
+        }
+      }
+    },
+    {
+      "arm": "control",
+      "mode": "baseline",
+      "jar": "4eb1417432e62da04ae533b190224f8341f73ce9056f1f57d5afecc3a8f56dc7",
+      "inputs": "ec26aba758ad2c14e857ab76d738d463ddabb91b3d2251b8f4a1e8b771d43062",
+      "logSha256": {
+        "server": "79f24cd86eabefcfea8469ab5b2ca2cf7f0987c885550895529c92b99c0c3b62",
+        "gc": "cbec29ea3b28297e05a165060dda4c78ae635b7814b68aa4334eb169e84bef73"
+      },
+      "totalAllocatedMiB": 249.89,
+      "recoveryMs": 5799,
+      "workP99ms": 5.711334,
+      "workMaxMs": 37.218625,
+      "intervalP99": 53.44,
+      "processCpuSec": 6.9,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.001,
+      "chunkCounts": [
+        587,
+        1051,
+        1465,
+        1465,
+        587
+      ],
+      "releasedRssMiB": 336.09,
+      "releasedAllocatedMiB": 27.92,
+      "warmChunks": 587,
+      "activeChunks": 1465,
+      "excluded": "different warm chunk count"
+    },
+    {
+      "arm": "control",
+      "mode": "diagnostic",
+      "rejected": "same had no visible guards",
+      "serverSha256": "dd85bf8c04d3ac3b2cedf96ca208ab23d8c84a7972e3c6f908900a8baf9c0f33"
+    },
+    {
+      "arm": "control",
+      "mode": "diagnostic",
+      "rejected": "same had no visible guards",
+      "serverSha256": "64b077213241b1c0a6ef23ec3d87a3f35cfd5391021f29e14083343bf126db60"
+    },
+    {
+      "arm": "control",
+      "mode": "diagnostic",
+      "jar": "4eb1417432e62da04ae533b190224f8341f73ce9056f1f57d5afecc3a8f56dc7",
+      "inputs": "ec26aba758ad2c14e857ab76d738d463ddabb91b3d2251b8f4a1e8b771d43062",
+      "logSha256": {
+        "server": "47f6baf0d82f64cc389e23c6b2c8454b79e76d2919767f5dfff657a180fc420c",
+        "gc": "62fa0e83b96617cf9b9e0f04b30676706f35cf51dcc96c7fe1241f7d2f3fd535"
+      },
+      "totalAllocatedMiB": 245.68,
+      "recoveryMs": 5799,
+      "workP99ms": 5.292333,
+      "workMaxMs": 33.617916,
+      "intervalP99": 53.05,
+      "processCpuSec": 7.48,
+      "retainedWarmTicks": 197,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 344.87,
+      "releasedAllocatedMiB": 28.08,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "live": [
+        {
+          "name": "lobby",
+          "liveBytes": 30676344,
+          "instances": {
+            "world.Terrain$StaticChunk": 371,
+            "world.Worlds$Template$1": 0,
+            "Game$Seat": 0,
+            "Game$Raid": 0,
+            "encounter.Actions": 0,
+            "encounter.ai.Guards": 0,
+            "loot.Crates": 0
+          }
+        },
+        {
+          "name": "same",
+          "liveBytes": 40253408,
+          "instances": {
+            "world.Terrain$StaticChunk": 835,
+            "world.Worlds$Template$1": 1,
+            "Game$Seat": 8,
+            "Game$Raid": 1,
+            "encounter.Actions": 1,
+            "encounter.ai.Guards": 1,
+            "loot.Crates": 1
+          }
+        },
+        {
+          "name": "parallel",
+          "liveBytes": 49404320,
+          "instances": {
+            "world.Terrain$StaticChunk": 1249,
+            "world.Worlds$Template$1": 4,
+            "Game$Seat": 8,
+            "Game$Raid": 4,
+            "encounter.Actions": 4,
+            "encounter.ai.Guards": 4,
+            "loot.Crates": 4
+          }
+        },
+        {
+          "name": "repeat",
+          "liveBytes": 49386624,
+          "instances": {
+            "world.Terrain$StaticChunk": 1249,
+            "world.Worlds$Template$1": 4,
+            "Game$Seat": 8,
+            "Game$Raid": 4,
+            "encounter.Actions": 4,
+            "encounter.ai.Guards": 4,
+            "loot.Crates": 4
+          }
+        },
+        {
+          "name": "released",
+          "liveBytes": 31873136,
+          "instances": {
+            "world.Terrain$StaticChunk": 371,
+            "world.Worlds$Template$1": 0,
+            "Game$Seat": 0,
+            "Game$Raid": 0,
+            "encounter.Actions": 0,
+            "encounter.ai.Guards": 0,
+            "loot.Crates": 0
+          }
+        }
+      ]
+    },
+    {
+      "arm": "candidate",
+      "mode": "baseline",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "ee504457ca348cc0467cd7dafaa192497a3f7a6be97c9dc180d519ab8ec0e750",
+        "gc": "40328a0e7b7ab01b869db4b619c776ba5f5483de1cc7428e9a45858629a5ad9d"
+      },
+      "totalAllocatedMiB": 228.96,
+      "recoveryMs": 5799,
+      "workP99ms": 5.852875,
+      "workMaxMs": 36.359667,
+      "intervalP99": 52.93,
+      "processCpuSec": 7.4,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        587,
+        1051,
+        1465,
+        1465,
+        587
+      ],
+      "releasedRssMiB": 348.65,
+      "releasedAllocatedMiB": 8.06,
+      "warmChunks": 587,
+      "activeChunks": 1465,
+      "excluded": "different warm chunk count"
+    },
+    {
+      "arm": "candidate",
+      "mode": "diagnostic",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "93bd56d27865367d51df3a594c0cd292a5c6acaca02f57406babb344195aa593",
+        "gc": "806aa35f0bfc8e1b91c72a4d1981743bd3da95486768ebf8e6155736d884a6fb"
+      },
+      "totalAllocatedMiB": 226.2,
+      "recoveryMs": 5797,
+      "workP99ms": 6.023459,
+      "workMaxMs": 34.476667,
+      "intervalP99": 53.82,
+      "processCpuSec": 7.13,
+      "retainedWarmTicks": 197,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 361.81,
+      "releasedAllocatedMiB": 8.09,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "live": [
+        {
+          "name": "lobby",
+          "liveBytes": 31167568,
+          "instances": {
+            "world.Terrain$StaticChunk": 371,
+            "world.Worlds$Template$1": 0,
+            "Game$Seat": 0,
+            "Game$Raid": 0,
+            "encounter.Actions": 0,
+            "encounter.ai.Guards": 0,
+            "loot.Crates": 0
+          }
+        },
+        {
+          "name": "same",
+          "liveBytes": 40757496,
+          "instances": {
+            "world.Terrain$StaticChunk": 835,
+            "world.Worlds$Template$1": 1,
+            "Game$Seat": 8,
+            "Game$Raid": 1,
+            "encounter.Actions": 1,
+            "encounter.ai.Guards": 1,
+            "loot.Crates": 1
+          }
+        },
+        {
+          "name": "parallel",
+          "liveBytes": 49729680,
+          "instances": {
+            "world.Terrain$StaticChunk": 1249,
+            "world.Worlds$Template$1": 4,
+            "Game$Seat": 8,
+            "Game$Raid": 4,
+            "encounter.Actions": 4,
+            "encounter.ai.Guards": 4,
+            "loot.Crates": 4
+          }
+        },
+        {
+          "name": "repeat",
+          "liveBytes": 49937080,
+          "instances": {
+            "world.Terrain$StaticChunk": 1249,
+            "world.Worlds$Template$1": 4,
+            "Game$Seat": 8,
+            "Game$Raid": 4,
+            "encounter.Actions": 4,
+            "encounter.ai.Guards": 4,
+            "loot.Crates": 4
+          }
+        },
+        {
+          "name": "released",
+          "liveBytes": 32475848,
+          "instances": {
+            "world.Terrain$StaticChunk": 371,
+            "world.Worlds$Template$1": 0,
+            "Game$Seat": 0,
+            "Game$Raid": 0,
+            "encounter.Actions": 0,
+            "encounter.ai.Guards": 0,
+            "loot.Crates": 0
+          }
+        }
+      ]
+    },
+    {
+      "arm": "control",
+      "mode": "rotation",
+      "jar": "4eb1417432e62da04ae533b190224f8341f73ce9056f1f57d5afecc3a8f56dc7",
+      "inputs": "ec26aba758ad2c14e857ab76d738d463ddabb91b3d2251b8f4a1e8b771d43062",
+      "logSha256": {
+        "server": "c1a90f7f1d55a42a7f474ed46171a77420f2a5e198ee62eb431070eb551dafc7",
+        "gc": "2b9c2a9d67be205b7ee510355877918c28c45fca9159dd1a021966adf17b31a3"
+      },
+      "totalAllocatedMiB": 259.18,
+      "recoveryMs": 5798,
+      "workP99ms": 5.777333,
+      "workMaxMs": 36.823291,
+      "intervalP99": 53.97,
+      "processCpuSec": 8.26,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 385.16,
+      "releasedAllocatedMiB": 28.62,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1150.732,
+        "allocatedBytes": 27066136,
+        "cpuMs": 150.218
+      },
+      "traceSha256": "03201e938af0303ea6f40705dc68a7ac10f26888b9fb78ab85bc72967ddd488a",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 0,
+          "unloaded": 266,
+          "warmMs": 6.414,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 0,
+          "unloaded": 240,
+          "warmMs": 2.098,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 0,
+          "unloaded": 518,
+          "warmMs": 2.861,
+          "payloadBytes": 83350
+        }
+      },
+      "allocationSamples": {
+        "NBT": {
+          "samples": 155,
+          "estimatedBytes": 16694024
+        },
+        "chunk": {
+          "samples": 14,
+          "estimatedBytes": 1572464
+        },
+        "other": {
+          "samples": 14,
+          "estimatedBytes": 1136208
+        },
+        "palette": {
+          "samples": 31,
+          "estimatedBytes": 3428328
+        },
+        "region": {
+          "samples": 34,
+          "estimatedBytes": 3862536
+        },
+        "template": {
+          "samples": 2,
+          "estimatedBytes": 159096
+        },
+        "unload": {
+          "samples": 2,
+          "estimatedBytes": 783064
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "mode": "rotation",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "9b67f7b2f0ee6d7f25afe73ae7f8b9e3b034fbc6f218b9d6d64f0e498459893e",
+        "gc": "a3ce6842cb96da147db1c752ff4f34e38b9a6ae0656b46912b53c147c71d52fe"
+      },
+      "totalAllocatedMiB": 230.36,
+      "recoveryMs": 5799,
+      "workP99ms": 5.716208,
+      "workMaxMs": 27.153416,
+      "intervalP99": 53.14,
+      "processCpuSec": 6.89,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.001,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 333.7,
+      "releasedAllocatedMiB": 7.97,
+      "warmChunks": 371,
+      "activeChunks": 1249,
+      "window": {
+        "ticks": 23,
+        "elapsedMs": 1150.244,
+        "allocatedBytes": 5583720,
+        "cpuMs": 106.253
+      },
+      "traceSha256": "a2ae634ca4022642c6b95d8ced02b3fd2b4a21272e2cffe4ba5a90b0d1755a33",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "copied": 64,
+          "unloaded": 266,
+          "warmMs": 2.005,
+          "payloadBytes": 146557
+        },
+        "proving": {
+          "warm": 28,
+          "copied": 28,
+          "unloaded": 240,
+          "warmMs": 2.815,
+          "payloadBytes": 31672
+        },
+        "rustport": {
+          "warm": 54,
+          "copied": 54,
+          "unloaded": 518,
+          "warmMs": 2.233,
+          "payloadBytes": 83350
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "mode": "baseline",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "c7854596ebd75f8b4baf252fbf15f4bc91167c84687785b1c9b4e4b7f7aa7436",
+        "gc": "ff6e0d8fc856dce107b4c843f53d0a58a5b64f2c6b20f3740a755eae213c3777"
+      },
+      "totalAllocatedMiB": 225.8,
+      "recoveryMs": 5799,
+      "workP99ms": 5.766625,
+      "workMaxMs": 28.032542,
+      "intervalP99": 52.48,
+      "processCpuSec": 6.64,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 333.13,
+      "releasedAllocatedMiB": 8,
+      "warmChunks": 371,
+      "activeChunks": 1249
+    },
+    {
+      "arm": "candidate",
+      "mode": "baseline",
+      "jar": "96ec748bce93e9d1ff893522794525eb455b1e142a4348145305e413bc64a201",
+      "inputs": "5bfe21772d8e89fa3ac95cd465127bd755fc6a4e93c329015976e9d29084300f",
+      "logSha256": {
+        "server": "a89f1d3ea8a3626bf959b48f03d419cff3001bc764adae2be12970c25c51c8d4",
+        "gc": "1d4c1fe2ae86709ab004787d5205691fbf7c8be19d4ffec42ec3772026c7b7e3"
+      },
+      "totalAllocatedMiB": 227.34,
+      "recoveryMs": 5799,
+      "workP99ms": 6.60275,
+      "workMaxMs": 32.670875,
+      "intervalP99": 53.84,
+      "processCpuSec": 8.01,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 335.13,
+      "releasedAllocatedMiB": 8.05,
+      "warmChunks": 371,
+      "activeChunks": 1249
+    },
+    {
+      "arm": "control",
+      "mode": "baseline",
+      "rejected": "same had no visible guards",
+      "serverSha256": "41dd1876c75907407f01af85c103d80ff4a22e8b07a06e4ca2fa2619e2750c60"
+    },
+    {
+      "arm": "control",
+      "mode": "baseline",
+      "jar": "4eb1417432e62da04ae533b190224f8341f73ce9056f1f57d5afecc3a8f56dc7",
+      "inputs": "ec26aba758ad2c14e857ab76d738d463ddabb91b3d2251b8f4a1e8b771d43062",
+      "logSha256": {
+        "server": "f01df5342c3c05540dd777b004d4ced9acb24aa0089075777a3abc12b002a44c",
+        "gc": "cc32a9958b6509830fe2ec3d1e3c2d05f938f031a152685dfcd75482b9840dcf"
+      },
+      "totalAllocatedMiB": 245.8,
+      "recoveryMs": 5799,
+      "workP99ms": 4.897333,
+      "workMaxMs": 25.685875,
+      "intervalP99": 52.16,
+      "processCpuSec": 6.39,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.001,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 339.1,
+      "releasedAllocatedMiB": 27.93,
+      "warmChunks": 371,
+      "activeChunks": 1249
+    },
+    {
+      "arm": "control",
+      "mode": "baseline",
+      "jar": "4eb1417432e62da04ae533b190224f8341f73ce9056f1f57d5afecc3a8f56dc7",
+      "inputs": "ec26aba758ad2c14e857ab76d738d463ddabb91b3d2251b8f4a1e8b771d43062",
+      "logSha256": {
+        "server": "6b0bfd5f889f1491091dcf64a095f03796e67f4e505a7434c9f36e36f7c9a18e",
+        "gc": "6ccd8392923383a450140412b8b1976afa513d13e5a6325a7e048807d66f3200"
+      },
+      "totalAllocatedMiB": 246.46,
+      "recoveryMs": 5799,
+      "workP99ms": 7.097,
+      "workMaxMs": 31.235291,
+      "intervalP99": 54.24,
+      "processCpuSec": 7.08,
+      "retainedWarmTicks": 186,
+      "slowTicks": 0,
+      "tps": 20.0,
+      "chunkCounts": [
+        371,
+        835,
+        1249,
+        1249,
+        371
+      ],
+      "releasedRssMiB": 332.57,
+      "releasedAllocatedMiB": 27.95,
+      "warmChunks": 371,
+      "activeChunks": 1249
+    }
+  ]
+}

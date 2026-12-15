@@ -30,7 +30,9 @@ assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
 const heapTrial = !!memory || process.env.HEAP_TRIAL === '1'
 const heapPacing = heapTrial && pacing
 if (heapPacing && !memory) assert(!checkAdmission && !process.env.PROFILE && port === (label === 'before' ? 26215 : 26216))
-const lib = path.join(root, !schedulerTrial && !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
+const control = process.env.ROTATION_CONTROL === '1'
+if (process.env.ROTATION_CONTROL) assert(control && memory, 'ROTATION_CONTROL=1 requires memory mode')
+const lib = path.join(root, control ? 'build/control-lib' : !schedulerTrial && !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
 const content = path.join(root, 'build/world-content')
 const jar = path.join(lib, 'minestom.jar')
 for (const file of [jar, content]) assert.equal(fs.realpathSync(file), file)
@@ -65,6 +67,7 @@ if (process.env.PROFILE) {
   jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
 }
 const report = { label, checkAdmission, pocketValue, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
+if (control) report.rotationControl = true
 if (pacing) Object.assign(report, { spawnSeed: seed, java: exec('java', '--version').split('\n')[0], node: process.version })
 if (heapPacing) {
   const digest = createHash('sha256')

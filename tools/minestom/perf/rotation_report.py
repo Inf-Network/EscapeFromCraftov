@@ -2,6 +2,8 @@
 from bisect import bisect_left
 from collections import defaultdict
 from hashlib import sha256
+from pathlib import Path
+import subprocess
 
 
 MAPS = ('chiyuan', 'proving', 'rustport')
@@ -37,7 +39,7 @@ def trace(text):
     for line in lines:
         event, name, uid, x, z, start, finish = line.split()
         name = name.removeprefix('craftov_tpl_')
-        assert name in MAPS and event in ('initial', 'warm', 'begin', 'end', 'load', 'loaded', 'unload')
+        assert name in MAPS and event in ('initial', 'warm', 'begin', 'end', 'load', 'loaded', 'unload', 'copied')
         coord = int(x), int(z)
         record = maps[name][event]
         key = (uid, coord)
@@ -77,6 +79,10 @@ def describe(events, region, opens, closed):
     assert added and warm.isdisjoint(added)
     assert set(events['load']) == {(old, p) for p in added} | {(new, p) for p in warm}
     assert set(events['unload']) == {(old, p) for p in warm | added}
+    copies = events.get('copied', {})
+    for key, (observed, _) in copies.items():
+        assert key in events['load'] and key[0] == new
+        assert events['load'][key][1] <= observed <= events['loaded'][key][0]
     phases = {phase: [] for phase in PHASES}
     for key, (start, finish) in events['load'].items():
         uid, (x, z) = key
@@ -97,7 +103,7 @@ def describe(events, region, opens, closed):
         stats[phase] = dict(loads=len(records), missingRegion=sum(n is None for n, _ in records),
                             emptyLocation=sum(n == 0 for n, _ in records), payloadBytes=sum(n or 0 for n, _ in records),
                             summedLoaderMs=ms(sum(duration for _, duration in records)))
-    return dict(warm=len(warm), unloaded=len(events['unload']), warmMs=ms(last-begin),
+    return dict(copied=len(copies), warm=len(warm), unloaded=len(events['unload']), warmMs=ms(last-begin),
                 retireMs=ms(end-first_unload), phases=stats), (begin, last, end)
 
 
@@ -141,6 +147,26 @@ def lifecycle(log):
     return opens, closes
 
 
+def allocation_samples(folder, ticks, begin, end):
+    # Clock conversion is approximate. Keep samples separate from MXBean counters.
+    stamps = [int(t[11]) for t in ticks]
+    start = int(ticks[bisect_left(stamps, begin)-1][1])
+    stop = int(ticks[bisect_left(stamps, end)][1])
+    assert abs((stop-start) - ms(end-begin)) < 150
+    recording = folder / 'rotation.jfr'
+    assert recording.is_file() and not recording.is_symlink()
+    reader = Path(__file__).with_name('RotationAllocation.java').resolve()
+    output = subprocess.check_output(['java', '-Djava.awt.headless=true', str(reader), str(start), str(stop)],
+                                     cwd=folder, text=True, timeout=30)
+    totals = {}
+    for line in output.splitlines():
+        label, count, weight = line.split()
+        assert label not in totals and int(count) > 0 and int(weight) >= 0
+        totals[label] = dict(samples=int(count), estimatedBytes=int(weight))
+    assert totals
+    return totals
+
+
 def collect(folder, templates, log, ticks, report):
     raw = (folder / 'rotation.log').read_text()
     maps = trace(raw)
@@ -148,6 +174,8 @@ def collect(folder, templates, log, ticks, report):
     assert all(a < b for a, b in zip(stamps, stamps[1:]))
     opens, closes = lifecycle(log)
     lib = templates.parents[2] / 'platform/minestom/build/install/craftov/lib'
+    if report.get('rotationControl'):
+        lib = templates.parents[1] / 'control-lib'
     assert input_digest(lib, templates.parent) == report['inputs'], 'Map or runtime changed since measurement'
     results, periods = {}, []
     for name in MAPS:
@@ -159,6 +187,9 @@ def collect(folder, templates, log, ticks, report):
     assert sum(r['unloaded']-r['warm'] for r in results.values()) == report['phases'][3]['chunks'] - report['phases'][4]['chunks']
     assert report['phases'][0]['chunks'] == report['phases'][4]['chunks']
     assert input_digest(lib, templates.parent) == report['inputs'], 'Map or runtime changed during analysis'
-    return dict(traceSha256=sha256(raw.encode()).hexdigest(), maps=results, afterLastCloseMs=ms(begin-closes[-1]),
+    result = dict(traceSha256=sha256(raw.encode()).hexdigest(), maps=results, afterLastCloseMs=ms(begin-closes[-1]),
                 cycleMs=ms(end-begin), cycleWindow=window(ticks, begin, end),
                 idleWindow=window(ticks, begin-2_000_000_000, begin-1_000_000_000))
+    if any(flag.startswith('-XX:StartFlightRecording=') for flag in report['jvm']):
+        result['allocationSamples'] = allocation_samples(folder, ticks, begin, end)
+    return result

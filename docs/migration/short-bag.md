@@ -39,4 +39,20 @@ python3 -B tools/minestom/short-bag-shots.py --mc-dir "$MC_CACHE"
 python3 -B tools/minestom/short-bag-shots.py --mc-dir "$MC_CACHE" --plain
 ```
 
-两轮均通过原版界面选择三行并进入试验场。截图位于脚本输出的 `shots/`。1280×720、自动缩放、强制 Unicode 下逻辑尺寸为 320×180。`bag.png`、`secure.png`、`returned.png` 的上下边框覆盖第 24 至 687 个物理像素行，折合 166 个逻辑像素。点击穿戴和容量预览后，整理将两叠螺丝钉盒合并为 5 件。随后从背包格和快捷栏分别存入 5 件螺丝钉盒与 2 件胶带。负重由 13 kg 降至 8.8 kg，安全箱内估值增加到 ◈2,400。主动放弃后两叠物品完整保留，只有一份战报。自动行数协商由 JVM 和回环测试覆盖，实机使用原版客户端手动选择三行。
+两轮均通过原版界面选择三行并进入试验场。截图位于脚本输出的 `shots/`。1280×720、自动缩放、强制 Unicode 下逻辑尺寸为 320×180。`bag.png`、`secure.png`、`returned.png` 的上下边框覆盖第 24 至 687 个物理像素行，折合 166 个逻辑像素。点击穿戴和容量预览后，整理将两叠螺丝钉盒合并为 5 件。随后从背包格和快捷栏分别存入 5 件螺丝钉盒与 2 件胶带。负重由 13 kg 降至 8.8 kg，安全箱内估值增加到 ◈2,400。主动放弃后两叠物品完整保留，只有一份战报。以上两轮原版场景手动选择三行。INF 自动选择的实机验证见下文。
+
+## INF 1.5.3 局内 B 键与自动行数（#594）
+
+在原版实机环境上增加本地 Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 和 INF 客户端。将对应版本的 INF JAR 放在 `client/build/libs/`，`.mrpack` 放在 `client/build/distributions/`。`build/clients/mc/` 需有原版与 Fabric 的版本描述、库和资源，`build/clients/fabric/` 需有整合包清单指定的 Fabric API。启动前脚本检查原版客户端摘要、Fabric 库与 API 的摘要，以及整合包内外的 INF JAR 是否逐字节相同。
+
+```sh
+JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew --offline :platform:minestom:installDist
+python3 -B tools/minestom/short-bag-shots.py --inf
+python3 -B tools/minestom/short-bag-shots.py --inf --plain
+```
+
+每轮使用全新的临时游戏目录、后端和离线账号，依次独占回环 27071–27073。`--inf` 保持默认自动布局，直接报名试验场，收到局内阶段后按 **B**。脚本不会预先选择三行，也不会在快捷键失败时补发 `/cv bag`。省略 `--inf` 仍按上文的原版手动流程运行。`--plain` 关闭本轮服务端资源包，INF 模组仍会在 `--inf --plain` 时加载。
+
+本轮在 `ce88e63e2` 使用 `c3c84fef5` 发行件复测。INF JAR 的 SHA-256 为 `b8078b2b4bc594cc57083a004e193c104743bfc8f7f390c5503fc1b434bccf82`。有包和无包均从客户端渲染线程的调试记录核对一次握手、一次 HUD 启用以及 `LOBBY → QUEUE → RAID → LOBBY`。按 B 前和安全箱返回时均处于 `RAID`，普通服没有触发比赛设备登记。
+
+两轮的 `bag.png`、`secure.png` 和 `returned.png` 在 320×180 下均测得 166 个逻辑像素高。整理及转移后，负重从 13 kg 变为 8.8 kg，携带价值由 ◈16,400 降至 ◈14,000，安全箱价值由零增至 ◈2,400。核对本局编号和出发快照未变，主动放弃后仅有一份试验场放弃战报，行动计数为 1，撤离计数为 0。安全箱内保留 5 件螺丝钉盒和 2 件胶带，配装、暂存箱与仓库为空，余额仍为 ◈75,000。此场景覆盖默认 B 键和固定短屏，未验证自定义改键或局内实时缩放。

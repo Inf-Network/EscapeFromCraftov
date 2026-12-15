@@ -1,9 +1,10 @@
-"""Exercise the compact raid bag with a disposable vanilla 1.21.11 client."""
+"""Exercise the compact raid bag on a disposable 1.21.11 vanilla or INF client."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import signal
@@ -23,7 +24,18 @@ PORT, PACK = 27071, 27072
 mixed.CONTROL = 27073
 
 
-def main(plain, cache):
+def check_phase(log, expected):
+    from inf_fixture import verify_trace
+    trace = log.read_text(errors='replace')
+    verify_trace(trace, expected[-1])
+    states = re.findall(r'^\d{2}:\d{2}:\d{2}\.\d{3} \[Render thread/DEBUG\] Received craftov:state \d+ -> ([A-Z]+)$',
+                        trace, re.M)
+    if states != expected:
+        raise RuntimeError(f'Unexpected INF phases {states}, expected {expected}')
+    print('PASS INF handshake, HUD and phases', ' -> '.join(states), flush=True)
+
+
+def main(plain, cache, inf):
     mixed.GAME = cache.resolve(strict=True)
     shots = mixed.load_shots()
     if not shots.MACOS or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
@@ -35,7 +47,8 @@ def main(plain, cache):
     jar = mixed.GAME / 'versions' / version / f'{version}.jar'
     if hashlib.sha1(jar.read_bytes()).hexdigest() != mixed.VERSIONS[version]:
         raise RuntimeError('Expected vanilla 1.21.11')
-    run = Path(tempfile.mkdtemp(prefix='bag-plain-' if plain else 'bag-packed-', dir=ROOT / 'build'))
+    mode = ('inf-' if inf else 'vanilla-') + ('plain' if plain else 'packed')
+    run = Path(tempfile.mkdtemp(prefix=f'bag-{mode}-', dir=ROOT / 'build'))
     print(run, flush=True)
     shots.MC_DIR, shots.GAME_DIR = mixed.GAME, run / 'client'
     shots.AGENT_DIR, shots.OUT = run / 'agent', run / 'shots'
@@ -77,7 +90,7 @@ def main(plain, cache):
             time.sleep(.1)
         if shots.listener_pid(PORT) != server.pid or shots.process_cwd(server.pid) != run:
             raise RuntimeError('Unexpected listener')
-        mixed.launch_glfw(shots, cfg, state)
+        mixed.launch_glfw(shots, cfg, state, fabric=inf)
         session = shots.Session(cfg, None, state['agent'])
         client_log = shots.GAME_DIR / 'client-console.log'
         session.wait_until(lambda: '独立测试档案' in client_log.read_text(errors='replace'), 60, 'offline lobby')
@@ -125,16 +138,26 @@ def main(plain, cache):
             session.xdo('click', '1')
             time.sleep(.6)
 
-        session.cmd('cv menu compact')
-        time.sleep(.9)
-        session.key('Escape')
-        time.sleep(.45)
+        if inf:
+            check_phase(client_log, ['LOBBY'])
+        else:
+            session.cmd('cv menu compact')
+            time.sleep(.9)
+            session.key('Escape')
+            time.sleep(.45)
         session.cmd('cv queue proving NORMAL')
         expect('行动 #')
         time.sleep(3)
         session.clear_chat()
-        departure = saved()['deployment']
-        session.cmd('cv bag')
+        active = saved()
+        departure = active['deployment']
+        assert active['activeRaid'] == departure['raid'] and not active['reports']
+        if inf:
+            # Never select a layout or fall back to a command in the automatic run.
+            check_phase(client_log, ['LOBBY', 'QUEUE', 'RAID'])
+            session.key('b')
+        else:
+            session.cmd('cv bag')
         time.sleep(1)
         capture('bag')
         capture('worn', 1)
@@ -151,16 +174,28 @@ def main(plain, cache):
         capture('secure')
         click(22)
         capture('returned')
-        assert saved()['deployment'] == departure
+        returned = saved()
+        assert returned['deployment'] == departure and returned['activeRaid'] == active['activeRaid']
+        if inf:
+            check_phase(client_log, ['LOBBY', 'QUEUE', 'RAID'])
         session.key('Escape')
         time.sleep(.45)
         session.cmd('cv leave confirm')
         expect('行动结算')
+        if inf:
+            check_phase(client_log, ['LOBBY', 'QUEUE', 'RAID', 'LOBBY'])
+            if (shots.GAME_DIR / 'inf-event').exists():
+                raise RuntimeError('Unexpected device enrollment on an ordinary server')
+        if plain and 'status=SUCCESSFULLY_LOADED' in log.read_text(errors='replace'):
+            raise RuntimeError('A resource pack was loaded in the fallback run')
         final = saved()
         assert not final.get('activeRaid') and not final.get('deployment')
         assert final['secure'] == [dict(id='screws', amount=5), tape], final['secure']
         assert not final['loadout'] and not final['mailbox'] and not final['stash']
         assert len(final['reports']) == 1 and final['money'] == 75000
+        assert final['reports'][0]['map'] == '试验场' and '放弃' in final['reports'][0]['outcome']
+        assert final['stats']['raids'] == 1 and final['stats'].get('extracts', 0) == 0
+        print('PASS unchanged deployment, one abandonment, secure screws x5 and tape x2, balance 75000', flush=True)
     finally:
         mixed.stop_child(state.get('child'))
         if server.poll() is None:
@@ -172,13 +207,14 @@ def main(plain, cache):
                 mixed.stop_child(server)
     assert server.returncode == 0
     shutil.rmtree(shots.GAME_DIR / 'downloads', ignore_errors=True)
-    print('PASS compact raid bag', 'plain' if plain else 'packed', shots.OUT)
+    print('PASS compact raid bag', mode, shots.OUT)
 
 
 if __name__ == '__main__':
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser()
     parser.add_argument('--plain', action='store_true')
+    parser.add_argument('--inf', action='store_true', help='Use the INF B shortcut and automatic layout')
     parser.add_argument('--mc-dir', type=Path, default=mixed.GAME)
     args = parser.parse_args()
-    main(args.plain, args.mc_dir)
+    main(args.plain, args.mc_dir, args.inf)

@@ -92,6 +92,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅输入 `/cv tasks`、`/cv season`、`/cv collection` 查看[每日任务、赛季通行证和收藏室](docs/migration/reward-ui.md)。兼容资源包会显示进度卡片，旧包和未加载资源包时仍可用原版按钮操作。
 
+行动结算保存成功后，若通行证有新解锁且未领取的奖励，本人会收到一次[升级提醒](docs/migration/season-reminder.md)和提示音。同局跨多级只提示最终等级和新增可领档数。回大厅输入 `/cv season` 领取，重登不会重发提醒。
+
 大厅从终端「干员」或 `/cv operator` 选择角色。对局中可用潜行加 F、行动终端或 `/cv skill` 触发本局技能，换角和重连不会重置冷却。详见[干员与小队协作](docs/migration/operator.md)。
 
 [地图门禁与局内事件](docs/migration/mapplay.md)沿用原地图。用对应钥匙右键开门，第一次解锁消耗一次使用次数，优先用试用品。同一张地图的不同对局独立记录门、玻璃和电闸，重连会恢复本局状态。夜间、断电、增援和空投等事件仅影响所在对局。

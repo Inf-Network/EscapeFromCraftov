@@ -5,17 +5,33 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 
-from report import inspect, paired, require
+from report import PHASES, ROW, inspect, paired, phase, require, verify
 
 
 def check(source):
     trial = json.loads(source.read_text())
     records = trial['records']
-    require(trial['status'] == 'rejected' and [r['target'] for r in records] == paired['ORDER'],
-            'Expected one rejected six-run series')
+    if trial['status'] == 'rejected-pair':
+        # A rejected attempt must bracket the same planned pair with new synthetic players.
+        number = trial['pair']
+        require(type(number) is int and 1 <= number <= 3 and trial['attempt'] == 1, 'Invalid attempt')
+        require(source.stem.endswith('-rejected'), 'Missing accepted series name')
+        accepted = verify(source.with_name(source.stem.removesuffix('-rejected') + '.json'))['records']
+        start = 2 * (number - 1)
+        require(len(records) == 2 and records[0]['tag'] == records[1]['tag'], 'Expected one complete pair')
+        require(all(r['tag'] != records[0]['tag'] for r in accepted), 'Reused pair')
+        for i, r in enumerate(records):
+            for key in ('target', 'java', 'os', 'jvm', 'build', 'terrain', 'terrainFiles', 'pack', 'packHash',
+                        'mineflayer', 'node', 'jars', 'probe'):
+                require(r[key] == accepted[start + i][key], 'Different ' + key)
+        ordered = accepted[:start] + records + accepted[start:]
+        require(all(a['finishedUtc'] < b['startUtc'] for a, b in zip(ordered, ordered[1:])), 'Wrong trial order')
+    else:
+        require(trial['status'] == 'rejected' and [r['target'] for r in records] == paired['ORDER'],
+                'Expected one rejected six-run series')
     errors = []
     with ZipFile(source.with_suffix('.zip')) as archive:
-        require(archive.namelist() == [f'{i}.bin' for i in range(1, 7)], 'Wrong trace set')
+        require(archive.namelist() == [f'{i}.bin' for i in range(1, len(records) + 1)], 'Wrong trace set')
         for index, record in enumerate(records, 1):
             data = archive.read(f'{index}.bin')
             require(hashlib.sha256(data).hexdigest() == record['trace'], 'Trace fingerprint')
@@ -37,8 +53,17 @@ def check(source):
                           for k, (start, end) in record['windows'].items()}
                 errors.append(dict(leg=index, engine=record['target'], reason=str(error), deltasMs=deltas))
                 origin = record['windows']['raid'][0]
-                print(index, 'max input error (ms)', max(abs(ms - origin - i * 500)
-                                                          for i, (ms, _) in enumerate(record['inputs'])))
+                offsets = [ms - origin - i * 500 for i, (ms, _) in enumerate(record['inputs'])]
+                worst = max(range(len(offsets)), key=lambda i: abs(offsets[i]))
+                if trial['status'] == 'rejected-pair' and str(error) == 'Input timing drift':
+                    # inspect stops at the first problem. Independently check the clock
+                    # windows, player counts, saved seats and positions on the rejected leg.
+                    ticks = list(ROW.iter_unpack(data))
+                    for name in PHASES:
+                        phase(record, name, ticks)
+                    errors[-1].update(inputNumber=worst + 1, offsetMs=offsets[worst],
+                                      lateInputs=[[i + 1, value] for i, value in enumerate(offsets) if abs(value) >= 100])
+                print(index, 'max input error (ms)', abs(offsets[worst]))
     require(errors and errors == trial['errors'], 'Rejection record does not match traces')
     print(source.name, errors)
 

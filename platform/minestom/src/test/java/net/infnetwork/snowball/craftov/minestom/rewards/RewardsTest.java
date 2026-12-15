@@ -74,6 +74,73 @@ final class RewardsTest {
         assertEquals(0, p.money);
     }
 
+    @Test void anUnavailableImportedTaskIsReplacedForFreeWithoutResettingOtherProgress() {
+        var tasks = day("12:00:00");
+        p.taskDay = tasks.today();
+        p.money = 127;
+        var paid = task(HEADSHOT, 3);
+        paid.done = true;
+        paid.progress = 3;
+        var unavailable = task(MELEE_KILL, 2);
+        unavailable.progress = 1;
+        var valid = task(SEARCH, 9);
+        valid.progress = 7;
+        p.tasks.addAll(List.of(paid, unavailable, valid));
+        var previous = p.tasks;
+        assertTrue(tasks.refresh(p));
+        assertSame(unavailable, previous.get(1));
+        assertSame(paid, p.tasks.getFirst());
+        assertSame(valid, p.tasks.getLast());
+        assertEquals(7, valid.progress);
+        var replacement = p.tasks.get(1);
+        assertFalse(List.of(HEADSHOT.name(), MELEE_KILL.name(), SEARCH.name()).contains(replacement.kind));
+        assertEquals(0, replacement.progress);
+        assertFalse(replacement.done);
+        assertEquals(0, p.stat("tasks_done"));
+        assertEquals(127, p.money);
+        assertFalse(tasks.refresh(p));
+        assertSame(replacement, p.tasks.get(1));
+        assertFalse(tasks.reroll(p, 1, p.taskDay, unavailable.kind).changed());
+        assertEquals(127, p.money);
+    }
+
+    @Test void multipleRetiredTasksAndAClosedMapNeverProduceDuplicateAssignments() {
+        var tasks = new DailyTasks(Map.of(), false, false,
+                Clock.fixed(Instant.parse("2026-12-14T08:00:00Z"), ZoneOffset.UTC), new Random(42));
+        p.taskDay = tasks.today();
+        p.tasks.addAll(List.of(task(HEADSHOT, 2), task(MELEE_KILL, 1), task(EXTRACT_MAP, 1)));
+        assertTrue(tasks.refresh(p));
+        assertEquals(3, p.tasks.stream().map(t -> t.kind).distinct().count());
+        assertTrue(p.tasks.stream().allMatch(t -> List.of(PLAYER_KILL, SEARCH, EXTRACT, EXTRACT_VALUE)
+                .contains(DailyTasks.Kind.valueOf(t.kind))));
+        assertFalse(tasks.refresh(p));
+        p.money = DailyTasks.COST;
+        String kind = p.tasks.getFirst().kind;
+        assertTrue(tasks.reroll(p, 0, p.taskDay, kind).changed());
+        assertNotEquals(kind, p.tasks.getFirst().kind);
+        assertEquals(0, p.money);
+    }
+
+    @Test void completingTheReplacementPaysTheDailyBonusOnce() {
+        var tasks = day("12:00:00");
+        p.taskDay = tasks.today();
+        p.tasks.addAll(List.of(task(HEADSHOT, 1), task(MELEE_KILL, 1), task(EXTRACT, 1)));
+        p.tasks.getFirst().done = p.tasks.getLast().done = true;
+        p.level = 8; // Keep the separate level-up payout out of this balance check.
+        assertTrue(tasks.refresh(p));
+        var replacement = p.tasks.get(1);
+        assertNotEquals(MELEE_KILL.name(), replacement.kind);
+        replacement.progress = replacement.target - 1;
+        var kind = DailyTasks.Kind.valueOf(replacement.kind);
+        for (int i = 0; i < 2; i++) {
+            if (kind == EXTRACT_MAP || kind == EXTRACT_VALUE) tasks.extraction(p, "rustport", 150000, messages);
+            else tasks.event(p, kind);
+        }
+        assertTrue(replacement.done);
+        assertEquals(replacement.reward + DailyTasks.BONUS, p.money);
+        assertEquals(1, p.stat("tasks_done"));
+    }
+
     @Test void mapAndSingleRaidThresholdPayOnceIncludingAllDoneBonus() {
         var tasks = day("12:00:00");
         p.taskDay = tasks.today();

@@ -57,7 +57,7 @@ public final class DailyTasks {
         this.clock = clock;
         this.random = random;
         // The current encounter service confirms guards and bosses but has no special-hit events.
-        // Keep legacy objectives readable without offering new ones that cannot be completed.
+        // Completed legacy objectives remain readable when unfinished ones are replaced.
         pool = new ArrayList<>(List.of(Kind.PLAYER_KILL, Kind.SEARCH, Kind.EXTRACT, Kind.EXTRACT_VALUE));
         if (!maps.isEmpty()) pool.add(Kind.EXTRACT_MAP);
         if (guards || bosses) pool.add(Kind.AI_KILL);
@@ -77,8 +77,7 @@ public final class DailyTasks {
         for (int i = 0; i < COUNT; i++) {
             if (!reset) {
                 TaskState task = tasks.get(i);
-                if (task != null && (task.done || !Kind.EXTRACT_MAP.name().equals(task.kind)
-                        || task.map != null && maps.containsKey(task.map))) continue;
+                if (task != null && (task.done || !retired(task))) continue;
             }
             TaskState next = roll(used);
             if (reset) tasks.add(next);
@@ -91,6 +90,12 @@ public final class DailyTasks {
             p.tasks = tasks;
         }
         return changed;
+    }
+
+    private boolean retired(TaskState task) {
+        // Only migrate known unsupported objectives. Preserve unfamiliar records for newer hosts.
+        if (Kind.HEADSHOT.name().equals(task.kind) || Kind.MELEE_KILL.name().equals(task.kind)) return true;
+        return Kind.EXTRACT_MAP.name().equals(task.kind) && (task.map == null || !maps.containsKey(task.map));
     }
 
     public Result reroll(Profile p, int index, long day, String expected) {

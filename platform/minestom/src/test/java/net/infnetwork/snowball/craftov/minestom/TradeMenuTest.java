@@ -104,7 +104,45 @@ final class TradeMenuTest {
         assertEquals(150_000, profile.money);
     }
 
+    @Test void unknownHeightOnlyDefaultsTheShopAndLettersToThreeRows() {
+        for (String command : List.of("trader", "mail")) {
+            menu.command(player, command);
+            assertEquals(27, player.getOpenInventory().getSize());
+            assertEquals(6, player.getOpenInventory().getItemStack(8).amount());
+        }
+        assertFalse(StashPage.compact(player));
+        assertEquals(TerminalLayout.DIALOG, TerminalLayout.automatic(player));
+        assertTrue(orders.isEmpty());
+    }
+
+    @Test void aFirstTallHintOverridesTheFallbackButNotAnExplicitChoice() {
+        var link = new ClientLink();
+        link.layoutHint(player, 0);
+        menu.command(player, "trader");
+        assertEquals(27, player.getOpenInventory().getSize());
+        link.update(player, ClientLink.Phase.LOBBY);
+        link.accept(player);
+        link.layoutHint(player, 0);
+        menu.command(player, "trader");
+        assertEquals(54, player.getOpenInventory().getSize());
+        assertEquals(3, player.getOpenInventory().getItemStack(26).amount());
+        link.layoutHint(player, 1);
+        assertEquals(54, player.getOpenInventory().getSize());
+        menu.command(player, "mail");
+        assertEquals(27, player.getOpenInventory().getSize());
+        send(window(), 8, PICKUP);
+        tick();
+        assertEquals(54, player.getOpenInventory().getSize());
+        menu.command(player, "trader");
+        assertEquals(54, player.getOpenInventory().getSize());
+        StashPage.autoRows(player);
+        menu.command(player, "trader");
+        assertEquals(27, player.getOpenInventory().getSize());
+        assertTrue(orders.isEmpty());
+    }
+
     @Test void oneOrderPerWindowEvenWhenTheSaveIsDelayed() {
+        StashPage.compact(player, false);
         menu.command(player, "trader");
         int previous = window();
         send(previous, 50, PICKUP);
@@ -125,6 +163,7 @@ final class TradeMenuTest {
     }
 
     @Test void bothHalvesOfTheShopAndMailRejectOldRevisions() {
+        StashPage.compact(player, false);
         var mail = new Profile.Mail();
         mail.id = "old";
         mail.title = "回执";
@@ -149,6 +188,7 @@ final class TradeMenuTest {
     }
 
     @Test void noOrderAfterCloseOrReplacementOrLostLobbyAccess() {
+        StashPage.compact(player, false);
         menu.command(player, "trader");
         send(window(), 84, QUICK_MOVE);
         MinecraftServer.getPacketListenerManager().processClientPacket(new ClientCloseWindowPacket(window()), connection);
@@ -165,6 +205,7 @@ final class TradeMenuTest {
     }
 
     @Test void predictedClicksAreRejectedAndOnlyShiftOnTheLowerInventorySells() {
+        StashPage.compact(player, false);
         menu.command(player, "trader");
         for (var type : List.of(SWAP, THROW, PICKUP_ALL, QUICK_MOVE)) send(window(), 0, type);
         send(window(), 84, PICKUP);
@@ -226,6 +267,7 @@ final class TradeMenuTest {
     }
 
     @Test void newestFirstMailPagesRetainTheSelectedId() {
+        StashPage.compact(player, false);
         for (int i = 0; i < 46; i++) {
             var mail = new Profile.Mail();
             mail.id = "m" + i;
@@ -247,6 +289,7 @@ final class TradeMenuTest {
     }
 
     @Test void toggleInvalidatesQueuedPurchaseAndOldBottomSaleWithoutChangingProfile() {
+        StashPage.compact(player, false);
         menu.command(player, "trader");
         int standard = window();
         assertEquals(54, player.getOpenInventory().getSize());

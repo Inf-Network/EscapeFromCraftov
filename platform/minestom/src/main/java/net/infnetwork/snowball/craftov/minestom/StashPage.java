@@ -9,6 +9,9 @@ public record StashPage(boolean compact, int anchor, int pages) {
     static final int CATEGORIES = 17;
 
     public static boolean compact(Player player) { return TerminalLayout.compact(player, player.getTag(COMPACT)); }
+    // A six-row shop clips the title and hotbar at the smallest vanilla GUI size.
+    // The fallback does not write a preference into storage or other windows.
+    static boolean compactTrade(Player player) { return TerminalLayout.compact(player, player.getTag(COMPACT), true); }
     static void autoRows(Player player) { player.removeTag(COMPACT); }
     public static void compact(Player player, boolean value) { player.setTag(COMPACT, value); }
     void toggle(Player player) { compact(player, !compact); }

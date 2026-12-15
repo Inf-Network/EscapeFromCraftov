@@ -16,11 +16,18 @@ enum TerminalLayout {
     private static final Tag<Boolean> SHORT = Tag.Transient("craftov:short_viewport");
 
     static void hint(Player p, boolean shortScreen) {
-        if (shortScreen != compact(p, null)) p.setTag(SHORT, shortScreen);
+        // An explicit tall viewport and a client that never reported its size are distinct.
+        if (!Boolean.valueOf(shortScreen).equals(p.getTag(SHORT))) p.setTag(SHORT, shortScreen);
     }
 
     static boolean compact(Player p, @Nullable Boolean choice) {
-        return choice == null ? Boolean.TRUE.equals(p.getTag(SHORT)) : choice;
+        return compact(p, choice, false);
+    }
+
+    static boolean compact(Player p, @Nullable Boolean choice, boolean unknownHeight) {
+        if (choice != null) return choice;
+        Boolean hint = p.getTag(SHORT);
+        return hint == null ? unknownHeight : hint;
     }
 
     static TerminalLayout automatic(Player p) {

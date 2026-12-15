@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.items;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.kyori.adventure.text.Component;
@@ -72,6 +73,14 @@ public final class ItemActions implements AutoCloseable {
         return true;
     }
 
+    /** Practice can reject a trial even after counting the attempt. Let each mode confirm it. */
+    public void presentCast(Player user) {
+        Hand hand = hands.get(user.getUuid());
+        if (hand != null && hand.matches(user, access.inventory(user.getUuid()))) {
+            ActionCues.primary(access, user, hand.skill.audio());
+        }
+    }
+
     /** Vanilla repeats use while held. A repeat extends the deadline without restarting the view. */
     public boolean secondary(Player user) {
         Hand hand = hand(user);
@@ -84,6 +93,7 @@ public final class ItemActions implements AutoCloseable {
         hand.view.show(hand.item, HandView.FOCUS);
         hand.view.animate(hand.skill.focusTicks());
         hand.view.focus(RULES.zoom(hand.skill, hand.item));
+        ActionCues.focus(access, user);
         return true;
     }
 
@@ -170,7 +180,10 @@ public final class ItemActions implements AutoCloseable {
             }
         }
         hand.view.animate(0);
-        if (added > 0) access.sync(hand.player);
+        if (added > 0) {
+            access.sync(hand.player);
+            ActionCues.restored(access, hand.player);
+        }
         hint(hand.player, added > 0 ? "已补充 " + added + " 份物资" : "物资位置已变化，补充取消");
     }
 

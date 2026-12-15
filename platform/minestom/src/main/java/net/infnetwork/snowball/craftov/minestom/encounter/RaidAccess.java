@@ -31,6 +31,7 @@ public interface RaidAccess {
     LootCatalog catalog();
     Collection<Player> players();
     boolean active(Player player);
+    default boolean packLoaded(Player player) { return false; }
     /** Returning players remain active for AI, movement, timers and interactions. */
     default boolean rejoinProtected(UUID id) { return false; }
     /** A delayed periodic update can span the end of the current connection's grace period. */

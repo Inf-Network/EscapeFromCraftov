@@ -1,5 +1,5 @@
 // node tools/minestom/encounter-test.js after :platform:minestom:installDist.
-// Four vanilla clients, two parties, one bundled proving ground. Read only the profiles this run creates.
+// Two parties and an isolated solo raid on the same map. Read only the profiles this run creates.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -15,10 +15,10 @@ const mineflayer = fromBot('mineflayer')
 const { simplify } = fromBot('prismarine-nbt')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 assert(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--condition'), 'Use encounter-test.js [--condition]')
-const port = process.argv.includes('--condition') ? 26299 : Number(process.env.PORT || 26188)
+const port = process.argv.includes('--condition') && process.env.PORT !== '27729' ? 26299 : Number(process.env.PORT || 26188)
 const modelPack = require('./model-pack')(port)
-assert([26188, 26273, 26299].includes(port))
-const condition = port === 26299
+assert([26188, 26273, 26299, 27729].includes(port))
+const condition = port === 26299 || process.argv.includes('--condition')
 const prefix = 'enc' + randomBytes(4).toString('hex')
 const clients = []
 const opened = new WeakSet()
@@ -64,10 +64,15 @@ function message (bot, pattern, from = 0) {
   return wait(() => bot.lines.slice(from).find(line => pattern.test(line)), `${bot.username} ${pattern}`)
 }
 
-async function login (suffix) {
+async function login (suffix, packed = true) {
   const username = prefix + suffix
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', username, viewDistance: 'tiny' })
-  const modelsReady = modelPack.attach(bot)
+  const modelsReady = packed ? modelPack.attach(bot) : () => bot.declined
+  if (!packed) bot._client.once('add_resource_pack', p => {
+    bot._client.write('resource_pack_receive', { uuid: p.uuid, result: 1 })
+    bot.declined = true
+  })
+  bot.cues = require('./action-cues')(bot)
   clients.push(bot)
   bot.lines = []
   bot.dialogs = []
@@ -314,8 +319,20 @@ async function rescue (mate, target) {
 }
 
 async function exercise () {
-  const [a, b, c, d] = await Promise.all(['A', 'B', 'C', 'D'].map(login))
+  const [a, b, c, d] = await Promise.all(['A', 'B', 'C', 'D'].map(suffix => login(suffix)))
   await deploy(a, b, c, d)
+  const separate = await login('E', false)
+  await separate.ask('/cv queue proving NORMAL solo', /行动 #/)
+  separate.start = profile(separate)
+  assert(separate.start.activeRaid && separate.start.activeRaid !== a.start.activeRaid)
+  await wait(() => distance(separate.entity.position, 8.5, 13.5) < 0.3, 'overlapping raid spawn')
+  const quiet = clients.slice(0, 4).map(bot => bot.cues())
+  await sleep(1000)
+  separate.swingArm('right')
+  await wait(() => separate.cues().gold === 2, 'solo vanilla marker')
+  assert.deepEqual(separate.cues(), { primary: 1, hit: 0, focus: 0, restored: 0, custom: 0, vanilla: 1, gold: 2, cyan: 0 })
+  assert.deepEqual(clients.slice(0, 4).map(bot => bot.cues()), quiet)
+  const isolated = separate.cues()
   if (condition) await conditionChecks(a, b)
   // A and B approach from the south. C and D start north of the exit.
   await walk(a, 11.55, 13.5)
@@ -325,6 +342,8 @@ async function exercise () {
   assert(!friendly.down && friendly.hp > 0)
   await primary(c, d)
   assert.deepEqual(await vitals(d), friendly, 'teammate health changed')
+  assert.deepEqual(c.cues(), { primary: 1, hit: 0, focus: 0, restored: 0, custom: 1, vanilla: 0, gold: 2, cyan: 0 })
+  const observers = [a, b, d].map(bot => bot.cues())
   await walk(c, 11.55, 3.5)
   await walk(c, 11.55, 7.5)
   await walk(a, 11.55, 9.5)
@@ -334,6 +353,14 @@ async function exercise () {
     else bars.add(packet.entityUUID)
   })
   await downAtExit(c, a)
+  const feedback = c.cues()
+  assert(feedback.hit > 0 && feedback.hit <= feedback.primary - 1, JSON.stringify(feedback))
+  assert.equal(feedback.gold, feedback.primary * 2)
+  assert.equal(feedback.cyan, feedback.hit * 4)
+  assert.equal(feedback.custom, feedback.primary + feedback.hit)
+  assert.equal(feedback.vanilla, 0)
+  assert.deepEqual([a, b, d].map(bot => bot.cues()), observers, 'private feedback leaked to another player')
+  console.log('PASS private packed action cues and server-confirmed hit markers', feedback)
   await wait(() => bars.size === 0, 'native progress bar cleared after downing')
   assert.deepEqual(await vitals(d), friendly)
   console.log('PASS same raid, two distinct squads, friendly protection and opposing player downed')
@@ -379,6 +406,9 @@ async function exercise () {
   active(c)
   await extract(c, 9.65, 8.75)
   assert.equal(profile(c).stats.kills, 1, 'exactly one confirmed opposing elimination')
+  assert.deepEqual(separate.cues(), isolated, 'feedback crossed raid instances')
+  await extract(separate, 8.5, 8.5)
+  console.log('PASS unbundled solo miss, no cue leakage between two simultaneous raids on the same map')
   const protectedId = b.result.secure.at(-1).uid
   const copies = clients.flatMap(player => {
     const p = profile(player)

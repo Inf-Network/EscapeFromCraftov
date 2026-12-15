@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compare_rotation import matched
 from rotation_report import describe, input_digest, lifecycle, payload, trace, window
 
 
@@ -74,6 +75,26 @@ class RotationTest(unittest.TestCase):
             path.write_bytes(bad)
             with self.assertRaises(AssertionError):
                 payload(self.region, -1, -33)
+
+    def test_compare_keeps_other_lobbies_out_of_timing_medians(self):
+        small = dict(arm='candidate', warmChunks=371, chunkCounts=[371, 835, 1249, 1249, 371], mode='rotation')
+        large = dict(small, warmChunks=587, chunkCounts=[587, 1051, 1465, 1465, 587])
+        controls = [dict(small, mode='diagnostic'), dict(small, allocationSamples={'other': 1}), large]
+        self.assertEqual([small]*3, matched(controls + [small]*3, 'candidate', 371))
+        with self.assertRaises(AssertionError):
+            matched(controls + [small]*2, 'candidate', 371)
+        with self.assertRaises(AssertionError):
+            matched(controls + [small]*4, 'candidate', 371)
+        with self.assertRaises(AssertionError):
+            matched(controls + [small]*2 + [dict(small, chunkCounts=[371, 835, 1210, 1249, 371])], 'candidate', 371)
+
+    def test_copy_must_match_a_replacement_load_before_delivery(self):
+        self.events['copied']['b', (2, 3)] = (52, 52)
+        self.assertEqual(1, self.summary()[0]['copied'])
+        for key, observed in [(('a', (4, 5)), 12), (('b', (2, 3)), 55), (('b', (5, 6)), 52)]:
+            self.events['copied'] = {key: (observed, observed)}
+            with self.assertRaises(AssertionError):
+                self.summary()
 
     def test_changed_maps_or_libraries_invalidate_inputs(self):
         lib = self.region / 'lib'

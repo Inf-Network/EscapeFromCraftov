@@ -5,6 +5,12 @@ import net.minestom.server.instance.Chunk;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.instance.InstanceContainer;
 import net.minestom.server.instance.SharedInstance;
+import net.minestom.server.instance.block.Block;
+import net.minestom.server.network.ConnectionState;
+import net.minestom.server.network.NetworkBuffer;
+import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.ChunkDataPacket;
+import net.minestom.server.world.biome.Biome;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,8 +20,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -45,6 +54,67 @@ final class TemplateCacheTest {
         assertTrue(retired.getChunks().isEmpty());
     }
 
+    private static byte[] packet(Chunk chunk) {
+        var data = assertInstanceOf(ChunkDataPacket.class,
+                SendablePacket.extractServerPacket(ConnectionState.PLAY, chunk.getFullDataPacket()));
+        return NetworkBuffer.makeArray(ChunkDataPacket.SERIALIZER, data);
+    }
+
+    @Test void everyExportedWarmChunkSurvivesTwoRotationsByteForByte() throws Exception {
+        Path root = Path.of("../../build/world-content");
+        assumeTrue(Files.isDirectory(root));
+        var worlds = new Worlds(root);
+        var manager = MinecraftServer.getInstanceManager();
+        for (String map : worlds.maps()) {
+            for (int round = 0; round < 2; round++) {
+                var before = Set.copyOf(manager.getInstances());
+                var raid = (SharedInstance) worlds.open(map);
+                var base = raid.getInstanceContainer();
+                var warm = List.copyOf(base.getChunks());
+                assertFalse(warm.isEmpty());
+                var expected = warm.stream().map(TemplateCacheTest::packet).toList();
+                assertFalse(Worlds.copiedTerrain(raid.loadChunk(-100, -100).join()));
+                worlds.close(raid);
+                tick(base, Worlds.IDLE_TICKS);
+                var fresh = replacement(before);
+                drain(base);
+                assertEquals(before.size(), manager.getInstances().size());
+                assertNull(((Terrain.Preheating) fresh).warmup());
+                assertSame(base.getChunkLoader(), fresh.getChunkLoader());
+                assertEquals(warm.size(), fresh.getChunks().size());
+                for (int i = 0; i < warm.size(); i++) {
+                    var old = warm.get(i);
+                    var copy = fresh.getChunk(old.getChunkX(), old.getChunkZ());
+                    String at = map + " " + old.getChunkX() + "," + old.getChunkZ();
+                    assertNotNull(copy, at);
+                    assertTrue(Worlds.copiedTerrain(copy), at);
+                    assertFalse(old.isLoaded());
+                    assertSame(fresh, copy.getInstance());
+                    assertTrue(copy.isReadOnly());
+                    assertNotSame(old.getFullDataPacket(), copy.getFullDataPacket());
+                    assertNotSame(old.motionBlockingHeightmap(), copy.motionBlockingHeightmap());
+                    assertNotSame(old.worldSurfaceHeightmap(), copy.worldSurfaceHeightmap());
+                    assertArrayEquals(expected.get(i), packet(copy), at);
+                }
+                var exit = worlds.exit(map);
+                var copied = fresh.getChunkAt(exit);
+                var biome = fresh.getBiome(exit);
+                copied.lockWriteLock();
+                try {
+                    copied.setBlock(exit, Block.STONE);
+                    copied.setBiome(exit.blockX(), exit.blockY(), exit.blockZ(),
+                            biome.equals(Biome.PLAINS) ? Biome.DESERT : Biome.PLAINS);
+                    copied.reset();
+                } finally {
+                    copied.unlockWriteLock();
+                }
+                assertEquals(biome, fresh.getBiome(exit));
+                assertTrue(fresh.getBlock(exit).isAir());
+                assertTrue(fresh.getBlock(exit.sub(0, 1, 0)).isSolid());
+            }
+        }
+    }
+
     @Test void keepsSharedTerrainUntilLastExitAndReopensWithOnlyWarmChunks(@TempDir Path root) throws Exception {
         var worlds = new Worlds(root);
         var manager = MinecraftServer.getInstanceManager();
@@ -71,6 +141,52 @@ final class TemplateCacheTest {
         assertNull(reopened.getChunk(80, 0));
         for (var crate : worlds.crates("proving")) assertNotNull(reopened.getChunkAt(crate.pos()));
         worlds.close(reopened);
+    }
+
+    @Test void reopeningDuringParallelCopiesDiscardsOnlyTheCandidate() throws Exception {
+        Path root = Path.of("../../build/world-content");
+        assumeTrue(Files.isDirectory(root));
+        var worlds = new Worlds(root);
+        var manager = MinecraftServer.getInstanceManager();
+        var before = Set.copyOf(manager.getInstances());
+        var first = (SharedInstance) worlds.open("rustport");
+        var base = first.getInstanceContainer();
+        int expected = base.getChunks().size();
+        var original = first.loadChunk(-2, -2).join();
+        worlds.close(first);
+
+        var loader = base.getChunkLoader();
+        var started = new CompletableFuture<Void>();
+        var proceed = new CompletableFuture<Void>();
+        var copies = new AtomicInteger();
+        base.setChunkLoader(new Terrain() {
+            @Override public void populate(Chunk chunk) { fail(); }
+            @Override public Chunk loadChunk(Instance instance, int x, int z) {
+                started.complete(null);
+                proceed.join();
+                var result = loader.loadChunk(instance, x, z);
+                if (Worlds.copiedTerrain(result)) copies.incrementAndGet();
+                return result;
+            }
+        });
+        try {
+            tick(base, Worlds.IDLE_TICKS);
+            started.get(5, TimeUnit.SECONDS);
+            var discarded = replacement(before);
+            var reopened = (SharedInstance) worlds.open("rustport");
+            assertSame(base, reopened.getInstanceContainer());
+            proceed.complete(null);
+            drain(discarded);
+            assertNull(((Terrain.Preheating) discarded).warmup());
+            assertEquals(expected, copies.get());
+            assertSame(original, reopened.getChunk(-2, -2));
+            assertEquals(List.of(reopened), base.getSharedInstances());
+            worlds.close(reopened);
+            assertEquals(before, manager.getInstances());
+        } finally {
+            proceed.complete(null);
+            base.setChunkLoader(loader);
+        }
     }
 
     private enum Fault { CONSTRUCTION, SUBMISSION, EMPTY_LANDING }

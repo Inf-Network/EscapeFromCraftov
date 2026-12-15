@@ -79,6 +79,7 @@ public final class Worlds {
             // Keep coordinates only. Retaining a Chunk here would pin its whole generation.
             for (Template base : templates.values()) {
                 base.warm = base.getChunks().stream().map(c -> new Pos(c.getChunkX() * 16, 0, c.getChunkZ() * 16)).toList();
+                base.warmup = null;
             }
         } catch (RuntimeException e) {
             templates.values().forEach(manager::unregisterInstance);
@@ -189,10 +190,11 @@ public final class Worlds {
 
     // Minestom 2026.05.17 only adds to the parent's list. Chunks retain the live view of this
     // list for viewers, so own the list and detach finished raids without unloading other raids.
-    private final class Template extends InstanceContainer {
+    private final class Template extends InstanceContainer implements Terrain.Preheating {
         private final String name;
         private final AtomicInteger loading = new AtomicInteger();
         private List<Pos> warm = List.of();
+        private volatile Terrain.@Nullable Warmup warmup = new Terrain.Warmup(null);
         private int ticksUntilRefresh;
         private boolean preparing;
         private @Nullable ArrayDeque<Chunk> retiring;
@@ -204,6 +206,8 @@ public final class Worlds {
             super(UUID.randomUUID(), DimensionType.OVERWORLD, loader);
             this.name = name;
         }
+
+        @Override public Terrain.@Nullable Warmup warmup() { return warmup; }
 
         // A cancelled transfer can leave loads in flight after the last shared instance is gone.
         @Override protected CompletableFuture<Chunk> retrieveChunk(int x, int z) {
@@ -231,6 +235,7 @@ public final class Worlds {
             try {
                 next = new Template(name, getChunkLoader());
                 next.warm = warm;
+                next.warmup = new Terrain.Warmup(this);
                 manager.registerInstance(next);
                 preparing = true;
                 warmReplacement(next);
@@ -257,11 +262,15 @@ public final class Worlds {
             preparing = false;
             // An idle template will not see another detach event to restart its countdown.
             if (active.isEmpty() && ticksUntilRefresh == 0) ticksUntilRefresh = IDLE_TICKS;
-            if (next != null && next.isRegistered()) next.retire();
+            if (next != null) {
+                next.warmup = null;
+                if (next.isRegistered()) next.retire();
+            }
             MinecraftServer.getExceptionManager().handleException(error);
         }
 
         private void finishRefresh(Template next, @Nullable Throwable error) {
+            next.warmup = null;
             if (error != null) {
                 failRefresh(next, error);
                 return;
@@ -300,5 +309,10 @@ public final class Worlds {
         }
         @Override public List<SharedInstance> getSharedInstances() { return view; }
         @Override public boolean hasSharedInstances() { return !active.isEmpty(); }
+    }
+
+    /** Distinguish a verified terrain copy from a fresh decode without retaining either instance. */
+    public static boolean copiedTerrain(Chunk chunk) {
+        return chunk instanceof Terrain.StaticChunk terrain && terrain.copied();
     }
 }

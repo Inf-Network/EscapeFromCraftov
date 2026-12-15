@@ -170,7 +170,8 @@ def main():
             raise RuntimeError('Four consecutive rounds without visible guards')
     assert next(logs, None) is None
     valid = [trial for trial in trials if 'rejected' not in trial]
-    assert len({(t['jar'], t['inputs'], t['java'], t['node'], t['spawnSeed'], t['os']) for t in valid}) == 1
+    assert len({(t['jar'], t['inputs'], t['java'], t['node'], t['spawnSeed'], t['os'],
+                 'allocationSamples' in t.get('rotation', {})) for t in valid}) == 1
     (series / 'memory.json').write_text(json.dumps(trials, ensure_ascii=False, indent=2) + '\n')
 
 

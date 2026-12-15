@@ -8,12 +8,14 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.entity.Player;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -23,7 +25,7 @@ import java.util.stream.Stream;
 final class Parties {
     static final int LIMIT = 3;
     private static final int INVITE_TICKS = 60 * 20;
-    private static final String USAGE = "/party invite <玩家> | accept | leave | kick <玩家>";
+    private static final String USAGE = "/party invite <玩家> | accept | leave | lead | kick <玩家或#离线编号>";
 
     // Returning to the same ordered UUIDs (even a solo roster) must not revive old actions.
     record Roster(List<UUID> members, long generation, long invitationGeneration) {
@@ -44,9 +46,12 @@ final class Parties {
     private final Function<Player, String> display;
     private final Predicate<Player> privateSession;
     private final Consumer<UUID> departed;
+    private final BiFunction<Player, UUID, @Nullable UUID> absence;
 
     Parties(Map<UUID, Player> online, Predicate<UUID> busy, Predicate<Player> privateSession,
-            Function<Player, String> display, Consumer<UUID> departed) {
+            Function<Player, String> display, Consumer<UUID> departed,
+            BiFunction<Player, UUID, @Nullable UUID> absence) {
+        this.absence = absence;
         this.departed = departed;
         this.privateSession = privateSession;
         this.display = display;
@@ -82,6 +87,41 @@ final class Parties {
     boolean canLeave(Player player) {
         UUID id = player.getUuid();
         return member(id) == player && !busy.test(id);
+    }
+
+    // An offline action is scoped to both a roster version and one absence. A new
+    // disconnect in the very same raid must not revive a page from the previous one.
+    record OfflineAction(Roster roster, UUID actor, UUID member, UUID ticket, boolean succession) {}
+
+    @Nullable OfflineAction offlineAction(Player actor, UUID target) {
+        if (!canLeave(actor) || online.containsKey(target)) return null;
+        var roster = snapshot(actor.getUuid());
+        var leader = roster.members().getFirst();
+        if (!roster.members().contains(target) || (!target.equals(leader) && !actor.getUuid().equals(leader))) return null;
+        UUID ticket = absence.apply(actor, target);
+        return ticket == null ? null : new OfflineAction(roster, actor.getUuid(), target, ticket, target.equals(leader));
+    }
+
+    String applyOffline(Player actor, OfflineAction action) {
+        if (!action.equals(offlineAction(actor, action.member()))) return "小队或连接已变化，请重新确认。";
+        if (!action.succession()) {
+            leave(action.member());
+            return "已移出离线队员，原行动不变。";
+        }
+        // Reordering changes no membership. In particular it must not call the
+        // escort departure hook or mutate the launch's immutable member list.
+        var members = new ArrayList<>(action.roster().members());
+        members.remove(actor.getUuid());
+        members.addFirst(actor.getUuid());
+        clearInvitations(action.member());
+        assign(members);
+        for (UUID id : members) {
+            Player mate = member(id);
+            if (mate != null && mate != actor && canLeave(mate)) {
+                mate.sendMessage("原队长已离线，" + display.apply(actor) + " 接任队长。");
+            }
+        }
+        return "已接任队长。移出原队长可用 /party kick #1。";
     }
 
     List<Player> candidates(Player viewer) {
@@ -122,6 +162,15 @@ final class Parties {
             if (!canLeave(player)) return "请先离开匹配或行动。";
             leave(self);
             return "你已离开小队。";
+        }
+        if (args.length == 1 && args[0].equalsIgnoreCase("lead")) {
+            var action = offlineAction(player, group.getFirst());
+            return action == null ? "仅空闲大厅队员可在队长断线等待重连时接任。" : applyOffline(player, action);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("kick") && args[1].matches("#[12]")) {
+            int slot = args[1].charAt(1) - '0';
+            var action = slot < group.size() ? offlineAction(player, group.get(slot)) : null;
+            return action == null ? "仅大厅队长可按编号移出等待重连的离线队员。" : applyOffline(player, action);
         }
         if (locked(group)) return "排队或行动中不能改动小队。";
         if ((args.length == 1 || args.length == 2) && args[0].equalsIgnoreCase("accept")) {

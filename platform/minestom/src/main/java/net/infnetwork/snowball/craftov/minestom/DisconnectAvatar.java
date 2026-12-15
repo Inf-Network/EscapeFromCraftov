@@ -74,6 +74,11 @@ final class DisconnectAvatar {
 
     boolean detached() { return appearance != null; }
 
+    // A fresh model has a fresh identity even for the same seat and account.
+    @Nullable UUID partyTicket() {
+        return model != null && represents(model) ? model.getUuid() : null;
+    }
+
     void detach(Player player, String name) {
         if (detached()) return;
         // A masked player must not reveal the original skin or login name through metadata.

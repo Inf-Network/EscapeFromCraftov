@@ -37,12 +37,21 @@ final class PartyMenu {
         var page = new TerminalDialog(null, "我的小队 · " + roster.size() + "/" + Parties.LIMIT);
         var lines = new ArrayList<String>();
         if (!feedback.isEmpty()) lines.add(feedback);
+        boolean offlineChoice = false;
         for (int i = 0; i < roster.size(); i++) {
             UUID id = roster.get(i);
             String name = parties.name(id);
             lines.add((i == 0 ? "队长" : "队员 " + i) + " · " + name + (self.equals(id) ? "（你）" : ""));
             Player mate = parties.member(id);
-            if (!locked && leader && i > 0 && mate != null) {
+            if (mate == null && (leader || i == 0)) {
+                var offline = parties.offlineAction(viewer, id);
+                if (offline != null) {
+                    offlineChoice = true;
+                    String label = offline.succession() ? "接任队长" : "移出离线 " + i;
+                    String hint = offline.succession() ? "保留原队长为队员 · /party lead" : "原局仍可重连 · /party kick #" + i;
+                    page.button(label, hint, () -> edit(snapshot, 0, () -> parties.applyOffline(viewer, offline)));
+                }
+            } else if (!locked && leader && i > 0 && mate != null) {
                 page.button("移除队员 " + i, "移除 " + name, () -> edit(snapshot, 0,
                         () -> parties.manage(viewer, mate, "kick", clock.getAsLong())));
             }
@@ -53,7 +62,8 @@ final class PartyMenu {
                     () -> edit(snapshot, 0, () -> parties.command(viewer, new String[]{"leave"}, clock.getAsLong())));
         }
         if (locked) {
-            lines.add(canLeave ? "队友忙碌中，可自行离队。已开始的行动名单不变。" : "有队员忙碌中，暂时不能改动小队。");
+            if (offlineChoice) lines.add(leader ? "仅移出大厅小队，原行动仍可重连。" : "队长已断线，可接任后再移出离线队员。");
+            else lines.add(canLeave ? "队友忙碌中，可自行离队。已开始的行动名单不变。" : "有队员忙碌中，暂时不能改动小队。");
         } else {
             long now = clock.getAsLong();
             var invite = parties.pending(self, now);
@@ -67,7 +77,9 @@ final class PartyMenu {
             else if (roster.size() >= Parties.LIMIT) lines.add("小队已满。");
             else candidates(page, lines, snapshot, requested);
         }
-        page.rows("party", lines);
+        // Separate vanilla body widgets add enough padding to hide the first action
+        // on a 180 px screen. One wrapping block keeps the roster and buttons together.
+        page.rows("party", List.of(String.join("\n", lines)));
         page.button("刷新", "重新查看队员和邀请", () -> open(requested));
         show.accept(page);
     }

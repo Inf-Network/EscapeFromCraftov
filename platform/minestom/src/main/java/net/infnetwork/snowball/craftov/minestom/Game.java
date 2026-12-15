@@ -378,7 +378,7 @@ final class Game {
         replay = new ReplayService(worlds, !(ContentTables.CONFIG.get("replay") instanceof Map<?, ?> cfg)
                 || !Boolean.FALSE.equals(cfg.get("enabled")));
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
-        parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave);
+        parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave, this::partyAbsence);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::rewardPanels, trades);
         // Match Server.launch's separate tournament profile root. Simulations never start the reader.
@@ -697,6 +697,16 @@ final class Game {
             squadNotice(id, seat, seat.contact.disconnected(seat.name));
         }
         if (seat.durable && !seat.life.expired(now) && now < seat.raid.end()) seat.avatar.show(seat.raid.world(), seat.resume);
+    }
+
+    /** Only a confirmed, live reconnect window permits a change to the lobby party. */
+    private @Nullable UUID partyAbsence(Player actor, UUID target) {
+        if (!canUseTerminal(actor) || loading.containsKey(target) || online.containsKey(target)
+                || exchanging.contains(target) || settling.contains(target) || queue.queued(target)) return null;
+        Seat seat = seats.get(target);
+        if (seat == null || !seat.durable || !seat.life.reconnecting() || seat.life.waiting() || seat.life.pending()
+                || seat.life.expired(now) || now >= seat.raid.end()) return null;
+        return seat.avatar.partyTicket();
     }
 
     void party(Player player, String[] args) {

@@ -65,6 +65,7 @@ public final class LootCatalog {
     private final List<String> shop;
     private final List<String> kit;
     private final long money;
+    private final Map<String, Integer> grades = new HashMap<>();
     private final double armorWear;
     private final LuckRules luck;
     private final Map<Rarity, Integer> searchTimes = new EnumMap<>(Rarity.class);
@@ -175,6 +176,7 @@ public final class LootCatalog {
 
     public String quality(String id) { return known(id) ? items.get(id).rarity.name() : "WHITE"; }
     double armorWear() { return armorWear; }
+    public int grade(@Nullable ItemRecord item) { return item == null ? 0 : grades.getOrDefault(item.id, 0); }
     public double durability(String id) { return known(id) ? items.get(id).durability : 0; }
     public int stack(String id) { return known(id) ? items.get(id).stack : 1; }
 
@@ -429,6 +431,7 @@ public final class LootCatalog {
                 data.containsKey("gun") ? gun.getOrDefault("caliber", "9x19").toString() : null,
                 number(gun, "mag", 30).intValue());
         items.put(id, item);
+        if (category == Category.ARMOR || category == Category.HELMET) grades.put(id, number(data, "class", 0).intValue());
         if (data.containsKey("ammo")) {
             String group = section(data, "ammo").getOrDefault("caliber", "9x19").toString();
             fills.computeIfAbsent(group, ignored -> new ArrayList<>()).add(id);

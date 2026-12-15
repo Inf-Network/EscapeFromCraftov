@@ -985,6 +985,9 @@ public final class Cargo {
         p.mailbox = new ArrayList<>(mailbox);
     }
 
+    /** Match the departure valuation without including the stash, mailbox or secure slots. */
+    public long equippedValue() { return appraisal(slots.values()); }
+
     private long appraisal(Iterable<ItemRecord> records) {
         long value = 0;
         for (ItemRecord item : records) value = Math.addExact(value, catalog.gearValue(item));

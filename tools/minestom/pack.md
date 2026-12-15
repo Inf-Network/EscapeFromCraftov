@@ -2,7 +2,7 @@
 
 在这个检出里运行 `python3 tools/minestom/pack.py`。脚本只读 `server/run/plugins/CraftEngine/generated/resource_pack.zip`，支持 `--source` 和 `--output`，无需启动 Paper。默认写入 `build/minestom/pack/craftov.zip` 和纯十六进制的 `craftov.zip.sha1`。
 
-Paper 的 `PackService` 把生成器产物安装到 CraftEngine 与 BetterHud，BetterHud 在 CraftEngine 打包时合入位图、字体和着色器。导出器检查 ZIP、1.21.11 的格式与着色器叠加层、Craftov 资源、HUD 文字、面板、准星和罗盘的字体图集。导出时仅将根目录的 `rendertype_lines.fsh` 移进 75–96 格式的兼容层，保留 1.21.11、26.1 和 26.2 的原效果。26.3、26.4 使用内置线条着色器。Paper 的合包原件保留。若缺 HUD，请先确认 Paper 的合包流程已经完成。每次重新导出后都要同步发布 ZIP 和更新 SHA-1。
+Paper 的 `PackService` 把生成器产物安装到 CraftEngine 与 BetterHud，BetterHud 在 CraftEngine 打包时合入位图、字体和着色器。导出器检查 ZIP、1.21.11 的格式与着色器叠加层、Craftov 资源、HUD 文字、面板、准星和罗盘的字体图集。导出时将根目录的 `rendertype_lines.fsh` 移进 75–96 格式的兼容层，保留 1.21.11、26.1 和 26.2 的原效果。26.3、26.4 使用内置线条着色器。Paper 的合包原件保留。若缺 HUD，请先确认 Paper 的合包流程已经完成。每次重新导出后都要同步发布 ZIP 和更新 SHA-1。
 
 ## 接入
 
@@ -23,4 +23,8 @@ export CRAFTOV_PACK_SHA1="$(cat build/minestom/pack/craftov.zip.sha1)"
 player.sendActionBar(packs.hud(player, Component.text(hud, NamedTextColor.GOLD)));
 ```
 
-每次刷新传入普通文本。只有本次连接对本包回报 `SUCCESSFULLY_LOADED` 时，`packs.loaded(player)` 才为真，`hud` 才应用 `craftov:text`。`ACCEPTED`、`DOWNLOADED`、拒绝和失败都保留原版显示。回执来自客户端，仅用于显示选择。BetterHud 的布局和占位符仍由 Paper 插件驱动，Minestom 这条状态栏只复用包内字体。
+每次刷新传入普通文本。只有本次连接对本包回报 `SUCCESSFULLY_LOADED` 时，`packs.loaded(player)` 才为真，`hud` 才应用 `craftov:text`。`ACCEPTED`、`DOWNLOADED`、拒绝和失败都保留原版显示。回执来自客户端，仅用于显示选择。使用匹配的服务器包时，独立服可直接绘制[局内图形 HUD](../../docs/migration/vanilla-hud.md)，无需加载 Paper 插件。
+
+## 同步图形 HUD
+
+导出器会在 BetterHud 的文字着色器中添加窄屏避让。重新导出后，运行 `python3 tools/minestom/hud_atlas.py`（需要 Pillow）从成品 ZIP 提取图片、字体宽度和摘要，再构建服务端。提交图集变化前应对照当前字体的坐标、罗盘和客户端截图。发行校验会对比 JAR 中的图集和实际 ZIP。外部托管同样需要使用完全一致的导出文件。

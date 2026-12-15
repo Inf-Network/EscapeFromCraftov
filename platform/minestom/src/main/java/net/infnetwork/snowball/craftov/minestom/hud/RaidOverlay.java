@@ -1,0 +1,96 @@
+package net.infnetwork.snowball.craftov.minestom.hud;
+
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
+import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.kyori.adventure.text.Component;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+
+/** Restores the Paper vitals and hand panels on connections that loaded the matching atlas. */
+public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, int armor, int headGrade, int bodyGrade,
+                          List<Vitals.Injury> injuries, boolean pain, String held, int remaining,
+                          int reserve, String supply, boolean focus) {
+    private static final int PALE = 0xE9E5DA, MUTED = 0xA4AAB3, GOLD = 0xF2B544, RED = 0xE5484D, GREEN = 0x7FD1AE;
+    private static final String[] PARTS = {"head", "chest", "stomach", "right_arm", "left_arm", "right_leg", "left_leg"};
+    private static final List<String> LABELS = List.of("头部", "胸部", "腹部", "右臂", "左臂", "右腿", "左腿");
+
+    public static RaidOverlay handOnly(LootCatalog catalog, Cargo bag, int slot, boolean focus) {
+        return capture(catalog, bag, slot, null, 100, 0, focus);
+    }
+
+    public static RaidOverlay capture(LootCatalog catalog, Cargo bag, int slot, Vitals.@Nullable Condition condition,
+                                      int stamina, int flags, boolean focus) {
+        ItemRecord hand = slot == 0 || slot == 1 ? bag.at(slot) : null;
+        boolean visible = hand != null && catalog.category(hand.id) == LootCatalog.Category.WEAPON;
+        String supply = visible ? hand.ammoType : null;
+        int reserve = 0;
+        if (supply != null) {
+            for (int i = 3; i < Cargo.PACK; i++) {
+                var item = bag.at(i);
+                if (item != null && supply.equals(item.id) && hand.isTest() == item.isTest() && bag.unlocked(i)) reserve += item.amount;
+            }
+        }
+        return new RaidOverlay(condition == null ? -1 : condition.health(), stamina, (flags & HudFrame.HEAVY) != 0,
+                percent(catalog, bag.at(Cargo.HEAD)), percent(catalog, bag.at(Cargo.ARMOR)),
+                catalog.grade(bag.at(Cargo.HEAD)), catalog.grade(bag.at(Cargo.ARMOR)),
+                condition == null ? List.of() : condition.injuries(), condition != null && condition.painkillerSeconds() > 0, visible ? catalog.name(hand.id) : "",
+                visible && hand.ammo != null ? hand.ammo : 0, reserve, supply == null ? "" : catalog.name(supply), focus);
+    }
+
+    private static int percent(LootCatalog catalog, @Nullable ItemRecord item) {
+        if (item == null) return -1;
+        double max = catalog.durability(item.id);
+        return max <= 0 || item.dura == null ? 100 : Math.clamp((int) Math.ceil(item.dura * 100 / max), 0, 100);
+    }
+
+    private void vitals(OverlayAtlas layer) {
+        layer.icon(2, "panel_vitals");
+        int[] states = new int[PARTS.length];
+        boolean bleed = false, severe = false, fracture = false;
+        for (var entry : injuries) {
+            int index = LABELS.indexOf(entry.part());
+            if (index < 0) continue;
+            int state = entry.heavyBleed() ? 2 : entry.lightBleed() ? 1 : 0;
+            states[index] = entry.fracture() ? state > 0 ? 4 : 3 : state;
+            bleed |= entry.lightBleed();
+            severe |= entry.heavyBleed();
+            fracture |= entry.fracture();
+        }
+        for (int i = 0; i < PARTS.length; i++) layer.icon(5, "body_" + PARTS[i] + "_" + states[i]);
+        layer.icon(24, "hp_empty");
+        layer.bar(24, "hp_bar", health);
+        layer.icon(24, "armor_empty");
+        layer.icon(58, "armor_empty");
+        layer.bar(24, "helmet_bar", helmet);
+        layer.bar(58, "armor_bar", armor);
+        if (severe || bleed) layer.icon(60, severe ? "icon_heavy" : "icon_bleed");
+        if (fracture) layer.icon(70, "icon_fracture");
+        if (pain) layer.icon(80, "icon_pain");
+        layer.text("1_2", 24, 36, health <= 30 ? RED : health <= 60 ? GOLD : GREEN, "❤ " + health);
+        layer.text("4_5", 24, 32, PALE, "盔" + headGrade);
+        layer.text("4_5", 58, 32, 0x8AB4F8, "甲" + bodyGrade);
+        if (heavy || stamina < 100) {
+            layer.icon(-51, "stamina_empty");
+            layer.bar(-50, heavy ? "stamina_bar_heavy" : "stamina_bar", stamina);
+        }
+    }
+
+    Component render(@Nullable OverlayBoard board) {
+        OverlayAtlas layer = new OverlayAtlas();
+        if (board != null) board.draw(layer);
+        if (health >= 0) vitals(layer);
+        if (!held.isEmpty()) {
+            layer.icon(-120, "panel_weapon");
+            layer.text("1_7", -6, -110, PALE, held);
+            layer.text("2_8", -80, -38, remaining == 0 ? RED : 0xFFFFFF, Integer.toString(remaining));
+            layer.text("4_10", -78, 60, MUTED, "／" + reserve);
+            layer.text("6_12", -6, -110, MUTED, supply);
+            if (!focus) layer.icon(-46, "crosshair_5");
+        }
+        return layer.build();
+    }
+}

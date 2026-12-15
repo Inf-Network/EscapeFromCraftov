@@ -20,6 +20,7 @@ import net.infnetwork.snowball.craftov.minestom.bounty.Bounties;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
+import net.infnetwork.snowball.craftov.minestom.hud.RaidOverlay;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
 import net.infnetwork.snowball.craftov.storage.RankIndex;
@@ -931,6 +932,7 @@ final class Game {
         UUID id = p.getUuid();
         if (!practice.remove(id, session)) return;
         transfers.cancel(p);
+        hud.clear(p);
         session.close();
         String notice = message + " · 试用物资已归还，原配装已恢复。";
         if (result == null) {
@@ -1577,6 +1579,11 @@ final class Game {
         }
     }
 
+    void practiceOverlay(Player player, Cargo bag, boolean focus) {
+        if (hud.compatible(player)) hud.handOnly(player, RaidOverlay.handOnly(catalog, bag, player.getHeldSlot(), focus));
+        else hud.clear(player);
+    }
+
     private void tickPractice() {
         for (var session : List.copyOf(practice.values())) {
             try {
@@ -2028,8 +2035,13 @@ final class Game {
         int flags = (match.downed(id) ? HudFrame.DOWN : 0) | (match.exhausted(id) ? HudFrame.TIRED : 0)
                 | (match.overloaded(id) ? HudFrame.HEAVY : 0);
         if (!links.get(player).drawsHud(player, now)) {
+            boolean graphics = hud.compatible(player);
             hud.update(player, view, new RaidHud.Status(match.health(id), match.stamina(id), flags,
-                    seat.operator == null ? "" : seat.operator.skill, cooldowns.left(id, now)));
+                    seat.operator == null ? "" : seat.operator.skill, cooldowns.left(id, now)),
+                    graphics ? RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(),
+                            match.condition(id), match.stamina(id), flags, match.focusing(player)) : null,
+                    TerminalMenu.Tier.valueOf(seat.raid.pool().tier()).label,
+                    seat.operator == null ? "" : seat.operator.label, graphics ? seat.bag.equippedValue() : 0);
             return;
         }
         var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
@@ -2042,7 +2054,9 @@ final class Game {
                     operator == null ? "" : operator.skill, cooldown.remaining(), cooldown.duration(), states));
         }
         player.sendPluginMessage("craftov:hud", frame.encode());
-        hud.clear(player);
+        if (!match.downed(id) && hud.compatible(player)) {
+            hud.handOnly(player, RaidOverlay.handOnly(catalog, seat.bag, player.getHeldSlot(), match.focusing(player)));
+        } else hud.clear(player);
     }
 
     private List<RaidHud.Mate> teammates(Seat viewer) {

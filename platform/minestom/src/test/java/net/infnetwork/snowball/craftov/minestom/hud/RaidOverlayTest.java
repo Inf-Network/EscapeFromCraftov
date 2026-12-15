@@ -1,0 +1,73 @@
+package net.infnetwork.snowball.craftov.minestom.hud;
+
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.minestom.server.coordinate.Pos;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class RaidOverlayTest {
+    private static String plain(Component value) { return PlainTextComponentSerializer.plainText().serialize(value); }
+
+    private static RaidOverlay frame(int health, boolean focused, List<Vitals.Injury> injuries) {
+        return new RaidOverlay(health, 52, true, 100, 33, 2, 3, injuries, true, "测试", 29, 60, "物资", focused);
+    }
+
+    @Test void changingTheHandDoesNotLeaveTheReticleOrDuplicateEnhancedVitals() {
+        String normal = plain(frame(100, false, List.of()).render(null));
+        assertTrue(normal.contains("盔2") && normal.contains("甲3") && normal.contains("❤ 100"));
+        assertTrue(normal.contains("29") && normal.contains("／60"));
+        assertFalse(plain(frame(-1, false, List.of()).render(null)).contains("❤"));
+        var focused = frame(-1, true, List.of()).render(null);
+        assertFalse(focused.toString().contains("hud_craftov_crosshair_image"));
+        assertTrue(frame(-1, false, List.of()).render(null).toString().contains("hud_craftov_crosshair_image"));
+    }
+
+    @Test void originalInjuryStatesAndEveryBarFrameResolve() {
+        var clean = frame(100, false, List.of()).render(null);
+        for (var part : List.of("头部", "胸部", "腹部", "右臂", "左臂", "右腿", "左腿")) {
+            for (int i = 1; i <= 4; i++) {
+                var wound = new Vitals.Injury(part, i == 1, i == 2 || i == 4, i >= 3);
+                assertNotEquals(clean, frame(100, false, List.of(wound)).render(null));
+            }
+        }
+        var atlas = new OverlayAtlas();
+        for (var bar : List.of("hp_bar", "helmet_bar", "armor_bar", "stamina_bar", "stamina_bar_heavy")) {
+            for (int pct = 0; pct <= 100; pct++) atlas.bar(0, bar, pct);
+        }
+        assertFalse(plain(atlas.build()).isBlank());
+    }
+
+    @Test void personalRestrictionsAndTheLastSecondStayReadable() {
+        var status = new RaidHud.Status(100, 80, 0, "掠步", 7);
+        var here = new Pos(0, 64, 0);
+        for (boolean blocked : List.of(true, false)) {
+            var target = new RaidHud.Target("东区常驻撤离点", here, 1, 100, blocked ? "余额不足 ◈30000" : "", blocked);
+            var view = new RaidHud.View("试验场", here, 1199, 36000, target, 1, List.of());
+            var info = OverlayBoard.capture(view, status, "常规", "掠影", 53606);
+            String title = plain(frame(65, false, List.of()).render(info));
+            assertTrue(title.contains("01:00") && title.contains("5.36万"));
+            assertEquals(!blocked, title.contains("撤离中 1秒"));
+            assertEquals(blocked, title.contains("余额不足 ◈30000"));
+        }
+    }
+
+    @Test void longExitLabelsNeverDisplaceDistanceCountdownOrEitherTeammate() {
+        var status = new RaidHud.Status(100, 90, 0, "掠步", 0);
+        var here = new Pos(5, 64, 0);
+        var exit = here.add(0, 0, 103);
+        var team = List.of(new RaidHud.Mate("Teammate1", exit, 89, false), new RaidHud.Mate("Teammate2", exit, 0, true));
+        for (int remaining : List.of(0, 240)) {
+            var point = new RaidHud.Target("限员撤离点很长的地名", exit, remaining, 300, "余 2/2 人", false);
+            var view = new RaidHud.View("试验场", here, 500, 36000, point, 3, team);
+            String text = plain(frame(100, false, List.of()).render(OverlayBoard.capture(view, status, "常规", "掠影", 1)));
+            assertTrue(text.contains(remaining == 0 ? "103m" : "撤离中 12秒"));
+            assertTrue(text.contains("小队 3  5  64  0"));
+            assertTrue(text.contains("89% 103m") && text.contains("倒地") && text.contains("余 2/2 人"));
+        }
+    }
+}

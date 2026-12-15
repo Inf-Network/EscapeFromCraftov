@@ -232,6 +232,7 @@ module.exports = async ({ gateway, game, peer, withMeta, host, port, wait, tabPr
         else await check(() => !require('./tab-roles').mismatch(d, [d]), 'peer labels')
         await tabs([], [a, back, c])
         assert.equal(require('./tab-sidebar').unexpected(d, [d]), undefined)
+        if (roles) assert.equal(require('./tab-roles').mismatch(d, [d]), undefined, 'peer display changed after transfer')
         await check(() => notices(a, '-', d) > before[0], 'leaving Craftov once')
         await d.ask('/server craftov-test', '独立测试档案')
         if (sidebar) await panel(d, false)

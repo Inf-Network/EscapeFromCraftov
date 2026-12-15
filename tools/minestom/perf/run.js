@@ -14,7 +14,7 @@ const soak = label === 'soak'
 const schedulerTrial = process.env.SCHEDULER_TRIAL === '1'
 const pacing = schedulerTrial || process.env.PACING === '1'
 const seed = process.env.SPAWN_SEED
-if (pacing) assert(!soak && !process.env.HEAP_TRIAL && /^-?\d+$/.test(seed || ''), 'PACING requires a numeric SPAWN_SEED')
+if (pacing) assert(!soak && !(schedulerTrial && process.env.HEAP_TRIAL) && /^-?\d+$/.test(seed || ''), 'PACING requires a numeric SPAWN_SEED')
 const port = Number(process.env.PORT || (soak ? 26215 : 26190))
 const { text } = require('../model-pack')(port)
 const rounds = soak ? Number(process.argv[3] || 41) : 3
@@ -26,6 +26,8 @@ if (soak) {
 } else assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216, 26985].includes(port), 'Usage: [PORT=26190|26191|26215|26216|26985] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
 const heapTrial = process.env.HEAP_TRIAL === '1'
+const heapPacing = heapTrial && pacing
+if (heapPacing) assert(!checkAdmission && !process.env.PROFILE && port === (label === 'before' ? 26215 : 26216))
 const lib = path.join(root, !schedulerTrial && !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
 const content = path.join(root, 'build/world-content')
 const jar = path.join(lib, 'minestom.jar')
@@ -46,6 +48,7 @@ const jvm = heapTrial || soak
   : ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
 if (soak) jvm.push('-Dcraftov.soak=true')
 if (pacing) jvm.push('-Dcraftov.pacingProbe=true')
+if (heapPacing) jvm.push('-Xlog:gc:file=gc.log')
 if (schedulerTrial) {
   // Both arms opt in so the control also exercises the precedence of the stock override.
   jvm.push('-Dcraftov.paced-tick-scheduler=true')
@@ -57,6 +60,16 @@ if (process.env.PROFILE) {
 }
 const report = { label, checkAdmission, pocketValue, jar: createHash('sha256').update(fs.readFileSync(jar)).digest('hex'), jvm, phases: [] }
 if (pacing) Object.assign(report, { spawnSeed: seed, java: exec('java', '--version').split('\n')[0], node: process.version })
+if (heapPacing) {
+  const digest = createHash('sha256')
+  for (const dir of [lib, content]) {
+    for (const file of fs.readdirSync(dir, { recursive: true }).sort()) {
+      const full = path.join(dir, file)
+      if (fs.statSync(full).isFile()) digest.update(file).update('\0').update(fs.readFileSync(full))
+    }
+  }
+  Object.assign(report, { inputs: digest.digest('hex'), os: exec('uname', '-smr'), settlements: [], rss: {} })
+}
 if (soak) {
   const digest = createHash('sha256')
   for (const file of fs.readdirSync(content, { recursive: true }).sort()) {
@@ -147,6 +160,7 @@ async function phase (name, seconds, count, moving = false) {
   const times = window.map(row => row[1]).sort((a, b) => a - b)
   const allocated = window.at(-1)[8] - ticks[start - 1][8]
   assert(allocated > 0, 'Missing JVM allocation counters')
+  if (heapPacing) report.rss[name] = rows.map(row => row.rss)
   const summary = { name, ticks: times.length, allocatedMiB: round(allocated / 2 ** 20),
     allocatedKiBPerTick: round(allocated / 1024 / window.length),
     nights: Array.from(raids.values()).filter(r => r.night).length, rssMiB: round(average(rows.map(s => s.rss))),
@@ -256,6 +270,18 @@ async function roundTrip (name, concurrent) {
   child.stdin.write('list\n')
   await wait(() => emptyConfirmations > checkpoint, 'all seats released after ' + name)
   const closed = ticks.length
+  if (heapPacing) {
+    const expected = report.settlements.length + 1
+    for (const [i, bot] of bots.entries()) {
+      const saved = bot.profile()
+      assert(!saved.activeRaid && !saved.deployment, bot.username)
+      assert.deepEqual([saved.stats.raids, saved.stats.deaths, saved.reports.length], [expected, expected, expected])
+      const fee = [0, 32000, 43000, 0][Math.floor(i / 2)]
+      const rewards = saved.reports.reduce((sum, r) => sum + (r.levelReward || 0), 0)
+      assert.equal(saved.money, 1000000 - fee * (expected - 1) + rewards, bot.username)
+    }
+    report.settlements.push(bots.length)
+  }
   let rewards = 0
   if (quotes) {
     for (const [i, bot] of bots.entries()) {
@@ -323,6 +349,7 @@ async function run () {
     await phase('released', 15, 0)
   }
   // Include login, chunk streaming, lobby transitions and retirement. Stop before forced GC.
+  if (heapPacing) report.heapTicks = ticks.length
   report.totalAllocatedMiB = round((ticks.at(-1)[8] - ticks[0][8]) / 2 ** 20)
   report.processCpuSec = round((ticks.at(-1)[9] - ticks[0][9]) / 1e9)
   report.elapsedSec = round((ticks.at(-1)[0] - ticks[0][0]) / 1000)
@@ -352,8 +379,8 @@ run().catch(error => { console.error(error); process.exitCode = 1 }).finally(asy
   child.stdin.write('stop\n')
   for (let i = 0; i < 120 && child.exitCode === null && !child.signalCode; i++) await sleep(100)
   if (child.exitCode !== 0) { child.kill('SIGKILL'); process.exitCode = 1 }
-  if (schedulerTrial && !process.exitCode) {
+  if ((heapPacing || schedulerTrial) && !process.exitCode) {
     assert.equal(spawnSync('lsof', listen).status, 1, 'listener still open')
-    console.log(`PASS scheduler=${report.scheduler} jar=${report.jar} clean shutdown and listener released`)
+    if (schedulerTrial) console.log(`PASS scheduler=${report.scheduler} jar=${report.jar} clean shutdown and listener released`)
   }
 })

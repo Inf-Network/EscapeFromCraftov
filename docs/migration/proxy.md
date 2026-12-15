@@ -57,7 +57,7 @@ node tools/minestom/proxy/run.js
 
 `platform/velocity` 是可选代理插件，使用 JDK 25，依赖代理自己的 LuckPerms。在隔离环境启动时，代理和 Minestom 分别用 `CRAFTOV_BRIDGE_FILE` 指向同一份专用的 32 字节随机文件，限制文件权限为 600，不使用 Velocity 转发密钥。两端均用 `CRAFTOV_BRIDGE_BACKEND` 指定代理里注册的后端名，默认 `craftov-test`。将 `platform/velocity/build/libs/craftov-velocity.jar` 装入该代理的插件目录。正式网络需要在代理维护窗口安装插件，单独启动测试后端不会改变代理插件。
 
-后端只接收正在等待的账号和请求对应的身份快照。每 20 秒更新，30 秒无响应时回到普通权限。`/cv identity` 查询权限组，`/cv instances` 只对有 `craftov.admin` 的玩家显示在线数、活动局数与保留席位。聊天使用纯文本群组前缀，不解释其中的点击事件。
+后端只接收当前连接正在等待的账号和请求对应的身份快照。每 400 tick 刷新，快照从对应请求发出起满 30 秒失效。配置身份桥后，首份回执未到、重连待确认或快照过期时，管理与频道权限不可用，[大厅和小队也暂时无法发言](bridge-mute.md)。未配置桥时普通聊天不变。`/cv identity` 查询权限组，`/cv instances` 只对有 `craftov.admin` 的玩家显示在线数、活动局数与保留席位。聊天使用纯文本群组前缀，不解释其中的点击事件。
 
 ```bash
 ./gradlew :platform:velocity:jar :platform:minestom:installDist

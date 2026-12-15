@@ -201,17 +201,18 @@ final class MarketMenu {
         if (cancel || id.equals(seller)) {
             if (cancel && id.equals(seller)) {
                 submit(p, Set.of(id), (draft, profiles) -> rules.cancel(draft, profiles.get(id), listing.id), source,
-                        result -> p.sendMessage("已下架，物品已退回暂存箱。"));
+                        result -> p.sendMessage("已下架，物品已退回" + rules.returnDestination(listing.item) + "。"));
             } else {
                 p.sendMessage(cancel ? "只能撤销自己的挂单" : "不能购买自己的商品");
                 if (source != null) source.used = false;
             }
             return;
         }
+        String buyer = game.terminalName(id);
         submit(p, Set.of(id, seller), (draft, profiles) -> rules.buy(draft, profiles.get(id), profiles.get(seller),
                 listing.id, System.currentTimeMillis()), source, result -> {
             p.sendMessage("购入「" + catalog.name(listing.item.id) + "」×" + listing.item.amount + "，已存入仓库，支付 " + money(listing.price));
-            game.marketNotice(seller, "交易行「" + catalog.name(listing.item.id) + "」成交，税后入账 " + money(rules.payout(listing.price)));
+            game.marketNotice(seller, rules.soldNotice(listing, "玩家「" + buyer + "」"));
         });
     }
 
@@ -246,17 +247,22 @@ final class MarketMenu {
             if (l.expires > now && rules.allowed(l.item) && roll >= rules.virtualChance(book, l, now)) continue;
             selected.computeIfAbsent(l.seller, k -> new java.util.LinkedHashMap<>()).put(l.id, roll);
         }
-        selected.forEach((id, draws) -> game.exchange(Set.of(id), (draft, profiles) -> {
-            int count = 0;
+        selected.forEach(this::settle);
+    }
+
+    private void settle(UUID id, Map<String, Double> draws) {
+        // One transaction may include several sales and returns. Its completion is the publication barrier.
+        var pending = new ArrayList<String>();
+        game.exchange(Set.of(id), (draft, profiles) -> {
             long time = System.currentTimeMillis();
             for (var entry : draws.entrySet()) {
-                if (rules.process(draft, profiles.get(id), entry.getKey(), time, entry.getValue()) == null) count++;
+                rules.process(draft, profiles.get(id), entry.getKey(), time, entry.getValue(), pending::add);
             }
-            return count == 0 ? "本轮无变更" : null;
+            return pending.isEmpty() ? "本轮无变更" : null;
         }, result -> {
             publish(result);
-            if (result.refusal() == null) game.marketNotice(id, "交易行挂单已更新，系统收购款已入账，过期物品已退回暂存箱。");
-        }));
+            if (result.refusal() == null) pending.forEach(text -> game.marketNotice(id, text));
+        });
     }
 
     private void openSearch(Player player, Profile actor, String query, Runnable redraw) {
@@ -309,7 +315,7 @@ final class MarketMenu {
         window.back("返回商品列表", () -> browse(p, actor, origin));
         window.rows(next -> offers(p, actor, itemId, next, origin), (slot, index) -> {
             var l = listings.get(index);
-            String hint = itemId == null ? "点击撤单 · 手续费不退" : "点击购买 · 双方等级需达到 " + rules.minimumLevel();
+            String hint = itemId == null ? "点击撤单 · 手续费不退" : rules.purchaseHint(actor, l, game.marketLevel(l.seller));
             // A full listing ID on one line clips the tooltip near the middle of a 320 px screen.
             var details = new ArrayList<String>();
             details.add("卖家 " + l.sellerName);

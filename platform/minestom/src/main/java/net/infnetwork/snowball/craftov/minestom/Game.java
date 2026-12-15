@@ -1082,6 +1082,11 @@ final class Game {
         return canUseTerminal(player) && !queued(player) ? accounts.lobbyProfile(player.getUuid()) : null;
     }
 
+    java.util.OptionalInt marketLevel(UUID id) {
+        // The in-memory seller may have a provisional level pending a settlement write.
+        return standings.level(id);
+    }
+
     void marketNotice(UUID id, String message) {
         Player player = online.get(id);
         if (player != null) player.sendMessage(message);

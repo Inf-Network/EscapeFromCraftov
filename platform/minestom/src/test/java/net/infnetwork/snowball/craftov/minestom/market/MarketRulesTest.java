@@ -8,8 +8,10 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -31,6 +33,49 @@ final class MarketRulesTest {
     private MarketBook.Listing list(long price) {
         assertNull(rules.list(book, seller, 0, seller.stash.getFirst(), price, NOW));
         return book.listings.values().stream().reduce((a,b) -> b).orElseThrow();
+    }
+
+    @Test void purchasePreviewIsAdvisoryAndDoesNotLoadOrEditAccounts() {
+        var listing = list(501);
+        assertTrue(rules.purchaseHint(seller, listing, OptionalInt.of(3)).startsWith("本人挂单"));
+        assertTrue(rules.purchaseHint(buyer, listing, OptionalInt.empty()).contains("核对购买资格"));
+        assertTrue(rules.purchaseHint(buyer, listing, OptionalInt.of(2)).contains("仅系统可买"));
+        assertTrue(rules.purchaseHint(buyer, listing, OptionalInt.of(3)).startsWith("点击购买"));
+        buyer.level = 1;
+        assertTrue(rules.purchaseHint(buyer, listing, OptionalInt.of(1)).contains("需要账号等级 3"));
+        buyer.level = 3;
+        buyer.money = 500;
+        assertEquals("块币不足", rules.purchaseHint(buyer, listing, OptionalInt.of(3)));
+        buyer.money = 501;
+        buyer.stashCapacity = 0;
+        assertEquals("仓库空间不足", rules.purchaseHint(buyer, listing, OptionalInt.of(3)));
+        assertEquals(1, book.listings.size());
+        assertTrue(buyer.stash.isEmpty());
+        assertEquals(9990, seller.money);
+    }
+
+    @Test void aMixedSettlementKeepsOnlyTheActualReceiptForEachOrder() {
+        var first = list(351);
+        seller.stash.add(new ItemRecord("screws", 2));
+        var second = list(350);
+        seller.stash.add(new ItemRecord("screws", 2));
+        var expired = list(500);
+        expired.expires = NOW + 50000;
+        var receipts = new ArrayList<String>();
+        long balance = seller.money;
+        long time = NOW + 55000;
+        assertNotNull(rules.process(book, seller, first.id, time, .99, receipts::add));
+        assertTrue(receipts.isEmpty());
+        for (var item : List.of(first, expired, second)) {
+            assertNull(rules.process(book, seller, item.id, time, 0, receipts::add));
+            assertNotNull(rules.process(book, seller, item.id, time, 0, receipts::add));
+        }
+        assertEquals(List.of("交易行「螺丝钉盒」×2 已由系统买家买下，成交价 ◈351，税费 ◈18，税后入账 ◈333",
+                "交易行「螺丝钉盒」×2已过期，已退回暂存箱。",
+                "交易行「螺丝钉盒」×2 已由系统买家买下，成交价 ◈350，税费 ◈18，税后入账 ◈332"), receipts);
+        assertEquals(balance + 665, seller.money);
+        assertEquals(1, seller.mailbox.size());
+        assertEquals(2, seller.stat("market_sales"));
     }
 
     @Test void fullStackChangesHandsOnceWithRoundedFeesAndPriceHistory() {

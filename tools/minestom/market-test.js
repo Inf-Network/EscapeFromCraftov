@@ -11,8 +11,8 @@ const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/cr
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const simplify = fromBot('prismarine-nbt').simplify
-assert(process.argv.length === 2 || (process.argv.length === 3 && ['--search', '--condition', '--compact', '--stash', '--short-stash'].includes(process.argv[2])),
-  'Use market-test.js [--search | --condition | --compact | --stash | --short-stash]')
+assert(process.argv.length === 2 || (process.argv.length === 3 && ['--search', '--condition', '--compact', '--stash', '--short-stash', '--notices'].includes(process.argv[2])),
+  'Use market-test.js [--search | --condition | --compact | --stash | --short-stash | --notices]')
 const search = process.argv.includes('--search')
 const condition = process.argv.includes('--condition')
 const compact = process.argv.includes('--compact')
@@ -560,6 +560,9 @@ async function helmetWindows () {
   const mine = await page(low, () => { click(low, initial, 26); click(low, price, 26); click(low, price, 26) }, '我的上架')
   assert.equal(listing().price, 4620)
   assert.equal(profile(low).money, 9908)
+  await panel(buyer, 'search helmet_2', '交易行')
+  const restricted = await pick(buyer, 0, '轻型战术头盔')
+  tooltip(restricted, 0, '卖家等级不足 3 · 仅系统可买')
   await ask(buyer, 'buy ' + listing().id, '双方账号等级')
   await page(low, () => { click(low, mine, 0); click(low, mine, 0) }, '我的上架')
   assert.deepEqual(profile(low).mailbox, [full])
@@ -804,12 +807,55 @@ async function compactWindows () {
   console.log('PASS final shutdown backup restores all three profiles and the market byte for byte')
 }
 
+async function receiptWindows () {
+  await start()
+  const s = await login('S'), t = await login('T'), b = await login('B')
+  await stop()
+  seed(s, [])
+  seed(t, [], 2)
+  seed(b, [])
+  const directory = path.join(cwd, 'minestom-data')
+  const file = path.join(directory, 'market.json')
+  const now = Date.now()
+  const offers = {}
+  function add (owner, price, expires, serial) {
+    const id = randomBytes(16).toString('hex')
+    const item = { id: 'screws', amount: 2, extra: { serial } }
+    offers[id] = { id, seller: owner._client.uuid, sellerName: owner.username, item, price, created: now - 120000, expires }
+    return id
+  }
+  const restricted = add(t, 500, now + 3600000, 1)
+  const expired = [add(s, 550, now + 4500, 2), add(s, 551, now + 4500, 3)]
+  fs.writeFileSync(file, JSON.stringify({ revision: 1, listings: offers }))
+  await start()
+  const seller = await login('S'), buyer = await login('B')
+  await panel(buyer, 'search screws', '交易行')
+  const page = await pick(buyer, 0, '螺丝钉盒')
+  tooltip(page, 0, '卖家等级不足 3 · 仅系统可买')
+  await ask(buyer, 'buy ' + restricted, '双方账号等级')
+  const receipts = () => seller.lines.filter(x => x.includes('已过期'))
+  await wait(() => receipts().length >= 2, 'both expired listings returned', 26000)
+  assert.deepEqual(receipts(), Array(2).fill('交易行「螺丝钉盒」×2已过期，已退回暂存箱。'))
+  assert(!seller.lines.some(x => /税后入账|系统收购款/.test(x)))
+  assert.equal(profile(seller).money, 10000)
+  assert.deepEqual(profile(seller).mailbox, expired.map(id => offers[id].item))
+  assert.deepEqual(Object.keys(book().listings), [restricted])
+  await stop()
+  await start()
+  const rejoined = await login('S')
+  assert.deepEqual(profile(rejoined).mailbox, expired.map(id => offers[id].item))
+  assert(!rejoined.lines.some(x => /交易行「|税后入账|系统收购款/.test(x)))
+  await stop()
+  console.log('PASS offline seller level and two expiry notices without a sale, no replay after restart')
+}
+
 async function exercise () {
   assert(fs.statSync(path.join(root, '.git')).isFile())
   fs.accessSync(launcher, fs.constants.X_OK)
   fs.accessSync(path.join(root, 'build/world-content/maps/proving.yml'))
   cwd = fs.mkdtempSync(path.join(root, 'build/market-'))
   console.log('Isolated Minestom', port, cwd, tag)
+  if (process.argv.includes('--notices')) return receiptWindows()
   if (shortStash) return shortStashWindows()
   if (direct) return stashWindows()
   if (compact) return compactWindows()
@@ -847,6 +893,8 @@ async function exercise () {
   assert.equal(profile(seller).money, 9990)
   assert.equal(profile(seller).stash.length, 3)
   const id = listing().id
+  await panel(low, 'search screws', '交易行')
+  tooltip(await pick(low, 0, '螺丝钉盒'), 0, '需要账号等级 3 才能购买')
   await ask(low, `buy ${id}`, '账号等级')
   await ask(buyer, `cancel ${id}`, '只能撤销自己的挂单')
   await page(seller, () => { click(seller, mine, 0); click(seller, mine, 0) }, '我的上架')
@@ -876,6 +924,10 @@ async function exercise () {
   assert.equal(profile(seller).money, 10456)
   assert.equal(profile(seller).stats.market_sales, 1)
   assert.equal(profile(seller).stats.market_income, 476)
+  const winner = bought[0].money === 9499 ? buyer : rival
+  assert.deepEqual(seller.lines.filter(line => line.includes('税后入账')), [
+    `交易行「螺丝钉盒」×2 已由玩家「${winner.username}」买下，成交价 ◈501，税费 ◈25，税后入账 ◈476`
+  ])
   assert.equal(book().history.screws.length, 1)
   await ask(rival, `buy ${order}`, '商品不存在')
   console.log('PASS simultaneous purchase and stale clicks transfer one stack and one payout')

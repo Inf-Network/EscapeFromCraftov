@@ -7,6 +7,7 @@ import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.LoadSummary;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.GroundHandoff;
+import net.infnetwork.snowball.craftov.minestom.loot.GroundPack;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.market.MarketPreview;
 import net.infnetwork.snowball.craftov.minestom.trader.Trade;
@@ -65,7 +66,8 @@ final class CargoMenu {
     // Include transient legacy extensions at every depth, just like the stash sale check.
     private static final Gson RECORD_SNAPSHOT = new GsonBuilder().excludeFieldsWithModifiers(Modifier.STATIC).create();
     // Minestom retains the same ItemStack when a replacement has an identical icon.
-    private record CarryView(CargoMenu owner, int revision, boolean raid, @Nullable CarrySnapshot carriers) {}
+    private record CarryView(CargoMenu owner, int revision, boolean raid, @Nullable CarrySnapshot carriers,
+                             @Nullable GroundPack pack) {}
     private static final Tag<CarryView> CARRY_VIEW = Tag.Transient("craftov:carry_view");
     private static final int[] GEAR = {15, 24, 33, 42};
     private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
@@ -183,7 +185,7 @@ final class CargoMenu {
                 } else if (open == null && packet.clickType() == ClientClickWindowPacket.ClickType.THROW) {
                     // Only the packet still identifies the client view. Pre-click cancellation
                     // below keeps vanilla from removing the icon and resyncs even stale throws.
-                    if (packet.slot() >= 9 && packet.slot() < 45 && (packet.button() == 0 || packet.button() == 1)) {
+                    if (packet.slot() >= 8 && packet.slot() < 45 && (packet.button() == 0 || packet.button() == 1)) {
                         drop(p, convertWindow0SlotToMinestomSlot(packet.slot()), packet.button() == 1, packet.stateId());
                     }
                 } else if (open instanceof Panel page && page.owner == this && packet.stateId() != page.revision) {
@@ -238,7 +240,8 @@ final class CargoMenu {
     }
 
     private void drop(Player player, int slot, boolean all, @Nullable Integer revision) {
-        if (slot <= Cargo.KNIFE || slot == Cargo.TERMINAL || slot >= Cargo.PACK) return;
+        boolean worn = slot == BOOTS_SLOT && revision != null;
+        if (!worn && (slot <= Cargo.KNIFE || slot == Cargo.TERMINAL || slot >= Cargo.PACK)) return;
         var world = player.getInstance();
         var icon = player.getInventory().getItemStack(slot);
         var view = player.getTag(CARRY_VIEW);
@@ -248,7 +251,9 @@ final class CargoMenu {
             if (player.getInstance() != world || player.getTag(CARRY_VIEW) != view || revision == null && player.getHeldSlot() != slot
                     || player.getInventory().getItemStack(slot) != icon) return;
             var drops = ground.apply(world);
-            if (drops != null) drops.drop(player, slot, all);
+            if (drops == null) return;
+            if (!worn) drops.drop(player, slot, all);
+            else if (view.pack() != null) drops.dropPack(player, view.pack());
         });
     }
 
@@ -332,16 +337,25 @@ final class CargoMenu {
         selected.remove(player);
         var inv = player.getInventory();
         inv.setCursorItem(ItemStack.AIR);
+        var pack = cargo.wornPack();
         for (int slot = 0; slot <= Cargo.HEAD; slot++) {
             int actual = slot < 36 ? slot : HELMET_SLOT + Cargo.HEAD - slot;
-            inv.setItemStack(actual, cell(cargo, slot));
+            var icon = cell(cargo, slot);
+            if (slot == Cargo.PACK && pack != null) {
+                var lore = new ArrayList<>(icon.get(DataComponents.LORE, List.of()));
+                lore.add(text("Q 整包卸下 · 空背包位潜行拾取"));
+                lore.add(text("留在地上的物资不会随你撤离"));
+                lore.add(text(pack.shared() ? "同局其他玩家也可拾取" : "受保护 · 仅本人可取回"));
+                icon = icon.withLore(lore);
+            }
+            inv.setItemStack(actual, icon);
         }
         inv.setItemStack(OFFHAND_SLOT, ItemStack.AIR);
         // Always advance window zero, including transitions to an empty lobby loadout.
         // Cancelled clicks and pack reloads keep this revision through stampCarry().
         var snapshot = !cargo.inRaid() && (cargo.packed(Cargo.PACK) || cargo.packed(Cargo.RIG))
                 ? new CarrySnapshot(cargo) : null;
-        var view = new CarryView(this, WindowRevisions.issue(player, 0, false), cargo.inRaid(), snapshot);
+        var view = new CarryView(this, WindowRevisions.issue(player, 0, false), cargo.inRaid(), snapshot, pack);
         player.setTag(CARRY_VIEW, view);
         player.sendPacket(new SetSlotPacket(0, view.revision(), (short) convertMinestomSlotToWindowSlot(Cargo.TERMINAL),
                 inv.getItemStack(Cargo.TERMINAL)));

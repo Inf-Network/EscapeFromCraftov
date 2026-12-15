@@ -1,7 +1,7 @@
 // After :platform:minestom:installDist, use the worktree's own exported terrain and throwaway accounts.
 const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
-const { spawn, execFileSync } = require('node:child_process')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -10,7 +10,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26243
+const packTest = process.argv.includes('--packs')
+const port = packTest ? 26548 : 26243
 const modelPack = require('./model-pack')(port)
 const tag = 'Lost' + randomBytes(4).toString('hex')
 const online = new Set()
@@ -84,7 +85,14 @@ async function wait (check, description, timeout = 18000) {
   }
 }
 
+function listener () {
+  const r = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (r.error || r.stderr || ![0, 1].includes(r.status)) throw r.error || Error(r.stderr)
+  return r.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+
 async function start () {
+  if (packTest) assert.deepEqual(listener(), [])
   assert(!run || run.closed)
   const cp = path.join(cwd, 'fast') + path.delimiter + path.join(lib, '*')
   const child = spawn('java', ['-Djava.awt.headless=true', '-cp', cp, 'net.infnetwork.snowball.craftov.minestom.Server'], {
@@ -117,10 +125,17 @@ async function stop (crash = false) {
 }
 
 async function connect (suffix) {
+  if (packTest) assert.deepEqual(listener(), [`p${run.child.pid}`, `n127.0.0.1:${port}`])
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + suffix, auth: 'offline',
     version: '1.21.11', viewDistance: 'tiny', logErrors: false })
   const modelsReady = modelPack.attach(bot)
   online.add(bot)
+  if (packTest) {
+    for (const event of ['window_items', 'set_slot']) bot._client.on(event, packet => {
+      if (packet.windowId === 0) bot.revision = packet.stateId
+      else if (bot.currentWindow?.id === packet.windowId) bot.currentWindow.revision = packet.stateId
+    })
+  }
   bot.lines = []
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.on('windowOpen', page => opened.add(page))
@@ -207,6 +222,99 @@ async function openBody (bot, filter = () => true) {
   return { hit, items: lootWindow.stacks(page) }
 }
 
+function botPack (bot) { return bot.inventory.slots[8]?.componentMap.get('item_model')?.data === 'craftov:pack_1' }
+
+async function privateCollision (donor, rival) {
+  prepare(donor, rival)
+  const uid = 'private-child'
+  seed(donor, p => {
+    p.loadout[20] = { id: 'helmet_2', amount: 1, uid, dura: 11.5 }
+    p.loadout[39] = { id: 'helmet_1', amount: 1, uid: 'kept' }
+    p.secure = []
+  })
+  // Reproduce two legacy accounts reusing an identifier. A different id also fits a secure cell.
+  seed(rival, p => {
+    p.autoInsure = false
+    p.loadout[4] = { id: 'pocket_watch', amount: 1, uid }
+  })
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  const [raid, other] = await Promise.all([deploy(a), deploy(b)])
+  assert(raid && raid === other)
+  a._client.write('window_click', { windowId: 0, stateId: a.revision, slot: 8, mouseButton: 0,
+    mode: 4, changedSlots: [], cursorItem: null })
+  await message(a, '仅本人可取回')
+  await leave(b)
+  const { hit } = await openBody(a)
+  for (const [mode, mouseButton, reason] of [[0, 0, '物资仍在箱内'], [2, 4, '无法放入该快捷栏'], [1, 0, '无法存入安全箱']]) {
+    const page = a.currentWindow
+    const mark = a.lines.length
+    assert(Number.isInteger(page.revision))
+    a._client.write('window_click', { windowId: page.id, stateId: page.revision, slot: 0, mouseButton,
+      mode, changedSlots: [], cursorItem: null })
+    await message(a, reason, mark)
+    await wait(() => a.currentWindow !== page && opened.has(a.currentWindow), 'unspent original offer')
+    assert.equal(lootWindow.stacks(a.currentWindow)[0].componentMap.get('item_model').data, 'craftov:pocket_watch')
+    assert(a.entities[hit.id])
+  }
+  await extract(a)
+  await message(a, '找回 2 件，未找回 0 件')
+  await wait(() => profile(a).mailbox.length === 2 && profile(a).insuranceResults[0].announced, 'settled ground claims')
+  const verify = () => {
+    const saved = profile(a)
+    assert.equal(saved.insuranceResults[0].eligible, 2)
+    assert.equal(saved.loadout[39].uid, 'kept')
+    assert.deepEqual(saved.mailbox.map(i => i.uid).sort(), ['insured-pack', uid])
+    assert.equal(saved.mailbox.find(i => i.uid === uid).dura, 11.5)
+    assert.equal(saved.claims.length, 0)
+    const all = [...equipment(saved), ...equipment(profile(b))]
+    for (const key of [uid, 'insured-pack', 'kept']) assert.equal(all.filter(i => i.uid === key).length, 1, key)
+    assert(!all.some(i => i.id === 'pocket_watch'))
+  }
+  verify()
+  await stop()
+  await start()
+  await Promise.all(['A', 'B'].map(connect))
+  verify()
+  await stop()
+  console.log('PASS duplicate UID refused via ordinary, hotbar and secure pickups, one retained and two returned items after restart')
+}
+
+async function combinedPackLoss (donor, rival) {
+  prepare(donor, rival)
+  seed(donor, p => {
+    p.loadout[20] = { id: 'helmet_2', amount: 1, uid: 'ground-helmet', dura: 8.5 }
+    p.loadout[39] = { id: 'helmet_1', amount: 1, uid: 'worn-helmet' }
+  })
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  const [raid, other] = await Promise.all([deploy(a), deploy(b)])
+  assert(raid && raid === other)
+  a._client.write('window_click', { windowId: 0, stateId: a.revision, slot: 8, mouseButton: 0,
+    mode: 4, changedSlots: [], cursorItem: null })
+  await message(a, '仅本人可取回')
+  await leave(a)
+  const receipt = () => profile(a).insuranceResults.find(r => r.raid === raid)
+  assert.deepEqual(profile(a).claims.map(c => c.item.uid).sort(), ['ground-helmet', 'insured-pack', 'worn-helmet'])
+  assert.equal(receipt().eligible, 3)
+  assert.equal(receipt().rolled, 3)
+  assert.equal(receipt().returned, -1)
+  const { items } = await openBody(b)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].componentMap.get('item_model').data, 'craftov:helmet_1')
+  await b.clickWindow(0, 0, 0)
+  await message(b, '已放入行动背包')
+  await extract(b)
+  await message(a, '找回 2 件，未找回 1 件（其中 1 件因被带出撤销理赔）')
+  await wait(() => profile(a).mailbox.length === 2 && receipt().announced, 'combined insurance closure')
+  assert.equal(receipt().returned, 2)
+  assert.deepEqual(profile(a).mailbox.map(i => i.uid).sort(), ['ground-helmet', 'insured-pack'])
+  assert.equal(profile(b).loadout[39].uid, 'worn-helmet')
+  assert.equal(profile(a).claims.length, 0)
+  await stop()
+  console.log('PASS one receipt for carried and ground losses, only the carried UID revoked, two ground returns')
+}
+
 async function playerTest (crash) {
   await start()
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
@@ -223,6 +331,23 @@ async function playerTest (crash) {
   await message(b, '已放入行动背包')
   await wait(() => !b.entities[hit.id] && !b.currentWindow, 'empty bag removed')
   assert.equal(profile(a).claims.length, 1)
+  if (packTest) {
+    assert(botPack(b))
+    const old = b.revision
+    const drop = () => b._client.write('window_click', { windowId: 0, stateId: old, slot: 8, mouseButton: 0,
+      mode: 4, changedSlots: [], cursorItem: null })
+    drop()
+    await message(b, '仅本人可取回')
+    b.setControlState('sneak', true)
+    await message(b, '已拾取并穿戴背包')
+    b.clearControlStates()
+    drop()
+    await sleep(250)
+    assert(botPack(b))
+    assert.equal(b.lines.filter(s => s.includes('已卸下背包')).length, 1)
+    assert.equal(profile(a).claims[0].item.uid, 'insured-pack')
+    console.log('PASS foreign insured pack removed and retrieved, old throw rejected, original claim still pending')
+  }
   if (!crash) {
     await extract(b)
     assert.equal(profile(a).claims.length, 0)
@@ -239,6 +364,12 @@ async function playerTest (crash) {
     const count = bot => equipment(profile(bot)).filter(item => item.uid === 'insured-pack').length
     assert.equal(count(one), Number(crash))
     assert.equal(count(two), Number(!crash))
+    if (packTest) {
+      const receipt = profile(one).insuranceResults.find(entry => entry.raid === first)
+      assert.equal(receipt.eligible, 1)
+      assert.equal(receipt.rolled, 1)
+      assert.equal(receipt.returned, Number(crash))
+    }
     assert.equal(profile(one).secure[0].id, 'pocket_watch')
     if (crash) assert.equal(profile(two).mail.length, 1)
     await stop()
@@ -551,6 +682,17 @@ async function exercise () {
   await start()
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
   await stop()
+  if (packTest) {
+    await privateCollision(a, b)
+    await combinedPackLoss(a, b)
+    for (const crash of [false, true]) {
+      prepare(a, b)
+      seed(b, p => { p.mail = [] })
+      await playerTest(crash)
+    }
+    assert.deepEqual(listener(), [])
+    return
+  }
   if (consumedTest) {
     await consumedStack(a, b, 1)
     await consumedStack(a, b, 2)

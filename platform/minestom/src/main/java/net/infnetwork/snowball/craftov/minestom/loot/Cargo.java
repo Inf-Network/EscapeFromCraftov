@@ -30,6 +30,8 @@ public final class Cargo {
     // Protected returns survive a loss, unlike ordinary overflow from the raid's carry cells.
     // Keep them on the detached bag until settlement so voiding needs no compensating write.
     private final List<ItemRecord> secureReturns = new ArrayList<>();
+    // Ownership remains with the same seat across disconnects. These cells are never cargo at extraction.
+    private final Set<GroundPack> privatePacks = new HashSet<>();
     private final int stashLimit;
     private final int secureLimit;
     private final Looks.Display look;
@@ -123,6 +125,57 @@ public final class Cargo {
             if (canMerge(item, other) && ordinary(other)) reserved -= other.amount;
         }
         return reserved <= 0;
+    }
+
+    public @Nullable GroundPack wornPack() {
+        return protectedStock != null && at(PACK) != null ? new GroundPack(this) : null;
+    }
+
+    // Several individually eligible stacks might rely on one another to satisfy the same
+    // departure reserve. Require zero debt for each id in the entire outgoing parcel.
+    boolean publicPackItem(ItemRecord item) {
+        return protectedStock != null && ordinary(item) && !protectedStock.containsKey(item.id);
+    }
+
+    boolean leavePack(GroundPack pack) {
+        if (protectedStock == null || !pack.matches(this) || !validCarriers(PACK, -1, -1)) return false;
+        var ids = new HashSet<String>();
+        secureReturns.forEach(item -> rememberIds(item, ids));
+        privatePacks.forEach(other -> other.forEach(item -> rememberIds(item, ids)));
+        var worn = slots.subMap(18, true, PACK, true);
+        for (var item : worn.values()) {
+            if (!validTree(item, ids) || pack.shared() && !publicPackItem(item)) return false;
+        }
+        if (!pack.shared()) privatePacks.add(pack);
+        worn.clear();
+        return true;
+    }
+
+    boolean ownsPack(GroundPack pack) { return privatePacks.contains(pack); }
+
+    boolean receivePack(GroundPack pack, Map<Integer, CrateKeys.Cell> cells) {
+        if (protectedStock == null || !pack.shared() && !ownsPack(pack)
+                || !slots.subMap(18, true, PACK, true).isEmpty()) return false;
+        var ids = new HashSet<String>();
+        slots.values().forEach(item -> rememberIds(item, ids));
+        secure.forEach(item -> rememberIds(item, ids));
+        mailbox().forEach(item -> rememberIds(item, ids));
+        for (var cell : cells.values()) {
+            var item = cell.record();
+            if (item == null || !cell.matches(item) || !validTree(item, ids)) return false;
+        }
+        // The original legal slot layout was checked at removal. Preserve gaps and identities.
+        cells.forEach((slot, cell) -> slots.put(slot, cell.record()));
+        privatePacks.remove(pack);
+        return true;
+    }
+
+    /** Settlement can insure abandoned gear without also publishing it in the player's remains. */
+    public List<ItemRecord> abandonedGear() {
+        if (privatePacks.isEmpty()) return List.of();
+        var records = new ArrayList<ItemRecord>();
+        privatePacks.forEach(pack -> pack.forEach(item -> records.add(item.copy())));
+        return records;
     }
 
     public List<ItemRecord> stash() { return List.copyOf(stash); }
@@ -294,7 +347,7 @@ public final class Cargo {
     /** A search click may fill a partial carry stack. The crate owns the original record
      * and removes exactly the number of units committed here. */
     int pickUp(ItemRecord source, int held) {
-        return raid ? carry(source, held, Remainder.PARTIAL) : 0;
+        return raid && !conflictingUid(source.uid) ? carry(source, held, Remainder.PARTIAL) : 0;
     }
 
     /** Only the requested carry cell participates. A partial merge leaves the rest in the crate. */
@@ -304,9 +357,7 @@ public final class Cargo {
     @Nullable KeyMove planCell(int key, ItemRecord source, int amount, boolean acceptsHandoff) {
         if (!raid || key < 0 || key >= PACK || !fits(key, source) || source.hasContents()
                 || amount < 1 || amount > source.amount || amount < source.amount && !divisible(source)) return null;
-        if (source.uid != null && (source.amount != 1 || source.uid.isBlank() || containsUid(secure, source.uid)
-                || containsUid(slots.values(), source.uid) || containsUid(mailbox, source.uid)
-                || containsUid(secureReturns, source.uid))) return null;
+        if (source.uid != null && (source.amount != 1 || conflictingUid(source.uid))) return null;
         var old = slots.get(key);
         if (old == null) {
             var carried = source.copy();
@@ -812,17 +863,26 @@ public final class Cargo {
      * source is never mutated or retained. Zero leaves both sides unchanged.
      */
     public int protectFromCrate(@Nullable ItemRecord source) {
-        if (!raid || source == null) return 0;
-        String uid = source.uid;
-        if (uid != null && (uid.isBlank() || containsUid(secure, uid) || containsUid(slots.values(), uid)
-                || containsUid(mailbox, uid) || containsUid(secureReturns, uid))) return 0;
+        if (!raid || source == null || conflictingUid(source.uid)) return 0;
         return storeSecure(source);
     }
 
+    // Check external pickups before any destination changes. A private pack still owns its
+    // identifiers until retrieved or settled, including gear that may be returned by insurance.
+    private boolean conflictingUid(@Nullable String uid) {
+        if (uid == null) return false;
+        if (uid.isBlank() || containsUid(secure, uid) || containsUid(slots.values(), uid)
+                || containsUid(mailbox, uid) || containsUid(secureReturns, uid)) return true;
+        for (var pack : privatePacks) if (pack.containsUid(uid)) return true;
+        return false;
+    }
+
+    static boolean containsUid(ItemRecord record, String uid) {
+        return uid.equals(record.uid) || record.hasContents() && containsUid(record.contents, uid);
+    }
+
     private static boolean containsUid(Iterable<ItemRecord> records, String uid) {
-        for (ItemRecord record : records) {
-            if (uid.equals(record.uid) || record.hasContents() && containsUid(record.contents, uid)) return true;
-        }
+        for (ItemRecord record : records) if (containsUid(record, uid)) return true;
         return false;
     }
 

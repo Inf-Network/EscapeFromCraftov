@@ -581,8 +581,8 @@ final class Accounts {
             if (exit != null) p.money -= exit.fee();
             // Roll once. Only the new returns offset this loss, never previously pending claims.
             var insurance = new Profile.InsuranceResult();
-            List<Profile.Claim> pending = exit == null && deployment.premium > 0
-                    ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current(), insurance) : List.of();
+            List<Profile.Claim> pending = deployment.premium > 0
+                    ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current(), exit != null, insurance) : List.of();
             if (insurance.eligible > 0) {
                 insurance.raid = raid;
                 insurance.map = result == null ? deployment.map : result.map();

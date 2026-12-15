@@ -144,14 +144,18 @@ final class DeploymentPolicy {
     }
 
     List<Profile.Claim> leftBehind(Cargo bag, UUID owner, String raid, long now, RandomGenerator rng,
-                                   Profile.InsuranceResult receipt) {
+                                   boolean extracted, Profile.InsuranceResult receipt) {
         List<Profile.Claim> result = new ArrayList<>();
         Set<String> counted = new HashSet<>();
         String mark = owner + ":" + raid;
-        for (int slot = 0; slot <= Cargo.HEAD; slot++) {
-            ItemRecord item = bag.at(slot);
-            if (item != null) claim(item, mark, raid, counted, result, now, rng, receipt);
+        // Retained gear cannot be claimed. Abandoned packs share one UID check with any death loss.
+        if (!extracted) {
+            for (int slot = 0; slot <= Cargo.HEAD; slot++) {
+                ItemRecord item = bag.at(slot);
+                if (item != null) claim(item, mark, raid, counted, result, now, rng, receipt);
+            }
         }
+        for (var item : bag.abandonedGear()) claim(item, mark, raid, counted, result, now, rng, receipt);
         return result;
     }
 

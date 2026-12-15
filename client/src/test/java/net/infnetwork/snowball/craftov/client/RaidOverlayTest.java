@@ -173,6 +173,124 @@ final class RaidOverlayTest {
             0, 65, 0, 1, "试验场", "", "", "", "", List.of(),
             new HudFrame.Detail("白鸮", "急救脉冲", 1, 10, List.of()));
 
+    private static HudFrame exitFrame(int flags, int left, String hint) {
+        return new HudFrame(1199, 34, 10, flags, left, left == 0 ? 0 : 140, 0, 65, 0, 1,
+                "试验场", "北门撤离点".repeat(5), "", hint, "", List.of(),
+                new HudFrame.Detail("白鸮", "急救脉冲", 8, 60, List.of()));
+    }
+
+    private static HudFrame restricted(String reason) {
+        return new HudFrame(1199, 100, 100, HudFrame.BLOCKED, 0, 0, 0, 65, 0, 1,
+                "试验场", "北门撤离点", "", reason, "", List.of());
+    }
+
+    private static Probe withChat(Font font, Viewport view, HudMotion motion, int rows, int effects) {
+        var probe = new Probe(font, view);
+        int top = ChatSpace.top(view.height(), rows, 9, 1);
+        long now = 180_000_000L;
+        var phase = motion.current(now).holdLeft() > 0 ? InfSession.Phase.EXTRACTING : InfSession.Phase.RAID;
+        RaidOverlay.draw(probe, phase, motion, now, effects, HudSettings.DEFAULT, top);
+        probe.check(effects);
+        probe.checkCanvas(List.of(new Box(0, top, view.width(), view.height())));
+        return probe;
+    }
+
+    @Test void summaryTracksTheLatestRestrictionAndRestoresNavigationWhenChatFades() throws IOException {
+        var font = font(1);
+        var view = new Viewport(1280, 720, 4);
+        var motion = new HudMotion();
+        motion.phase(InfSession.Phase.RAID, 0);
+        assertTrue(motion.offer(HudFrame.VERSION, 0));
+        String fee = "余额不足，撤离需要支付 ◈5000";
+        String pack = "此撤离点无法携带背包通过";
+        motion.receive(exitFrame(HudFrame.BLOCKED, 0, fee).encode(), 0);
+        var first = withChat(font, view, motion, 10, 0);
+        assertEquals(2, first.labels.size());
+        assertTrue(first.labels.getLast().value.contains(fee));
+        assertTrue(first.labels.getLast().value.contains("01:00"));
+        var narrow = new Viewport(448, 360, 2);
+        withChat(font, narrow, motion, 10, 2).label(fee);
+        var line = withChat(font, narrow, motion, 12, 2).labels.getFirst().value;
+        assertTrue(line.startsWith("生命 34  余额不足") && line.endsWith("◈5000"), line);
+
+        motion.receive(exitFrame(HudFrame.BLOCKED, 0, pack).encode(), 50_000_000L);
+        var changed = withChat(font, view, motion, 10, 0);
+        assertTrue(changed.labels.getLast().value.contains(pack));
+        assertFalse(changed.labels.getLast().value.contains(fee));
+        assertEquals(first.panels, changed.panels);
+        var restored = withChat(font, view, motion, 0, 0);
+        restored.label(pack);
+        restored.label("生命");
+        assertEquals(4, restored.panels.size());
+
+        motion.receive(PAIR.encode(), 100_000_000L);
+        var available = withChat(font, view, motion, 10, 0);
+        available.label("01:00  常驻撤离点  ↗ 右前 12345米");
+    }
+
+    @Test void narrowSummaryKeepsReasonsAndPrioritizesActiveCountdownEvenWithOneLine() throws IOException {
+        var font = font(1);
+        var view = new Viewport(448, 360, 2);
+        var motion = new HudMotion();
+        motion.phase(InfSession.Phase.RAID, 0);
+        assertTrue(motion.offer(HudFrame.VERSION, 0));
+        String reason = "此撤离点无法携带背包通过";
+        motion.receive(exitFrame(HudFrame.BLOCKED, 0, reason).encode(), 0);
+        assertTrue(withChat(font, view, motion, 10, 2).labels.getLast().value.contains(reason));
+        motion.receive(exitFrame(HudFrame.BLOCKED, 0, "名额已满").encode(), 1);
+        var single = withChat(font, view, motion, 12, 2);
+        assertEquals(1, single.labels.size());
+        assertTrue(single.labels.getFirst().value.contains("名额已满"));
+        assertTrue(single.labels.getFirst().value.contains("生命 34"));
+
+        motion.phase(InfSession.Phase.EXTRACTING, 2);
+        long now = 50_000_000L;
+        for (int left : new int[]{73, 1}) {
+            motion.receive(exitFrame(HudFrame.BLOCKED, left, reason).encode(), now);
+            now += 50_000_000L;
+            for (int rows : new int[]{10, 12}) {
+                var line = withChat(font, view, motion, rows, 2).labels.getLast().value;
+                assertTrue(line.contains(left == 73 ? "撤离中 4 秒" : "撤离中 1 秒"), line);
+                assertFalse(line.contains("背包"));
+            }
+        }
+        assertTrue(withChat(font, view, motion, 10, 5).panels.isEmpty());
+    }
+
+    @Test void singleLineAtFullHealthNeverSplitsTheRecoveryTime() throws IOException {
+        var view = new Viewport(1280, 720, 4);
+        var motion = new HudMotion();
+        motion.phase(InfSession.Phase.RAID, 0);
+        assertTrue(motion.offer(HudFrame.VERSION, 0));
+        for (float factor : new float[]{1, 1.25f}) {
+            var font = font(factor);
+            for (int seconds : new int[]{120, 119, 100}) {
+                String time = seconds + " 秒";
+                motion.receive(restricted("电网故障 · " + time + "后恢复").encode(), 0);
+                var probe = withChat(font, view, motion, 12, 6);
+                assertEquals(1, probe.labels.size());
+                String line = probe.labels.getFirst().value;
+                assertTrue(line.startsWith("生命 100  停电 ") && line.contains(time), line);
+                if (factor == 1) assertTrue(line.endsWith(time + "后恢复"), line);
+            }
+            motion.receive(restricted("此撤离点无法携带背包通过").encode(), 0);
+            withChat(font, view, motion, 12, 6).label("生命 100  禁止背包");
+        }
+    }
+
+    @Test void standardPortraitNavigationKeepsTheFeeAndRestrictionAtWiderGlyphWidths() throws IOException {
+        var view = new Viewport(448, 608, 2);
+        for (var font : List.of(font(1), font(1.25f))) {
+            var paid = render(font, view, restricted("余额不足，撤离需要支付 ◈30000"), 180_000_000L, 0);
+            paid.label("行动中");
+            assertTrue(paid.labels.stream().anyMatch(l -> l.value.contains("余额不足") && l.value.endsWith("◈30000")),
+                    () -> paid.labels.toString());
+            render(font, view, restricted("此撤离点无法携带背包通过"), 180_000_000L, 0).label("禁止背包");
+            var outage = render(font, view, restricted("电网故障 · 120 秒后恢复"), 180_000_000L, 0);
+            assertTrue(outage.labels.stream().anyMatch(l -> l.value.contains("120 秒")), () -> outage.labels.toString());
+        }
+    }
+
     @Test void temporaryChatReservesOnlyTheVisibleRowsAndReleasesThemOnFade() throws IOException {
         var view = new Viewport(1600, 900, 3);
         var font = font(1);

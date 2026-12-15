@@ -134,19 +134,41 @@ final class RaidOverlay {
         if (lines < 1) return;
         int width = right - EDGE - 12;
         g.fill(EDGE, top, right, top + 4 + lines * 11, style.panel());
-        String status = "生命 " + sample.health() + "  体力 " + sample.stamina();
+        Font font = g.font();
+        boolean holding = sample.holdTotal() > 0;
+        boolean down = sample.has(HudFrame.DOWN);
+        String urgent = holding ? "撤离中 " + Math.ceilDiv(sample.holdLeft(), 20) + " 秒"
+                : sample.has(HudFrame.BLOCKED) ? sample.hint() : "";
+        String health = "生命 " + sample.health();
+        String vitals = health + "  体力 " + sample.stamina();
+        String status = vitals;
         var detail = sample.detail();
-        if (sample.has(HudFrame.DOWN)) status += "  倒地";
+        if (down) status += "  倒地";
         else if (detail != null && !detail.skill().isEmpty()) {
             status += "  " + detail.skill() + (detail.cooldown() == 0 ? " 就绪" : " " + detail.cooldown() + " 秒");
         }
-        g.text(trim(g.font(), status, width), EDGE + 6, top + 3, INK);
-        if (lines > 1) {
-            int seconds = Math.ceilDiv(sample.ticks(), 20);
-            String timer = sample.holdTotal() > 0 ? "撤离中 " + Math.ceilDiv(sample.holdLeft(), 20) + " 秒"
-                    : digits(seconds / 60) + ":" + digits(seconds % 60);
-            g.text(trim(g.font(), timer + "  " + sample.exit() + "  " + sample.bearing(), width), EDGE + 6, top + 14, GOLD);
+        if (lines == 1 && !urgent.isEmpty()) {
+            // Reserve room for the exit before spending the last pixels on a skill or stamina.
+            int room = width - font.width("  " + urgent);
+            if (font.width(status) > room) {
+                status = down ? health + "  倒地" : font.width(vitals) <= room ? vitals : health;
+            }
+            status += "  " + exitHint(font, urgent, width - font.width(status + "  "));
         }
+        g.text(trim(font, status, width), EDGE + 6, top + 3, INK);
+        if (lines == 1) return;
+
+        int seconds = Math.ceilDiv(sample.ticks(), 20);
+        String timer = holding ? urgent : digits(seconds / 60) + ":" + digits(seconds % 60);
+        String navigation;
+        if (!holding && !urgent.isEmpty()) {
+            // Never let a long exit name push the rejection (including its price) off screen.
+            String reason = timer + "  " + urgent;
+            if (font.width(reason) > width) reason = urgent;
+            String named = reason + "  " + sample.exit();
+            navigation = font.width(named) <= width ? named : exitHint(font, reason, width);
+        } else navigation = timer + "  " + sample.exit() + "  " + sample.bearing();
+        g.text(trim(font, navigation, width), EDGE + 6, top + 14, GOLD);
     }
 
     // Forced Unicode can round GUI scale up to four at 720p. Always budget for extraction and
@@ -196,7 +218,8 @@ final class RaidOverlay {
         g.text(trim(font, target, bearingX - x - (bearing.isEmpty() ? 0 : 6)), x, top + second, color);
         if (!bearing.isEmpty()) g.text(bearing, bearingX, top + second, INK);
         if (!details.isEmpty()) {
-            g.text(trim(font, details, width - 14), x, top + second + step, sample.hint().isEmpty() ? SUB : GOLD);
+            String line = sample.hint().isEmpty() ? trim(font, details, width - 14) : exitHint(font, details, width - 14);
+            g.text(line, x, top + second + step, sample.hint().isEmpty() ? SUB : GOLD);
         }
         if (extracting) meter(g, left + 2, top + height, width - 2, progress, GREEN);
     }
@@ -294,7 +317,30 @@ final class RaidOverlay {
         if (filled > 0) g.fill(x, y, x + filled, y + 4, color);
     }
 
-    // A distance or connection state follows the last space, including on v1. Fit the name first.
+    // Only abbreviate known server wording when it overflows. Keep the value and unit
+    // together: truncating a timer or price can change the player's decision.
+    private static String exitHint(Font font, String hint, int limit) {
+        if (font.width(hint) <= limit) return hint;
+        if (hint.equals("此撤离点无法携带背包通过")) return trim(font, "禁止背包", limit);
+
+        String label, value;
+        if (hint.startsWith("电网故障 · ") && hint.endsWith(" 秒后恢复")) {
+            label = "停电";
+            String recovery = label + " " + hint.substring("电网故障 · ".length());
+            if (font.width(recovery) <= limit) return recovery;
+            value = hint.substring("电网故障 · ".length(), hint.length() - "后恢复".length());
+        } else if (hint.startsWith("余额不足，撤离需要支付 ◈")) {
+            label = "余额不足";
+            value = hint.substring(hint.indexOf('◈'));
+        } else return trim(font, hint, limit);
+
+        String shortHint = label + " " + value;
+        if (font.width(shortHint) <= limit) return shortHint;
+        if (font.width(label + value) <= limit) return label + value;
+        return font.width(value) <= limit ? value : trim(font, label, limit);
+    }
+
+    // Preserve the trailing distance or connection state when shortening a label.
     private static String withSuffix(Font font, String text, int limit) {
         if (font.width(text) <= limit) return text;
         int split = text.lastIndexOf(' ');

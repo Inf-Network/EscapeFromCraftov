@@ -29,6 +29,33 @@ final class PersonalLuckTest {
         return session.settle(p, p.deployment, 0, extracted, 0, 0, 120, NOW);
     }
 
+    @Test void aResidentCanEmptyABoxBeforeAnyPlayerStartsSearching() {
+        var owner = start(p);
+        assertEquals(1, box.takeBest(CATALOG).size());
+        assertTrue(box.depleted());
+        assertFalse(box.searched());
+        assertEquals("箱子已空 · [潜行+右键] 寄放", Crates.hint(box, "杂物箱", true, owner));
+        assertEquals(0, owner.searches());
+        assertFalse(box.searched());
+    }
+
+    @Test void emptySharedBoxOnlyOffersOpenToTheOwnerOfAnOutstandingReward() {
+        p.luck.jackpots.put("master_chip", 1000);
+        var owner = start(p);
+        assertEquals("[右键] 搜索 杂物箱", Crates.hint(box, "杂物箱", true, owner));
+        assertEquals(0, owner.searches());
+        var clock = box.clock(CATALOG, "crate");
+        for (int tick = 1; !clock.ready(); tick++) clock.advance(tick, null);
+        var view = box.view(owner, "crate", 0, rng, NOW);
+        assertTrue(view.transfer(0, item -> true));
+        assertTrue(box.depleted());
+        assertEquals("[右键] 打开 杂物箱", Crates.hint(box, "杂物箱", true, owner));
+        assertTrue(Crates.hint(box, "杂物箱", true, null).contains("寄放"));
+        assertTrue(box.view(owner, "crate", 0, rng, NOW).transfer(0, item -> true));
+        assertTrue(Crates.hint(box, "杂物箱", true, owner).contains("寄放"));
+        assertEquals(1, owner.searches());
+    }
+
     @Test void aPausedClockAndRejectedWindowCannotConsumeTheFirstSearchOrGuaranteedAward() {
         p.luck.jackpots.put("master_chip", 1000);
         p.luck.pity.put("GOLD", 12);

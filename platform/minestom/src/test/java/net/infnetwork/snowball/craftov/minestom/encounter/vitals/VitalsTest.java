@@ -419,6 +419,26 @@ final class VitalsTest implements RaidAccess {
         assertEquals(SOURCE, credit);
     }
 
+    @Test void rescuePromptIsReadOnlyAndRequiresAnAvailableReachableSquadmate() {
+        Actor helper = join(UUID.randomUUID());
+        assertFalse(vitals.canAssist(helper, runner));
+        hit(runner, SOURCE, 100, "交战");
+        helper.feet = runner.feet.add(0, 1, 0);
+        assertFalse(vitals.canAssist(helper, runner));
+        helper.feet = runner.feet.add(2.21, 0, 0);
+        assertFalse(vitals.canAssist(helper, runner));
+        helper.feet = runner.feet.add(1, 0, 0);
+        helper.visible = false;
+        assertFalse(vitals.canAssist(helper, runner));
+        helper.visible = true;
+        assertTrue(vitals.canAssist(helper, runner));
+        vitals.tick(100);
+        assertTrue(vitals.canAssist(helper, runner));
+        assertTrue(vitals.assist(helper, runner));
+        assertFalse(vitals.canAssist(helper, runner));
+        assertFalse(vitals.canAssist(runner, helper));
+    }
+
     @Test void rescueChecksHeightDistanceVisibilityMovementAndDamage() {
         Actor helper = join(UUID.randomUUID());
         hit(runner, SOURCE, 100, "交战");

@@ -334,6 +334,17 @@ public final class Vitals {
         access.eliminated(s.id, source, cause);
     }
 
+    /** Inspect a rescue without binding a seat, interrupting an action or starting a timer. */
+    public boolean canAssist(Player user, Player target) {
+        if (!active(user) || !ally(user.getUuid(), target) || downed(user.getUuid())
+                || user.getOpenInventory() != null) return false;
+        var patient = states.get(target.getUuid());
+        var helper = states.get(user.getUuid());
+        return patient != null && patient.player == target && patient.downTicks > 0
+                && patient.use == null && patient.rescue == null && (helper == null || helper.use == null)
+                && reachable(user, target);
+    }
+
     public boolean assist(Player user, Player target) {
         if (!active(user) || !ally(user.getUuid(), target) || downed(user.getUuid()) || !downed(target.getUuid())) return false;
         State patient = bind(target);

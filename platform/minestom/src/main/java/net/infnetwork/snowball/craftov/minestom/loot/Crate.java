@@ -49,6 +49,9 @@ public final class Crate {
         if (after != null) remainders.put(after, first == null ? before : first);
     }
 
+    // Looking at a container must never roll contents, start a clock or consume discovery credit.
+    boolean searched() { return clock != null && clock.ready(); }
+
     boolean depleted() { return contents != null && contents.isEmpty(); }
 
     /** Rank only shared stacks. Never sort the list behind a player's clock or open menu. */

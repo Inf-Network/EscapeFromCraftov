@@ -29,6 +29,7 @@ final class RaidEvents {
     enum Kind { BLACKOUT, BARRAGE, REINFORCEMENTS, SUPPLY_DROP, BOSS_PATROL, DRONE, OPERATORS, SHIELDS }
     record Planned(Kind kind, long at) {}
     private record Impact(Pos pos, long at) {}
+    private static final double RADIUS = 5.5;
     private static final Map<?, ?> RULES = (Map<?, ?>) ContentTables.CONFIG.get("events");
     private static final Particle RED = Particle.DUST.withProperties(TextColor.color(230, 40, 30), 2.2f);
     private static final String[] DIRECTIONS = {"北", "东北", "东", "东南", "南", "西南", "西", "西北"};
@@ -137,13 +138,28 @@ final class RaidEvents {
             var point = impacts.removeFirst().pos;
             effect(Particle.EXPLOSION_EMITTER, point, 1);
             effect(Particle.LARGE_SMOKE, point, 15);
-            for (Player p : access.players()) {
-                if (!access.active(p)) continue;
-                double distance = p.getPosition().distance(point);
-                if (distance <= 5.5) access.hit(p, null, 85 * Math.max(.15, 1 - distance / 5.5), "区域事件");
-            }
+            impact(access, point);
             guards.alert(point);
         }
+    }
+
+    static void impact(RaidAccess access, Pos point) {
+        for (Player p : access.players()) {
+            if (!access.active(p)) continue;
+            double points = areaPoints(p.getPosition(), point);
+            if (points > 0) access.hit(p, null, points, "区域事件");
+        }
+        // Resolve the current occupants on impact, even if the last player has disconnected.
+        for (var entity : access.world().getNearbyEntities(point, RADIUS)) {
+            if (DisconnectAvatar.owner(entity) == null) continue;
+            double points = areaPoints(entity.getPosition(), point);
+            if (points > 0) access.detachedAreaHit(entity, points);
+        }
+    }
+
+    private static double areaPoints(Pos at, Pos point) {
+        double distance = at.distance(point);
+        return distance <= RADIUS ? 85 * Math.max(.15, 1 - distance / RADIUS) : 0;
     }
 
     boolean fire(Kind kind, long now) {

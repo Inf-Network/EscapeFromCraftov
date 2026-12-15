@@ -97,7 +97,8 @@ final class RaidEventsTest {
         final Cargo bag = new Cargo(catalog, new Profile(), true);
         int searches, takes;
         final ExitLayout.Lever lever = new ExitLayout.Lever("grid", "电闸", new BlockVec(3, 66, 3));
-        int hits;
+        int hits, offlineHits;
+        boolean disconnected;
 
         Session() { this(new Random(33)); }
 
@@ -132,8 +133,13 @@ final class RaidEventsTest {
         @Override public RaidBlocks blocks() { return blocks; }
         @Override public String map() { return "proving"; }
         @Override public String tier() { return "SECRET"; }
-        @Override public Collection<Player> players() { return List.of(visitor); }
-        @Override public boolean active(Player p) { return p == visitor; }
+        @Override public Collection<Player> players() { return disconnected ? List.of() : List.of(visitor); }
+        @Override public boolean active(Player p) { return !disconnected && p == visitor; }
+        @Override public void detachedAreaHit(Entity target, double points) {
+            assertEquals(visitor.getUuid(), DisconnectAvatar.owner(target));
+            assertEquals(85, points);
+            offlineHits++;
+        }
         @Override public boolean downed(UUID id) { return false; }
         @Override public boolean allies(UUID a, UUID b) { return false; }
         @Override public Cargo inventory(UUID id) { return null; }
@@ -186,6 +192,29 @@ final class RaidEventsTest {
             s.events.tick(2200);
             assertEquals(1, s.count(EntityType.INTERACTION));
             assertFalse(s.events.fire(DRONE, 2300));
+        }
+    }
+
+    @Test void queuedImpactFindsTheModelThatReplacedTheLastPlayerDuringTheDelay() {
+        try (var s = new Session(new Random(33) {
+            @Override public double nextDouble(double bound) { return 0; }
+            @Override public double nextDouble(double origin, double bound) { return origin; }
+        })) {
+            assertTrue(s.events.fire(BARRAGE, 0));
+            s.events.tick(400);
+            s.visitor.move(new Pos(10.5, 65, .5));
+            var avatar = new DisconnectAvatar();
+            avatar.detach(s.visitor, "测试");
+            s.disconnected = true;
+            avatar.show(s.world, s.visitor.getPosition());
+            s.events.tick(420);
+            assertEquals(0, s.offlineHits);
+            s.events.tick(425);
+            assertEquals(1, s.offlineHits);
+            assertEquals(0, s.hits);
+            avatar.clear();
+            s.events.tick(450);
+            assertEquals(1, s.offlineHits);
         }
     }
 

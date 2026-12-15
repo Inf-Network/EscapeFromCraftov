@@ -64,7 +64,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 结算页的[受伤记录](docs/migration/raid-recap.md)按时间列出最近 12 条状态变化，标出末次和离线期间的记录。仅本人本次结算可见，不写入长期战报。
 
-行动结算写入成功后，返回机库会显示本次结果、净收益或损失、经验、排位变化及高价值物资。首屏可打开仓库、查看个人战报或重新部署。点击「物资明细」「新收藏品」或「受伤记录」可分页查看，每页最多五条，返回结算不重复发放物资。观战时会等到返回大厅再显示。详见[行动结算页](docs/migration/settlement-screen.md)。
+行动结算写入成功后，返回机库会显示本次结果、净收益或损失、经验、排位变化及高价值物资。首屏可打开仓库、查看个人战报或重新部署。点击「物资明细」「新收藏品」或「受伤记录」可分页查看，每页最多五条，返回结算不重复发放物资。观战期间只发本人摘要，回到大厅再打开详细结算页。详见[行动结算页](docs/migration/settlement-screen.md)。
 
 大厅输入 `/cv mailbox` 可逐件入库或点击「全部领取」按顺序跨页领取。仓库放不下的记录和后续物品仍留在暂存箱。悬停暂存箱图标可查看在途理赔件数和预计到达时间。详见[暂存箱与理赔](docs/migration/mailbox-bulk.md)。
 
@@ -96,9 +96,9 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 首次落地时，屏幕中央短暂显示「行动开始」、地图、难度和小队编号，聊天区保留[行动简报](docs/migration/raid-admission.md)。简报中的撤离点数量是本局抽中的总数，个人条件和开放时段请用 `/cv exits` 查看。重连不重复播放。
 
-普通断线后，角色会在原地留场，默认 120 秒内可以重连继续本局。成功返回原局后有[约两秒双向保护](docs/migration/rejoin-grace.md)，按 40 个游戏刻计时。首次部署和重连失败均不触发。倒地或处于交战判定期内断线会按阵亡结算，超出重连期限则按失踪结算。已经入场的角色在断线期间仍会受伤，重连后沿用剩余生命。若离线期间阵亡，本局只结算一次，重新登录后可在大厅查阅战报。详见[断线与恢复规则](docs/migration/disconnect-avatar.md)。
+普通断线后，角色会在原地留场，默认 120 秒内可以重连继续本局。成功返回原局后有[约两秒双向保护](docs/migration/rejoin-grace.md)，按 40 个游戏刻计时。首次部署和重连失败均不触发。倒地或处于交战判定期内断线会按阵亡结算，超出重连期限则按失踪结算。首次落地后，断线留场的角色仍会受到本局[地图区域事件](docs/migration/offline-map-events.md)的影响。重连后沿用剩余生命，再次断线会立即清除重连保护。若离线期间阵亡，本局只结算一次，重新登录后可在大厅查阅战报。详见[断线与恢复规则](docs/migration/disconnect-avatar.md)。
 
-阵亡后可以查看最长六秒的[回放与队友观战](docs/migration/replay.md)。按 Shift 跳过回放，随后观战本局仍在场的队友。观战顶栏和 `/cv status` 会显示当前队友的队内编号和可见昵称。启用昵称保护后，昵称未确认时只显示编号。观战时再按 Shift 返回大厅。回放采用匿名替身，断线后重登回到大厅。
+阵亡后可以查看最长六秒的[回放与队友观战](docs/migration/replay.md)。按 Shift 跳过回放，随后观战本局仍在场的队友。开始实时观战后可继续使用[原小队聊天](docs/migration/spectator-chat.md)。回放期间暂不收发队聊，退出观战后恢复大厅聊天。首次跟随队友时，聊天栏会私发已保存的[本人结算摘要](docs/migration/spectator-receipt.md)。用 `/cv report` 可重看，切换队友不会重复发送。观战顶栏和 `/cv status` 会显示当前队友的队内编号和可见昵称。启用昵称保护后，昵称未确认时只显示编号。观战时再按 Shift 返回大厅。回放采用匿名替身，断线后重登回到大厅。
 
 局内可右键[遗留物资包](docs/migration/salvage.md)，多人共享同一份物品，取空后消失。安全箱、外观和试用品不会掉进遗留包。其他人成功带出已投保的物品会撤销对应理赔，队友帮忙带回的出发装备按开局队伍核算，不重复计入收益。
 
@@ -140,11 +140,15 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 交易行入口是 `/cv market`。可以查价、按整组寄售和撤单，买家收货与卖家结算会一起保存，异常退出后自动核对。见[交易行与跨档案恢复](docs/migration/market.md)。
 
+大厅 `/cv stash` 中，把鼠标移到仓库物品上，按**交换副手键（默认 F）**即可[直接设置整组售价](docs/migration/stash-listing.md)。先核对成色、售价和手续费，点击「确认上架」才会扣费。点「返回原仓库页」或上架成功后回到原分类、排序和页码。左键取出、右键穿戴和 Shift 多选保持原用法。
+
 交易行默认六行。小窗口看不全时，点击**分类栏上一行、从右数第二格**的箱子图标，切换到[三行紧凑模式](docs/migration/market-compact.md)。图标上的 3 或 6 表示切换后的行数。紧凑模式每页 9 组，切换保留筛选和已调好的价格。关窗再开仍用本次选择，重新连接恢复六行。
 
 大厅使用 `/cv trader` 打开商人，`/cv kit` 领取符合条件的免费补给，`/cv mail` 阅读和领取系统邮件。详见[商人、免费补给与系统邮件](docs/migration/trader.md)。
 
-排队前可用 `/cv quote SECRET` 查看战备门槛、费用与余额。大厅输入 `/cv insurance on` 或 `/cv insurance off` 设置自动投保。常规免费，机密和绝密按原表收费。详见[入场和保险](docs/migration/insurance.md)。
+排队前可用 `/cv quote SECRET` 查看战备门槛、费用与余额。常规免入场费，机密和绝密按原表收费。悬停部署页的投保按钮可查看本服保费费率、找回率和到账时间。大厅输入 `/cv insurance on` 或 `/cv insurance off` 设置自动投保。
+
+原局结束后，大厅会提示投保装备找回和未找回的件数，离线时下次登录补报。被他人带出的装备不重复赔付，作废退费不理赔。用 `/cv insurance` 可按结案顺序复查最近三次结果，到账装备在 `/cv mailbox` 查收。详见[入场和保险](docs/migration/insurance.md)。
 
 [启动、导出地图、插件兼容与部署](docs/migration/minestom.md) · [全部领域与验收顺序](docs/migration/inventory.md) · [大厅性能基线](docs/benchmarks/README.md) · [8 人并发对局与区块回收](docs/benchmarks/raid-272.md) · [守卫与首次开局性能对照](docs/benchmarks/raid-288.md)
 

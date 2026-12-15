@@ -363,6 +363,41 @@ final class StashMenuTest {
         assertTrue(submitted.getFirst().result().changed());
     }
 
+    @Test void swapHandPricesOnlyTheDisplayedEntryAndCancelsAnArmedSale() {
+        var quoted = new ArrayList<StashListing>();
+        var returns = new ArrayList<Runnable>();
+        var local = new CargoMenu(CATALOG, bags::get, (p, cargo) -> fail(), p -> false);
+        local.stash(owners::get, (p, trade, redraw) -> fail());
+        local.pricing((player, source, back) -> {
+            quoted.add(source);
+            returns.add(back);
+            player.closeInventory();
+        });
+        local.install();
+        local.open(player, CargoMenu.View.STASH);
+        click(6);
+        click(53);
+        assertEquals("craftov:screws", model(9));
+        click(9, true, false);
+        click(48);
+        assertEquals("craftov:ui/info_sell_confirm", model(48));
+        int prior = window();
+        for (int slot : new int[]{45, 50, 54, 9, 9}) {
+            MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
+                    prior, 0, (short) slot, (byte) 40, SWAP, Map.of(), ItemStack.Hash.AIR), connection);
+        }
+        tick();
+        assertEquals(1, quoted.size());
+        assertEquals(25, quoted.getFirst().index());
+        assertTrue(quoted.getFirst().matches(profile));
+        returns.getFirst().run();
+        assertTrue(picked(9));
+        assertEquals("craftov:screws", model(9));
+        assertEquals("craftov:ui/icon_sell", model(48));
+        assertEquals(26, profile.stash.size());
+        local.close(player);
+    }
+
     private int window() { return player.getOpenInventory().getWindowId(); }
     private String model(int slot) { return player.getOpenInventory().getItemStack(slot).get(DataComponents.ITEM_MODEL); }
     private boolean picked(int slot) { return Boolean.TRUE.equals(player.getOpenInventory().getItemStack(slot).get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)); }

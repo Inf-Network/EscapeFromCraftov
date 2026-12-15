@@ -2206,6 +2206,11 @@ final class Game {
                 for (String name : seat.receipt.found) current.sendMessage("收藏室新收录 · " + name);
                 seat.receipt.messages.forEach(current::sendMessage);
             }
+            if (seat.receipt.seasonReminder != null && current.isOnline() && !current.isRemoved()) {
+                current.sendMessage(Component.text(seat.receipt.seasonReminder, NamedTextColor.GOLD));
+                String sound = packs.loaded(current) ? "craftov:ui.levelup" : "minecraft:entity.player.levelup";
+                current.playSound(Sound.sound(Key.key(sound), Sound.Source.MASTER, .8f, 1.2f));
+            }
             Component report = cancelled ? null : accounts.report(id, 1, true);
             var screen = cancelled || seat.missing ? null : resultScreen(id, seat, gate != null);
             var summary = screen != null && replay.watching(current) ? screen.spectatorSummary(current.getUuid()) : null;

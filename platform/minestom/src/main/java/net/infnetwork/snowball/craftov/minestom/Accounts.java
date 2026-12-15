@@ -489,6 +489,7 @@ final class Accounts {
     /** Only published by Game on a successful write, never on a rejected or failed settlement. */
     static final class Receipt {
         final List<String> messages = new ArrayList<>();
+        @Nullable String seasonReminder;
         List<String> found = List.of();
         List<ItemRecord> remains = List.of();
         @Nullable EscortPayment payment;
@@ -618,6 +619,8 @@ final class Accounts {
                 daily.extraction(p, deployment.map, haul.profit(), receipt.messages);
                 receipt.found = book.register(p, mailbox.size(), receipt.messages);
             }
+            // One notification covers the whole deployment, including tasks retained on death.
+            String seasonReminder = SeasonPass.reminder(p, deployment, catalog);
             if (personal != null) {
                 p.luck = personal.settle(p, deployment, mailbox.size(), exit != null,
                         exit == null ? 0 : exit.fee(), alongside + (contracts.serving(id, raid) ? 1 : 0), tick, now, pending, remains,
@@ -639,6 +642,7 @@ final class Accounts {
                         bounties.update(id, p.rankPoints);
                         if (exit == null && field != null) field.lost(id, p.secure, remains, unsettled != null && unsettled.squadOpen);
                         contracts.finished(id, raid, false);
+                        receipt.seasonReminder = seasonReminder;
                         receipt.payment = payment;
                         receipt.remains = remains;
                         if (unsettled != null && field != null) field.register(id, unsettled);

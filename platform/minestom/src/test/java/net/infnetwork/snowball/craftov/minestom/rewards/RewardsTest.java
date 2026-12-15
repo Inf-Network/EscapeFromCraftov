@@ -179,6 +179,27 @@ final class RewardsTest {
         assertFalse(RaidRecovery.voidRaid(p, 5000));
     }
 
+    @Test void remindersCountOnlyNewUnclaimedTiersAndStopAtForty() {
+        SeasonPass.sync(p);
+        p.seasonXp = 37 * SeasonPass.STEP;
+        RaidRecovery.begin(p, "r", "proving", "NORMAL", false, 0, 0);
+        var departure = p.deployment;
+        p.seasonXp = 38 * SeasonPass.STEP - 1;
+        assertNull(SeasonPass.reminder(p, departure, CATALOG));
+        p.seasonXp = Long.MAX_VALUE;
+        p.seasonClaimed.add(39);
+        assertEquals("赛季通行证升至第 40 级！新增 2 档奖励，回大厅输入 /cv season 领取。",
+                SeasonPass.reminder(p, departure, CATALOG));
+        p.seasonClaimed.addAll(List.of(38, 40));
+        assertNull(SeasonPass.reminder(p, departure, CATALOG));
+        p.seasonClaimed.clear();
+        departure.seasonXp = 40 * SeasonPass.STEP;
+        assertNull(SeasonPass.reminder(p, departure, CATALOG));
+        departure.seasonXp = 0;
+        departure.seasonId = "previous";
+        assertNull(SeasonPass.reminder(p, departure, CATALOG));
+    }
+
     @Test void seasonResetsAndEveryRewardUsesItsOriginalTierAndStackLimit() {
         p.seasonXp = 100000;
         p.seasonClaimed.add(1);

@@ -32,11 +32,19 @@ assert(!fs.readdirSync(path.join(seed, 'plugins/Craftov/data/players')).length, 
 const java = exec('java', '--version').split('\n')[0]
 assert.match(java, /\b25[ .]/)
 const packHash = createHash('sha1').update(fs.readFileSync(zip)).digest('hex')
+let titleLayers
 if (graphics) {
   const manifest = path.join(root, 'platform/minestom/src/main/resources/hud/atlas.json')
-  assert.equal(packHash, JSON.parse(text(manifest)).sha1, 'Use the current exported ZIP for both engines')
+  const atlas = JSON.parse(text(manifest))
+  assert.equal(packHash, atlas.sha1, 'Use the current exported ZIP for both engines')
+  const { javaGlyphs, detector } = require('./graphic-title')
+  const inspect = detector(atlas)
+  const parser = fromBot('minecraft-protocol').createDeserializer({ version: '1.21.11', state: 'play', isServer: false })
+  const { simplify } = fromBot('prismarine-nbt')
+  titleLayers = raw => inspect(simplify(parser.parsePacketBuffer(javaGlyphs(raw)).data.params.title))
 }
-let recordingHud = false
+let graphicStart = null
+const graphicDuration = mode === 'smoke' ? 4000 : 30000
 const names = Array.from({ length: 8 }, (_, i) => `pb${tag}${i}`)
 const cwd = fs.mkdtempSync(path.join(root, 'build/paired-' + target + '-'))
 const content = path.join(cwd, 'content')
@@ -162,12 +170,18 @@ async function login (username) {
   bot.packs = []
   if (graphics) {
     bot.graphicFrames = { titles: 0, panels: 0, reticles: 0 }
-    bot._client.on('boss_bar', packet => {
-      if (!recordingHud || !packet.title) return
-      const data = JSON.stringify(packet.title)
-      bot.graphicFrames.titles++
-      if (data.includes('betterhud:hud_craftov_hud_image')) bot.graphicFrames.panels++
-      if (data.includes('betterhud:hud_craftov_crosshair_image')) bot.graphicFrames.reticles++
+    bot.graphicWindows = [0, 0, 0]
+    bot._client.on('packet', (packet, meta, raw) => {
+      if (graphicStart === null || meta.name !== 'boss_bar' || !packet.title) return
+      const elapsed = performance.now() - graphicStart
+      if (elapsed < 0 || elapsed >= graphicDuration) return
+      try {
+        const { panels, reticle } = titleLayers(raw)
+        bot.graphicFrames.titles++
+        if (panels) bot.graphicFrames.panels++
+        if (reticle) bot.graphicFrames.reticles++
+        if (panels && reticle) bot.graphicWindows[Math.floor(elapsed * 3 / graphicDuration)]++
+      } catch (error) { failure ||= error }
     })
   }
   bot.on('messagestr', (s, type) => { if (type !== 'game_info') bot.lines.push(s) })
@@ -221,6 +235,7 @@ async function phase (name, seconds) {
   verify(bots.length)
   check()
   const start = performance.now()
+  if (graphics && moving) graphicStart = start
   const points = [sample(start)]
   if (probes) report.windows[name] = [Date.now()]
   const origins = bots.map(b => b.entity.position.clone())
@@ -282,11 +297,13 @@ async function run () {
   }
   report.entered = bots.map(b => ({ pos: b.entity.position.toArray().map(round), dimension: b.dimension, mode: b.game.gameMode }))
   report.preMoveWarnings = (output.match(/moved too quickly/g) || []).length
-  recordingHud = graphics
   await phase('raid', smoke ? 4 : 30)
-  recordingHud = false
+  graphicStart = null
   if (graphics) {
     report.graphicFrames = bots.map(bot => bot.graphicFrames)
+    report.graphicWindows = bots.map(bot => bot.graphicWindows)
+    console.error('Graphic windows', target, JSON.stringify(report.graphicWindows))
+    assert(report.graphicWindows.every(w => w.every(n => n > 0)), 'Missing graphics in one movement interval')
     console.error('HUD', target, JSON.stringify(report.graphicFrames))
     for (const frames of report.graphicFrames) {
       assert(frames.panels > 0 && frames.reticles > 0, 'Missing panel or reticle traffic in the movement window')

@@ -52,17 +52,18 @@ final class ChestTerminal {
     private final List<Control> maps = new ArrayList<>();
     private final String screen;
     private final boolean painted;
+    private final boolean compact;
+    private final Runnable toggle;
 
     private final int offset;
     private final @Nullable IntConsumer navigate;
 
-    ChestTerminal(String screen, boolean painted) {
-        this(screen, painted, -1, null);
-    }
-
-    ChestTerminal(String screen, boolean painted, int offset, @Nullable IntConsumer navigate) {
+    ChestTerminal(String screen, boolean painted, TerminalLayout layout, Runnable toggle,
+                  int offset, @Nullable IntConsumer navigate) {
         this.screen = screen;
         this.painted = painted;
+        this.compact = layout == TerminalLayout.COMPACT;
+        this.toggle = toggle;
         this.offset = offset;
         this.navigate = navigate;
     }
@@ -102,6 +103,7 @@ final class ChestTerminal {
         if (id.equals("training")) {
             if (action != null) maps.add(control);
         } else if (id.startsWith("map/")) maps.add(control);
+        else if (compact) controls.put(CompactChest.slot(screen.equals("main"), id), control);
         else if (id.equals("deploy")) {
             for (int slot : new int[]{9, 10, 18, 19, 27, 28}) controls.put(slot, control);
         } else if (id.equals("start")) {
@@ -123,27 +125,39 @@ final class ChestTerminal {
 
     private void open(Player player, TerminalDialog page, String exit, Runnable back, BooleanSupplier valid, int first) {
         boolean main = screen.equals("main");
-        var window = new Window(player, main ? InventoryType.CHEST_6_ROW : InventoryType.CHEST_5_ROW,
-                painted ? title(screen, page.title()) : page.title(), valid);
+        // The packed title glyphs contain a fixed five- or six-row background.
+        var type = compact ? InventoryType.CHEST_3_ROW : main ? InventoryType.CHEST_6_ROW : InventoryType.CHEST_5_ROW;
+        var heading = compact ? (main ? Component.text("战术终端 · 三行") : page.title()).color(painted ? GOLD : DARK_BLUE)
+                : painted ? title(screen, page.title()) : page.title();
+        var window = new Window(player, type, heading, valid);
         controls.forEach((slot, control) -> window.put(slot, control, control.id.equals("info") ? page.quote() : List.of()));
+        window.put(compact ? CompactChest.slot(main, "layout") : main ? 35 : 26,
+                new Control("layout", compact ? "切换普通箱式" : "切换三行模式", "normal",
+                        (compact ? "恢复六行终端与五行部署" : "适合短屏，终端与部署均为三行")
+                                + "\n对话框 /cv " + (main ? "menu" : "deploy") + " dialog", toggle), List.of());
         if (main) {
-            window.put(49, new Control("profile", "个人档案", "normal", "", null),
+            window.put(compact ? CompactChest.slot(true, "profile") : 49, new Control("profile", "个人档案", "normal", "", null),
                     page.roster() == null ? List.of(page.title()) : List.of(page.title(), page.roster()));
         } else {
-            window.put(38, new Control("party", "小队成员", "normal", "", null),
+            window.put(compact ? CompactChest.slot(false, "party") : 38, new Control("party", "小队成员", "normal", "", null),
                     page.roster() == null ? List.of(Component.text("当前仅你一人")) : List.of(page.roster()));
             // Rebuild from the live map catalog and queue. Reopening this snapshot could
             // show a restricted map on page two after the viewer's permission expired.
             IntConsumer turn = Objects.requireNonNull(navigate);
+            int row = compact ? 0 : 9;
             for (int i = first; i < Math.min(first + MAPS_PER_PAGE, maps.size()); i++) {
-                window.put(10 + i - first, maps.get(i), List.of());
+                window.put(row + 1 + i - first, maps.get(i), List.of());
             }
-            if (first > 0) window.put(9, new Control("back", "上一页地图", "normal", "",
+            if (first > 0) window.put(row, new Control("back", "上一页地图", "normal", "",
                     () -> turn.accept(first - MAPS_PER_PAGE)), List.of());
-            if (first + MAPS_PER_PAGE < maps.size()) window.put(17, new Control("next", "下一页地图", "normal", "",
+            if (first + MAPS_PER_PAGE < maps.size()) window.put(row + 8, new Control("next", "下一页地图", "normal", "",
                     () -> turn.accept(first + MAPS_PER_PAGE)), List.of());
         }
-        window.put(main ? 53 : 36, new Control(exit.equals("关闭") ? "cancel" : "back", exit, "normal", "", back), List.of());
+        // Keep the red X exclusive to cancelling matchmaking in the compact queue.
+        boolean keepQueue = compact && screen.equals("deploy_queued");
+        window.put(compact ? CompactChest.slot(main, "exit") : main ? 53 : 36,
+                new Control(exit.equals("关闭") && !keepQueue ? "cancel" : "back", exit, "normal",
+                        keepQueue ? "仅关闭页面，继续匹配" : "", back), List.of());
         player.openInventory(window);
     }
 
@@ -172,8 +186,14 @@ final class ChestTerminal {
             boolean dim = control.variant.equals("dim");
             var label = Component.text((selected ? "✔ " : "") + control.label,
                     cancel ? RED : dim ? DARK_GRAY : selected ? GREEN : GOLD).decoration(TextDecoration.ITALIC, false);
-            var item = ItemStack.builder(material(control.id, dim, cancel)).customName(label).lore(lore);
-            if (painted) item.set(DataComponents.ITEM_MODEL, "craftov:ui/" + model(control.id));
+            Material base = material(control.id, dim, cancel);
+            if (compact && !painted && !dim && !cancel) base = CompactChest.icon(control.id, base);
+            var item = ItemStack.builder(base).customName(label).lore(compact ? CompactChest.wrap(slot, lore) : lore);
+            if (painted) {
+                String icon = compact && control.id.equals("start") ? (cancel ? "icon_cancel" : "icon_start")
+                        : compact && control.id.equals("deploy") ? "icon_deploy" : model(control.id);
+                item.set(DataComponents.ITEM_MODEL, "craftov:ui/" + icon);
+            }
             if (selected && (!painted || !control.id.equals("deploy"))) item.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
             setItemStack(slot, item.build());
             if (control.action != null) actions.put(slot, control.action);
@@ -206,6 +226,7 @@ final class ChestTerminal {
             case "CONFIDENTIAL" -> Material.GOLD_INGOT;
             case "SECRET" -> Material.DIAMOND;
             case "back", "next" -> Material.ARROW;
+            case "layout" -> Material.COMPARATOR;
             case "party", "trio", "solo", "profile" -> Material.PLAYER_HEAD;
             case "stash", "mailbox", "secure" -> Material.CHEST;
             case "rank", "ranked", "season" -> Material.GOLDEN_HELMET;
@@ -225,6 +246,7 @@ final class ChestTerminal {
             case "training" -> "map_training";
             case "back" -> "arrow_left";
             case "next" -> "arrow_right";
+            case "layout" -> "icon_mode";
             case "info" -> "icon_value";
             case "range" -> "icon_target";
             case "briefing" -> "icon_tasks";

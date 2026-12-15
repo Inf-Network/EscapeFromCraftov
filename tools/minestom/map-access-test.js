@@ -199,7 +199,17 @@ async function queueCards () {
     await chest(bot, 12)
     const regular = await chest(bot, 20)
     assert.equal(lore(regular, 12), rust)
-    bot.closeWindow(regular)
+    const compact = await chest(bot, 26)
+    assert.equal(compact.inventoryStart, 27)
+    assert.equal(lore(compact, 3), rust)
+    assert.equal(lore(compact, 1), hot)
+    const selected = await chest(bot, 1)
+    assert.equal(lore(selected, 9), '这张地图不开放该难度')
+    assert.equal(lore(selected, 10), '机密 · 等待 1 人\n每局最多 5 队')
+    await chest(bot, 3)
+    const restored = await chest(bot, 9)
+    assert.equal(lore(restored, 3), rust)
+    bot.closeWindow(restored)
     assert.equal(bot.profile().money, 500000)
     assert(!bot.profile().activeRaid)
   }
@@ -212,7 +222,7 @@ async function queueCards () {
   assert.match(tile(empty, 'rustport', 'next').hover_event.value, /绝密 · 等待 1 人/)
   await d.ask('/cv cancel', '已取消匹配')
   await e.ask('/cv cancel', '已取消匹配')
-  console.log('PASS packed and plain chest lore and tier clicks, whole-party cancellation, refresh and no charge')
+  console.log('PASS packed and plain regular and compact chest lore and tier clicks, whole-party cancellation, refresh and no charge')
   await stop()
 }
 
@@ -238,7 +248,7 @@ for key, label, test, enabled in [('lab','内部地图',True,True), ('draft','�
   assert.deepEqual(help.split('\n')[0].replace(/^地图 /, '').split('、').sort(), publicMaps)
   assert.match(help, /\/cv training/)
   assert.deepEqual(await a.complete('/cv queue '), publicMaps)
-  assert.deepEqual(await a.complete('/cv deploy '), ['chest', 'dialog', ...publicMaps].sort())
+  assert.deepEqual(await a.complete('/cv deploy '), ['chest', 'compact', 'dialog', ...publicMaps].sort())
   for (const map of ['proving', 'lab', 'training', 'draft']) {
     assert.deepEqual(await a.complete(`/cv queue ${map} `), [])
     assert.deepEqual(await a.complete(`/cv deploy ${map} NORMAL `), [])

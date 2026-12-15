@@ -121,7 +121,7 @@ public final class RaidHud {
                     int directions = arcs == null ? 0 : arcs.mask();
                     if (!viewer.isOnline() || !compatible(viewer)) {
                         removeLayers(viewer, true);
-                    } else if (paint.board == null && paint.state.held().isEmpty()
+                    } else if (paint.board == null && paint.state.clock() == null && paint.state.held().isEmpty()
                             && paint.state.reticle() == Reticle.HIDDEN && marker == null && directions == 0) {
                         // A crate may already have written search progress to the action bar this tick.
                         removeLayers(viewer, false);

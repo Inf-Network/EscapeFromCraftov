@@ -45,7 +45,7 @@ def generate(pack):
             icons = {}
             for filename, char, width, h, height in measure(archive, font):
                 name = filename.split('craftov_')[-1].removesuffix('.png')
-                if name in ('panel_mate', 'feed_band') and name in icons:
+                if name in ('panel_mate', 'feed_band', 'progress_empty') and name in icons:
                     name += '_2'
                 icons.setdefault(name, [ord(char), int(width * height / h + .5) + 1])
             output[key] = icons

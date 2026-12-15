@@ -173,11 +173,38 @@ def incoming_font(data):
     return result.getvalue()
 
 
+def action_clock_font(data):
+    """Keep the medical bar off the hotbar even at a logical height of 180 pixels."""
+    path = 'assets/betterhud/font/hud_craftov_hud_image.json'
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        layout = json.loads(source.read(path))
+        providers = layout['providers']
+        # Down and medical progress are mutually exclusive. Use the same vertical
+        # anchor for both so that a rescue can replace a countdown in place.
+        frames = {p.get('file'): p for p in providers if p['type'] == 'bitmap'}
+        changed = False
+        for index in range(1, 33):
+            prefix = 'betterhud:image_image_craftov_'
+            med = frames[f'{prefix}med_bar_left_32_{index}.png']
+            down = frames[f'{prefix}downed_bar_left_32_{index}.png']
+            if med['ascent'] != down['ascent']:
+                med['ascent'] = down['ascent']
+                changed = True
+        if not changed:
+            return data
+        result = io.BytesIO()
+        with zipfile.ZipFile(result, 'w') as out:
+            for entry in source.infolist():
+                content = json.dumps(layout, separators=(',', ':')).encode() if entry.filename == path else source.read(entry)
+                out.writestr(entry, content)
+        return result.getvalue()
+
+
 def export(source, output):
     if source.resolve() == output.resolve():
         raise ValueError('请将资源包导出到独立位置')
     # Take a single snapshot. A rebuild replacing the source must not change the bytes after validation.
-    data = incoming_font(responsive_hud(compatible(source.read_bytes())))
+    data = action_clock_font(incoming_font(responsive_hud(compatible(source.read_bytes()))))
     with zipfile.ZipFile(io.BytesIO(data)) as pack:
         counts = validate(pack)
         rewards = has_reward_panels(pack)

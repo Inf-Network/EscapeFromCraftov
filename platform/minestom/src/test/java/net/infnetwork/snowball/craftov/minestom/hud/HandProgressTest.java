@@ -32,7 +32,7 @@ final class HandProgressTest {
 
     @Test void aPendingConfirmationSurvivesAnAnimation() {
         var overlay = new RaidOverlay(-1, 100, false, -1, -1, 0, 0, java.util.List.of(), false,
-                "测试", 10, 20, "库存", Reticle.nearest(8), HandProgress.restore(0, 100, 14), "");
+                "测试", 10, 20, "库存", Reticle.nearest(8), HandProgress.restore(0, 100, 14), "", null);
         var frame = overlay.render(null, HitMarker.DOWN);
         assertTrue(frame.toString().contains("popup_craftov_hit_knock_image"));
         String text = PlainTextComponentSerializer.plainText().serialize(frame);

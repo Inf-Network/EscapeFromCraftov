@@ -50,6 +50,25 @@ class CompatiblePackTest(unittest.TestCase):
             self.assertIn(b'pos.y -= 24.0;', archive.read(target))
             self.assertIn(b'id == 6', archive.read(target))
 
+    def test_clock_export_only_aligns_the_medical_bar_and_is_repeatable(self):
+        data = io.BytesIO()
+        path = 'assets/betterhud/font/hud_craftov_hud_image.json'
+        providers = [dict(type='bitmap', file=f'betterhud:image_image_craftov_{kind}_bar_left_32_{frame}.png',
+                          ascent=y) for frame in range(1, 33) for kind, y in [('med', -20), ('downed', -5), ('extract', -6)]]
+        with zipfile.ZipFile(data, 'w') as archive:
+            archive.writestr(path, json.dumps(dict(providers=providers)))
+            archive.writestr('untouched.png', b'asset')
+        output = pack.action_clock_font(data.getvalue())
+        self.assertEqual(output, pack.action_clock_font(output))
+        with zipfile.ZipFile(io.BytesIO(output)) as archive:
+            self.assertEqual(archive.read('untouched.png'), b'asset')
+            rows = json.loads(archive.read(path))['providers']
+            self.assertEqual(len(providers), len(rows))
+            for original, result in zip(providers, rows):
+                if '_med_bar_' in original['file']:
+                    original['ascent'] = -5
+                self.assertEqual(original, result)
+
     def test_versioned_shader(self):
         original = self.source([{'directory': 'existing'}])
         converted = pack.compatible(original)

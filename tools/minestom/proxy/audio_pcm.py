@@ -24,13 +24,17 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def segments(raw, marks, guard=0):
+def check_header(raw):
     # A stopped JVM can leave the two provisional 0xffffffff lengths in WAVE_FORMAT_EXTENSIBLE.
     # Use only whole frames witnessed on disk while the client was still running.
     require(raw[:4] == b'RIFF' and raw[8:16] == b'WAVEfmt ' and raw[60:64] == b'data', 'Missing wave header')
     fields = struct.unpack_from('<IHHIIHHHHI', raw, 16)
     require(fields == (40, 65534, 2, RATE, RATE * 4, 4, 16, 22, 16, 3)
             and raw[44:60] == bytes.fromhex('0100000000001000800000aa00389b71'), 'Expected stereo PCM16')
+
+
+def segments(raw, marks, guard=0):
+    check_header(raw)
     spans = {}
     pairs = [('quiet', 'confirmed'), ('confirmed', 'input'), ('input', 'end')]
     if 'series' in marks or 'series_end' in marks:

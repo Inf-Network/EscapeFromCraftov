@@ -149,7 +149,7 @@ def continuous(session, run, chat, mark, packed):
             'Expected multiple consecutive confirmations in a fresh practice session')
 
 
-def exercise(run, case, server, state, native, pack, shots):
+def exercise(run, case, server, state, native, pack, shots, video):
     fabric = case == 'inf'
     packed = case != 'plain'
     name = 'Mix' + secrets.token_hex(4)
@@ -205,6 +205,23 @@ def exercise(run, case, server, state, native, pack, shots):
     checks = audit(log.read_text(errors='replace'), active=True)
     require(len(device_lines) == checks, 'Inconsistent game and mixer device logs')
     print('PASS game device and practice', case, flush=True)
+    if video:
+        from practice_video import capture
+        session.clear_chat()
+        start = len(chat())
+        capture(session, run, chat)
+        session.cmd('cv leave')
+        wait(lambda: '原配装已恢复' in chat()[start:], 'practice exit')
+    else:
+        audio_controls(run, session, audio, packed, chat, wait)
+    require(checks == audit(log.read_text(errors='replace'), active=True), 'Device changed during capture')
+    require((run / 'server.log').read_text().count('status=SUCCESSFULLY_LOADED') == int(packed),
+            'Unexpected pack state')
+    if packed:
+        require(shots.pack_state(chat())[0] == 'applied', 'Pack dropped during exercise')
+
+
+def audio_controls(run, session, audio, packed, chat, wait):
     marks = {}
     inode = audio.stat().st_ino
 
@@ -243,15 +260,10 @@ def exercise(run, case, server, state, native, pack, shots):
     continuous(session, run, chat, mark, packed)
     session.cmd('cv leave')
     wait(lambda: '原配装已恢复' in chat()[offset:], 'second practice exit')
-    require(checks == audit(log.read_text(errors='replace'), active=True), 'Device changed during capture')
-    require((run / 'server.log').read_text().count('status=SUCCESSFULLY_LOADED') == int(packed),
-            'Unexpected pack state')
-    if packed:
-        require(shots.pack_state(chat())[0] == 'applied', 'Pack dropped during exercise')
     print('PASS markers', marks, flush=True)
 
 
-def run_case(parent, case, native, pack):
+def run_case(parent, case, native, pack, video):
     shots = mixed.load_shots()
     mixed.CONTROL = CONTROL
     for port in (SERVER, PACK, CONTROL):
@@ -277,7 +289,7 @@ def run_case(parent, case, native, pack):
         require(shots.listener_pid(SERVER) == server.pid and shots.process_cwd(server.pid) == folder,
                 'Not the temporary server')
         require(shots.listener_pid(PACK) == (server.pid if case != 'plain' else None), 'Wrong pack owner')
-        exercise(run, case, server, state, native, pack, shots)
+        exercise(run, case, server, state, native, pack, shots, video)
     finally:
         try:
             mixed.stop_child(state.get('child'))
@@ -291,13 +303,18 @@ def run_case(parent, case, native, pack):
     opens = audit((run / 'openal.log').read_text(errors='replace'), active=True)
     for port in (SERVER, PACK, CONTROL):
         require(shots.listener_pid(port) is None, f'Listener remains on {port}')
-    levels = analyse(run, CACHE, None if case == 'plain' else pack)
-    report = dict(backend='wave', capture_backend=None, device_opens=opens, pcm=levels,
-                  series_input='hold' if case != 'plain' else 'three clicks',
+    report = dict(backend='wave', capture_backend=None, device_opens=opens,
                   wave_sha256=digest(run / 'mix.wav'), client=case, pack=case != 'plain')
     if case == 'inf':
         mod, = (run / 'client/mods').glob('inf-client-*.jar')
         report.update(inf=mod.name, inf_sha256=digest(mod))
+    if video:
+        from practice_video import export
+        report['video'] = export(run, CACHE, pack)
+        print('PASS', case, report['video'], flush=True)
+        return report
+    levels = analyse(run, CACHE, None if case == 'plain' else pack)
+    report.update(pcm=levels, series_input='hold' if case != 'plain' else 'three clicks')
     print('PASS', case, 'input / confirmation correlations',
           round(levels['input']['primary']['correlation'], 3),
           round(levels['confirmed']['confirm']['correlation'], 3),
@@ -308,8 +325,11 @@ def run_case(parent, case, native, pack):
 def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cases', nargs='+', choices=('vanilla', 'inf', 'plain'), default=['vanilla', 'inf', 'plain'])
+    parser.add_argument('--video', action='store_true', help='Record the packed practice scene instead of audio controls')
+    parser.add_argument('--cases', nargs='+', choices=('vanilla', 'inf', 'plain'))
     args = parser.parse_args()
+    args.cases = args.cases or (['vanilla', 'inf'] if args.video else ['vanilla', 'inf', 'plain'])
+    require(not args.video or 'plain' not in args.cases, 'This video scenario needs the server pack')
     require(__debug__ and len(set(args.cases)) == len(args.cases), 'Use unique cases and enable assertions')
     require(platform.system() == 'Darwin' and platform.machine() == 'arm64' and (ROOT / '.git').is_file(),
             'Requires an independent Apple Silicon worktree')
@@ -332,7 +352,7 @@ def main():
     results = dict(minecraft=VERSION, server_sha256=digest(jar), zip_sha1=digest(pack, 'sha1'),
                    native_sha256=LIBRARY, cases={})
     for case in args.cases:
-        results['cases'][case] = run_case(parent, case, native, pack)
+        results['cases'][case] = run_case(parent, case, native, pack, args.video)
         (parent / 'summary.json').write_text(json.dumps(results, indent=2) + '\n')
 
 

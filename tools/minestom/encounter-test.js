@@ -76,9 +76,11 @@ async function login (suffix, packed = true) {
   })
   bot.cues = require('./action-cues')(bot)
   bot.flashes = []
+  bot.incoming = 0
   bot._client.on('boss_bar', p => {
     if (p.action === 1) bot.flash = undefined
     if (!p.title) return
+    if (JSON.stringify(p.title).includes('craftov:incoming')) bot.incoming++
     bot.flash = JSON.stringify(p.title).match(/betterhud:popup_craftov_hit(?:_knock|_kill)?_image/)?.[0]
     if (bot.flash) bot.flashes.push(bot.flash)
   })
@@ -353,6 +355,7 @@ async function exercise () {
   assert.deepEqual(await vitals(d), friendly, 'teammate health changed')
   assert.deepEqual(c.cues(), { primary: 1, hit: 0, focus: 0, restored: 0, custom: 1, vanilla: 0, gold: 2, cyan: 0 })
   assert.equal(c.flashes.length, 0, 'friendly interaction displayed a marker')
+  assert(clients.every(bot => bot.incoming === 0), 'spurious incoming arc')
   const observers = [a, b, d].map(bot => bot.cues())
   await walk(c, 11.55, 3.5)
   await walk(c, 11.55, 7.5)
@@ -373,8 +376,14 @@ async function exercise () {
     assert([a, b, d, separate].every(bot => !bot.flashes.length), 'another player saw the private marker')
     await wait(() => !c.flash, 'marker expiry', 1600)
     assert(!c.flashes.includes('betterhud:popup_craftov_hit_kill_image'))
+    assert(a.incoming > 0, 'missing incoming arc')
+    assert([b, c, d, separate].every(bot => bot.incoming === 0), 'private arc leaked to another player')
+    console.log('PASS incoming arc on the affected connection only')
     console.log('PASS ordinary and down confirmations, expiry and private display')
-  } else assert.equal(c.flashes.length, 0)
+  } else {
+    assert.equal(c.flashes.length, 0)
+    assert(clients.every(bot => bot.incoming === 0), 'unknown pack received an arc')
+  }
   assert.equal(feedback.custom, feedback.primary + feedback.hit)
   assert.equal(feedback.vanilla, 0)
   assert.deepEqual([a, b, d].map(bot => bot.cues()), observers, 'private feedback leaked to another player')

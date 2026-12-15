@@ -50,7 +50,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在仓库或行动背包中，把鼠标移到上半部分底排中间的箱子，可以查看[随身负重和估价](docs/migration/load-summary.md)，包括舒适和超载阈值、对移动速度的影响、战备值与独立计算的安全箱价值。
 
-习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。若窗口上下被裁切，点右侧「切换三行模式」，或直接输入 `/cv menu compact`、`/cv deploy compact`。原版 320×180 可完整显示[三行菜单和快捷栏](docs/migration/compact-terminal.md)。点第三行右数第二格可恢复普通箱式。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。
+习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。若窗口上下被裁切，点右侧「切换三行模式」，或直接输入 `/cv menu compact`、`/cv deploy compact`。原版 320×180 可完整显示[三行菜单和快捷栏](docs/migration/compact-terminal.md)。选三行后，仓库和交易行也会直接用三行。点第三行右数第二格可恢复普通箱式，同时将仓库和交易行恢复为六行。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。
 
 输入 `/cv ` 或 `/party ` 后按 Tab 可查看[当前可用的命令和参数](docs/migration/completion.md)。地图只列出本服开放的难度，邀请和移除只列出当前小队可以操作的人。
 
@@ -70,7 +70,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在 `/cv secure` 中取回物品时，随身空间不足会只取能放下的数量。旧档中的未知或异常物品可以整件移到暂存箱，原有编号和附加数据保留。详见[安全箱取回与暂存](docs/migration/secure-overflow.md)。
 
-仓库默认显示六行。短屏玩家可点击右侧标有 **3** 的箱子，切换到[三行紧凑仓库](docs/migration/short-stash.md)。每页显示 12 组物品，点指南针选择分类，点右上角标有 **6** 的箱子切回。切换保留多选，取消待确认的出售报价。本次连接记住行数，重连恢复六行。
+仓库默认显示六行。短屏玩家可点击右侧标有 **3** 的箱子，切换到[三行紧凑仓库](docs/migration/short-stash.md)。每页显示 12 组物品，点指南针选择分类，点右上角标有 **6** 的箱子切回。切换保留多选，取消待确认的出售报价。只切换仓库不会改变交易行。重新连接时，三行终端用户默认三行，其他用户默认六行。
 
 大厅 `/cv stash` 标题显示全仓估值，悬停底栏中央的仓库图标可看精确金额。切换分类和翻页时仍统计整个仓库，容器内物品只算一次。存取、出售或上架后金额随仓库刷新。详见[全仓估值](docs/migration/stash-total.md)。
 
@@ -150,7 +150,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 大厅 `/cv stash` 中，把鼠标移到仓库物品上，按**交换副手键（默认 F）**即可[直接设置整组售价](docs/migration/stash-listing.md)。先核对成色、售价和手续费，点击「确认上架」才会扣费。点「返回原仓库页」或上架成功后回到原分类、排序和页码。左键取出、右键穿戴和 Shift 多选保持原用法。
 
-交易行默认六行。小窗口看不全时，点击**分类栏上一行、从右数第二格**的箱子图标，切换到[三行紧凑模式](docs/migration/market-compact.md)。图标上的 3 或 6 表示切换后的行数。紧凑模式每页 9 组，切换保留筛选和已调好的价格。关窗再开仍用本次选择，重新连接恢复六行。
+交易行默认六行。小窗口看不全时，点击**分类栏上一行、从右数第二格**的箱子图标，切换到[三行紧凑模式](docs/migration/market-compact.md)。图标上的 3 或 6 表示切换后的行数。紧凑模式每页 9 组，切换保留筛选和已调好的价格。交易行可以单独切换，关窗再开仍用本次选择。重新连接时沿用终端的行数偏好。
 
 大厅使用 `/cv trader` 打开商人，`/cv kit` 领取符合条件的免费补给，`/cv mail` 阅读和领取系统邮件。详见[商人、免费补给与系统邮件](docs/migration/trader.md)。
 

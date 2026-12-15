@@ -63,6 +63,7 @@ final class MarketMenu {
         }
     }
     private static boolean compact(Player player) { return Boolean.TRUE.equals(player.getTag(COMPACT)); }
+    static void compact(Player player, boolean value) { player.setTag(COMPACT, value); }
 
     // Long searches keep their full query in the text input. Bound only the title drawn
     // on the light 176 px shulker background, reserving room for the page counter.
@@ -477,7 +478,7 @@ final class MarketMenu {
                     .lore(List.of(Component.text("本次连接内记住选择", NamedTextColor.GRAY)
                             .decoration(TextDecoration.ITALIC, false))).build();
             button(bar + 7, toggle, () -> {
-                p.setTag(COMPACT, !compact);
+                MarketMenu.compact(p, !compact);
                 redraw.run();
             });
             button(bar + 17, icon("craftov:ui/icon_mail", "我的上架", "点击挂单撤回暂存箱"),

@@ -503,6 +503,7 @@ final class Game {
         refreshTab = true;
         UUID id = player.getUuid();
         online.put(id, player);
+        terminal.restoreRows(player);
         ClientLink link = new ClientLink();
         links.put(player, link);
         link.offer(player);

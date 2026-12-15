@@ -77,7 +77,22 @@ final class TerminalMenu {
 
     void layout(Player p, TerminalLayout layout) {
         if (layout == TerminalLayout.DIALOG) layouts.remove(p.getUuid());
-        else layouts.put(p.getUuid(), layout);
+        else {
+            layouts.put(p.getUuid(), layout);
+            applyRows(p, layout);
+        }
+    }
+
+    void restoreRows(Player p) {
+        var layout = layouts.get(p.getUuid());
+        if (layout != null) applyRows(p, layout);
+    }
+
+    // Only an explicit choice or a new connection should reset per-window overrides.
+    private static void applyRows(Player p, TerminalLayout layout) {
+        boolean compact = layout == TerminalLayout.COMPACT;
+        StashPage.compact(p, compact);
+        MarketMenu.compact(p, compact);
     }
 
     // A replaced page has no remaining right to send a close packet or execute its buttons.

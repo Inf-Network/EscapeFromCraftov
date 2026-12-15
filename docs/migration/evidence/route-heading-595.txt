@@ -1,0 +1,122 @@
+minestom.jar b48fb29b58b6b1d1f8d79257117d493dfd448f3cad01838fed38ab6bcf936a87
+INF 1.5.3 Fabric 0.20.1 SHA-256 b8078b2b4bc594cc57083a004e193c104743bfc8f7f390c5503fc1b434bccf82
+Pack SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5
+Original map SHA-256 9bb735367c0079e7077aa2fbe3b5a36d1521096e0396ed3b63c56a9b7d3dd023
+
+original failure (all four groups)
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 1 (13.5, 95.5) (15.5, 96.5)
+RuntimeError: Unexpected route elevation or heading 65.0 151.2
+Stopped test services and released listeners
+
+original retry (all four groups)
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 4 (103.5, 95.5) (105.5, 96.5)
+PASS original Proving Ground group 4 (103.5, 95.5) (105.5, 96.5)
+PASS fresh device check and original competition seat on reconnect
+PASS walking leg w 103.5 81.91
+PASS walking leg d 118.39 81.9
+PASS walking leg w 118.39 8.3
+PASS walking leg a 106.31 8.3
+PASS walking leg w 105.5 81.61
+PASS walking leg d 118.7 81.61
+PASS walking leg w 118.7 8.44
+PASS walking leg a 105.97 8.44
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two walking extractions, one report and one entry fee each
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two post-restart sign-ins, stable reports and byte-identical ordinary profiles
+Proxy backend connected count 7
+Proxy backend disconnected count 7
+Stopped test services and released listeners
+
+A (all four groups)
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 2 (43.5, 95.5) (45.5, 96.5)
+RuntimeError: Non-target spawn group, first bay required
+Stopped test services and released listeners
+
+B (all four groups)
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 3 (73.5, 95.5) (75.5, 96.5)
+RuntimeError: Non-target spawn group, first bay required
+Stopped test services and released listeners
+
+C (all four groups)
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 3 (73.5, 95.5) (75.5, 96.5)
+RuntimeError: Non-target spawn group, first bay required
+Stopped test services and released listeners
+
+D (all four groups)
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 3 (73.5, 95.5) (75.5, 96.5)
+RuntimeError: Non-target spawn group, first bay required
+Stopped test services and released listeners
+
+E (all four groups)
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 2 (43.5, 95.5) (45.5, 96.5)
+RuntimeError: Non-target spawn group, first bay required
+Stopped test services and released listeners
+
+F (restricted to group 1)
+PASS original first bay fixture SHA-256 13a1ffbcd1835a2bd4b1acb0d6a9779da2762924876b6efdfe0bc920a01c74cc
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 1 (13.5, 95.5) (15.5, 96.5)
+PASS original stationary teammate samples 252 incoming looks 0 outgoing corrections 0
+PASS original Proving Ground group 1 (13.5, 95.5) (15.5, 96.5)
+PASS fresh device check and original competition seat on reconnect
+PASS walking leg w 13.5 81.91
+PASS walking leg d 118.62 81.9
+PASS walking leg w 118.62 8.3
+PASS walking leg a 106.32 8.3
+PASS walking leg w 15.5 81.61
+PASS walking leg d 118.46 81.61
+PASS walking leg w 118.46 8.01
+PASS walking leg a 106.38 8.01
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two walking extractions, one report and one entry fee each
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two post-restart sign-ins, stable reports and byte-identical ordinary profiles
+Proxy backend connected count 7
+Proxy backend disconnected count 7
+Stopped test services and released listeners
+
+G (restricted to group 1)
+PASS original terrain and 24 files checked, first bay fixture SHA-256 13a1ffbcd1835a2bd4b1acb0d6a9779da2762924876b6efdfe0bc920a01c74cc
+PASS two registered accounts and an empty competition store
+PASS same competition raid, squad and single entry fee
+PASS original Proving Ground group 1 (13.5, 95.5) (15.5, 96.5)
+PASS original stationary teammate samples 289 incoming looks 0 outgoing corrections 0
+PASS original Proving Ground group 1 (13.5, 95.5) (15.5, 96.5)
+PASS fresh device check and original competition seat on reconnect
+PASS walking leg w 13.5 81.69
+PASS walking leg d 118.62 81.69
+PASS walking leg w 118.62 8.3
+PASS walking leg a 106.32 8.3
+PASS walking leg w 15.5 81.61
+PASS walking leg d 118.67 81.61
+PASS walking leg w 118.68 8.01
+PASS walking leg a 106.38 8.01
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two walking extractions, one report and one entry fee each
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two post-restart sign-ins, stable reports and byte-identical ordinary profiles
+Proxy backend connected count 7
+Proxy backend disconnected count 7
+Stopped test services and released listeners

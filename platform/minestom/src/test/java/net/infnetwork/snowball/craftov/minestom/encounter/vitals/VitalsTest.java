@@ -142,6 +142,21 @@ final class VitalsTest implements RaidAccess {
     @Override public void cast(Player p, double points, double range) { fail(); }
     @Override public void defeated(Player p, Entity npc) { fail(); }
 
+    private long inputTick;
+    @Override public long feedbackTick(long simulationTick) { return Math.max(inputTick, simulationTick); }
+
+    @Test void inputBeforeVitalsTickStillShowsAllSixFrames() {
+        vitals.tick(10);
+        inputTick = 11;
+        assertTrue(vitals.hit(runner, SOURCE, 5, "交战"));
+        for (int tick = 11; tick <= 16; tick++) {
+            vitals.tick(tick);
+            assertEquals("craftov:misc/hit", runner.texture);
+        }
+        vitals.tick(17);
+        assertNull(runner.texture);
+    }
+
     @Test void onlyConfirmedDirectLossFlashesAndASecondHitRestartsTheSixTicks() {
         var ally = join(UUID.randomUUID());
         vitals.tick(3);

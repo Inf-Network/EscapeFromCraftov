@@ -49,6 +49,11 @@ public final class GroundPack {
         return true;
     }
 
+    boolean containsUid(String uid) {
+        for (var cell : cells.values()) if (Cargo.containsUid(cell.record(), uid)) return true;
+        return false;
+    }
+
     void forEach(Consumer<ItemRecord> visitor) {
         cells.values().forEach(cell -> visitor.accept(cell.record()));
     }

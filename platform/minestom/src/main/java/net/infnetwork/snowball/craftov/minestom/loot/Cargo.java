@@ -347,7 +347,7 @@ public final class Cargo {
     /** A search click may fill a partial carry stack. The crate owns the original record
      * and removes exactly the number of units committed here. */
     int pickUp(ItemRecord source, int held) {
-        return raid ? carry(source, held, Remainder.PARTIAL) : 0;
+        return raid && !conflictingUid(source.uid) ? carry(source, held, Remainder.PARTIAL) : 0;
     }
 
     /** Only the requested carry cell participates. A partial merge leaves the rest in the crate. */
@@ -357,9 +357,7 @@ public final class Cargo {
     @Nullable KeyMove planCell(int key, ItemRecord source, int amount, boolean acceptsHandoff) {
         if (!raid || key < 0 || key >= PACK || !fits(key, source) || source.hasContents()
                 || amount < 1 || amount > source.amount || amount < source.amount && !divisible(source)) return null;
-        if (source.uid != null && (source.amount != 1 || source.uid.isBlank() || containsUid(secure, source.uid)
-                || containsUid(slots.values(), source.uid) || containsUid(mailbox, source.uid)
-                || containsUid(secureReturns, source.uid))) return null;
+        if (source.uid != null && (source.amount != 1 || conflictingUid(source.uid))) return null;
         var old = slots.get(key);
         if (old == null) {
             var carried = source.copy();
@@ -865,17 +863,26 @@ public final class Cargo {
      * source is never mutated or retained. Zero leaves both sides unchanged.
      */
     public int protectFromCrate(@Nullable ItemRecord source) {
-        if (!raid || source == null) return 0;
-        String uid = source.uid;
-        if (uid != null && (uid.isBlank() || containsUid(secure, uid) || containsUid(slots.values(), uid)
-                || containsUid(mailbox, uid) || containsUid(secureReturns, uid))) return 0;
+        if (!raid || source == null || conflictingUid(source.uid)) return 0;
         return storeSecure(source);
     }
 
+    // Check external pickups before any destination changes. A private pack still owns its
+    // identifiers until retrieved or settled, including gear that may be returned by insurance.
+    private boolean conflictingUid(@Nullable String uid) {
+        if (uid == null) return false;
+        if (uid.isBlank() || containsUid(secure, uid) || containsUid(slots.values(), uid)
+                || containsUid(mailbox, uid) || containsUid(secureReturns, uid)) return true;
+        for (var pack : privatePacks) if (pack.containsUid(uid)) return true;
+        return false;
+    }
+
+    static boolean containsUid(ItemRecord record, String uid) {
+        return uid.equals(record.uid) || record.hasContents() && containsUid(record.contents, uid);
+    }
+
     private static boolean containsUid(Iterable<ItemRecord> records, String uid) {
-        for (ItemRecord record : records) {
-            if (uid.equals(record.uid) || record.hasContents() && containsUid(record.contents, uid)) return true;
-        }
+        for (ItemRecord record : records) if (containsUid(record, uid)) return true;
         return false;
     }
 

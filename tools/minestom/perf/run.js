@@ -11,7 +11,8 @@ const root = path.resolve(__dirname, '../../..')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const label = process.argv[2]
 const soak = label === 'soak'
-const pacing = process.env.PACING === '1'
+const schedulerTrial = process.env.SCHEDULER_TRIAL === '1'
+const pacing = schedulerTrial || process.env.PACING === '1'
 const seed = process.env.SPAWN_SEED
 if (pacing) assert(!soak && !process.env.HEAP_TRIAL && /^-?\d+$/.test(seed || ''), 'PACING requires a numeric SPAWN_SEED')
 const port = Number(process.env.PORT || (soak ? 26215 : 26190))
@@ -25,7 +26,7 @@ if (soak) {
 } else assert(['before', 'after'].includes(label) && [26190, 26191, 26215, 26216, 26985].includes(port), 'Usage: [PORT=26190|26191|26215|26216|26985] node tools/minestom/perf/run.js before|after')
 assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
 const heapTrial = process.env.HEAP_TRIAL === '1'
-const lib = path.join(root, !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
+const lib = path.join(root, !schedulerTrial && !heapTrial && label === 'before' ? 'build/baseline-lib' : 'platform/minestom/build/install/craftov/lib')
 const content = path.join(root, 'build/world-content')
 const jar = path.join(lib, 'minestom.jar')
 for (const file of [jar, content]) assert.equal(fs.realpathSync(file), file)
@@ -45,6 +46,11 @@ const jvm = heapTrial || soak
   : ['-Djava.awt.headless=true', '-Xms256m', '-Xmx1536m', '-XX:+UseG1GC']
 if (soak) jvm.push('-Dcraftov.soak=true')
 if (pacing) jvm.push('-Dcraftov.pacingProbe=true')
+if (schedulerTrial) {
+  // Both arms opt in so the control also exercises the precedence of the stock override.
+  jvm.push('-Dcraftov.paced-tick-scheduler=true')
+  if (label === 'before') jvm.push('-Dcraftov.stock-tick-scheduler=true')
+}
 if (process.env.PROFILE) {
   const settings = process.env.PROFILE === '1' ? 'profile' : fs.realpathSync(process.env.PROFILE)
   jvm.push(`-XX:StartFlightRecording=settings=${settings},filename=sample.jfr,dumponexit=true`)
@@ -81,6 +87,9 @@ child.stdin.on('error', error => { failure = error })
 createInterface({ input: child.stdout }).on('line', line => {
   const [kind, id, time, clock] = line.split(' ')
   if (line.includes('在线 8 · 活动对局 0 · 保留席位 0')) emptyConfirmations++
+  if (schedulerTrial && line.startsWith('Craftov tick scheduler=')) {
+    report.scheduler = line.match(/^Craftov tick scheduler=(stock|paced) tps=20$/)?.[1]
+  }
   if (kind === 'probe') ready = true
   if (kind === 'Done') report.startupMs = Math.round(Number(line.match(/\(([\d.]+)s\)/)[1]) * 1000)
   if (kind === 'tick') ticks.push(line.split(' ').slice(1).map(Number))
@@ -297,6 +306,7 @@ async function repeatRaids () {
 }
 async function run () {
   await wait(() => ready && ticks.length, 'probe')
+  if (schedulerTrial) assert.equal(report.scheduler, label === 'before' ? 'stock' : 'paced', 'scheduler path')
   assert.equal(exec('lsof', ...listen).replace(/\nf\d+/g, ''), `p${child.pid}\nn127.0.0.1:${port}`)
   await Promise.all(Array.from({ length: 8 }, (_, i) => join(i)))
   for (let i = 0; i < 8; i += 2) {
@@ -342,4 +352,8 @@ run().catch(error => { console.error(error); process.exitCode = 1 }).finally(asy
   child.stdin.write('stop\n')
   for (let i = 0; i < 120 && child.exitCode === null && !child.signalCode; i++) await sleep(100)
   if (child.exitCode !== 0) { child.kill('SIGKILL'); process.exitCode = 1 }
+  if (schedulerTrial && !process.exitCode) {
+    assert.equal(spawnSync('lsof', listen).status, 1, 'listener still open')
+    console.log(`PASS scheduler=${report.scheduler} jar=${report.jar} clean shutdown and listener released`)
+  }
 })

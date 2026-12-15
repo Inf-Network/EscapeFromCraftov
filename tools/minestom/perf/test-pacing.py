@@ -1,7 +1,7 @@
 """Synthetic tick-end observations for the optional scheduler metrics in report.py."""
 import unittest
 
-from report import pacing_metrics
+from report import check_schedulers, pacing_metrics
 
 
 class PacingTest(unittest.TestCase):
@@ -10,6 +10,15 @@ class PacingTest(unittest.TestCase):
         # Work varies by 1 ms per tick. The start of each tick is still exactly 50 ms apart.
         return [['tick', 0, i + 1, *([0] * 8), 1_000_000 * (51 * i + 1), 1_000_000 * (i + 3)]
                 for i in range(101)]
+
+    def test_same_jar_and_only_the_override_may_differ(self):
+        flags = ['-Dcraftov.paced-tick-scheduler=true']
+        stock = dict(jar='a', label='before', scheduler='stock', jvm=flags + ['-Dcraftov.stock-tick-scheduler=true'])
+        paced = dict(jar='a', label='after', scheduler='paced', jvm=flags)
+        check_schedulers([stock, paced])
+        for edit in [dict(jar='b'), dict(scheduler='stock'), dict(jvm=flags + ['-Xmx1g']), dict(jvm=stock['jvm'])]:
+            with self.assertRaises(AssertionError):
+                check_schedulers([stock, dict(paced, **edit)])
 
     def test_cadence_excludes_work_and_uses_cpu_deltas(self):
         record = dict(processCpuSec=.2, schedulerCpuSec=.1)

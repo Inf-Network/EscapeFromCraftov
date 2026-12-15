@@ -3,7 +3,6 @@ package net.infnetwork.snowball.craftov.minestom;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.infnetwork.snowball.craftov.profile.Profile;
-import java.util.ArrayList;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minestom.server.MinecraftServer;
@@ -266,25 +265,9 @@ final class TerminalMenu {
     }
 
     void guide(Player p, Profile profile, int index) {
-        var page = new TerminalDialog(null, "新手指引 · " + (index + 1) + "/3");
-        List<Component> lines = new ArrayList<>();
-        lines.add(Component.text(switch (index) {
-            case 0 -> "行动目标 · 搜索物资，在倒计时结束前撤离。单人训练和个人靶场会归还原配装，不计战绩。";
-            case 1 -> "行动规则 · 普通行动撤离才可带回战利品。阵亡或放弃只保留安全箱。训练行动可随时退出。";
-            default -> "游戏操作 · 第 9 格右键打开终端。右键搜索物资箱或拉闸。建议在辅助功能中把 FOV 特效调到 100%，用 /cv fov ok 确认。";
-        }));
-        for (var step : Guide.Step.values()) {
-            boolean done = (profile.tutorialMask & step.bit) != 0;
-            lines.add(Component.text((done ? "✔ " : "· ") + step.hint, done ? NamedTextColor.GREEN : NamedTextColor.GRAY));
-        }
-        lines.add(Component.text(profile.tutorialDone ? "指引已结束" : "完成奖励 ◈" + money(Guide.RULES.reward)));
-        page.info(lines, "", null);
-        if (index > 0) page.button("上一页", "", () -> guide(p, profile, index - 1));
-        if (index < 2) page.button("下一页", "", () -> guide(p, profile, index + 1));
-        if (Guide.RULES.active(profile)) {
-            page.button("开始指引", "开启提示", () -> game.command(p, new String[]{"guide", "start"}));
-            page.button("跳过指引", "关闭提示，进度仍会记录", () -> game.command(p, new String[]{"guide", "skip"}));
-        }
+        var page = GuideBriefing.page(profile, index, next -> guide(p, profile, next),
+                () -> game.command(p, new String[]{"guide", "start"}),
+                () -> game.command(p, new String[]{"guide", "skip"}));
         show(p, page, "关闭", () -> {});
     }
 

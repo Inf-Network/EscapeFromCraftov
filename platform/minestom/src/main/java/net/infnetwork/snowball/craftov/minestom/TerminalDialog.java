@@ -33,6 +33,7 @@ final class TerminalDialog {
     private final Map<String, Runnable> actions = new HashMap<>();
     private final Map<String, List<Component>> rows = new java.util.LinkedHashMap<>();
     private @Nullable Component roster;
+    private boolean fourColumns;
 
     TerminalDialog(@Nullable PanelLayout panel, String title) {
         this(panel, title, null);
@@ -110,6 +111,8 @@ final class TerminalDialog {
         addButton(label, hint, bind(action));
     }
 
+    void fourColumns() { fourColumns = true; }
+
     private void addButton(String label, String hint, String command) {
         buttons.add(new DialogActionButton(Component.text(label), hint.isEmpty() ? null : Component.text(hint),
                 92, new DialogAction.RunCommand(command)));
@@ -141,8 +144,8 @@ final class TerminalDialog {
         if (roster != null) body.add(new DialogBody.PlainMessage(roster, 288));
         var metadata = new DialogMetadata(title, null, true, false, DialogAfterAction.NONE, body, List.of());
         var back = new DialogActionButton(Component.text(exitLabel), null, 150, new DialogAction.RunCommand(bind(exit)));
-        if (panel == null && !shortcuts.isEmpty()) {
-            // A fourth column accommodates the shortcuts without losing a row of regular actions.
+        if (panel == null && (fourColumns || !shortcuts.isEmpty())) {
+            // Keep four short labels on one row even at a logical width of 320.
             var grid = buttons.stream().map(b -> new DialogActionButton(b.label(), b.tooltip(), 66, b.action())).toList();
             return new Dialog.MultiAction(metadata, grid, back, 4);
         }

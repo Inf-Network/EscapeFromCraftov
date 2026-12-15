@@ -42,7 +42,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局。加载配套资源包后，即使原版窗口只有 [320×180](docs/migration/terminal-short-screen.md)，大厅终端首屏也能完整看到并点击每日任务、赛季通行证、排位战绩和收藏室。邮件、个人战报和暂存箱在顶部和底部都有入口。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮，仓库和随身物资使用[原版图标](docs/migration/inventory-fallback.md)。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
 
-报名之前，在 `/cv deploy` 或 `/cv deploy chest` 里把鼠标移到地图上，可查看[各开放难度的等待人数和每局小队上限](docs/migration/queue-cards.md)。同一地图、同一难度的普通与排位玩家一起计数。切换地图、难度或重新打开部署页可更新人数。
+报名之前，在 `/cv deploy`、`/cv deploy chest` 或 `/cv deploy compact` 里把鼠标移到地图上，可查看[各开放难度的等待人数和每局小队上限](docs/migration/queue-cards.md)。同一地图、同一难度的普通与排位玩家一起计数。切换地图、难度或重新打开部署页可更新人数。
 
 报名后，动作栏会显示[个人等待时间、同场人数、预计小队数和出发倒计时](docs/migration/queue-feedback.md)。开局前输入 `/cv cancel` 可以取消本次报名。进入地图准备阶段后名单锁定。
 
@@ -50,7 +50,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在仓库或行动背包中，把鼠标移到上半部分底排中间的箱子，可以查看[随身负重和估价](docs/migration/load-summary.md)，包括舒适和超载阈值、对移动速度的影响、战备值与独立计算的安全箱价值。
 
-习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。
+习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。若窗口上下被裁切，点右侧「切换三行模式」，或直接输入 `/cv menu compact`、`/cv deploy compact`。原版 320×180 可完整显示[三行菜单和快捷栏](docs/migration/compact-terminal.md)。点第三行右数第二格可恢复普通箱式。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。
 
 输入 `/cv ` 或 `/party ` 后按 Tab 可查看[当前可用的命令和参数](docs/migration/completion.md)。地图只列出本服开放的难度，邀请和移除只列出当前小队可以操作的人。
 

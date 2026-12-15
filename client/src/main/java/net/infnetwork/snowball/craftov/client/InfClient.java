@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.client;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -28,28 +29,29 @@ import org.slf4j.Logger;
 /** A server-confirmed status strip. No local input or timer can move it between phases. */
 public final class InfClient implements ClientModInitializer {
     private static final Logger LOG = LogUtils.getLogger();
-    private static final InfSession SESSION = new InfSession();
-
-    private static final HudMotion HUD = new HudMotion();
+    private static final BackendSession<ClientPacketListener> BACKEND = new BackendSession<>();
+    private static final InfSession SESSION = BACKEND.session;
+    private static final HudMotion HUD = BACKEND.hud;
     private static HudSettings settings = HudSettings.DEFAULT;
-    private static @Nullable ClientPacketListener owner;
 
-    private static void reset(@Nullable ClientPacketListener connection) {
-        owner = connection;
-        SESSION.reset();
-        HUD.reset();
+    static AccountBinding account() { return BACKEND.account(); }
+
+    static boolean connected(@Nullable ClientPacketListener handler) {
+        if (handler == null) return false;
+        var network = handler.getConnection();
+        if (!BACKEND.playing(handler, network.getPacketListener(), network.isConnected())
+                || Minecraft.getInstance().getConnection() != handler) return false;
+        BACKEND.observe(handler.getCommands());
+        return true;
     }
 
-    private static boolean connected(Minecraft game) {
-        return owner != null && owner == game.getConnection() && owner.getConnection().isConnected();
-    }
-
-    private static boolean current(ClientPlayNetworking.Context context) {
-        return connected(context.client()) && context.responseSender() == ClientPlayNetworking.getSender();
+    static boolean current(ClientPlayNetworking.Context context) {
+        return connected(context.client().getConnection()) && context.responseSender() == ClientPlayNetworking.getSender();
     }
 
     private static void reportLayout(Minecraft game) {
-        if (SESSION.phase() == null || !connected(game)) return;
+        // Check the previous handler even while Minecraft has no local player.
+        if (!connected(BACKEND.owner()) || SESSION.phase() == null) return;
         int hint = SESSION.layoutHint(game.getWindow().getGuiScaledHeight());
         if (hint >= 0) ClientPlayNetworking.send(new LayoutHint(hint));
     }
@@ -74,8 +76,9 @@ public final class InfClient implements ClientModInitializer {
         var bindings = MenuKeys.register(SESSION, HUD, () -> {
             var game = Minecraft.getInstance();
             var connection = game.getConnection();
+            long opened = BACKEND.generation();
             game.setScreen(new HudSettingsScreen(settings, HUD, file,
-                    () -> game.player != null && game.getConnection() == connection && SESSION.phase() != null && HUD.enabled(),
+                    () -> game.player != null && connected(connection) && BACKEND.editorActive(opened),
                     saved -> settings = saved));
         });
 
@@ -87,16 +90,27 @@ public final class InfClient implements ClientModInitializer {
             }
         });
 
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> reset(handler));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            if (handler == owner) reset(null);
+        // A proxy may reconfigure the existing socket before the next Join Game. A normal
+        // respawn or dimension transfer stays in PLAY and must keep the current capabilities.
+        ClientConfigurationConnectionEvents.START.register((handler, client) -> client.execute(() -> {
+            var previous = BACKEND.owner();
+            if (previous != null && previous.getConnection().getPacketListener() == handler) {
+                LOG.debug("INF left PLAY for configuration");
+                BACKEND.leave(previous);
+            }
+        }));
+        ClientPlayConnectionEvents.INIT.register((handler, client) -> LOG.debug("INF created PLAY handler"));
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            LOG.debug("INF joined PLAY");
+            BACKEND.join(handler);
+            MenuKeys.discard(bindings);
         });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> BACKEND.leave(handler));
         ClientPlayNetworking.registerGlobalReceiver(Hello.TYPE, (hello, context) -> {
             if (!current(context)) return;
             // A non-Fabric server can speak v1 without advertising minecraft:register.
-            HUD.reset();
-            if (SESSION.hello(hello.version())) {
-                CompetitionClient.ready(context.client().getConnection());
+            MenuKeys.discard(bindings);
+            if (BACKEND.hello(hello.version(), context.client().getConnection().getCommands())) {
                 context.responseSender().sendPacket(hello);
                 LOG.debug("Replied to craftov:hello {}", hello.version());
             }
@@ -117,7 +131,7 @@ public final class InfClient implements ClientModInitializer {
             reportLayout(context.client());
         });
         ClientPlayNetworking.registerGlobalReceiver(HudOffer.TYPE, (offer, context) -> {
-            if (HUD.offer(offer.version(), System.nanoTime())) {
+            if (current(context) && HUD.offer(offer.version(), System.nanoTime())) {
                 context.responseSender().sendPacket(new HudAck(HudFrame.VERSION));
                 // V1 servers ignore the additional capability and keep sending their original frames.
                 context.responseSender().sendPacket(new HudCaps(HudFrame.DETAILED));
@@ -125,6 +139,7 @@ public final class InfClient implements ClientModInitializer {
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(Display.TYPE, (payload, context) -> {
+            if (!current(context)) return;
             int ack = HUD.receive(payload.bytes(), System.nanoTime());
             if (ack >= 0) context.responseSender().sendPacket(new HudAck(ack));
         });
@@ -135,14 +150,16 @@ public final class InfClient implements ClientModInitializer {
     public static float smoothFovModifier(float vanilla) {
         if (SESSION.phase() == null) return vanilla;
         Minecraft game = Minecraft.getInstance();
+        if (!connected(game.getConnection())) return vanilla;
         return SESSION.smooth(vanilla, game.options.getCameraType().isFirstPerson()
                 && game.getCameraEntity() == game.player, System.nanoTime());
     }
 
     private static void drawPhase(GuiGraphics graphics) {
-        InfSession.Phase phase = SESSION.phase();
         Minecraft game = Minecraft.getInstance();
-        if (phase == null || game.player == null || game.getDebugOverlay().showDebugScreen()) return;
+        if (game.player == null || !connected(game.getConnection()) || game.getDebugOverlay().showDebugScreen()) return;
+        InfSession.Phase phase = SESSION.phase();
+        if (phase == null) return;
 
         if (game.screen != null) return;
         long now = System.nanoTime();

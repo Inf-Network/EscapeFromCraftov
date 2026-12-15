@@ -27,7 +27,7 @@ final class MenuKeys {
             if (!menuClick && !cargoClick && !settingsClick && !keys.held) return;
             var window = game.getWindow();
             var connection = game.getConnection();
-            boolean available = connection != null && game.player != null && game.screen == null
+            boolean available = InfClient.connected(connection) && game.player != null && game.screen == null
                     && game.getOverlay() == null && !game.isPaused() && !game.hasControlDown() && !game.hasAltDown()
                     && !InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_SUPER)
                     && !InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_SUPER);
@@ -62,6 +62,11 @@ final class MenuKeys {
         var key = KeyBindingHelper.getBoundKeyOf(mapping);
         return key.getType() == InputConstants.Type.KEYSYM && !mapping.isUnbound()
                 ? InputConstants.isKeyDown(window, key.getValue()) : mapping.isDown();
+    }
+
+    // Drop clicks queued before a backend handshake without releasing any held key or vanilla binding.
+    static void discard(List<KeyMapping> bindings) {
+        bindings.forEach(MenuKeys::drain);
     }
 
     private static boolean drain(KeyMapping key) {

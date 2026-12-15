@@ -68,6 +68,10 @@ def collect(folder, mode):
         rss = report['rss'][name]
         assert len(rss) == n and min(rss) > 0 and abs(statistics.mean(rss) - phase['rssMiB']) <= .00501
         assert phase['online'] == 8 and (not phase['raids'] or phase['visibleGuards'] > 0 and phase['markerUpdates'] == 0)
+    assert ('-Dcraftov.rotationProbe=true' in report['jvm']) == (mode == 'rotation')
+    if mode == 'rotation':
+        import rotation_report
+        report['rotation'] = rotation_report.collect(folder, BUILD / 'world-content/templates', log, ticks, report)
     if mode == 'diagnostic':
         assert [p['name'] for p in report['captures']] == list(PHASES)
     for phase, point in zip(report['phases'], report['captures']):
@@ -135,7 +139,9 @@ def finish_trial(result, mode, seen):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pairs', type=int, choices=range(1, 6), default=3)
+    count = parser.add_mutually_exclusive_group()
+    count.add_argument('--rotation', type=int, choices=range(1, 6), help='Template trace trials instead of memory pairs')
+    count.add_argument('--pairs', type=int, choices=range(1, 6), default=3)
     parser.add_argument('--collect', nargs='+', type=Path, help='Review previous run.js logs in order, without launching or deleting anything')
     args = parser.parse_args()
     if not __debug__ or not (ROOT / '.git').is_file():
@@ -145,7 +151,8 @@ def main():
     trials = []
     logs = iter(args.collect or [])
     seen = set()
-    for mode in ('baseline', 'diagnostic') * args.pairs:
+    modes = ('rotation',) * args.rotation if args.rotation else ('baseline', 'diagnostic') * args.pairs
+    for mode in modes:
         for _ in range(4):
             if args.collect:
                 folder, data = attempt(next(logs).read_text(), mode)

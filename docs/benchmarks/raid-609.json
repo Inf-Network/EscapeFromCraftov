@@ -1,0 +1,1193 @@
+[
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "db6aa66b03e871492e055d352d6f30ec982fbb6eeaa1ea712e4b5241c18b1e23",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true",
+      "-Dcraftov.rotationProbe=true"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 2.08,
+        "allocatedKiBPerTick": 21.33,
+        "nights": 0,
+        "rssMiB": 312.84,
+        "cpuPct": 6.99,
+        "p95": 1.21,
+        "max": 1.74,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 80.653,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 80.653,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 29,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.25,
+        "allocatedKiBPerTick": 72.98,
+        "nights": 0,
+        "rssMiB": 328.59,
+        "cpuPct": 11.6,
+        "p95": 2.76,
+        "max": 3.52,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 240,
+        "chunks": 835,
+        "endUsedMiB": 96.821,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 96.821,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 540.2,
+        "launches": [
+          155.42
+        ],
+        "launchMaxTick": 35.95,
+        "launchAllocatedMiB": 44.52,
+        "closeMs": 534.11,
+        "visibleGuards": 6
+      },
+      {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 15.57,
+        "allocatedKiBPerTick": 79.73,
+        "nights": 1,
+        "rssMiB": 333.94,
+        "cpuPct": 7.4,
+        "p95": 2.06,
+        "max": 4.16,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 754,
+        "chunks": 1249,
+        "endUsedMiB": 72.396,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 103.511,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2397,
+        "launches": [
+          100.6,
+          100,
+          93.63,
+          139.34
+        ],
+        "launchMaxTick": 14.54,
+        "launchAllocatedMiB": 30.6,
+        "closeMs": 556.51,
+        "visibleGuards": 4
+      },
+      {
+        "name": "repeat",
+        "ticks": 201,
+        "allocatedMiB": 13.74,
+        "allocatedKiBPerTick": 69.99,
+        "nights": 1,
+        "rssMiB": 337.69,
+        "cpuPct": 7.7,
+        "p95": 1.53,
+        "max": 5.12,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 758,
+        "chunks": 1249,
+        "endUsedMiB": 72.439,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 104.215,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2337.88,
+        "launches": [
+          100.51,
+          98.66,
+          98.22,
+          97
+        ],
+        "launchMaxTick": 7.33,
+        "launchAllocatedMiB": 10.54,
+        "closeMs": 613.03,
+        "visibleGuards": 8
+      },
+      {
+        "name": "released",
+        "ticks": 300,
+        "allocatedMiB": 28.04,
+        "allocatedKiBPerTick": 95.72,
+        "nights": 0,
+        "rssMiB": 340.36,
+        "cpuPct": 4.27,
+        "p95": 0.95,
+        "max": 3.35,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 72.285,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 100.082,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "f0d836e0aa6baf56731714843408635845a900cfd22bb6e3022917a5b34bc46e",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        312.453125,
+        312.59375,
+        312.875,
+        313,
+        313.0625,
+        313.03125
+      ],
+      "same": [
+        326.953125,
+        327.671875,
+        328.140625,
+        328.828125,
+        329.03125,
+        329.171875,
+        329.265625,
+        329.96875,
+        330.046875,
+        327.765625,
+        327.6875
+      ],
+      "parallel": [
+        332.890625,
+        333.015625,
+        334.078125,
+        334.203125,
+        334.21875,
+        333.984375,
+        334.078125,
+        334.109375,
+        334.15625,
+        334.296875,
+        334.328125
+      ],
+      "repeat": [
+        335.96875,
+        336.015625,
+        336.078125,
+        336.140625,
+        336.140625,
+        338.96875,
+        339,
+        339.03125,
+        339.046875,
+        339.125,
+        339.03125
+      ],
+      "released": [
+        339.640625,
+        339.671875,
+        339.671875,
+        339.671875,
+        339.65625,
+        340.71875,
+        340.625,
+        340.625,
+        340.6875,
+        340.6875,
+        340.6875,
+        340.6875,
+        340.6875,
+        340.6875,
+        340.6875,
+        340.6875
+      ]
+    },
+    "startupMs": 816,
+    "heapTicks": 1310,
+    "totalAllocatedMiB": 245.67,
+    "processCpuSec": 7.82,
+    "elapsedSec": 65.45,
+    "schedulerCpuSec": 0.87,
+    "intervalP01": 45.85,
+    "intervalP50": 49.99,
+    "intervalP99": 53.22,
+    "intervalMax": 85.5,
+    "intervalsOver55ms": 8,
+    "mode": "rotation",
+    "captures": [],
+    "retainedWarmTicks": 186,
+    "recoveryMs": 5799,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 104.215,
+    "workP99ms": 5.510833,
+    "workMaxMs": 35.953,
+    "tps": 20.0,
+    "gcPauses": 16,
+    "gcPauseMs": 35.451,
+    "inspectionMs": [],
+    "peakSampleMiB": 340.71875,
+    "maxDirectBytes": 32,
+    "slowTicks": 0,
+    "rotation": {
+      "traceSha256": "dc7d3c2b3e3215fdcccd96ae8e4dda7096f0335aafa64ac425aed7f4b667750a",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "unloaded": 266,
+          "warmMs": 3.436,
+          "retireMs": 400.007,
+          "phases": {
+            "same": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "parallel": {
+              "loads": 202,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 162529,
+              "summedLoaderMs": 58.531
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 64,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 146557,
+              "summedLoaderMs": 22.464
+            }
+          }
+        },
+        "proving": {
+          "warm": 28,
+          "unloaded": 240,
+          "warmMs": 2.347,
+          "retireMs": 349.638,
+          "phases": {
+            "same": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "parallel": {
+              "loads": 212,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 105342,
+              "summedLoaderMs": 80.411
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 28,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 31672,
+              "summedLoaderMs": 5.324
+            }
+          }
+        },
+        "rustport": {
+          "warm": 54,
+          "unloaded": 518,
+          "warmMs": 3.34,
+          "retireMs": 800.093,
+          "phases": {
+            "same": {
+              "loads": 464,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 314268,
+              "summedLoaderMs": 342.355
+            },
+            "parallel": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 54,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 83350,
+              "summedLoaderMs": 32.721
+            }
+          }
+        }
+      },
+      "afterLastCloseMs": 4698.997,
+      "cycleMs": 1100.196,
+      "cycleWindow": {
+        "ticks": 23,
+        "elapsedMs": 1150.476,
+        "allocatedBytes": 26609160,
+        "cpuMs": 229.556
+      },
+      "idleWindow": {
+        "ticks": 22,
+        "elapsedMs": 1100.019,
+        "allocatedBytes": 211600,
+        "cpuMs": 17.637
+      }
+    },
+    "logSha256": {
+      "server": "3ce6391aaa6d2bb42092f9ed40dd3b198e0b6cbe7dcab3e4202ea0f57e71bf02",
+      "gc": "f4ad4edd7337b88e0c9b6b9a2b92b1f4c7d760ccb1b90a82e074643ca68d3e61"
+    }
+  },
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "db6aa66b03e871492e055d352d6f30ec982fbb6eeaa1ea712e4b5241c18b1e23",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true",
+      "-Dcraftov.rotationProbe=true"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 2.21,
+        "allocatedKiBPerTick": 22.66,
+        "nights": 0,
+        "rssMiB": 306.09,
+        "cpuPct": 5.4,
+        "p95": 0.77,
+        "max": 1.26,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 78.462,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 78.462,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 29,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.29,
+        "allocatedKiBPerTick": 73.15,
+        "nights": 0,
+        "rssMiB": 322.72,
+        "cpuPct": 9.1,
+        "p95": 1.99,
+        "max": 5.15,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 241,
+        "chunks": 835,
+        "endUsedMiB": 96.401,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 96.401,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 529.3,
+        "launches": [
+          156
+        ],
+        "launchMaxTick": 26.53,
+        "launchAllocatedMiB": 45.31,
+        "closeMs": 563.83,
+        "visibleGuards": 7
+      },
+      {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 15.66,
+        "allocatedKiBPerTick": 80.16,
+        "nights": 0,
+        "rssMiB": 328.32,
+        "cpuPct": 7.1,
+        "p95": 1.18,
+        "max": 2.15,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 757,
+        "chunks": 1249,
+        "endUsedMiB": 72.886,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 102.875,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2349.03,
+        "launches": [
+          100.56,
+          98.69,
+          97.23,
+          144.71
+        ],
+        "launchMaxTick": 8.8,
+        "launchAllocatedMiB": 29.77,
+        "closeMs": 553.27,
+        "visibleGuards": 7
+      },
+      {
+        "name": "repeat",
+        "ticks": 200,
+        "allocatedMiB": 13.78,
+        "allocatedKiBPerTick": 70.57,
+        "nights": 1,
+        "rssMiB": 331.23,
+        "cpuPct": 7.3,
+        "p95": 1.65,
+        "max": 3.3,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 756,
+        "chunks": 1249,
+        "endUsedMiB": 71.563,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 105.391,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2349.03,
+        "launches": [
+          100.59,
+          98.55,
+          97.73,
+          96.45
+        ],
+        "launchMaxTick": 7.87,
+        "launchAllocatedMiB": 11.78,
+        "closeMs": 604.43,
+        "visibleGuards": 6
+      },
+      {
+        "name": "released",
+        "ticks": 300,
+        "allocatedMiB": 27.97,
+        "allocatedKiBPerTick": 95.46,
+        "nights": 0,
+        "rssMiB": 335.31,
+        "cpuPct": 5.27,
+        "p95": 1.59,
+        "max": 7.13,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 371,
+        "endUsedMiB": 72.373,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 99.217,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "f0d836e0aa6baf56731714843408635845a900cfd22bb6e3022917a5b34bc46e",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        305.75,
+        305.859375,
+        306.09375,
+        306.25,
+        306.265625,
+        306.296875
+      ],
+      "same": [
+        320.640625,
+        321.328125,
+        321.796875,
+        322.515625,
+        322.796875,
+        322.921875,
+        323.03125,
+        323.765625,
+        323.890625,
+        323.625,
+        323.65625
+      ],
+      "parallel": [
+        329.359375,
+        329.53125,
+        329.65625,
+        329.765625,
+        327.453125,
+        327.453125,
+        327.546875,
+        327.546875,
+        327.578125,
+        327.75,
+        327.90625
+      ],
+      "repeat": [
+        329.484375,
+        329.53125,
+        329.5625,
+        329.625,
+        329.640625,
+        329.671875,
+        333.09375,
+        333.171875,
+        333.1875,
+        333.296875,
+        333.21875
+      ],
+      "released": [
+        333.78125,
+        333.78125,
+        333.78125,
+        333.875,
+        333.875,
+        336.03125,
+        336.015625,
+        336.015625,
+        335.984375,
+        335.96875,
+        335.96875,
+        335.96875,
+        335.96875,
+        335.96875,
+        335.96875,
+        335.96875
+      ]
+    },
+    "startupMs": 940,
+    "heapTicks": 1310,
+    "totalAllocatedMiB": 243.73,
+    "processCpuSec": 7.05,
+    "elapsedSec": 65.45,
+    "schedulerCpuSec": 0.77,
+    "intervalP01": 45.8,
+    "intervalP50": 50,
+    "intervalP99": 53.87,
+    "intervalMax": 76.17,
+    "intervalsOver55ms": 10,
+    "mode": "rotation",
+    "captures": [],
+    "retainedWarmTicks": 186,
+    "recoveryMs": 5799,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 105.391,
+    "workP99ms": 7.126125,
+    "workMaxMs": 26.527167,
+    "tps": 20.0,
+    "gcPauses": 16,
+    "gcPauseMs": 41.442,
+    "inspectionMs": [],
+    "peakSampleMiB": 336.03125,
+    "maxDirectBytes": 32,
+    "slowTicks": 0,
+    "rotation": {
+      "traceSha256": "6352732eac257ad4d8f0e35244dcc0546b51a369af29e3fbe793b1649d0b404c",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "unloaded": 266,
+          "warmMs": 7.485,
+          "retireMs": 400.622,
+          "phases": {
+            "same": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "parallel": {
+              "loads": 202,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 162529,
+              "summedLoaderMs": 51.662
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 64,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 146557,
+              "summedLoaderMs": 45.074
+            }
+          }
+        },
+        "proving": {
+          "warm": 28,
+          "unloaded": 240,
+          "warmMs": 4.849,
+          "retireMs": 349.503,
+          "phases": {
+            "same": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "parallel": {
+              "loads": 212,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 105342,
+              "summedLoaderMs": 45.809
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 28,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 31672,
+              "summedLoaderMs": 12.173
+            }
+          }
+        },
+        "rustport": {
+          "warm": 54,
+          "unloaded": 518,
+          "warmMs": 5.231,
+          "retireMs": 799.768,
+          "phases": {
+            "same": {
+              "loads": 464,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 314268,
+              "summedLoaderMs": 287.042
+            },
+            "parallel": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 54,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 83350,
+              "summedLoaderMs": 58.627
+            }
+          }
+        }
+      },
+      "afterLastCloseMs": 4699.73,
+      "cycleMs": 1099.195,
+      "cycleWindow": {
+        "ticks": 23,
+        "elapsedMs": 1150.494,
+        "allocatedBytes": 26580208,
+        "cpuMs": 373.379
+      },
+      "idleWindow": {
+        "ticks": 21,
+        "elapsedMs": 1052.951,
+        "allocatedBytes": 206088,
+        "cpuMs": 28.528
+      }
+    },
+    "logSha256": {
+      "server": "2b8d9efd91cc6053055a647268dd299fd6359b288091868a400bdf04ff9ceb7d",
+      "gc": "5ded1fcdbf87ff25de9915502364f883d09e96b6c478580e56cb9412ec2e2290"
+    }
+  },
+  {
+    "checkAdmission": false,
+    "pocketValue": 420000,
+    "jar": "db6aa66b03e871492e055d352d6f30ec982fbb6eeaa1ea712e4b5241c18b1e23",
+    "jvm": [
+      "-Djava.awt.headless=true",
+      "-Dminestom.chunk-view-distance=6",
+      "-Xms128m",
+      "-Xmx1024m",
+      "-XX:+UseG1GC",
+      "-Dcraftov.pacingProbe=true",
+      "-Xlog:gc:file=gc.log",
+      "-Dcraftov.memoryMap=true",
+      "-Dcraftov.rotationProbe=true"
+    ],
+    "phases": [
+      {
+        "name": "lobby",
+        "ticks": 100,
+        "allocatedMiB": 1.7,
+        "allocatedKiBPerTick": 17.4,
+        "nights": 0,
+        "rssMiB": 309.65,
+        "cpuPct": 6.8,
+        "p95": 0.88,
+        "max": 1.13,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 587,
+        "endUsedMiB": 83.37,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 83.37,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 29,
+        "bases": 4
+      },
+      {
+        "name": "same",
+        "ticks": 200,
+        "allocatedMiB": 14.36,
+        "allocatedKiBPerTick": 73.52,
+        "nights": 0,
+        "rssMiB": 326.11,
+        "cpuPct": 8.6,
+        "p95": 1.88,
+        "max": 4.22,
+        "online": 8,
+        "raids": 1,
+        "markerUpdates": 0,
+        "entities": 241,
+        "chunks": 1051,
+        "endUsedMiB": 100.911,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 100.911,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 431.27,
+        "launches": [
+          155.37
+        ],
+        "launchMaxTick": 27.56,
+        "launchAllocatedMiB": 44.69,
+        "closeMs": 554.61,
+        "visibleGuards": 7
+      },
+      {
+        "name": "parallel",
+        "ticks": 200,
+        "allocatedMiB": 15.67,
+        "allocatedKiBPerTick": 80.26,
+        "nights": 0,
+        "rssMiB": 330.28,
+        "cpuPct": 6.6,
+        "p95": 1.17,
+        "max": 1.99,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 758,
+        "chunks": 1465,
+        "endUsedMiB": 79.234,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 79.234,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2332.59,
+        "launches": [
+          100.93,
+          99.85,
+          99.18,
+          96.27
+        ],
+        "launchMaxTick": 7.9,
+        "launchAllocatedMiB": 30.33,
+        "closeMs": 588.96,
+        "visibleGuards": 8
+      },
+      {
+        "name": "repeat",
+        "ticks": 200,
+        "allocatedMiB": 13.69,
+        "allocatedKiBPerTick": 70.11,
+        "nights": 0,
+        "rssMiB": 338.68,
+        "cpuPct": 7.39,
+        "p95": 1.6,
+        "max": 5.64,
+        "online": 8,
+        "raids": 4,
+        "markerUpdates": 0,
+        "entities": 758,
+        "chunks": 1465,
+        "endUsedMiB": 80.015,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 104.791,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4,
+        "clientMs": 2348.97,
+        "launches": [
+          100.48,
+          98.57,
+          98.14,
+          97.01
+        ],
+        "launchMaxTick": 7.53,
+        "launchAllocatedMiB": 10.6,
+        "closeMs": 608.01,
+        "visibleGuards": 8
+      },
+      {
+        "name": "released",
+        "ticks": 300,
+        "allocatedMiB": 28,
+        "allocatedKiBPerTick": 95.56,
+        "nights": 0,
+        "rssMiB": 340.84,
+        "cpuPct": 3.73,
+        "p95": 0.59,
+        "max": 4.15,
+        "online": 8,
+        "raids": 0,
+        "markerUpdates": 0,
+        "entities": 0,
+        "chunks": 587,
+        "endUsedMiB": 80.379,
+        "endCommittedMiB": 130,
+        "peakUsedMiB": 107.402,
+        "peakCommittedMiB": 130,
+        "directMiB": 0,
+        "directCount": 32,
+        "bases": 4
+      }
+    ],
+    "spawnSeed": "96488",
+    "java": "openjdk 25 2025-09-16 LTS",
+    "node": "v24.12.0",
+    "inputs": "f0d836e0aa6baf56731714843408635845a900cfd22bb6e3022917a5b34bc46e",
+    "os": "Darwin 27.2.0 arm64",
+    "settlements": [
+      8,
+      8,
+      8
+    ],
+    "rss": {
+      "lobby": [
+        309.375,
+        309.46875,
+        309.65625,
+        309.734375,
+        309.765625,
+        309.890625
+      ],
+      "same": [
+        324.53125,
+        325.203125,
+        325.703125,
+        326.328125,
+        326.53125,
+        326.65625,
+        326.6875,
+        327.515625,
+        327.625,
+        325.21875,
+        325.234375
+      ],
+      "parallel": [
+        329.90625,
+        330.078125,
+        330.078125,
+        330.171875,
+        330.265625,
+        330.25,
+        330.359375,
+        330.359375,
+        330.453125,
+        330.53125,
+        330.578125
+      ],
+      "repeat": [
+        332.484375,
+        339.140625,
+        339.171875,
+        339.234375,
+        339.234375,
+        339.28125,
+        339.3125,
+        339.390625,
+        339.390625,
+        339.484375,
+        339.359375
+      ],
+      "released": [
+        339.890625,
+        339.890625,
+        339.890625,
+        339.921875,
+        339.921875,
+        341.3125,
+        341.25,
+        341.25,
+        341.25,
+        341.265625,
+        341.265625,
+        341.265625,
+        341.265625,
+        341.265625,
+        341.265625,
+        341.265625
+      ]
+    },
+    "startupMs": 796,
+    "heapTicks": 1310,
+    "totalAllocatedMiB": 250.19,
+    "processCpuSec": 6.95,
+    "elapsedSec": 65.45,
+    "schedulerCpuSec": 0.74,
+    "intervalP01": 46.19,
+    "intervalP50": 49.99,
+    "intervalP99": 53.27,
+    "intervalMax": 77.33,
+    "intervalsOver55ms": 7,
+    "mode": "rotation",
+    "captures": [],
+    "retainedWarmTicks": 186,
+    "recoveryMs": 5799,
+    "peakCommittedMiB": 130,
+    "peakUsedMiB": 107.402,
+    "workP99ms": 5.639416,
+    "workMaxMs": 27.563334,
+    "tps": 20.0,
+    "gcPauses": 16,
+    "gcPauseMs": 35.878,
+    "inspectionMs": [],
+    "peakSampleMiB": 341.3125,
+    "maxDirectBytes": 32,
+    "slowTicks": 0,
+    "rotation": {
+      "traceSha256": "0e92374129e7e33676235f8e04b49b6a0e46ca3ec4f2dc77964e443a9a2c8fcb",
+      "maps": {
+        "chiyuan": {
+          "warm": 64,
+          "unloaded": 266,
+          "warmMs": 2.544,
+          "retireMs": 399.907,
+          "phases": {
+            "same": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "parallel": {
+              "loads": 202,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 162529,
+              "summedLoaderMs": 106.867
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 64,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 146557,
+              "summedLoaderMs": 23.374
+            }
+          }
+        },
+        "proving": {
+          "warm": 28,
+          "unloaded": 240,
+          "warmMs": 1.377,
+          "retireMs": 349.968,
+          "phases": {
+            "same": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "parallel": {
+              "loads": 212,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 105342,
+              "summedLoaderMs": 382.457
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 28,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 31672,
+              "summedLoaderMs": 4.871
+            }
+          }
+        },
+        "rustport": {
+          "warm": 54,
+          "unloaded": 518,
+          "warmMs": 3.383,
+          "retireMs": 799.926,
+          "phases": {
+            "same": {
+              "loads": 464,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 314268,
+              "summedLoaderMs": 233.078
+            },
+            "parallel": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "repeat": {
+              "loads": 0,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 0,
+              "summedLoaderMs": 0.0
+            },
+            "replacement": {
+              "loads": 54,
+              "missingRegion": 0,
+              "emptyLocation": 0,
+              "payloadBytes": 83350,
+              "summedLoaderMs": 38.822
+            }
+          }
+        }
+      },
+      "afterLastCloseMs": 4698.829,
+      "cycleMs": 1100.095,
+      "cycleWindow": {
+        "ticks": 23,
+        "elapsedMs": 1150.137,
+        "allocatedBytes": 26551752,
+        "cpuMs": 263.839
+      },
+      "idleWindow": {
+        "ticks": 21,
+        "elapsedMs": 1049.367,
+        "allocatedBytes": 206648,
+        "cpuMs": 35.379
+      }
+    },
+    "logSha256": {
+      "server": "ef1b276bac6a2ce583996f9f91cf78f13be4c506305dae6dbfd3bd0027dc36b6",
+      "gc": "a3b78b3a93b50ba28a315ef110c5e593660a990de7b38f96938a2b94f10cbf57"
+    }
+  }
+]

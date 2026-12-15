@@ -14,6 +14,9 @@ import net.minestom.server.instance.SharedInstance;
 public final class RaidProbe {
     public static void main(String[] args) throws Exception {
         Server.main(args);
+        if (Boolean.getBoolean("craftov.rotationProbe")) {
+            Class.forName("RotationProbe").getMethod("install").invoke(null);
+        }
         var memory = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
         if (!memory.isThreadAllocatedMemoryEnabled()) throw new IllegalStateException("Allocation tracking is disabled");
         var os = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);

@@ -18,14 +18,14 @@ from test_inf_update import archive, digest, mod
 
 TOOLS = Path(__file__).resolve().parent
 MC = '1.21.11'
-CURRENT = '1.8.2'
+CURRENT = '1.9.0'
 LOADER = '0.20.1'
 API = '0.141.7+1.21.11'
 MANUAL = ['--minecraft', MC, '--loader', LOADER, '--java', '21']
 
 
 # The proxy's historical import fixture still calls client() with a 1.5.0 filename.
-def client(version='1.5.0', omit=None, **kwargs):
+def client(version='1.5.0', omit=None, missing_reveal=None, **kwargs):
     with zipfile.ZipFile(io.BytesIO(mod(version=version, **kwargs))) as jar:
         files = {n: jar.read(n) for n in jar.namelist()}
     descriptor = (TOOLS.parent / 'src/main/resources/inf-client.mixins.json').read_bytes()
@@ -36,6 +36,9 @@ def client(version='1.5.0', omit=None, **kwargs):
     files['inf-client.mixins.json'] = descriptor
     for name in json.loads(descriptor)['client']:
         files['net/infnetwork/snowball/craftov/client/mixin/' + name + '.class'] = b'\xca\xfe\xba\xbe'
+    for suffix in ('', '$Window', '$Mark', '$Fill'):
+        if suffix != missing_reveal:
+            files[f'net/infnetwork/snowball/craftov/client/CrateReveal{suffix}.class'] = b'\xca\xfe\xba\xbe'
     return archive(files)
 
 
@@ -211,8 +214,17 @@ class CheckTest(unittest.TestCase):
         self.fabric.write_bytes(api(nested={'id': 'example', 'jars': [{'file': 'more.jar'}]}))
         self.run_check(*MANUAL, code=3)
 
+    def test_reveal_helpers_are_required_from_190(self):
+        for suffix in ('', '$Window', '$Mark', '$Fill'):
+            with self.subTest(suffix=suffix):
+                self.active.write_bytes(client(version=CURRENT, missing_reveal=suffix))
+                self.assertIn('INF 包损坏', self.run_check(*MANUAL, code=1))
+        self.active.write_bytes(client(version='1.8.2', missing_reveal='$Window'))
+        self.run_check(*MANUAL)
+
     def test_required_mixin_cannot_disappear_with_its_declaration(self):
-        for name in ('GameRendererMixin', 'ConnectionMixin', 'ChatComponentAccessor'):
+        for name in ('GameRendererMixin', 'ConnectionMixin', 'ChatComponentAccessor',
+                     'CratePacketsMixin', 'CrateScreenMixin'):
             with self.subTest(name=name):
                 self.active.write_bytes(client(version=CURRENT, omit=name))
                 self.run_check(*MANUAL, code=1)

@@ -1,8 +1,8 @@
-# INF 1.8.2 菜单与对局 HUD
+# INF 1.9.0 菜单与对局 HUD
 
 ## 安装与显示
 
-在支持 Modrinth 格式的启动器中导入 `inf-client-1.21.11-1.8.2.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.8.2.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
+在支持 Modrinth 格式的启动器中导入 `inf-client-1.21.11-1.9.0.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.9.0.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
 
 标题页可直接打开[INF 客户端首页](inf-home.md)，进服前查看按键和编辑 HUD。
 

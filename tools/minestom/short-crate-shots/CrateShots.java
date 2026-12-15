@@ -7,7 +7,10 @@ import net.minestom.server.command.builder.Command;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
+import net.minestom.server.timer.TaskSchedule;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.IntStream;
@@ -39,6 +42,34 @@ public final class CrateShots {
             });
         });
         MinecraftServer.getCommandManager().register(scan);
+        var reveal = new Command("fixturereveal");
+        reveal.setDefaultExecutor((sender, ctx) -> {
+            if (!(sender instanceof Player player)) return;
+            MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
+                var source = new Entity(EntityType.INTERACTION);
+                var box = new Crate(() -> records);
+                var clock = box.clock(catalog, "crate");
+                for (int i = 0; i < 1000 && clock.revealed() < 2; i++) clock.advance(i, null);
+                if (clock.revealed() != 2) throw new IllegalStateException("Expected two visible items");
+                box.preview(null, view -> menu.loot(player, "物资箱", view, source,
+                        () -> true, (index, mode) -> {}, false, null));
+                var window = player.getOpenInventory();
+                System.out.println("REVEAL READY " + window.getSize());
+                // Wait for a stable first frame before advancing exactly one real search step.
+                player.scheduler().submitTask(() -> {
+                    if (player.getOpenInventory() != window) return TaskSchedule.stop();
+                    if (!Files.exists(Path.of("advance"))) return TaskSchedule.tick(1);
+                    for (int i = 1000; i < 2000 && clock.revealed() < 3; i++) clock.advance(i, null);
+                    if (clock.revealed() != 3) throw new IllegalStateException("Missing reveal");
+                    box.preview(null, view -> menu.loot(player, "物资箱", view, source,
+                            () -> true, (index, mode) -> {}, true, null));
+                    if (player.getOpenInventory() != window) throw new IllegalStateException("Window changed");
+                    System.out.println("REVEAL SENT");
+                    return TaskSchedule.stop();
+                });
+            });
+        });
+        MinecraftServer.getCommandManager().register(reveal);
         var command = new Command("fixturecrate");
         command.setDefaultExecutor((sender, ctx) -> {
             if (!(sender instanceof Player p)) return;

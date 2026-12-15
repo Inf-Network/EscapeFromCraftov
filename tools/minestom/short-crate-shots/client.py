@@ -55,7 +55,60 @@ def check_pages(folder):
     assert pages['middle'] == pages['returned'] and len(set(pages.values())) == 3
 
 
-def main(plain, cache, inf, height):
+def check_reveal(session, run, log, height, scale, compact, inf):
+    # The fixture only replaces slot 2 with a revealed stack and moves the clock to slot 3.
+    rows = 3 if compact else 5
+    left = (1280 // scale - 176) // 2 + 8
+    top = (height // scale - (114 + 18 * rows)) // 2 + 18
+    session.cmd('fixturereveal')
+    session.wait_until(lambda: f'REVEAL READY {rows*9}' in log.read_text(), 10, 'reveal window')
+    session.park_mouse()
+    time.sleep(.85)
+
+    def capture(name):
+        with Image.open(session.shot('reveal-' + name)) as raw:
+            assert raw.size == (1280, height)
+            frame = raw.convert('RGB')
+        # Sample the centers of all logical pixels, including the one-pixel gutter.
+        return {(slot, x, y): frame.getpixel(((left + 18*slot + x)*scale + scale//2,
+                                               (top + y)*scale + scale//2))
+                for slot in range(9) for x in range(-1, 17) for y in range(-1, 17)}
+
+    before = capture('before')
+    (run / 'advance').touch(exist_ok=False)
+    # The generic wait helper sleeps 500 ms between attempts, nearly the whole fade.
+    deadline = time.monotonic() + 5
+    while 'REVEAL SENT' not in log.read_text():
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Server did not advance the search')
+        time.sleep(.01)
+    time.sleep(.10)
+    current = capture('active')
+    time.sleep(.8)
+    after = capture('after')
+    border = {k for k in before if k[1] in (-1, 16) or k[2] in (-1, 16)}
+    # Both clients must visibly receive the item and the next clock. A frozen client
+    # with no animated border must not pass the vanilla control.
+    for frame in (current, after):
+        delta = [k[0] for k in before.keys() - border if frame[k] != before[k]]
+        assert set(delta) == {2, 3} and delta.count(2) >= 60 and delta.count(3) >= 20, set(delta)
+    # The vanilla pack gives the processor a permanent red quality frame. Only compare
+    # its post-reveal frames. The local models also need to restore their original gutter.
+    if inf:
+        assert all(before[k] == after[k] for k in border), 'The flash left a permanent border'
+    changed = {k for k in border if current[k] != after[k]}
+    corners = {(2, x, y) for _, x, y in border if (x < 3 or x >= 13) and (y < 3 or y >= 13)}
+    assert len(corners) == 28
+    assert changed == (corners if inf else set()), (len(changed), sorted(changed)[:8])
+    for key in changed:
+        r, g, b = current[key]
+        assert min(g, b) > r + 45, (key, current[key])
+    print('PASS reveal', rows, 'rows, scale', scale, 'changed border pixels', len(changed), flush=True)
+    session.key('Escape')
+    time.sleep(.5)
+
+
+def main(plain, cache, inf, height, reveal_scale):
     mixed.GAME = cache.resolve(strict=True)
     shots = mixed.load_shots()
     if not shots.MACOS or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
@@ -85,7 +138,7 @@ def main(plain, cache, inf, height):
     wrapper.write_text(f"#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{policy}' /usr/bin/java \"$@\"\n")
     wrapper.chmod(0o700)
     cfg = SimpleNamespace(java=str(wrapper), name=name, size=f'1280x{height}', lang='zh_cn', port=PORT,
-                          gui_scale=0, managed_group=True)
+                          gui_scale=reveal_scale or 0, managed_group=True)
     log = run / 'server.log'
     libs = ROOT / 'platform/minestom/build/install/craftov/lib'
     subprocess.run(['javac', '-J-Djava.awt.headless=true', '-proc:none', '-cp', str(libs / '*'), '-d', run,
@@ -119,8 +172,8 @@ def main(plain, cache, inf, height):
         session.clear_chat()
 
         # Auto plus Unicode picks scale four even at 720 px; the usual scale calculator picks three.
-        cfg.gui_scale = 4
-        compact = height == 720
+        cfg.gui_scale = reveal_scale or 4
+        compact = height // cfg.gui_scale < 222
         if inf:
             from inf_fixture import verify_trace
             verify_trace(client_log.read_text(errors='replace'), 'LOBBY')
@@ -129,6 +182,8 @@ def main(plain, cache, inf, height):
             time.sleep(.8)
             session.key('Escape')
             time.sleep(.5)
+        if reveal_scale:
+            check_reveal(session, run, log, height, reveal_scale, compact, inf)
         if compact:
             session.cmd('fixturescan')
             session.wait_until(lambda: 'SCAN 27' in log.read_text(), 10, 'paused search opened')
@@ -165,11 +220,15 @@ def main(plain, cache, inf, height):
                 assert image.size == (1280, height)
                 rgb = image.convert('RGB')
                 # The pack replaces the five-row chest frame. The shulker frame stays vanilla.
-                top, bottom = (24, 684) if compact else (72, 880)
+                rows = 3 if compact else 5
+                scale = cfg.gui_scale
+                top = (height // scale - 114 - rows * 18) // 2 * scale
+                # The shulker frame ends one GUI pixel earlier than the five-row chest.
+                bottom = top + (165 if compact else 202) * scale
                 color = (0, 0, 0) if compact or plain else (7, 9, 12)
                 for y in (top, bottom):
                     # In the themed chest the first bottom pixel is blended with the hotbar label.
-                    assert all(rgb.getpixel((640, y+i)) == color for i in (1, 2, 3)), (tag, y)
+                    assert all(rgb.getpixel((640, y+i)) == color for i in range(1, scale)), (tag, y)
                 print(tag, 'frame', top, bottom+3, flush=True)
 
         capture('first')
@@ -214,5 +273,6 @@ if __name__ == '__main__':
     parser.add_argument('--inf', action='store_true', help='Let INF provide the screen height')
     parser.add_argument('--mc-dir', type=Path, default=mixed.GAME)
     parser.add_argument('--height', type=int, choices=(720, 960), default=720)
+    parser.add_argument('--reveal-scale', type=int, choices=(2, 4), help='Also check the temporary reveal border')
     args = parser.parse_args()
-    main(args.plain, args.mc_dir, args.inf, args.height)
+    main(args.plain, args.mc_dir, args.inf, args.height, args.reveal_scale)

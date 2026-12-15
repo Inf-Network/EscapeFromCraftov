@@ -1,0 +1,72 @@
+INF 1.6.0 · Minecraft Java 1.21.11 · 025c51ca56ad
+独立测试服与隔离联调。仅含合成账号的结果，不包含认证材料、账号标识或本机路径。
+
+发行件 SHA-256
+4a1cc7a5b020daf6b770c541c6d401207f0d0092384ba4134a4259bb7f810751  Craftov-server-1.21.11-025c51ca5.zip
+0e34f472547f16daff90010f0666af50a90d38383370248747262ea8195a68b3  craftov-paper-bridge.jar
+adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b  craftov-velocity.jar
+fd06ebb69ef88fd6869a2f65ff5960b3c56e951eddcc8e30081b57ab5d4bff3b  inf-client-1.21.11-1.6.0.jar
+a68b3cdefbd4bbfa4dbfb51ecd3391505833f1e4aaa9f7b541573edc624114c3  inf-client-1.21.11-1.6.0.mrpack
+d8cae477f374b378fe54c52fba39f36af3c74d951923852b2e3f6d8cd43da8fa  Craftov-INF-1.6.0-local.mrpack
+
+本地导入与原版 26.4 混排
+PASS minecraft-launcher-lib import · fabric-loader-0.20.1-1.21.11 · two original JARs
+PASS imported INF package SHA-256 d8cae477f374b378fe54c52fba39f36af3c74d951923852b2e3f6d8cd43da8fa
+PASS shared raid and squad 行动 #1 · proving · 小队 1
+PASS minecraft-launcher-lib import · fabric-loader-0.20.1-1.21.11 · two original JARs
+PASS imported INF package SHA-256 d8cae477f374b378fe54c52fba39f36af3c74d951923852b2e3f6d8cd43da8fa
+PASS two players restored their original squad and settled once each
+Proxy backend connected count 4
+Proxy backend disconnected count 4
+Stopped test services and released listeners
+
+登记与比赛准入
+PASS opt-in registration matches the authenticated profile
+PASS same account with the registered INF client reached the competition lobby
+PASS 1.21.11 unregistered client refused after sign-in, profiles unchanged
+PASS 26.4 unregistered client refused after sign-in, profiles unchanged
+PASS ordinary and competition profiles remain separate
+Proxy backend connected count 4
+Proxy backend disconnected count 4
+Stopped test services and released listeners
+
+双人比赛、重连与撤离
+PASS original Proving Ground group 4 (103.5, 95.5) (105.5, 96.5)
+PASS original stationary teammate samples 244 incoming looks 0 outgoing corrections 0
+PASS original Proving Ground group 4 (103.5, 95.5) (105.5, 96.5)
+PASS fresh device check and original competition seat on reconnect
+PASS walking leg w 103.5 81.69
+PASS walking leg d 118.17 81.69
+PASS walking leg w 118.17 8.52
+PASS walking leg a 106.52 8.52
+PASS walking leg w 105.5 82.04
+PASS walking leg d 118.66 82.04
+PASS walking leg w 118.66 8.01
+PASS walking leg a 106.37 8.01
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two walking extractions, one report and one entry fee each
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS entry fee 1000, daily award 0 and exact remaining balance
+PASS two post-restart sign-ins, stable reports and byte-identical ordinary profiles
+Proxy backend connected count 7
+Proxy backend disconnected count 7
+Stopped test services and released listeners
+
+客户端与服务端验证
+PASS screen-720 · 标题页、按键、HUD 保存、取消和重新打开
+PASS screen-960 · 标题页、按键、HUD 保存、取消和重新打开
+PASS cancel-720 · 标题页、按键、HUD 保存、取消和重新打开
+PASS cancel-960 · 标题页、按键、HUD 保存、取消和重新打开
+PASS lobby-packed · 带包进服、短屏仓库和上架
+core · 37 通过，零失败，零跳过
+storage · 124 通过，零失败，零跳过
+platform/minestom · 928 通过，零失败，零跳过
+client · 59 通过，零失败，零跳过
+解压启动 · 8 项通过
+单人排队接受邀请 · 3 项通过
+指令补全 · 3 项通过
+离线队员编号 · 2 项通过
+
+独立测试服 craftov-test · 57 个文件核对通过，空服切换，启动 1.706 秒。
+三图 chiyuan、proving、rustport · 资源包 SHA-1 b620938abb0b7ce1568607716d3d5991c20586b5

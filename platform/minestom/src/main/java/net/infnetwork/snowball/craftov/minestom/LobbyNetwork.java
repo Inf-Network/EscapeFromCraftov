@@ -149,11 +149,10 @@ final class LobbyNetwork {
     }
 
     boolean blocked(Player player) {
-        if (muted || identity.muted(player)) {
-            player.sendMessage("当前无法发言。");
-            return true;
-        }
-        return false;
+        String refusal = muted ? "当前无法发言。" : identity.chatRefusal(player);
+        if (refusal == null) return false;
+        player.sendMessage(refusal);
+        return true;
     }
 
     /** A command with a message sends it once. A bare command changes the current lobby channel. */

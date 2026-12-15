@@ -1,7 +1,7 @@
 // Offer a known loopback pack on the fixture's own port. No HTTP server or download is needed.
-const hash = '0123456789abcdef0123456789abcdef01234567'
+const fallback = '0123456789abcdef0123456789abcdef01234567'
 
-module.exports = function modelPack (port) {
+module.exports = function modelPack (port, hash = fallback) {
   const url = `http://127.0.0.1:${port}/craftov.zip`
   // Leave compact panels undeclared so the existing dialog button checks still exercise vanilla actions.
   const env = { CRAFTOV_PACK_URL: url, CRAFTOV_PACK_SHA1: hash }

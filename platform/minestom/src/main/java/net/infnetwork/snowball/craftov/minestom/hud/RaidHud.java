@@ -18,6 +18,7 @@ import java.util.Map;
 
 /** A private navigation bar above the playfield and a position and squad strip above the hotbar. */
 public final class RaidHud {
+    private static final System.Logger LOG = System.getLogger(RaidHud.class.getName());
     private static final TextColor TEXT = TextColor.color(0xE9E5DA);
     private static final TextColor ACCENT = TextColor.color(0xF2B544);
     private static final TextColor OK = TextColor.color(0x7FD1AE);
@@ -59,7 +60,62 @@ public final class RaidHud {
 
     private final PackService packs;
     private final boolean statusPanel;
-    private record Layers(RaidOverlay state, @Nullable OverlayBoard board) {}
+    private record Layers(RaidOverlay state, @Nullable OverlayBoard board, @Nullable HitMarker marker) {
+        Component render() { return state.render(board, marker); }
+    }
+    private final Map<Player, HitMarker.Flash> pending = new IdentityHashMap<>();
+    private long tick;
+
+    public void beginTick(long now) {
+        tick = now;
+        if (pending.isEmpty()) return;
+        pending.entrySet().removeIf(entry -> {
+            if (now < entry.getValue().until()) return false;
+            try { refresh(entry.getKey(), null); }
+            catch (RuntimeException error) { LOG.log(System.Logger.Level.WARNING, "Could not clear confirmation", error); }
+            return true;
+        });
+    }
+
+    public boolean mark(Player viewer, HitMarker marker) {
+        if (!viewer.isOnline() || !previous.containsKey(viewer) || !compatible(viewer)) return false;
+        HitMarker.Flash flash = marker.start(tick, pending.get(viewer));
+        try {
+            refresh(viewer, flash.kind());
+            pending.put(viewer, flash);
+            return true;
+        } catch (RuntimeException error) {
+            // A closed connection must never interrupt a score or a save callback.
+            LOG.log(System.Logger.Level.WARNING, "Could not show confirmation", error);
+            return false;
+        }
+    }
+
+    // The main navigation updates every five ticks. A four-tick confirmation can otherwise
+    // disappear between frames. Repaint the existing private title without advancing the raid.
+    private void refresh(Player viewer, @Nullable HitMarker kind) {
+        Layers layers = previous.get(viewer);
+        BossBar bar = bars.get(viewer);
+        if (bar == null || layers == null || layers.marker == kind || !viewer.isOnline()) return;
+        Layers changed = new Layers(layers.state, layers.board, kind);
+        // Adventure changes the title before notifying listeners. Never reuse a cached
+        // frame after an exception, even if the viewer is stationary in a private range.
+        replaceTitle(bar, changed.render(), () -> previous.remove(viewer));
+        previous.put(viewer, changed);
+    }
+
+    static void replaceTitle(BossBar bar, Component title, Runnable invalidate) {
+        try { bar.name(title); }
+        catch (RuntimeException failure) {
+            invalidate.run();
+            throw failure;
+        }
+    }
+
+    private @Nullable HitMarker marker(Player viewer) {
+        var value = pending.get(viewer);
+        return value == null ? null : value.kind();
+    }
     private final Map<Player, Layers> previous = new IdentityHashMap<>();
     private final Map<Player, StatusPanel> panels = new IdentityHashMap<>();
     // A delayed quit must only remove the old connection's display.
@@ -75,7 +131,7 @@ public final class RaidHud {
     /** Practice and enhanced clients supply their own navigation and status displays. */
     public void handOnly(Player viewer, @Nullable RaidOverlay state) {
         if (state == null || state.held().isEmpty()) clear(viewer);
-        else overlay(viewer, new Layers(state, null), 0);
+        else overlay(viewer, new Layers(state, null, marker(viewer)), 0);
     }
 
     private void overlay(Player viewer, Layers layers, float progress) {
@@ -85,12 +141,12 @@ public final class RaidHud {
         BossBar bar = bars.get(viewer);
         Layers before = previous.get(viewer);
         if (bar == null) {
-            bar = BossBar.bossBar(layers.state.render(layers.board), progress, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
+            bar = BossBar.bossBar(layers.render(), progress, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
             bars.put(viewer, bar);
             viewer.showBossBar(bar);
         } else {
             if (before == null) viewer.sendActionBar(Component.empty());
-            if (!layers.equals(before)) bar.name(layers.state.render(layers.board));
+            if (!layers.equals(before)) replaceTitle(bar, layers.render(), () -> previous.remove(viewer));
             bar.color(BossBar.Color.YELLOW).progress(progress);
         }
         previous.put(viewer, layers);
@@ -107,9 +163,10 @@ public final class RaidHud {
             Target target = view.target();
             float progress = target != null && !target.blocked() && target.holdLeft() > 0 && target.holdTicks() > 0
                     ? 1 - ratio(target.holdLeft(), target.holdTicks()) : ratio(view.ticksLeft() / 20, view.durationTicks() / 20);
-            overlay(viewer, new Layers(state, OverlayBoard.capture(view, status, tier, operator, value)), progress);
+            overlay(viewer, new Layers(state, OverlayBoard.capture(view, status, tier, operator, value), marker(viewer)), progress);
             return;
         }
+        pending.remove(viewer);
         previous.remove(viewer);
         if (statusPanel && status != null) {
             panels.computeIfAbsent(viewer, ignored -> new StatusPanel())
@@ -129,6 +186,7 @@ public final class RaidHud {
 
     /** Clear both surfaces before the lobby transfer, including when settlement still has to save. */
     public void clear(Player viewer) {
+        pending.remove(viewer);
         previous.remove(viewer);
         StatusPanel panel = panels.remove(viewer);
         if (panel != null && viewer.isOnline()) panel.close(viewer::sendPacket);

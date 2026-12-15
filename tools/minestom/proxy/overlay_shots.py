@@ -48,6 +48,26 @@ def exercise(shots, run, case, state, *, arrival, fabric):
     session.key('Escape')
     time.sleep(.6)
     session.clear_chat()
+    if shots.MARKER_TEST:
+        session.cmd('cv range')
+        session.wait_until(lambda: '已进入个人靶场' in connected(), 20, 'practice')
+        time.sleep(2)
+        session.clear_chat()
+        session.shot('range-before')
+        start = len(connected())
+        session.xdo('click', '1')
+        for index in range(12):
+            session.shot('marker-' + str(index), quick=True)
+            time.sleep(.035)
+        session.develop()
+        session.wait_until(lambda: '命中复位靶' in connected()[start:], 6, 'confirmed practice hit')
+        time.sleep(.5)
+        session.shot('expired')
+        session.cmd('cv leave')
+        session.wait_until(lambda: '原配装已恢复' in connected()[start:], 8, 'exit practice')
+        time.sleep(.7)
+        session.shot('range-return')
+        return
     session.cmd('cv queue proving NORMAL')
     session.wait_until(lambda: '行动 #' in connected(), 20, 'raid')
     time.sleep(3.5)
@@ -122,6 +142,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cases', nargs='+', choices=CASES)
     parser.add_argument('--baseline', action='store_true')
+    parser.add_argument('--marker', action='store_true', help='Capture a confirmed practice event frame-by-frame')
     parser.add_argument('--hold', action='store_true', help='Check held input and release across menus and slot changes')
     args = parser.parse_args()
     if sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (mixed.ROOT / '.git').is_file():
@@ -139,6 +160,7 @@ def main():
                         LAUNCHER=wrapper, exercise=exercise), patch.object(mixed, 'CONTROL', CONTROL):
         for case in args.cases:
             shots = mixed.load_shots()
+            shots.MARKER_TEST = args.marker
             shots.HOLD_TEST = args.hold
             shots.VERSION, shots.MC_DIR = driver.VERSION, mixed.GAME
             driver.run_case(shots, folder, case, fabric=case == 'inf')

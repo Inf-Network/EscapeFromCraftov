@@ -13,7 +13,8 @@ const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/cr
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
 const carriers = process.argv.includes('--carrier')
 const partial = process.argv.includes('--partial')
-const port = partial ? 26867 : carriers ? 26861 : 26291
+const compact = process.argv.includes('--short')
+const port = compact ? 26985 : partial ? 26867 : carriers ? 26861 : 26291
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
 const username = 'Stash' + randomBytes(4).toString('hex')
@@ -134,10 +135,10 @@ async function open (cmd, title) {
   return pageAfter(previous, title)
 }
 
-async function pageAfter (previous, title) {
+async function pageAfter (previous, title, cells = 54) {
   const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && bot.currentWindow, title)
   assert(text(page.title).startsWith(title), text(page.title))
-  assert.equal(page.inventoryStart, 54)
+  assert.equal(page.inventoryStart, cells)
   return page
 }
 
@@ -175,7 +176,7 @@ async function click (slot, mode = 0, button = 0) {
 }
 
 function appraisal (window, expected) {
-  assert.equal(text(window.slots[49].customName), `仓库总价值 ◈${expected.toLocaleString('en-US')}`)
+  assert.equal(text(window.slots[window.inventoryStart - 5].customName), `仓库总价值 ◈${expected.toLocaleString('en-US')}`)
 }
 
 async function exercise () {
@@ -237,6 +238,7 @@ async function exercise () {
 async function failedSave (kind = 'sale') {
   const mail = kind === 'mailbox'
   let page = mail ? await open('mailbox', '暂存箱') : await open('stash', '仓库')
+  if (kind === 'short') page = await shortClick(25)
   if (kind === 'sale') {
     await click(9, 1)
     page = await click(48)
@@ -250,7 +252,7 @@ async function failedSave (kind = 'sale') {
   const mark = bot.lines.length
   const openedAfterFailure = []
   bot.on('windowOpen', window => openedAfterFailure.push(window.id))
-  tap(page, mail ? 42 : kind === 'sale' ? 48 : 9)
+  tap(page, kind === 'short' ? 0 : mail ? 42 : kind === 'sale' ? 48 : 9)
   await wait(() => bot.ended, 'failed save disconnect')
   assert(bot.failure?.message.includes('档案读写失败'), bot.failure?.message)
   assert(!bot.lines.slice(mark).some(line => /已取出|容器和内容已入库|已出售/.test(line)))
@@ -481,12 +483,102 @@ async function partialWithdrawal () {
   await failedSave('partial')
 }
 
+async function shortClick (slot, mode = 0, button = 0, cells = 27) {
+  const old = bot.currentWindow
+  // Both clicks carry the same network revision. A redraw must consume at most one.
+  tap(old, slot, mode, button)
+  tap(old, slot, mode, button)
+  const current = await pageAfter(old, '仓库', cells)
+  assert(current.revision > 0 || cells === 54)
+  return current
+}
+
+async function shortStash () {
+  await stop()
+  const tapes = Array.from({ length: 24 }, (_, i) => ({ id: 'tape', amount: 1, uid: 'stored-' + i }))
+  const screws = { id: 'screws', amount: 1, uid: 'last' }
+  const carry = { id: 'battery', amount: 2, uid: 'lower' }
+  seed({ money: 2500, stats: { sold_value: 7 }, loadout: { 3: carry }, stash: [...tapes, screws] })
+  await start()
+  await open('stash', '仓库')
+  const initial = await shortClick(25)
+  appraisal(initial, 11100)
+  const old = profile()
+  const categories = await shortClick(17)
+  for (const [mode, button] of [[0, 0], [1, 0], [2, 40]]) tap(categories, 27 + 27 + 3, mode, button)
+  await sleep(200)
+  assert(bot.currentWindow === categories)
+  assert.deepEqual(profile(), old)
+  await shortClick(6)
+  await shortClick(0, 1)
+  await shortClick(26)
+  await shortClick(26)
+  await shortClick(20)
+  await shortClick(0)
+  const offer = await shortClick(21)
+  assert.equal(model(offer.slots[21]), 'craftov:ui/info_sell_confirm')
+  assert(text(offer.slots[21].customLore[0]).includes('◈413'))
+  const large = await shortClick(8, 0, 0, 54)
+  assert.equal(model(large.slots[48]), 'craftov:ui/icon_sell')
+  assert.equal(model(large.slots[9]), 'craftov:screws')
+  const returned = await shortClick(25)
+  assert.equal(returned.slots[0].componentMap.get('enchantment_glint_override').data, true)
+  tap(offer, 21)
+  await shortClick(21)
+  assert.deepEqual(profile(), old)
+  const sold = await shortClick(21)
+  assert(text(sold.title).includes('2/2'))
+  appraisal(sold, 10350)
+  assert.equal(profile().money, 2913)
+  assert.deepEqual(profile().stash, tapes.slice(1))
+  assert.equal(profile().stats.sold_value, 420)
+  const deposited = await shortClick(27 + 27 + 3)
+  appraisal(deposited, 11110)
+  await wait(() => !profile().loadout[3], 'hotbar deposit')
+  assert.deepEqual(profile().stash, [...tapes.slice(1), carry])
+  await shortClick(20)
+  const taken = await shortClick(14)
+  appraisal(taken, 10350)
+  await wait(() => profile().stash.length === 23, 'whole withdrawal')
+  assert.deepEqual(profile().loadout[3], carry)
+  console.log('PASS picker blocks bottom, cross-page selection, cancelled quote, one sale and lower hotbar round trip')
+  await stop()
+  const outgoing = { id: 'pack_1', amount: 1, uid: 'old' }
+  const incoming = { id: 'pack_2', amount: 1, uid: 'new' }
+  const child = { id: 'rig_1', amount: 1, uid: 'nested', contents: [screws], future: { serial: 11 } }
+  const stock = [{ ...incoming, contents: [child] }]
+  const setup = { loadout: { 36: outgoing, 18: carry }, stash: stock, secure: [tapes[0]] }
+  seed(setup)
+  await start()
+  await open('stash', '仓库')
+  await shortClick(25)
+  const changed = await shortClick(0, 0, 1)
+  assert.equal(model(changed.slots[16]), 'craftov:pack_2')
+  const stored = { ...outgoing, contents: [carry] }
+  assert.deepEqual(profile().stash, [stored])
+  assert.deepEqual(profile().loadout, { 36: incoming, 18: child })
+  await shortClick(16)
+  const after = profile()
+  assert.deepEqual(after.stash, [stored, ...stock])
+  assert.deepEqual(after.loadout, {})
+  assert.deepEqual(after.secure, setup.secure)
+  await stop()
+  await start()
+  assert.deepEqual(profile(), after)
+  console.log('PASS packed swap, nested contents, extensions and original UIDs after restart')
+  await stop()
+  seed(setup)
+  await start()
+  await failedSave('short')
+}
+
 async function run () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use an independent worktree')
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/stash-actions-'))
   await start()
-  if (partial) await partialWithdrawal()
+  if (compact) await shortStash()
+  else if (partial) await partialWithdrawal()
   else {
     await exercise()
     if (carriers) await carrierSwaps()

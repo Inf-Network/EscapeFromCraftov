@@ -11,14 +11,15 @@ const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/cr
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const simplify = fromBot('prismarine-nbt').simplify
-assert(process.argv.length === 2 || (process.argv.length === 3 && ['--search', '--condition', '--compact', '--stash'].includes(process.argv[2])),
-  'Use market-test.js [--search | --condition | --compact | --stash]')
+assert(process.argv.length === 2 || (process.argv.length === 3 && ['--search', '--condition', '--compact', '--stash', '--short-stash'].includes(process.argv[2])),
+  'Use market-test.js [--search | --condition | --compact | --stash | --short-stash]')
 const search = process.argv.includes('--search')
 const condition = process.argv.includes('--condition')
 const compact = process.argv.includes('--compact')
+const shortStash = process.argv.includes('--short-stash')
 const direct = process.argv.includes('--stash')
-const port = Number(process.env.PORT ?? (direct ? 26938 : compact ? 26911 : condition ? 26669 : search ? 26294 : 26221))
-assert(Number.isInteger(port) && ([26221, 26294, 26938].includes(port) || (port >= 26666 && port <= 26679) || (port >= 26911 && port <= 26915)))
+const port = Number(process.env.PORT ?? (shortStash ? 26984 : direct ? 26938 : compact ? 26911 : condition ? 26669 : search ? 26294 : 26221))
+assert(Number.isInteger(port) && ([26221, 26294, 26938, 26984].includes(port) || (port >= 26666 && port <= 26679) || (port >= 26911 && port <= 26915)))
 const modelPack = require('./model-pack')(port)
 const tag = 'Mx' + randomBytes(4).toString('hex')
 const bots = new Set()
@@ -300,6 +301,109 @@ function tooltip (window, slot, ...expected) {
   const lines = [item.componentMap.get('custom_name').data, ...(item.componentMap.get('lore')?.data ?? [])].map(modelPack.text)
   for (const line of expected) assert(lines.includes(line), `slot ${slot} missing ${line} in ${JSON.stringify(lines)}`)
   return lines
+}
+
+async function shortStashWindows () {
+  const worn = { id: 'helmet_2', amount: 1, dura: 10.5, future: { serial: 39 } }
+  const other = { ...worn, dura: 13.5, future: { serial: 40 } }
+  const full = Array.from({ length: 24 }, (_, i) => ({ ...worn, dura: 30, future: { serial: i } }))
+  const tape = { id: 'tape', amount: 2 }
+  const stock = [tape, worn, other, ...full]
+  await start()
+  const first = await login('S'), second = await login('B')
+  await stop()
+  seed(first, stock)
+  seed(second, [])
+  await start()
+  let seller = await login('S')
+  const buyer = await login('B')
+  const stash = bot => page(bot, () => bot.chat('/cv stash'), '仓库')
+  const press = (window, slot, mode = 0, mouseButton = 0) => seller._client.write('window_click', {
+    windowId: window.id, stateId: window.revision, slot, mouseButton, mode, changedSlots: [], cursorItem: null
+  })
+  const shortcut = (window, slot) => press(window, slot, 2, 40)
+  const move = (slot, label = '仓库') => pick(seller, slot, label)
+  const standard = await stash(seller)
+  assert.equal(standard.inventoryStart, 54)
+  tooltip(standard, 25, '切换为三行 · 紧凑')
+  const small = await page(seller, () => { click(seller, standard, 25); click(seller, standard, 25) }, '全部 1/3')
+  assert.equal(small.inventoryStart, 27)
+  assert(small.revision > 0)
+  tooltip(small, 8, '切换为六行 · 标准')
+  tooltip(small, 22, '仓库总价值 ◈151,500')
+  assert.equal((await stash(buyer)).inventoryStart, 54)
+  const initial = profile(seller)
+  const chooser = await move(17, '仓库分类')
+  for (const slot of [0, 6, 17, 21, 27, 54]) shortcut(chooser, slot)
+  press(chooser, 0, 1)
+  press(chooser, 54)
+  await sleep(200)
+  assert(seller.currentWindow === chooser)
+  assert.deepEqual(profile(seller), initial)
+  await move(3, '防具 1/3')
+  await move(19, '防具 1/3')
+  await move(26, '防具 2/3')
+  await move(8, '仓库')
+  await move(25, '防具 2/3')
+  const third = await move(26, '防具 3/3')
+  tooltip(third, 0, '耐久 13.5/30')
+  tooltip(third, 1, '耐久 10.5/30')
+  tooltip(third, 22, '仓库总价值 ◈151,500')
+  const price = await page(seller, () => { shortcut(third, 1); shortcut(third, 0) }, '整组定价')
+  assert.equal(price.inventoryStart, 54, 'independent market preference')
+  tooltip(price, 26, '耐久 10.5/30', '整组 ◈2,614')
+  await move(43, '整组定价')
+  const back = await move(15, '防具 3/3')
+  tooltip(back, 1, '耐久 10.5/30')
+  assert.deepEqual(profile(seller), initial)
+  const listingPage = await page(seller, () => shortcut(back, 1), '整组定价')
+  const after = await page(seller, () => { click(seller, listingPage, 8); click(seller, listingPage, 8) }, '防具 3/3')
+  tooltip(after, 22, '仓库总价值 ◈148,425')
+  assert(!after.slots[1])
+  assert.deepEqual(listing().item, worn)
+  assert.equal(profile(seller).money, 9948)
+  assert.deepEqual(profile(seller).stash, [tape, other, ...full])
+  await ask(buyer, 'buy ' + listing().id, '购入')
+  await wait(() => !seller.currentWindow, 'closing the old seller view')
+  assert.deepEqual(profile(buyer).stash, [worn])
+  assert.equal(profile(seller).money, 12431)
+  assert.equal(profile(buyer).money, 7386)
+  console.log('PASS short stash filters, anchor, independent preferences, F return, one listing and one purchase')
+
+  const before = profile(seller), orders = book()
+  const original = await stash(seller)
+  assert.equal(original.inventoryStart, 27)
+  // Force the same window ID on the other layout. The old button at 25 is now a switch.
+  let current = original
+  for (let i = 0; i < 130; i++) {
+    current = await move(current.inventoryStart === 27 ? 8 : 25)
+    if (current.id === original.id) break
+  }
+  assert.equal(current.id, original.id)
+  assert.equal(current.inventoryStart, 54)
+  assert.notEqual(current.revision, original.revision)
+  for (const stale of [original, { id: current.id, revision: 0 }]) {
+    const syncs = current.syncs
+    press(stale, 9)
+    press(stale, 25)
+    shortcut(stale, 10)
+    press(stale, 54)
+    await wait(() => current.syncs > syncs, 'stale compact resync')
+    await sleep(180)
+    assert(seller.currentWindow === current)
+    assert.deepEqual(profile(seller), before)
+    assert.deepEqual(book(), orders)
+  }
+  await move(25)
+  seller.quit()
+  await wait(() => !bots.has(seller), 'seller logout')
+  seller = await login('S')
+  assert.equal((await stash(seller)).inventoryStart, 54)
+  await stop()
+  assert.deepEqual(profile(seller).stash, before.stash)
+  assert.deepEqual(profile(buyer).stash, [worn])
+  assert.deepEqual(book(), orders)
+  console.log(`PASS cross-layout ID ${original.id}, states ${original.revision}/${current.revision}, zero replay and reconnect`)
 }
 
 async function stashWindows () {
@@ -706,6 +810,7 @@ async function exercise () {
   fs.accessSync(path.join(root, 'build/world-content/maps/proving.yml'))
   cwd = fs.mkdtempSync(path.join(root, 'build/market-'))
   console.log('Isolated Minestom', port, cwd, tag)
+  if (shortStash) return shortStashWindows()
   if (direct) return stashWindows()
   if (compact) return compactWindows()
   if (condition) return helmetWindows()

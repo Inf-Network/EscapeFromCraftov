@@ -289,6 +289,23 @@ public final class Profile extends ProfileRecord {
         public int rolled;
         public int returned = -1;
         public boolean announced;
+        /** A later close committed the position of this still-pending receipt before its retry. */
+        public @Nullable Boolean positionReserved;
+    }
+
+    /** Reserve only the history position. Earlier failed closes still own their own claims and deadlines. */
+    public boolean reserveInsurancePosition(String raid) {
+        for (int i = 0; i < insuranceResults.size(); i++) {
+            var result = insuranceResults.get(i);
+            if (!raid.equals(result.raid) || result.returned >= 0 || Boolean.TRUE.equals(result.positionReserved)) continue;
+            result.positionReserved = true;
+            if (i != insuranceResults.size() - 1) {
+                insuranceResults.remove(i);
+                insuranceResults.add(result);
+            }
+            return true;
+        }
+        return false;
     }
 
     /** Freeze counts before delivery removes claims. After a crash keep their absolute fallback times. */
@@ -300,15 +317,11 @@ public final class Profile extends ProfileRecord {
             if (deadline != null) claim.readyAt = deadline;
             found++;
         }
-        for (int i = 0; i < insuranceResults.size(); i++) {
-            var result = insuranceResults.get(i);
+        reserveInsurancePosition(raid);
+        for (var result : insuranceResults) {
             if (result.returned >= 0 || !raid.equals(result.raid)) continue;
             result.returned = found;
-            // History and retention both read from the tail. Only the first close moves a receipt.
-            if (i != insuranceResults.size() - 1) {
-                insuranceResults.remove(i);
-                insuranceResults.add(result);
-            }
+            result.positionReserved = null;
             return true;
         }
         return found > 0;

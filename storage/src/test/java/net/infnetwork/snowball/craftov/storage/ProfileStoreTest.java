@@ -90,6 +90,43 @@ final class ProfileStoreTest {
     }
 
     @Test
+    void restartBeforeRetryKeepsReservedOrderAndOriginalFallbackDeadline() throws Exception {
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            // Older files have no reservation field. B lost first, but A closed first.
+            for (String raid : List.of("B", "A", "old")) {
+                var result = new Profile.InsuranceResult();
+                result.raid = raid;
+                result.eligible = 1;
+                result.rolled = 1;
+                p.insuranceResults.add(result);
+            }
+            p.insuranceResults.getLast().returned = 1;
+            var claim = new Profile.Claim(new ItemRecord("pack_1", 1), 12345);
+            claim.waitingFor = "A";
+            p.claims.add(claim);
+            store.save(p).join();
+            assertFalse(Files.readString(path()).contains("positionReserved"));
+            store.closeClaims(id, "B", 99999, new LuckRules(Map.of()), this, List.of("A")).join();
+            var pending = ProfileJson.read(id, Files.readString(path()));
+            assertEquals(List.of("old", "A", "B"), pending.insuranceResults.stream().map(r -> r.raid).toList());
+            assertEquals(-1, pending.insuranceResults.get(1).returned);
+            assertEquals("A", pending.claims.getFirst().waitingFor);
+            assertEquals(12345, pending.claims.getFirst().readyAt);
+            assertTrue(pending.mailbox.isEmpty());
+        }
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            assertEquals(List.of("old", "A", "B"), p.insuranceResults.stream().map(r -> r.raid).toList());
+            assertEquals(1, p.insuranceResults.get(1).returned);
+            assertEquals(0, p.insuranceResults.getLast().returned);
+            assertNull(p.claims.getFirst().waitingFor);
+            assertEquals(12345, p.claims.getFirst().readyAt);
+            assertFalse(Files.readString(path()).contains("positionReserved"));
+        }
+    }
+
+    @Test
     void closingAnOldClaimNeverWritesUncommittedActivity() throws Exception {
         try (var store = open()) {
             var profile = store.load(id, "Test").join();

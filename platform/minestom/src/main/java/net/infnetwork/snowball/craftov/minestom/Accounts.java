@@ -395,7 +395,14 @@ final class Accounts {
 
     private void submitDeadline(PendingReturn key) {
         if (!submitting.add(key)) return;
-        store.closeClaims(key.owner(), key.raid(), policy.deadline(deadlines.get(key)), catalog.luck(), this).whenComplete((ignored, error) -> {
+        // The insertion order is the order of the original closes, including ties in the same tick.
+        var earlier = new ArrayList<String>();
+        for (PendingReturn pending : deadlines.keySet()) {
+            if (pending.equals(key)) break;
+            if (pending.owner().equals(key.owner())) earlier.add(pending.raid());
+        }
+        long readyAt = policy.deadline(deadlines.get(key));
+        store.closeClaims(key.owner(), key.raid(), readyAt, catalog.luck(), this, earlier).whenComplete((ignored, error) -> {
             synchronized (Accounts.this) {
                 submitting.remove(key);
                 if (error == null) deadlines.remove(key);

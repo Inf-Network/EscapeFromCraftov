@@ -302,6 +302,56 @@ final class DeploymentPolicyTest {
         } finally { accounts.shutdown(); }
     }
 
+    @Test void retryingAnEarlierClosePreservesOrderOnDiskAndDuringPruning(@TempDir Path root) throws Exception {
+        var store = ProfileStore.open(root, 5000);
+        var accounts = new Accounts(store, 5000, ITEMS, immediate(0));
+        try {
+            var p = load(accounts);
+            p.money = 500000;
+            loss(accounts, p, "A");
+            loss(accounts, p, "B");
+            var marker = root.resolve("minestom-data/players/" + id + ".json.unsaved");
+            Files.createFile(marker);
+            accounts.closeRaid("A");
+            store.flush().join();
+            long firstDeadline = p.claims.getFirst().readyAt;
+            Files.delete(marker);
+            accounts.closeRaid("B");
+            store.flush().join();
+            assertEquals(List.of("B"), historyMaps(accounts));
+            accounts.retryClaims();
+            store.flush().join();
+            assertEquals(List.of("B", "A"), historyMaps(accounts));
+            accounts.release(id);
+            p = accounts.load(id, "Fixture").join();
+            accounts.attach(p);
+            assertEquals(List.of("B", "A"), historyMaps(accounts));
+            assertEquals(firstDeadline, p.claims.getFirst().readyAt);
+            var messages = new ArrayList<String>();
+            accounts.announceInsurance(id, messages::add);
+            for (String raid : List.of("C", "D")) {
+                loss(accounts, p, raid);
+                accounts.closeRaid(raid);
+                store.flush().join();
+                accounts.announceInsurance(id, messages::add);
+            }
+            assertEquals(4, messages.size());
+            loss(accounts, p, "E");
+            accounts.release(id);
+            p = accounts.load(id, "Fixture").join();
+            accounts.attach(p);
+            assertEquals(List.of("D", "C", "B"), historyMaps(accounts));
+            assertEquals(4, p.insuranceResults.size());
+            assertTrue(p.insuranceResults.stream().noneMatch(r -> r.raid.equals("A")));
+            assertEquals(5, p.claims.size());
+            accounts.closeRaid("E");
+            store.flush().join();
+            var lobby = accounts.cargo(id, false);
+            assertEquals(5, accounts.deliver(id, lobby));
+            assertEquals(0, accounts.deliver(id, lobby));
+        } finally { accounts.shutdown(); }
+    }
+
     @Test void failedAcknowledgementThenImmediateDisconnectDoesNotReplayChat(@TempDir Path root) throws Exception {
         var store = ProfileStore.open(root, 5000);
         var accounts = new Accounts(store, 5000, ITEMS, immediate(0));

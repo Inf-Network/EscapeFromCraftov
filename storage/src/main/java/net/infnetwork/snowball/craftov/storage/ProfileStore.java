@@ -50,11 +50,12 @@ public final class ProfileStore implements AutoCloseable {
     // A queued save may still contain a claim cancelled by an earlier extraction. Keep the
     // fence only for the lifetime of that session, including a load awaiting tick attachment.
     private record Revision(String raid, Set<String> claims, Set<String> kept, String carrier, long credit,
-                            long now, LuckRules rules, @Nullable Long readyAt) {
+                            long now, LuckRules rules, @Nullable Long readyAt, List<String> earlier) {
         boolean apply(Profile p) {
             boolean changed = false;
             if (readyAt != null) {
-                changed = p.closeInsurance(raid, readyAt);
+                for (String previous : earlier) changed |= p.reserveInsurancePosition(previous);
+                changed |= p.closeInsurance(raid, readyAt);
             } else if (!claims.isEmpty()) {
                 changed = p.claims.removeIf(c -> raid.equals(c.waitingFor) && c.item.uid != null && claims.contains(c.item.uid));
             }
@@ -206,7 +207,7 @@ public final class ProfileStore implements AutoCloseable {
         owners.addAll(squadCredits.keySet());
         long now = System.currentTimeMillis();
         for (var owner : owners) changes.put(owner, new Revision(raid, Set.copyOf(recovered.getOrDefault(owner, Set.of())),
-                Set.copyOf(kept.getOrDefault(owner, Set.of())), id.toString(), squadCredits.getOrDefault(owner, 0L), now, rules, null));
+                Set.copyOf(kept.getOrDefault(owner, Set.of())), id.toString(), squadCredits.getOrDefault(owner, 0L), now, rules, null, List.of()));
         return submit(() -> {
             if (generation == null || generation != loaded.get(id) || !generation.refersTo(player)) {
                 throw new IOException("Superseded raid session: " + id);
@@ -314,10 +315,16 @@ public final class ProfileStore implements AutoCloseable {
     }
 
     public CompletableFuture<Void> closeClaims(UUID uuid, String raid, long readyAt, LuckRules rules, Object monitor) {
+        return closeClaims(uuid, raid, readyAt, rules, monitor, List.of());
+    }
+
+    public CompletableFuture<Void> closeClaims(UUID uuid, String raid, long readyAt, LuckRules rules, Object monitor,
+                                               List<String> earlier) {
+        var pending = List.copyOf(earlier);
         return submit(() -> {
             Profile committed = files.read(uuid);
             if (committed == null) throw new IOException("No committed claim owner: " + uuid);
-            var close = new Revision(raid, Set.of(), Set.of(), "", 0, System.currentTimeMillis(), rules, readyAt);
+            var close = new Revision(raid, Set.of(), Set.of(), "", 0, System.currentTimeMillis(), rules, readyAt, pending);
             if (close.apply(committed)) {
                 files.write(uuid, ProfileJson.write(committed));
                 synchronized (monitor) { merge(uuid, close::apply); }

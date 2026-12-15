@@ -10,6 +10,9 @@ const root = path.resolve(__dirname, '../..')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
+const { simplify } = fromBot('prismarine-nbt')
+const { javaGlyphs } = require('./perf/graphic-title')
+const parser = fromBot('minecraft-protocol').createDeserializer({ version: '1.21.11', state: 'play', isServer: false })
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const host = '127.0.0.1', port = 27181
 const atlas = require('../../platform/minestom/src/main/resources/hud/atlas.json')
@@ -45,7 +48,8 @@ for name in (base['template'], 'craftov_lobby'):
 exit = next(e for e in base['extracts'] if e['type']=='ALWAYS')
 exit.update(seconds=1, x=106.5, y=65, z=8.5)
 base.update(id='icons', test=False, ai=[], bosses=[], switches=[], extracts=[exit])
-base['spawns'] = [dict(group=i, x=106.5, y=65, z=13.5) for i in range(1,5)]
+# The other viewer must not be the nearest entity on the ray to the crate.
+base['spawns'] = [dict(group=i, x=106.5, y=65, z=z) for i, z in enumerate((12.5, 13.5), 1)]
 base['containers'] = [dict(type='crate', x=104.5, y=65, z=13.5)]
 (out/'maps/icons.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
 overlay = Path('fixture/content')
@@ -59,7 +63,7 @@ for key,data in [('config',config),('loot',loot)]:
     (overlay/(key+'.yml')).write_text(yaml.safe_dump(data,allow_unicode=True,sort_keys=False))
 `, root, ...loot], { cwd })
   fs.mkdirSync(path.dirname(file(prefix)), { recursive: true })
-  for (const suffix of 'ABCD') {
+  for (const suffix of 'ABCDEF') {
     const name = prefix + suffix
     fs.writeFileSync(file(name), JSON.stringify({ name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
       briefed: true, tutorialDone: true, level: 8, money: 150000, autoInsure: false, secureTier: 1,
@@ -102,6 +106,32 @@ async function start () {
   await wait(() => log.includes(`${host}:${port} maps=[icons]`), 'own server', 45000)
 }
 
+// Decode one title at a time. Spacing, the prompt and the rest of the HUD can use
+// identical code points in different fonts, and text can span several children.
+function readTitle (raw) {
+  const title = simplify(parser.parsePacketBuffer(javaGlyphs(raw)).data.params.title)
+  const frame = { text: '', band: false, vitals: false, dot: false }
+  function visit (part, font) {
+    if (Array.isArray(part)) {
+      for (const child of part) visit(child, font)
+    } else if (typeof part === 'string') {
+      if (font === 'betterhud:hud_craftov_hud_text_1_55_1') frame.text += part
+      if (font === 'betterhud:hud_craftov_hud_image') {
+        frame.band ||= part.includes(String.fromCodePoint(atlas.images.prompt_band[0]))
+        frame.vitals ||= part.includes(String.fromCodePoint(atlas.images.panel_vitals[0]))
+      }
+      if (font === 'betterhud:hud_craftov_crosshair_image') {
+        frame.dot ||= part.includes(String.fromCodePoint(atlas.center.crosshair_16[0]))
+      }
+    } else if (part && typeof part === 'object') {
+      visit(part.text ?? part[''], part.font || font)
+      visit(part.extra, part.font || font)
+    }
+  }
+  visit(title)
+  return frame
+}
+
 async function login (suffix, mode, packed) {
   assert.deepEqual(listener(), [`p${child.pid}`, `n${host}:${port}`])
   const username = prefix + suffix
@@ -114,11 +144,14 @@ async function login (suffix, mode, packed) {
   bot.offers = 0
   bot.caps = 0
   bot.hudFrames = 0
-  bot.bars = new Set()
+  bot.bars = new Map()
   bot.strips = []
-  bot._client.on('boss_bar', p => {
-    if (p.action === 0) bot.bars.add(p.entityUUID)
-    if (p.action === 1) bot.bars.delete(p.entityUUID)
+  bot._client.on('packet', (p, meta, raw) => {
+    if (!packed || meta.name !== 'boss_bar') return
+    if (p.action === 1) return bot.bars.delete(p.entityUUID)
+    if (p.action === 0 || (p.action === 3 && bot.bars.has(p.entityUUID))) {
+      try { bot.bars.set(p.entityUUID, readTitle(raw)) } catch (error) { failure ||= error }
+    }
   })
   bot._client.on('action_bar', p => bot.strips.push(pack.text(p.text)))
   const send = channel => bot._client.write('custom_payload', { channel, data: Buffer.from([1]) })
@@ -191,10 +224,35 @@ function click (bot, page, slot) {
     changedSlots: [], cursorItem: null })
 }
 
-async function search (bot) {
-  const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
+function crate (bot) {
+  return wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
     Math.hypot(e.position.x - 104.5, e.position.y - 65, e.position.z - 13.5) < 0.1), 'shared crate')
-  await bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
+}
+
+const hud = bot => bot.bars.size === 1 && bot.bars.values().next().value
+
+async function expectPrompt (bot, action) {
+  assert(!bot.currentWindow)
+  if (action) await bot.lookAt((await crate(bot)).position.offset(0, 0.4, 0), true)
+  else await bot.look(-Math.PI / 2, 0, true)
+  const expected = action ? `[右键] ${action} 杂物箱` : ''
+  await wait(() => {
+    const frame = hud(bot)
+    return !bot.currentWindow && frame && frame.dot && frame.vitals === (bot.mode !== 'inf') &&
+      frame.band === Boolean(action) && frame.text === expected
+  }, `${bot.mode} ${expected || 'dot without prompt away from crate'}`)
+}
+
+function hiddenPrompt (bot) {
+  if (!current(bot)) return false
+  if (bot.mode === 'inf') return bot.bars.size === 0
+  const frame = hud(bot)
+  return frame && frame.vitals && !frame.band && !frame.text
+}
+
+async function search (bot) {
+  const hit = await crate(bot)
+  await bot.activateEntityAt(hit, hit.position.offset(0, 0.4, 0))
   return wait(() => current(bot), 'crate opens')
 }
 
@@ -262,34 +320,47 @@ function checkSaved (bot, expected) {
   assert.deepEqual([...p.secure, ...p.stash, ...p.mailbox], [])
 }
 
-async function exercise (packed, suffixes) {
-  const [a, b] = await Promise.all([
-    login(suffixes[0], 'inf', packed), login(suffixes[1], packed ? 'legacy' : 'vanilla', packed)
+async function exercise (packed, suffixes, peer) {
+  const viewers = await Promise.all([
+    login(suffixes[0], 'inf', packed), login(suffixes[1], peer, packed)
   ])
-  for (const bot of [a, b]) bot.chat('/cv queue icons NORMAL')
-  await Promise.all([a, b].map(bot => bot.expect('· icons · 小队')))
+  const [a, b] = viewers
+  for (const bot of viewers) bot.chat('/cv queue icons NORMAL')
+  await Promise.all(viewers.map(bot => bot.expect('· icons · 小队')))
   const raid = a.saved().activeRaid
   assert(raid && raid === b.saved().activeRaid)
-  for (const bot of [a, b]) {
+  for (const bot of viewers) {
     assert.equal(bot.caps, bot === a ? 1 : 0)
     if (bot.mode !== 'vanilla') await wait(() => bot.phases.includes(2), 'INF in raid')
   }
-  if (packed) await wait(() => a.hudFrames && a.bars.size === 1, 'INF interaction dot before search')
-  const stripStart = a.strips.length
-  const pending = await Promise.all([search(a), search(b)])
-  for (const [index, viewer] of [a, b].entries()) {
+  if (packed) {
+    await wait(() => a.hudFrames && hud(a).dot, 'INF interaction dot before search')
+    await Promise.all(viewers.map(bot => expectPrompt(bot, '')))
+    await Promise.all(viewers.map(bot => expectPrompt(bot, '搜索')))
+  }
+  const stripStart = viewers.map(bot => bot.strips.length)
+  const pending = await Promise.all(viewers.map(search))
+  for (const [index, viewer] of viewers.entries()) {
     assert.equal(model(pending[index].slots[0]), icon(viewer, active), 'scan missing before first reveal')
   }
   await views(a, b, [active, hidden, hidden, hidden])
   const waiting = ticket(current(b))
   click(b, waiting, 0)
+  if (packed) {
+    await wait(() => viewers.every(hiddenPrompt), 'hide the search prompt while scanning')
+    for (const bot of viewers) assert.equal(model(current(bot).slots[0]), icon(bot, active), 'prompt outlasted scan')
+  }
   const [tape] = await views(a, b, ['tape', active, hidden, hidden])
   if (packed) {
     assert.equal(a.bars.size, 0, 'the INF interaction dot should hide while searching')
-    const progress = a.strips.slice(stripStart)
-    const first = progress.findIndex(s => s.includes('搜索中'))
-    assert(first >= 0 && progress.slice(first).every(s => s.trim()), 'search progress cleared: ' + JSON.stringify(progress))
-    console.log('PASS hiding the INF dot leaves search progress visible')
+    for (const [i, bot] of viewers.entries()) {
+      assert(hiddenPrompt(bot), `${bot.mode} prompt still visible while searching`)
+      const progress = bot.strips.slice(stripStart[i])
+      const first = progress.findIndex(s => s.includes('搜索中'))
+      assert(first >= 0 && progress.slice(first).every(s => s.trim()) && progress.at(-1).includes('搜索中'),
+        `${bot.mode} search progress cleared: ${JSON.stringify(progress)}`)
+    }
+    console.log('PASS [右键] 搜索 杂物箱 hides without clearing search progress', 'inf', peer)
   }
   assert.equal(current(b).id, waiting.id, 'initial scan should become a result in the same window')
   assert.notEqual(current(b).state, waiting.state)
@@ -310,7 +381,7 @@ async function exercise (packed, suffixes) {
   assert(screws >= 1 && screws <= 3)
   await views(a, b, ['screws', 'quantum_cpu', active])
   const full = ['screws', 'quantum_cpu', 'pocket_watch']
-  await views(a, b, full)
+  const counts = await views(a, b, full)
   const page = current(b)
   assert.notEqual(page.id, early.id, 'taking the tape should replace the stale window')
   assert.equal(page.id, partial.id, 'ordinary reveals should update the same window')
@@ -323,19 +394,38 @@ async function exercise (packed, suffixes) {
     await views(a, b, full)
     assert(!b.lines.some(line => line.includes(carry)))
   }
+  if (packed) {
+    assert(viewers.every(hiddenPrompt), 'fully revealed window must still suppress the prompt')
+    await Promise.all(viewers.map(bot => bot.closeWindow(current(bot))))
+    // Require a clean, closed-window frame before looking back at the same interaction.
+    await Promise.all(viewers.map(bot => expectPrompt(bot, '')))
+    await Promise.all(viewers.map(bot => expectPrompt(bot, '打开')))
+    const reopened = await Promise.all(viewers.map(search))
+    for (const [i, window] of reopened.entries()) {
+      assert.deepEqual(window.slots.slice(0, full.length).map(model), full.map(id => icon(viewers[i], id)),
+        'reopening must not start another scan')
+    }
+    assert.deepEqual(await views(a, b, full), counts, 'reopening changed shared quantities')
+    await wait(() => viewers.every(hiddenPrompt), 'hide the open prompt on both clients')
+    console.log('PASS [右键] 打开 杂物箱 restores the revealed stacks', 'inf', peer)
+  }
   await twice(b, 0)
   await views(a, b, ['quantum_cpu', 'pocket_watch'])
   await twice(a, 8)
   await wait(() => !a.currentWindow && !b.currentWindow, 'empty crate closes for both')
-  await Promise.all([a, b].map(extract))
-  for (const bot of [a, b]) {
+  if (packed) {
+    await wait(() => viewers.every(bot => hud(bot)?.text === '箱子已空 · [潜行+右键] 寄放'), 'empty deposit prompt')
+    console.log('PASS both viewers see the empty handoff prompt')
+  }
+  await Promise.all(viewers.map(extract))
+  for (const bot of viewers) {
     assert.equal(bot.lines.filter(line => line.includes(carry)).length, bot === a ? 2 : 1)
     assert.equal(bot.caps, bot === a ? 1 : 0)
     bot.leaving = true
     bot.quit()
   }
   await wait(() => !clients.size, 'logout')
-  console.log('PASS', packed ? 'packed INF + legacy' : 'no-pack INF + vanilla', 'shared search, hidden/partial/full, stale and duplicate clicks')
+  console.log('PASS', packed ? 'packed' : 'no-pack', 'INF +', peer, 'shared search, hidden/partial/full, stale and duplicate clicks')
   return () => {
     checkSaved(a, [['tape', tape], ['quantum_cpu', 1], ['pocket_watch', 1]])
     checkSaved(b, [['screws', screws]])
@@ -347,8 +437,9 @@ async function run () {
   fs.accessSync(path.join(lib, 'minestom.jar'), fs.constants.R_OK)
   fixtures()
   await start()
-  const packed = await exercise(true, 'AB')
-  const plain = await exercise(false, 'CD')
+  const packed = await exercise(true, 'AB', 'legacy')
+  const plain = await exercise(false, 'CD', 'vanilla')
+  const original = await exercise(true, 'EF', 'vanilla')
   stopping = true
   child.stdin.write('stop\n')
   await wait(() => closed, 'stop', 30000)
@@ -357,12 +448,13 @@ async function run () {
   assert(!log.includes(' ERROR '), log.slice(-2000))
   packed()
   plain()
+  original()
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
 run().catch(error => {
   process.exitCode = 1
-  console.error(error, JSON.stringify([...clients].map(bot => [bot.username, bot.lines.slice(-6), current(bot) &&
+  console.error(error, JSON.stringify([...clients].map(bot => [bot.username, bot.mode, [...bot.bars.values()], bot.lines.slice(-6), current(bot) &&
     [ticket(current(bot)), current(bot).slots.slice(0, 9).map(model)]])), log.slice(-2200))
 }).finally(async () => {
   stopping = true

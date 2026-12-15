@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom.encounter;
 import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
 import net.infnetwork.snowball.craftov.minestom.hud.Reticle;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.PersonalLuck;
 import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.operator.Skills;
@@ -14,6 +15,7 @@ import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.InjuryRecap;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
 import net.minestom.server.entity.Entity;
+import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
 import org.jspecify.annotations.Nullable;
 
@@ -155,6 +157,37 @@ public final class Actions {
 
     public boolean selfRevive(Player player) {
         return access.active(player) && downed(player.getUuid()) && vitals.selfRevive(player);
+    }
+
+    /** An advisory label only. The actual right click rechecks the live target independently. */
+    public String prompt(Player viewer, @Nullable PersonalLuck luck) {
+        var blocks = access.blocks();
+        if (blocks == null || !ready(viewer) || Locomotion.riding(viewer)) return "";
+        var eye = viewer.getPosition().add(0, viewer.getEyeHeight(), 0);
+        var ray = new InteractionView(eye);
+        Entity hit = null;
+        double nearest = Double.POSITIVE_INFINITY;
+        // Include the feet of tall entities whose upper edge can be within interaction range.
+        for (var other : access.world().getNearbyEntities(eye, 5)) {
+            if (other == viewer || other.isRemoved() || other.getInstance() != access.world()) continue;
+            boolean body = other instanceof Player || guards.owns(other) || access.detachedOwner(other) != null;
+            if (!body && other.getEntityType() != EntityType.INTERACTION) continue;
+            double entry = ray.entry(other.getPosition(), other.getBoundingBox());
+            // Overlapping spawns can put another player's box around the viewer's eyes.
+            if (entry == 0 && body || entry >= nearest) continue;
+            hit = other;
+            nearest = entry;
+        }
+        // The shared template still has the original doors and glass. Only the raid knows
+        // which blocks are solid for this player. Never use the template to pre-filter hits.
+        if (hit == null || blocks.first(eye, eye.direction().mul(nearest)) != null) return "";
+        if (hit instanceof Player mate) {
+            return vitals.canAssist(viewer, mate) ? "[右键] 救援 " + access.name(mate) : "";
+        }
+        var crates = access.crates();
+        if (crates == null || hit.getEntityType() != EntityType.INTERACTION || !blocks.reachable(eye,
+                hit.getPosition().add(0, hit.getBoundingBox().height() / 2, 0))) return "";
+        return crates.prompt(viewer, hit, luck);
     }
 
     public void assist(Player player, Player target) {

@@ -73,6 +73,16 @@ final class OverlayAtlas {
     }
 
     void text(String face, int x, int maxWidth, int color, String value) {
+        text(face, x, maxWidth, color, value, false);
+    }
+
+    void prompt(String value) {
+        if (value.isEmpty()) return;
+        icon(-100, "prompt_band");
+        text("1_55", 0, 190, 0xF2C94C, value, true);
+    }
+
+    private void text(String face, int x, int maxWidth, int color, String value, boolean center) {
         // The bitmap provider rounds each advance before applying the one-pixel gap.
         int divisor = face.startsWith("2_") ? 2 : 4;
         int width = 0;
@@ -86,7 +96,7 @@ final class OverlayAtlas {
             width += step;
             text.appendCodePoint(c);
         }
-        move(maxWidth < 0 ? x - width : x);
+        move(center ? x - width / 2 : maxWidth < 0 ? x - width : x);
         line.append(Component.text(text.toString(), TextColor.color(color)).font(Key.key("betterhud:hud_craftov_hud_text_" + face + "_1")));
         pen += width;
     }

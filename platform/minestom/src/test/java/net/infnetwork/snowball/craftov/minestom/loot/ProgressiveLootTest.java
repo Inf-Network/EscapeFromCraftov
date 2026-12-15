@@ -15,6 +15,23 @@ import static org.junit.jupiter.api.Assertions.*;
 final class ProgressiveLootTest {
     private static final LootCatalog CATALOG = new LootCatalog();
 
+    @Test void readingThePromptNeverStartsAClockOrRollsContents() {
+        var rolls = new java.util.concurrent.atomic.AtomicInteger();
+        var box = new Crate(() -> {
+            rolls.incrementAndGet();
+            return List.of(new ItemRecord("screws", 1));
+        });
+        assertFalse(box.searched());
+        assertFalse(box.searched());
+        assertEquals(0, rolls.get());
+        var clock = box.clock(CATALOG, "crate");
+        assertFalse(box.searched());
+        for (int t = 1; !clock.ready(); t++) clock.advance(t, null);
+        assertTrue(box.searched());
+        assertEquals(1, rolls.get());
+        assertTrue(box.view(null, "crate", 0, new Random(1), 40).firstDisplay());
+    }
+
     @Test void onlyTheRevealedPrefixIsSelectableAndStaleClicksNeverFollowAShift() {
         var box = new Crate(() -> List.of(new ItemRecord("screws", 4), new ItemRecord("master_chip", 1)));
         var clock = box.clock(CATALOG, "crate");

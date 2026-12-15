@@ -205,6 +205,21 @@ public final class Crates {
         return new Drop(hit, model);
     }
 
+    public String prompt(Player viewer, Entity hit, @Nullable PersonalLuck luck) {
+        Search search = points.get(hit);
+        if (search == null || !nearby(viewer, hit)) return "";
+        return hint(search.crate(), search.name(), catalog.rolled(search.point().type()), luck);
+    }
+
+    static String hint(Crate crate, String name, boolean timed, @Nullable PersonalLuck luck) {
+        // A resident may take every stack before a player ever starts a search clock.
+        if (crate.depleted()) {
+            if (luck != null && luck.offered(crate)) return "[右键] 打开 " + name;
+            return timed ? "箱子已空 · [潜行+右键] 寄放" : "";
+        }
+        return (timed && !crate.searched() ? "[右键] 搜索 " : "[右键] 打开 ") + name;
+    }
+
     private boolean nearby(Player p, Entity hit) {
         return !hit.isRemoved() && hit.getInstance() == instance && p.getInstance() == instance
                 && p.getPosition().distanceSquared(hit.getPosition()) <= 20.25;

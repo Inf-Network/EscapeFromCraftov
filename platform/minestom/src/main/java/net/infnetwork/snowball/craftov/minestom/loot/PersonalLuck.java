@@ -156,6 +156,8 @@ public final class PersonalLuck {
         foundJackpots.add(item.id);
     }
 
+    boolean offered(Crate crate) { return offers.get(crate) != null; }
+
     boolean take(Crate crate, ItemRecord expected, Predicate<ItemRecord> accept) {
         if (offers.get(crate) != expected || !accept.test(expected)) return false;
         offers.put(crate, null);

@@ -82,6 +82,8 @@ async function login (suffix, packed = true) {
   bot.incoming = 0
   bot._client.on('boss_bar', p => {
     if (p.action === 1) bot.flash = undefined
+    if (p.action === 1) bot.prompt = ''
+    if (p.title) bot.prompt = modelPack.text(p.title)
     if (!p.title) return
     if (JSON.stringify(p.title).includes('craftov:incoming')) bot.incoming++
     bot.flash = JSON.stringify(p.title).match(/betterhud:popup_craftov_hit(?:_knock|_kill)?_image/)?.[0]
@@ -315,8 +317,17 @@ async function downAtExit (rival, target) {
 
 async function rescue (mate, target) {
   const other = await nearby(mate, target, 2.2)
+  if (markers) {
+    await mate.lookAt(other.position.offset(0, .3, 0), true)
+    await wait(() => mate.prompt?.includes('[右键] 救援 ' + target.username), 'available rescue prompt', 3000)
+    assert(clients.every(bot => bot === mate || !bot.prompt?.includes('[右键] 救援 ' + target.username)))
+  }
   const from = target.lines.length
   await mate.activateEntityAt(other, other.position.offset(0, 0.3, 0))
+  if (markers) {
+    await wait(() => !mate.prompt?.includes('[右键] 救援 '), 'rescue prompt yields to progress', 2000)
+    console.log('PASS private rescue prompt appears only before the rescue starts')
+  }
   const deadline = Date.now() + 15000
   while (true) {
     const state = await vitals(target)

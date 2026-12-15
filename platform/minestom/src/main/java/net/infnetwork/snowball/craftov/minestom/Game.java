@@ -2094,12 +2094,14 @@ final class Game {
         UUID id = player.getUuid();
         int flags = (match.downed(id) ? HudFrame.DOWN : 0) | (match.exhausted(id) ? HudFrame.TIRED : 0)
                 | (match.overloaded(id) ? HudFrame.HEAVY : 0);
+        boolean graphics = hud.compatible(player);
+        boolean extracting = target != null && !target.blocked() && target.holdLeft() > 0;
+        String prompt = !extracting && graphics ? match.prompt(player, seat.luck) : "";
         if (!links.get(player).drawsHud(player, now)) {
-            boolean graphics = hud.compatible(player);
             hud.update(player, view, new RaidHud.Status(match.health(id), match.stamina(id), flags,
                     seat.operator == null ? "" : seat.operator.skill, cooldowns.left(id, now)),
                     graphics ? RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(),
-                            match.condition(id), match.stamina(id), flags, match.reticle(player), match.progress(player)) : null,
+                            match.condition(id), match.stamina(id), flags, match.reticle(player), match.progress(player), prompt) : null,
                     TerminalMenu.Tier.valueOf(seat.raid.pool().tier()).label,
                     seat.operator == null ? "" : seat.operator.label, graphics ? seat.bag.equippedValue() : 0);
             return;
@@ -2114,8 +2116,9 @@ final class Game {
                     operator == null ? "" : operator.skill, cooldown.remaining(), cooldown.duration(), states));
         }
         player.sendPluginMessage("craftov:hud", frame.encode());
-        if (!match.downed(id) && hud.compatible(player)) {
-            hud.handOnly(player, RaidOverlay.handOnly(catalog, seat.bag, player.getHeldSlot(), match.reticle(player), match.progress(player)));
+        if (!match.downed(id) && graphics) {
+            hud.handOnly(player, RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(), null, 100, 0,
+                    match.reticle(player), match.progress(player), prompt));
         } else hud.clear(player);
     }
 

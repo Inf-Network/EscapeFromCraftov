@@ -12,6 +12,7 @@ import net.infnetwork.snowball.craftov.core.network.PublicCounts;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.infnetwork.snowball.craftov.minestom.ClientLink.Phase;
 import net.infnetwork.snowball.craftov.minestom.replay.ReplayService;
+import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
 import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import java.util.Collection;
@@ -144,6 +145,7 @@ final class Game {
     private final class Access implements RaidAccess {
         private final Raid raid;
         Access(Raid raid) { this.raid = raid; }
+        @Override public boolean packLoaded(Player player) { return packs.loaded(player); }
         @Override public String name(Player player) { return network.name(player); }
         @Override public Instance world() { return raid.world(); }
         @Override public boolean inside(Pos pos) { return worlds.inside(map(), pos); }
@@ -217,7 +219,11 @@ final class Game {
                 }
                 replay.hit(world(), now, source, victim.getUuid(), null);
             }
-            match.hit(victim, source, points, cause);
+            boolean accepted = match.hit(victim, source, points, cause);
+            if (accepted && source != null) {
+                var actor = online.get(source);
+                if (actor != null) ActionCues.hit(this, actor);
+            }
             if (downed(victim.getUuid())) {
                 terminal.close(victim);
                 menu.close(victim);
@@ -239,7 +245,7 @@ final class Game {
             if (match == null) return;
             seats.get(actor).avatar.engaged(now);
             seats.get(id).avatar.received(now, actor);
-            match.detachedHit(id, actor, points);
+            if (match.detachedHit(id, actor, points)) ActionCues.hit(this, source);
         }
         @Override public void detachedAreaHit(Entity target, double points) {
             UUID id = detachedOwner(target);
@@ -417,6 +423,8 @@ final class Game {
         standings.start();
         if (Files.isDirectory(settings.content().resolve("templates/craftov_lobby/region"))) stations.install(catalog);
     }
+
+    boolean packLoaded(Player player) { return packs.loaded(player); }
 
     void packChanged(Player player) {
         if (online.get(player.getUuid()) != player) return;

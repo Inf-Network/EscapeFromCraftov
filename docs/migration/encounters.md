@@ -15,3 +15,9 @@
 在独立工作区构建 `./gradlew :platform:minestom:installDist`，并在 `tools/bot` 安装锁定依赖。执行 `node tools/minestom/encounter-test.js`，在本机 26188 端口以四人、两队验证同队保护、倒地、救援、撤离、阵亡和安全箱。执行 `node tools/minestom/guards-test.js`，在本机 26189 端口用导出试验场的临时副本验证按距离激活、两局隔离、生命与计分、关局回收。后者需要 `build/world-content`，见[地图导出](minestom.md)。
 
 三张地图上的守卫、首领和护卫沿用地图点位，按玩家距离激活。无模板练习图不生成守卫。[敌方小队搜箱](npc-loot.md)和[遗留包与保险](salvage.md)已有独立回归。完整寻路、全部装备差异及技能仍需继续对照 Paper。此前的[八人基准](../benchmarks/raid-272.md)早于这些交互，不能代表这一版的完整开销。
+
+## 本人动作反馈（#659）
+
+动作确认后，当前连接收到资源包内的第一人称音效和短暂金色粒子。命中确认后另有青色粒子与提示音。聚焦只在开始时播放一次，补充动作实际完成后才播放完成提示。未加载资源包时改用原版声音。反馈只发送给本人，不提供目标位置或身份，不改变伤害、结算和存档规则。
+
+在隔离工作树执行 `PORT=27729 node tools/minestom/encounter-test.js` 和 `PORT=27729 node tools/minestom/training-test.js`，两项依次运行。检查有包与无包回退、多人隔离、练习目标以及取消操作。协议断言只验证事件与数量，听感和视觉另需实机确认。

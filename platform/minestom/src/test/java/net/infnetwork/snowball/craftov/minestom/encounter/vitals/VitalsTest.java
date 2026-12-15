@@ -290,25 +290,40 @@ final class VitalsTest implements RaidAccess {
         assertEquals(InjuryRecap.Result.ELIMINATED, last.result());
     }
 
+    @Test void onlyAcceptedCurrentConnectionHitsCanBeConfirmed() {
+        var mate = join(UUID.randomUUID());
+        vitals.tick(5);
+        assertFalse(vitals.hit(runner, mate.getUuid(), 5, "交战"));
+        assertFalse(vitals.hit(runner, SOURCE, 0, "交战"));
+        assertFalse(vitals.hit(runner, SOURCE, Double.NaN, "交战"));
+        assertTrue(vitals.hit(runner, SOURCE, 5, "交战"));
+        detach(id);
+        var replacement = join(id);
+        vitals.tick(6);
+        assertFalse(vitals.hit(runner, SOURCE, 5, "交战"));
+        assertTrue(vitals.hit(replacement, SOURCE, 5, "交战"));
+        assertEquals(90, vitals.health(id));
+    }
+
     @Test void detachedDamageBelongsToTheSeatAndStopsAtRejoinOrSettlement() {
         var helper = join(UUID.randomUUID());
         vitals.tick(5);
-        vitals.detachedHit(id, SOURCE, 5);
+        assertFalse(vitals.detachedHit(id, SOURCE, 5));
         assertEquals(100, vitals.health(id));
         detach(id);
-        vitals.detachedHit(id, helper.getUuid(), 40);
-        vitals.detachedHit(id, id, 100);
-        vitals.detachedHit(id, SOURCE, Double.NaN);
+        assertFalse(vitals.detachedHit(id, helper.getUuid(), 40));
+        assertFalse(vitals.detachedHit(id, id, 100));
+        assertFalse(vitals.detachedHit(id, SOURCE, Double.NaN));
         assertEquals(100, vitals.health(id));
-        vitals.detachedHit(id, SOURCE, 21);
+        assertTrue(vitals.detachedHit(id, SOURCE, 21));
         assertEquals(79, vitals.health(id));
         join(id);
         vitals.tick(6);
-        vitals.detachedHit(id, SOURCE, 100);
+        assertFalse(vitals.detachedHit(id, SOURCE, 100));
         assertEquals(79, vitals.health(id));
         detach(id);
-        vitals.detachedHit(id, SOURCE, 79);
-        vitals.detachedHit(id, SOURCE, 100);
+        assertTrue(vitals.detachedHit(id, SOURCE, 79));
+        assertFalse(vitals.detachedHit(id, SOURCE, 100));
         vitals.tick(50);
         assertEquals(List.of(id), lost);
         assertEquals(SOURCE, credit);

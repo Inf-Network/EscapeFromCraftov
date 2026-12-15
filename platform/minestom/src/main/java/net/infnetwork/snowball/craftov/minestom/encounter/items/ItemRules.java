@@ -10,7 +10,7 @@ import java.util.Map;
 /** Only the action and display fields of the shared game tables are needed here. */
 final class ItemRules {
     record Skill(String group, int capacity, int interval, int restoreTicks, int drawTicks, int focusTicks,
-                 @Nullable String defaultView, double zoom, double points, double range) {}
+                 @Nullable String defaultView, double zoom, double points, double range, String audio) {}
 
     private final Map<String, Skill> skills = new HashMap<>();
     private final Map<String, String> resources = new HashMap<>();
@@ -40,7 +40,8 @@ final class ItemRules {
                     ticks(section(handling, "draw"), speed, 0.85, 0.25),
                     ticks(section(handling, "ads"), speed, 0.5, 0.1),
                     (String) action.get("scope"), number(baseZoom, style, number(baseZoom, "default", 1.25)).doubleValue(),
-                    number(action, "damage", 30).doubleValue(), number(action, "max-range", 160).doubleValue()));
+                    number(action, "damage", 30).doubleValue(), number(action, "max-range", 160).doubleValue(),
+                    action.getOrDefault("audio", id).toString()));
         }
         if (skills.isEmpty() || resources.isEmpty()) throw new IllegalStateException("Missing item action data");
     }

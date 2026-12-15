@@ -128,6 +128,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 冲刺中快速连按两次潜行键可以[滑铲](docs/migration/locomotion.md)，按 A、D 微调方向，跳跃提前结束。其他玩家的脚步会随地面材质、距离和遮挡变化，潜行时保持安静。
 
+独立服正式行动、靶场和训练中，服务器确认操作后会给本人播放音效。主操作在准星附近显示短暂的金色反馈，确认命中后另有青色提示和提示音。未加载资源包时使用原版音效。
+
 局内用 `/cv vitals` 查看生命和倒地状态。队友倒地时靠近并右键救援，倒地者有自救物资时也可以输入 `/cv revive`。冲刺和跳跃会消耗体力，超重会限制移动。试验场、锈港和赤渊会按地图配置激活附近的守卫。详见[独立服对局交互及测试范围](docs/migration/encounters.md)。
 
 已有 Paper 大厅的菜单或计分板可安装[占位符扩展](docs/migration/paper-bridge.md)。`%craftov_online%`、`%craftov_queued%` 和 `%craftov_raids%` 分别显示在线人数、排队人数和活动局数。两端设置 `CRAFTOV_PUBLIC_DIR` 后启用，比赛服不发布。

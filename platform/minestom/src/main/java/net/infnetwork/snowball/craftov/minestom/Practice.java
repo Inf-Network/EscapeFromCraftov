@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
+import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.encounter.items.ItemActions;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
@@ -313,6 +314,7 @@ final class Practice implements RaidAccess {
 
     @Override public boolean inside(Pos pos) { return world.inside(pos); }
     @Override public PracticeWorld world() { return world; }
+    @Override public boolean packLoaded(Player p) { return game.packLoaded(p); }
     @Override public String map() { return course == null ? "range" : "training"; }
     @Override public String tier() { return "TRAINING"; }
     @Override public LootCatalog catalog() { return catalog; }
@@ -346,9 +348,11 @@ final class Practice implements RaidAccess {
             owner.sendMessage("请先按住右键聚焦虚拟目标。");
             return;
         }
+        if (course == null) items.presentCast(p);
         if (!(owner.getLineOfSightEntity(range, targets::contains) instanceof Target target) || target.downUntil > now) return;
         if (course != null) {
             if (target.lit) return;
+            items.presentCast(p);
             target.lit = true;
             target.setGlowing(true);
             hits++;
@@ -359,6 +363,7 @@ final class Practice implements RaidAccess {
             target.score(points);
             owner.sendMessage("命中" + target.label() + " · 共 " + hits + " 次");
         }
+        ActionCues.hit(this, p);
     }
 
     private final class Target extends Entity {

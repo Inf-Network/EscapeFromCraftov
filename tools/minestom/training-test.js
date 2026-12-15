@@ -11,7 +11,8 @@ const fromBot = createRequire(path.resolve(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { Vec3 } = fromBot('vec3')
 const { simplify } = fromBot('prismarine-nbt')
-const port = 26224, host = '127.0.0.1'
+const port = Number(process.env.PORT || 26224), host = '127.0.0.1'
+assert([26224, 27729].includes(port))
 const tag = 'Tr' + randomBytes(4).toString('hex')
 const content = path.join(root, 'build/world-content')
 const bots = []
@@ -32,7 +33,7 @@ async function wait (check, what, timeout = 10000) {
   }
 }
 async function start (exported = true) {
-  assert.deepEqual(listener(), [], '26224 busy')
+  assert.deepEqual(listener(), [], `${port} busy`)
   log = ''
   stopped = false
   server = spawn(path.join(root, 'platform/minestom/build/install/craftov/bin/craftov'), [], { cwd, env: {
@@ -42,7 +43,8 @@ async function start (exported = true) {
   } })
   server.once('close', () => { stopped = true })
   for (const stream of [server.stdout, server.stderr]) stream.setEncoding('utf8').on('data', chunk => { log += chunk })
-  const maps = await wait(() => log.match(/^Done .*127\.0\.0\.1:26224 maps=\[(.*)\]/m), 'own server', 45000)
+  const ready = new RegExp(`^Done .*127\\.0\\.0\\.1:${port} maps=\\[(.*)\\]`, 'm')
+  const maps = await wait(() => log.match(ready), 'own server', 45000)
   assert.equal(maps[1], exported ? 'chiyuan, proving, rustport' : 'proving')
   assert.deepEqual(listener(), [`p${server.pid}`, `n${host}:${port}`])
 }
@@ -60,6 +62,7 @@ async function login (suffix) {
   const username = tag + suffix
   const b = mineflayer.createBot({ host, port, username, version: '1.21.11', auth: 'offline', viewDistance: 6, logErrors: false })
   bots.push(b)
+  b.cues = require('./action-cues')(b)
   b.lines = []
   b.pages = []
   b.clears = 0
@@ -186,6 +189,8 @@ async function rangeTargets (a) {
   a.activateItem()
   await wait(() => a.views.at(-1) > normal, 'focused view')
   const page = await a.page('/cv range', '个人靶场')
+  const paused = a.cues()
+  assert.equal(paused.focus, 1)
   assert.equal(a.views.at(-1), normal, 'opening a dialog must immediately release focus')
   const from = a.lines.length, views = a.views.length
   await sleep(800)
@@ -195,6 +200,7 @@ async function rangeTargets (a) {
   a.deactivateItem()
   assert(!a.views.slice(views).some(v => v > normal), 'dialog allowed focus')
   assert(!a.lines.slice(from).some(s => s.includes('命中固定靶')), 'dialog allowed primary action')
+  assert.deepEqual(a.cues(), paused, 'dialog generated feedback')
   a.chat(page.exit_action.action.command)
   await sleep(900)
   console.log('PASS menu cancels focus and blocks actions until closed')
@@ -207,6 +213,16 @@ async function rangeTargets (a) {
   }
   await wait(() => reset.position.y < 64, 'target down')
   await wait(() => reset.position.y === 65, 'target back up')
+  assert.deepEqual(a.cues(), { primary: 4, hit: 4, focus: 1, restored: 0, custom: 0, vanilla: 9, gold: 8, cyan: 16 })
+  const beforeSwitch = a.cues()
+  const bar = a.bars.length
+  a._client.write('block_dig', { status: 4, location: new Vec3(0, 0, 0), face: 1, sequence: 1 })
+  await wait(() => a.bars.slice(bar).includes('补充中'), 'pending supply action')
+  a.setQuickBarSlot(3)
+  await sleep(150)
+  a.setQuickBarSlot(0)
+  await sleep(3500)
+  assert.deepEqual(a.cues(), beforeSwitch, 'interrupted action reported a successful refill')
   console.log('PASS stationary, resetting and moving targets')
 }
 async function course (a, b) {
@@ -231,6 +247,10 @@ async function course (a, b) {
   await privacy(a, b, 'course', '训练行动')
   await walk(a, 30.5, 10.5)
   await walk(a, 30.5, 5.5)
+  const before = a.cues(), observer = b.cues()
+  a.swingArm('right')
+  await wait(() => a.lines.some(s => s.includes('请先按住右键聚焦虚拟目标')), 'unconfirmed trial')
+  assert.deepEqual(a.cues(), before, 'rejected trial emitted a cue')
   for (const [i, target] of targets(a).entries()) {
     const from = a.lines.length
     await a.lookAt(target.position.offset(0, 1.2, 0), true)
@@ -242,6 +262,16 @@ async function course (a, b) {
   }
   a._client.write('block_dig', { status: 4, location: new Vec3(0, 0, 0), face: 1, sequence: 1 })
   await wait(() => block(a, 45, 65, 10)?.name === 'air', 'second gate')
+  await wait(() => a.cues().restored === before.restored + 1, 'successful refill sound')
+  const cues = a.cues()
+  assert.equal(cues.primary - before.primary, 3)
+  assert.equal(cues.hit - before.hit, 3)
+  assert.equal(cues.focus - before.focus, 3, 'held input repeated a focus cue')
+  assert.equal(cues.gold - before.gold, 6)
+  assert.equal(cues.cyan - before.cyan, 12)
+  assert.equal(cues.custom, 0)
+  assert.deepEqual(b.cues(), observer, 'another instance received private feedback')
+  console.log('PASS private vanilla fallback cues, rejected trial and confirmed practice hits', cues)
   console.log('PASS three distinct focused game interactions and refill')
   await walk(a, 30.5, 10.5)
   await walk(a, 53.5, 10.5)
@@ -340,7 +370,15 @@ async function exercise () {
   await a.ask(button(await a.page('/cv', '战术终端'), '个人靶场'), '已进入个人靶场')
   await count(1)
   await privacy(a, b, 'range', '个人靶场')
+  const parallel = await login('Peer')
+  await parallel.ask('/cv range', '已进入个人靶场')
+  await count(2)
+  const isolated = parallel.cues()
   await rangeTargets(a)
+  assert.deepEqual(parallel.cues(), isolated, 'same position in a different instance received cues')
+  parallel.quit()
+  await count(1)
+  console.log('PASS interrupted refill, overlapping private instances and no cross-instance sound or markers')
   await a.ask('/cv secure', '练习期间不可用')
   await a.ask('/cv trader', '练习期间不可用')
   await a.ask('/cv fov ok', '已确认')

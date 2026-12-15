@@ -70,15 +70,16 @@ public final class Actions {
     public InjuryRecap recap(UUID id) { return vitals.recap(id); }
     public String status(Player player) { return vitals.status(player); }
 
-    public void hit(Player victim, @Nullable UUID source, double points, String cause) {
+    public boolean hit(Player victim, @Nullable UUID source, double points, String cause) {
         if (!access.active(victim) || access.rejoinBlocksHit(victim.getUuid(), source)
-                || points <= 0 || !Double.isFinite(points)) return;
-        if (source != null && access.allies(source, victim.getUuid())) return;
+                || points <= 0 || !Double.isFinite(points)) return false;
+        if (source != null && access.allies(source, victim.getUuid())) return false;
         // Use only direct encounter hits, never the periodic effects managed inside Vitals.
         UUID id = victim.getUuid();
         if (!downed(id) && !cause.equals("坠落")) wear(id, points);
-        vitals.hit(victim, source, points, cause);
+        boolean accepted = vitals.hit(victim, source, points, cause);
         if (vitals.downed(id)) locomotion.interrupt(id);
+        return accepted;
     }
 
     private void wear(UUID id, double points) {
@@ -87,11 +88,11 @@ public final class Actions {
     }
 
     /** Called on the raid tick after the current model and its owner were checked together. */
-    public void detachedHit(UUID id, @Nullable UUID source, double points) {
-        if (source != null && (id.equals(source) || access.allies(id, source))) return;
-        if (access.rejoinBlocksHit(id, source) || !Double.isFinite(points) || points <= 0) return;
+    public boolean detachedHit(UUID id, @Nullable UUID source, double points) {
+        if (source != null && (id.equals(source) || access.allies(id, source))) return false;
+        if (access.rejoinBlocksHit(id, source) || !Double.isFinite(points) || points <= 0) return false;
         wear(id, points);
-        vitals.detachedHit(id, source, points);
+        return vitals.detachedHit(id, source, points);
     }
 
     private boolean ready(Player user) {
@@ -101,6 +102,7 @@ public final class Actions {
     public void cast(Player player, double points, double range) {
         if (!ready(player) || access.rejoinProtected(player.getUuid())
                 || !Double.isFinite(points) || !Double.isFinite(range) || points <= 0 || range <= 0) return;
+        items.presentCast(player);
         var blocks = access.blocks();
         java.util.function.Predicate<Entity> valid = e -> e instanceof Player p
                 ? access.active(p) && !access.rejoinProtected(p.getUuid())
@@ -121,8 +123,9 @@ public final class Actions {
             if (blocks.breakFirst(player, distance) || target == null || !blocks.clear(player, target)) return;
         }
         if (target instanceof Player other) access.hit(other, player.getUuid(), points, "交战");
-        else if (target != null && guards.owns(target)) guards.hit(player, target, points);
-        else if (target != null) access.detachedHit(target, player, points);
+        else if (target != null && guards.owns(target)) {
+            if (guards.hit(player, target, points)) ActionCues.hit(access, player);
+        } else if (target != null) access.detachedHit(target, player, points);
     }
 
     public void primary(Player player, long tick) {

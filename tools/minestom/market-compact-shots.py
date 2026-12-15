@@ -22,7 +22,7 @@ PORT, PACK = 26916, 26917
 mixed.CONTROL = 26918
 
 
-def main(plain, direct, total, tall):
+def main(plain, direct, total, tall, short_stash):
     shots = mixed.load_shots()
     if not shots.MACOS or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
         raise RuntimeError('Use the independent macOS worktree with no server override')
@@ -117,14 +117,55 @@ def main(plain, direct, total, tall):
             with Image.open(path) as image:
                 assert image.size == (1280, height)
                 # First and last pixels of the central column of the shulker frame.
-                if tag == 'compact':
+                if tag in ('compact', 'short-stash'):
                     rgb = image.convert('RGB')
                     edges = [y for y in range(720) if rgb.getpixel((640, y)) == (0, 0, 0)]
                     print('frame edges', edges[:5], edges[-5:], flush=True)
                     assert edges[:4] == [24, 25, 26, 27] and edges[-4:] == [684, 685, 686, 687]
                     assert (edges[-1] - edges[0] + 1) // 4 == 166
 
-        if direct:
+        if short_stash:
+            session.cmd('cv stash')
+            time.sleep(1)
+            capture('six-row-switch', 25, 6)
+            click(25, 6)
+            capture('short-stash')
+            capture('short-value', 22)
+            click(17)
+            capture('short-categories', 3)
+            click(3)
+            click(19)
+            click(26)
+            click(26)
+            capture('short-source', 1)
+            session.key('f')
+            time.sleep(.6)
+            click(43, 6)
+            capture('short-price', 8)
+            click(15)
+            capture('short-back', 1)
+            assert json.loads(profile.read_text())['money'] == 75000
+            session.key('f')
+            time.sleep(.6)
+            click(8)
+            session.wait_until(lambda: json.loads(profile.read_text())['money'] == 74948, 5, 'one fee')
+            capture('short-listed', 22)
+            result = json.loads(profile.read_text())
+            assert result['stash'] == stock[:1] + stock[2:]
+            sale, = [l for l in json.loads(book.read_text())['listings'].values() if l['seller'] == uid]
+            assert sale['item'] == worn and sale['price'] == 2614
+            aim(0)
+            session.xdo('click', '3')
+            session.wait_until(lambda: json.loads(profile.read_text())['loadout'].get('39') == stock[2], 5, 'wear from page three')
+            time.sleep(.4)
+            capture('short-worn', 6)
+            click(6)
+            session.wait_until(lambda: '39' not in json.loads(profile.read_text())['loadout'], 5, 'return worn item')
+            capture('short-switch', 8)
+            click(8)
+            capture('short-standard', 25, 6)
+            assert json.loads(profile.read_text())['stash'] == stock[:1] + stock[3:] + [stock[2]]
+        elif direct:
             session.cmd('cv stash')
             time.sleep(1)
             if total:
@@ -205,6 +246,7 @@ if __name__ == '__main__':
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--stash', action='store_true')
     modes.add_argument('--stash-total', action='store_true')
+    modes.add_argument('--short-stash', action='store_true')
     parser.add_argument('--tall', action='store_true')
     args = parser.parse_args()
     if args.stash:
@@ -213,4 +255,6 @@ if __name__ == '__main__':
         parser.error('--tall needs --stash-total')
     if args.stash_total:
         PORT, PACK, mixed.CONTROL = 26955, 26956, 26957
-    main(args.plain, args.stash or args.stash_total, args.stash_total, args.tall)
+    if args.short_stash:
+        PORT, PACK, mixed.CONTROL = 26981, 26982, 26983
+    main(args.plain, args.stash or args.stash_total or args.short_stash, args.stash_total, args.tall, args.short_stash)

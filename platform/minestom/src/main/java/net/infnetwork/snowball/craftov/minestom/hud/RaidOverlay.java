@@ -79,7 +79,9 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
         }
     }
 
-    Component render(@Nullable OverlayBoard board) {
+    Component render(@Nullable OverlayBoard board) { return render(board, null); }
+
+    Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker) {
         OverlayAtlas layer = new OverlayAtlas();
         if (board != null) board.draw(layer);
         if (health >= 0) vitals(layer);
@@ -91,6 +93,7 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
             layer.text("6_12", -6, -110, MUTED, supply);
             if (!focus) layer.icon(-46, "crosshair_5");
         }
+        if (marker != null) marker.draw(layer);
         return layer.build();
     }
 }

@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.hud.HitMarker;
 import net.infnetwork.snowball.craftov.minestom.encounter.movement.Locomotion;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
@@ -314,6 +315,7 @@ final class Practice implements RaidAccess {
 
     @Override public boolean inside(Pos pos) { return world.inside(pos); }
     @Override public PracticeWorld world() { return world; }
+    @Override public boolean marker(Player player, HitMarker marker) { return game.practiceMarker(this, player, marker); }
     @Override public boolean pointerEnabled(Player p) { return game.pointerEnabled(p); }
     @Override public boolean packLoaded(Player p) { return game.packLoaded(p); }
     @Override public String map() { return course == null ? "range" : "training"; }

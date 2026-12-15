@@ -1,5 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
+import net.infnetwork.snowball.craftov.minestom.hud.HitMarker;
+import org.jspecify.annotations.Nullable;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.format.TextColor;
@@ -46,16 +48,25 @@ public final class ActionCues {
     }
 
     public static void hit(RaidAccess access, Player player) {
-        send(access, player, Cue.HIT, "hit.body");
+        hit(access, player, HitMarker.HIT);
+    }
+
+    public static void hit(RaidAccess access, Player player, HitMarker marker) {
+        send(access, player, Cue.HIT, "hit.body", marker);
     }
 
     private static void send(RaidAccess access, Player player, Cue cue, String custom) {
+        send(access, player, cue, custom, null);
+    }
+
+    private static void send(RaidAccess access, Player player, Cue cue, String custom, @Nullable HitMarker marker) {
         if (!access.active(player) || player.getInstance() == null || player.getInstance() != access.world()) return;
         try {
             boolean packed = access.packLoaded(player);
             var key = packed ? Key.key("craftov", custom) : Key.key("minecraft", cue.fallback);
             player.playSound(Sound.sound(key, Sound.Source.PLAYER, cue.volume, packed ? 1f : cue.pitch));
             if (cue != Cue.PRIMARY && cue != Cue.HIT) return;
+            if (marker != null && access.marker(player, marker)) return;
             var eye = player.getPosition().add(0, player.getEyeHeight(), 0);
             var particle = cue == Cue.HIT ? CYAN : GOLD;
             for (Pos mark : marks(eye, cue == Cue.HIT)) {

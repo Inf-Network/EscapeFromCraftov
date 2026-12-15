@@ -21,6 +21,7 @@ import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.hud.RaidHud;
 import net.infnetwork.snowball.craftov.minestom.hud.RaidOverlay;
+import net.infnetwork.snowball.craftov.minestom.hud.HitMarker;
 import net.infnetwork.snowball.craftov.minestom.rank.RaidProgress;
 import net.infnetwork.snowball.craftov.minestom.rewards.DailyTasks;
 import net.infnetwork.snowball.craftov.storage.RankIndex;
@@ -147,6 +148,9 @@ final class Game {
     private final class Access implements RaidAccess {
         private final Raid raid;
         Access(Raid raid) { this.raid = raid; }
+        @Override public boolean marker(Player player, HitMarker marker) {
+            return active(player) && player.getInstance() == world() && hud.mark(player, marker);
+        }
         @Override public boolean pointerEnabled(Player player) { return hud.compatible(player); }
         @Override public boolean packLoaded(Player player) { return packs.loaded(player); }
         @Override public String name(Player player) { return network.name(player); }
@@ -222,10 +226,12 @@ final class Game {
                 }
                 replay.hit(world(), now, source, victim.getUuid(), null);
             }
+            boolean wasDown = match.downed(victim.getUuid());
             boolean accepted = match.hit(victim, source, points, cause);
             if (accepted && source != null) {
                 var actor = online.get(source);
-                if (actor != null) ActionCues.hit(this, actor);
+                if (actor != null) ActionCues.hit(this, actor, !wasDown && downed(victim.getUuid())
+                        ? HitMarker.DOWN : HitMarker.HIT);
             }
             if (downed(victim.getUuid())) {
                 terminal.close(victim);
@@ -271,6 +277,8 @@ final class Game {
         @Override public void defeated(Player user, Entity npc, boolean boss) {
             if (!active(user)) return;
             accounts.score(user.getUuid(), "ai_kills");
+            // Only this event credits a defeated character. A disappearing drone does not.
+            marker(user, HitMarker.DEFEAT);
             credit(user.getUuid(), DailyTasks.Kind.AI_KILL);
             if (boss) credit(user.getUuid(), DailyTasks.Kind.BOSS_KILL);
             user.sendMessage("已击败敌方守卫。");
@@ -294,7 +302,7 @@ final class Game {
                 Player killer = online.get(source);
                 // Freeze eligibility before the victim's ranked settlement changes the leaderboard.
                 var mark = killer != null && active(killer) ? accounts.mark(id, false, seat.ranked, seat.gear) : null;
-                seat.award = new Award(source, scorer, mark);
+                seat.award = new Award(source, scorer, mark, killer);
             }
             Player viewer = seat.avatar.detached() ? null : online.get(id);
             String outcome = seat.avatar.detached() ? "断线后阵亡 · " : "行动中阵亡 · ";
@@ -316,7 +324,7 @@ final class Game {
         }
     }
 
-    private record Award(UUID id, Seat seat, Bounties.@Nullable Mark mark) {}
+    private record Award(UUID id, Seat seat, Bounties.@Nullable Mark mark, @Nullable Player connection) {}
 
     private static final class Seat {
         final Raid raid;
@@ -1487,6 +1495,7 @@ final class Game {
         // Minestom unschedules a repeating task if an exception escapes the callback.
         try {
             now++;
+            hud.beginTick(now);
             arrivals.tick(now);
             stations.tick(now);
             if (now % 200 == 0) market.tick();
@@ -1575,6 +1584,10 @@ final class Game {
         } catch (RuntimeException error) {
             LOG.error("Craftov tick failed", error);
         }
+    }
+
+    boolean practiceMarker(Practice session, Player player, HitMarker marker) {
+        return practice.get(player.getUuid()) == session && session.active(player) && hud.mark(player, marker);
     }
 
     void practiceOverlay(Player player, Cargo bag, boolean focus) {
@@ -2273,7 +2286,12 @@ final class Game {
                 credit(award.id(), DailyTasks.Kind.PLAYER_KILL);
                 if (!cancelled) collectBounty(award, seat);
                 Player player = online.get(award.id());
-                if (player != null) player.sendMessage("已击败 " + seat.name + "。");
+                if (player != null) {
+                    player.sendMessage("已击败 " + seat.name + "。");
+                    // A delayed write must never flash a result in a new raid or after reconnect.
+                    if (!cancelled && player == award.connection() && player.getInstance() == scorer.raid.world()
+                            && !scorer.life.waiting() && !settling.contains(award.id())) hud.mark(player, HitMarker.DEFEAT);
+                }
             });
         }
         Player current = online.get(id);

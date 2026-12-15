@@ -65,6 +65,7 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playS2C().register(Display.TYPE, Display.CODEC);
         PayloadTypeRegistry.playC2S().register(HudAck.TYPE, HudAck.CODEC);
         PayloadTypeRegistry.playC2S().register(HudCaps.TYPE, HudCaps.CODEC);
+        PayloadTypeRegistry.playC2S().register(InfPayloads.IconCaps.TYPE, InfPayloads.IconCaps.CODEC);
         CompetitionClient.install();
         var file = FabricLoader.getInstance().getConfigDir().resolve("inf-hud.json");
         settings = HudSettings.load(file);
@@ -103,6 +104,10 @@ public final class InfClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(State.TYPE, (state, context) -> {
             if (!current(context)) return;
             SESSION.state(state.phase());
+            if (SESSION.reportIcons()) {
+                context.responseSender().sendPacket(new InfPayloads.IconCaps(1));
+                LOG.debug("Enabled local Craftov search models v1");
+            }
             HUD.phase(SESSION.phase(), System.nanoTime());
             LOG.debug("Received craftov:state {} -> {}", state.phase(), SESSION.phase());
         });

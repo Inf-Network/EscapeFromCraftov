@@ -24,6 +24,15 @@ PORT, PACK = 27132, 27133
 mixed.CONTROL = 27134
 
 
+def check_icons(frame):
+    # Each reveal has its own silhouette and palette. A static missing texture must not pass.
+    for index, (color, minimum) in enumerate((((255, 202, 99), 600), ((216, 229, 236), 300),
+                                               ((58, 223, 199), 250), ((58, 223, 199), 200))):
+        pixels = frame.crop((index*72, 0, index*72+64, 64)).getcolors(4096)
+        matching = sum(n for n, rgb in pixels if max(abs(a-b) for a, b in zip(color, rgb)) <= 6)
+        assert matching >= minimum, (index, matching)
+
+
 def check_pages(folder):
     # Each item icon spans 16 logical pixels, separated by two-pixel gutters. Exclude the frame.
     pages = {}
@@ -118,6 +127,26 @@ def main(plain, cache, inf, height):
         elif compact:
             session.cmd('cv menu compact')
             time.sleep(.8)
+            session.key('Escape')
+            time.sleep(.5)
+        if compact:
+            session.cmd('fixturescan')
+            session.wait_until(lambda: 'SCAN 27' in log.read_text(), 10, 'paused search opened')
+            time.sleep(.8)
+            session.park_mouse()
+            frames = []
+            for n in range(3):
+                time.sleep(.22)
+                with Image.open(session.shot(f'scan-{n}')) as shot:
+                    frames.append(shot.convert('RGB').crop((320, 96, 960, 160)))
+            if inf:
+                assert 'Enabled local Craftov search models v1' in client_log.read_text(errors='replace')
+                # Only the active cell may animate. The first three are revealed and the fifth is hidden.
+                for index in range(5):
+                    samples = {frame.crop((index*72, 0, index*72+64, 64)).tobytes() for frame in frames}
+                    assert (len(samples) > 1) == (index == 3), (index, len(samples))
+                for frame in frames:
+                    check_icons(frame)
             session.key('Escape')
             time.sleep(.5)
         session.cmd('fixturecrate')

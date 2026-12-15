@@ -13,7 +13,7 @@ final class ClientLink {
     }
 
     private boolean enhanced;
-    private boolean layoutOffered;
+    private boolean validStateSent;
     private boolean hudEnabled;
     private boolean detailed;
     private boolean retryOnDeploy;
@@ -91,14 +91,19 @@ final class ClientLink {
     }
 
     void layoutHint(Player player, int value) {
-        if (layoutOffered && (value == 0 || value == 1)) TerminalLayout.hint(player, value == 1);
+        if (validStateSent && (value == 0 || value == 1)) TerminalLayout.hint(player, value == 1);
+    }
+
+    void enableIcons(Player player) {
+        // Icon support is independent of the HUD lease and the optional server pack.
+        if (validStateSent && player instanceof SquadPlayer viewer) viewer.enableInfIcons();
     }
 
     private void send(Player player) {
         player.sendPluginMessage("craftov:state", new byte[]{phase.code});
         // Older INF clients ignore the offer. ENTRY has no matching phase on INF 1.x.
-        if (!layoutOffered && phase != Phase.ENTRY) {
-            layoutOffered = true;
+        if (!validStateSent && phase != Phase.ENTRY) {
+            validStateSent = true;
             player.sendPluginMessage("craftov:layout_offer", new byte[]{1});
         }
     }

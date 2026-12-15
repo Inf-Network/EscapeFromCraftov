@@ -21,7 +21,7 @@ import release_chunks
 
 ROOT = Path(__file__).resolve().parents[2]
 MC = '1.21.11'
-INF = '1.7.0'
+INF = '1.8.0'
 CLIENT = f'inf-client-{MC}-{INF}'
 BRIDGE = 'craftov-velocity.jar'
 PAPER = 'craftov-paper-bridge.jar'
@@ -105,8 +105,14 @@ def clients(build):
         meta = json.loads(z.read('fabric.mod.json'))
         require(meta['id'] == 'inf_client' and meta['version'] == INF and meta['depends']['minecraft'] == MC
                 and 'net/infnetwork/snowball/craftov/client/InfClient.class' in files, 'INF 模组版本或入口不匹配')
+        icons = ('ui/search_active', 'ui/search_hidden', 'ui/info_take_all', 'screws', 'tape', 'quantum_cpu')
+        assets = {f'assets/craftov_enhancement/{directory}/{key}.{ext}' for key in icons
+                  for directory, ext in (('items', 'json'), ('models/item', 'json'), ('textures/item', 'png'))}
+        assets.add('assets/craftov_enhancement/textures/item/ui/search_active.png.mcmeta')
+        for path in assets:
+            require(z.read(path) == read(build / 'client/src/main/resources' / path), f'增强物品与源文件不一致 {path}')
         exact((n for n in files if not n.endswith('.class')),
-              {'META-INF/MANIFEST.MF', 'LICENSE', 'fabric.mod.json', 'inf-client.mixins.json',
+              assets | {'META-INF/MANIFEST.MF', 'LICENSE', 'fabric.mod.json', 'inf-client.mixins.json',
                'assets/inf_client/lang/zh_cn.json', 'assets/inf_client/lang/en_us.json'}, jar)
         for lang in ('zh_cn', 'en_us'):
             mapping = f'assets/inf_client/lang/{lang}.json'

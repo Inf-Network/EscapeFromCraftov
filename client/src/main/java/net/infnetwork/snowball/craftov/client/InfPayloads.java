@@ -34,6 +34,12 @@ final class InfPayloads {
         @Override public Type<LayoutOffer> type() { return TYPE; }
     }
 
+    record IconCaps(int version) implements CustomPacketPayload {
+        static final Type<IconCaps> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "icons_caps"));
+        static final StreamCodec<ByteBuf, IconCaps> CODEC = singleByte(IconCaps::new, IconCaps::version);
+        @Override public Type<IconCaps> type() { return TYPE; }
+    }
+
     record LayoutHint(int compact) implements CustomPacketPayload {
         static final Type<LayoutHint> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "layout_hint"));
         static final StreamCodec<ByteBuf, LayoutHint> CODEC = singleByte(LayoutHint::new, LayoutHint::compact);

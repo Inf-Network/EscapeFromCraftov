@@ -21,6 +21,7 @@ final class SquadPlayer extends Player {
 
     private final InventoryIcons icons;
     private volatile boolean packed;
+    private volatile boolean infIcons;
 
     SquadPlayer(PlayerConnection connection, GameProfile profile, InventoryIcons icons) {
         super(connection, profile);
@@ -38,11 +39,21 @@ final class SquadPlayer extends Player {
     boolean packLoaded(boolean loaded) {
         if (packed == loaded || !isOnline() || isRemoved()) return false;
         packed = loaded;
+        refreshIcons();
+        return true;
+    }
+
+    void enableInfIcons() {
+        if (infIcons || !isOnline() || isRemoved()) return;
+        infIcons = true;
+        refreshIcons();
+    }
+
+    private void refreshIcons() {
         // Resend the existing views, preserving any active selection, search or confirmation.
         getInventory().update(this);
         var window = getOpenInventory();
         if (window != null) window.update(this);
-        return true;
     }
 
     void view(@Nullable SquadView next) {
@@ -97,9 +108,7 @@ final class SquadPlayer extends Player {
             } else if (packet instanceof EntityMetaDataPacket data) packet = projection.project(data);
         }
         packet = CargoMenu.stampCarry(this, packet);
-        if (!packed && icons != null) {
-            packet = icons.project(packet);
-        }
+        if (icons != null) packet = icons.project(packet, packed, infIcons);
         super.sendPacket(packet);
     }
 

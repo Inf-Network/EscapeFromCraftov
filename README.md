@@ -136,7 +136,9 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 终端里的「每日任务」「赛季通行证」「收藏室」也可用 `/cv tasks`、`/cv season`、`/cv collection` 打开。每天 04:00 更新任务。同日迁入的旧档里，当前无法推进的两类特殊击败任务若未完成，会免费换成可做的新任务。其他任务和已领取的奖励不变。收录、领奖与行动结算共用原有档案。详见[任务和成长奖励](docs/migration/rewards.md)。
 
-搜索普通箱子时，第一件物资出现后就能取走，问号格仍在等待搜索。点击右侧「全部拾取」只收已发现且放得下的物资。Shift 左键点击已发现的物品可以[直接存入安全箱](docs/migration/direct-secure.md)，背包已满也可以使用。所有人关窗后暂停，重新打开继续。详见[逐格搜索](docs/migration/progressive-loot.md)。
+搜索普通箱子时，第一件物资出现后就能取走，问号格仍在等待搜索。点击「全部拾取」只收已发现且放得下的物资。Shift 左键点击已发现的物品可以[直接存入安全箱](docs/migration/direct-secure.md)，背包已满也可以使用。所有人关窗后暂停，重新打开继续。详见[逐格搜索](docs/migration/progressive-loot.md)。
+
+原版玩家可在大厅输入 `/cv menu compact`，INF 小窗口默认自动选择[紧凑搜箱](docs/migration/short-crate.md)。搜索中的物资也占一格。箱内达到 27 件时每页显示 18 格，底栏左右两端翻页，中间可一次拾取所有页面中已发现且装得下的物资。翻页会取消未完成的分放，物资留在原格。
 
 搜箱时，按住 Shift 右键点击上方已揭示的物资可[选中或改选一叠](docs/migration/crate-cursor.md)。点击下方随身格也可选择，左键选整叠，右键选半叠。选中后，左键放入选中数量，右键放一件。
 
@@ -201,7 +203,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 已有 Fabric 实例的 macOS 和 Linux 玩家也可以使用 [INF 离线更新工具](docs/migration/inf-update.md)。它只处理明确指定的实例，默认预览。确认后加 `--apply` 才会安装或升级，升级会保留原版备份，可用 `rollback` 恢复。使用前请退出游戏和启动器。工具不安装 Java 或 Fabric 依赖。
 
-INF 1.6.0 支持[短屏自动布局](docs/migration/inf-ui.md#短屏自动布局579)。在支持协商的服务器上，GUI 可用高度低于 222 个逻辑像素时，新打开的终端、部署、仓库、交易行、商人、系统邮件、暂存箱和安全箱默认三行。手动选择优先，输入 `/cv menu auto` 或 `/cv deploy auto` 可恢复自动选择。原版客户端仍可手动输入 `/cv menu compact`。
+INF 1.6.0 支持[短屏自动布局](docs/migration/inf-ui.md#短屏自动布局579)。在支持协商的服务器上，GUI 可用高度低于 222 个逻辑像素时，新打开的终端、部署、仓库、交易行、商人、系统邮件、暂存箱、安全箱和行动背包默认三行，搜箱和物资预览最多三行。手动选择优先，输入 `/cv menu auto` 或 `/cv deploy auto` 可恢复自动选择。原版客户端仍可手动输入 `/cv menu compact`。
 
 在 INF 1.6.0 中，按 **M** 可打开当前终端，按 **B** 可在大厅打开仓库、在对局中打开行动背包。排队时 B 暂停使用。按 **K** 打开[行动 HUD 设置与实时预览](docs/migration/inf-ui.md)，可调节信息密度、底板不透明度和坐标显示。保存后只对当前客户端实例生效，按 Esc 放弃本次修改。可在「选项 → 控制 → 按键绑定 → INF · Craftov」修改或取消这三个键位。
 

@@ -12,6 +12,7 @@ import net.minestom.server.instance.Instance;
 import net.minestom.server.network.packet.server.play.EntityMetaDataPacket;
 import net.minestom.server.network.packet.server.play.TeamsPacket;
 import net.minestom.server.network.packet.server.play.TeamsPacket.NameTagVisibility;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.List;
@@ -36,6 +37,7 @@ final class SquadView {
     private final Set<UUID> members;
     private final boolean glow, tags;
     private final Map<Integer, Boolean> tracked = new ConcurrentHashMap<>();
+    private final Map<Integer, SquadPlayer> peers = new ConcurrentHashMap<>();
     private final Set<Integer> avatars = ConcurrentHashMap.newKeySet();
     private boolean closed;
 
@@ -53,8 +55,9 @@ final class SquadView {
     private static String team(int id) { return "cvsv" + Integer.toUnsignedString(id, 36); }
 
     /** Install visibility before the client receives the player spawn, even on tracking re-entry. */
-    void show(Player target) {
-        if (target == viewer || target.getInstance() != world || viewer.getInstance() != world) return;
+    synchronized void show(Player target) {
+        if (closed || target == viewer || target.getInstance() != world || viewer.getInstance() != world) return;
+        if (target instanceof SquadPlayer p) peers.put(target.getEntityId(), p);
         boolean friend = members.contains(target.getUuid()) && target.getGameMode() != GameMode.SPECTATOR;
         mark(target.getEntityId(), target.getUsername(), friend);
     }
@@ -71,6 +74,7 @@ final class SquadView {
     }
 
     synchronized void hide(int id) {
+        peers.remove(id);
         avatars.remove(id);
         if (tracked.remove(id) != null) removeTeam(id);
     }
@@ -83,7 +87,22 @@ final class SquadView {
         closed = true;
         tracked.keySet().forEach(this::removeTeam);
         tracked.clear();
+        peers.clear();
         avatars.clear();
+    }
+
+    @Nullable SquadPlayer peer(int id) {
+        var actor = peers.get(id);
+        if (actor == null || actor.isRemoved() || viewer.getInstance() != world || actor.getInstance() != world
+                || actor.getGameMode() == GameMode.SPECTATOR) return null;
+        var own = actor.squadView();
+        return own != null && own.belongsTo(world) ? actor : null;
+    }
+
+    void refreshEquipment() {
+        for (var actor : peers.values()) {
+            if (peer(actor.getEntityId()) == actor) viewer.sendPacket(actor.getEquipmentsPacket());
+        }
     }
 
     boolean hasAvatars() { return !avatars.isEmpty(); }

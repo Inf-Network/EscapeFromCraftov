@@ -1,9 +1,12 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
 import net.minestom.server.ServerFlag;
 import net.minestom.server.coordinate.ChunkRange;
 import net.minestom.server.coordinate.Pos;
+import net.minestom.server.entity.EntityPose;
 import net.minestom.server.entity.EntityType;
+import net.minestom.server.entity.EquipmentSlot;
 import net.minestom.server.entity.MetadataDef;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.EventDispatcher;
@@ -12,7 +15,11 @@ import net.minestom.server.instance.Chunk;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.instance.SharedInstance;
 import net.minestom.server.inventory.PlayerInventory;
+import net.minestom.server.item.ItemStack;
+import net.minestom.server.network.packet.server.LazyPacket;
 import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.EntityEquipmentPacket;
+import net.minestom.server.network.packet.server.play.EntityHeadLookPacket;
 import net.minestom.server.network.packet.server.play.EntityMetaDataPacket;
 import net.minestom.server.network.packet.server.play.RespawnPacket;
 import net.minestom.server.network.packet.server.play.SpawnEntityPacket;
@@ -27,8 +34,11 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /** Project raid flags at the viewer boundary, before Minestom can buffer a shared packet. */
-final class SquadPlayer extends Player {
+final class SquadPlayer extends Player implements ActionCues.PeerAnimation {
     private volatile @Nullable SquadView view;
+    private volatile long lastPrimary = -1;
+    private PeerHand.Pose lastPose = PeerHand.Pose.NONE;
+    private boolean lastCrouch;
 
     private final PendingChunks pendingChunks = new PendingChunks(this);
     private volatile Pos chunkCenter = Pos.ZERO;
@@ -55,6 +65,15 @@ final class SquadPlayer extends Player {
         if (packed == loaded || !isOnline() || isRemoved()) return false;
         packed = loaded;
         refreshIcons();
+        var projection = view;
+        if (projection != null) projection.refreshEquipment();
+        else if (getInstance() != null) {
+            for (var other : getInstance().getPlayers()) {
+                if (other != this && other.isViewer(this) && other.getInstance() == getInstance()) {
+                    sendPacket(other.getEquipmentsPacket());
+                }
+            }
+        }
         return true;
     }
 
@@ -73,11 +92,64 @@ final class SquadPlayer extends Player {
 
     void view(@Nullable SquadView next) {
         var previous = view;
+        lastPrimary = -1;
+        lastPose = PeerHand.Pose.NONE;
         view = next;
         if (previous != null) previous.clear();
     }
 
     @Nullable SquadView squadView() { return view; }
+
+    @Override public void showPrimaryPose() {
+        var projection = view;
+        if (projection != null && projection.belongsTo(getInstance())) lastPrimary = getAliveTicks();
+    }
+
+    @Override public void refreshHeldSlot(byte slot) {
+        if (slot != getHeldSlot()) lastPrimary = -1;
+        super.refreshHeldSlot(slot);
+    }
+
+    private PeerHand.Pose pose(ItemStack item) {
+        long last = lastPrimary;
+        boolean recent = last >= 0 && getAliveTicks() - last <= (isSprinting() ? 10 : 30);
+        return PeerHand.pose(item, getPose() == EntityPose.SWIMMING, recent);
+    }
+
+    private byte livingFlags() { return metadata.get(MetadataDef.LivingEntity.LIVING_ENTITY_FLAGS); }
+
+    @Override public void update(long time) {
+        super.update(time);
+        var projection = view;
+        if (projection == null || !projection.belongsTo(getInstance()) || isRemoved()) return;
+        var item = getItemInMainHand();
+        var pose = pose(item);
+        if (pose == PeerHand.Pose.NONE || pose == PeerHand.Pose.EMPTY) lastPrimary = -1;
+        if (pose != lastPose || pose != PeerHand.Pose.NONE && lastCrouch != isSneaking()) {
+            lastPose = pose;
+            lastCrouch = isSneaking();
+            syncEquipment(EquipmentSlot.MAIN_HAND, item);
+        } else if (pose == PeerHand.Pose.LOW && getAliveTicks() % 2 == 0) {
+            // Vanilla raises the support arm over time. Restart only the low carry, as on Paper.
+            byte flags = (byte) (livingFlags() & ~3);
+            var stop = PeerHand.flags(getEntityId(), flags);
+            var start = PeerHand.flags(getEntityId(), (byte) (flags | 1));
+            for (var viewer : getViewers()) {
+                if (viewer instanceof SquadPlayer other && other.packed && other.tracks(this)) {
+                    other.sendPose(stop);
+                    other.sendPose(start);
+                }
+            }
+        }
+    }
+
+    // Send the already projected use bits without reapplying the stance to the stop packet.
+    private void sendPose(EntityMetaDataPacket packet) { super.sendPacket(packet); }
+
+    private boolean tracks(SquadPlayer actor) {
+        var projection = view;
+        return projection != null && projection.peer(actor.getEntityId()) == actor;
+    }
 
     @Override public ClientSettings getSettings() {
         // The superclass may invoke this during construction, before our field initializers.
@@ -171,6 +243,7 @@ final class SquadPlayer extends Player {
     }
 
     @Override public void updateNewViewer(Player viewer) {
+        if (viewer == this || viewer.getInstance() != getInstance()) return;
         var projection = viewer instanceof SquadPlayer p ? p.view : null;
         if (projection != null) projection.show(this);
         super.updateNewViewer(viewer);
@@ -188,12 +261,19 @@ final class SquadPlayer extends Player {
 
     @Override protected void showPlayer(PlayerConnection connection) {
         // Skin refreshes use the connection directly and bypass updateNewViewer.
-        super.showPlayer(connection);
-        if (connection.getPlayer() instanceof SquadPlayer p) {
+        if (connection.getPlayer() instanceof SquadPlayer p && p != this) {
+            if (getInstance() == null || p.getInstance() != getInstance()) return;
             var projection = p.view;
-            if (projection != null && projection.belongsTo(getInstance())) {
-                projection.initialFlags(this, metadata.get(MetadataDef.ENTITY_FLAGS));
-            }
+            if (projection != null && projection.peer(getEntityId()) != this) return;
+            p.sendPacket(getSpawnPacket());
+            p.sendPacket(getVelocityPacket());
+            p.sendPacket(getMetadataPacket());
+            p.sendPacket(getEquipmentsPacket());
+            if (hasPassenger()) p.sendPacket(getPassengersPacket());
+            p.sendPacket(new EntityHeadLookPacket(getEntityId(), getHeadRotation()));
+            if (projection != null) projection.initialFlags(this, metadata.get(MetadataDef.ENTITY_FLAGS));
+        } else {
+            super.showPlayer(connection);
         }
     }
 
@@ -210,20 +290,70 @@ final class SquadPlayer extends Player {
             pendingChunks.reset();
         }
         var projection = view;
+        // LivingEntity.updateNewViewer defers its initial equipment until network flush.
+        if (packet instanceof LazyPacket lazy && lazy.packet() instanceof EntityEquipmentPacket equipment) {
+            packet = equipment;
+        }
+        if (packet instanceof EntityEquipmentPacket equipment && equipment.entityId() != getEntityId()) {
+            var actor = projection == null ? null : projection.peer(equipment.entityId());
+            if (actor != null) {
+                var hand = equipment.equipments().get(EquipmentSlot.MAIN_HAND);
+                var pose = hand == null ? PeerHand.Pose.NONE : actor.pose(hand);
+                boolean loaded = packed;
+                super.sendPacket(PeerHand.equipment(equipment, pose, actor.isSneaking(), loaded, icons));
+                if (hand != null) {
+                    byte flags = actor.livingFlags();
+                    sendPose(PeerHand.flags(equipment.entityId(), loaded ? pose.flags(flags) : flags));
+                }
+                return;
+            }
+            var world = getInstance();
+            // A delayed equipment update can outlive both tracking and instance registration.
+            // Only a known, live non-player may bypass the player appearance whitelist.
+            var owner = world == null ? null : world.getEntityById(equipment.entityId());
+            if (owner == null || owner.isRemoved() || owner.getInstance() != world || getInstance() != world) return;
+            if (owner instanceof Player) {
+                packet = PeerHand.equipment(equipment, PeerHand.Pose.NONE, false, packed, icons);
+            }
+        }
         if (projection != null && projection.belongsTo(getInstance())) {
-            if (packet instanceof SpawnEntityPacket spawn && spawn.type() == EntityType.MANNEQUIN) {
-                projection.mannequin(spawn.entityId());
-            } else if (packet instanceof EntityMetaDataPacket data) packet = projection.project(data);
+            if (packet instanceof SpawnEntityPacket spawn) {
+                if (spawn.type() == EntityType.MANNEQUIN) projection.mannequin(spawn.entityId());
+                if (packed && spawn.type() == EntityType.PLAYER) {
+                    var actor = projection.peer(spawn.entityId());
+                    if (actor != null && actor.getHeldSlot() < 2 && actor.getUuid().equals(spawn.uuid())) {
+                        var hand = actor.getItemInMainHand();
+                        packet = PeerHand.spawn(spawn, actor.getSettings().mainHand(), actor.pose(hand), hand);
+                    }
+                }
+            } else if (packet instanceof EntityMetaDataPacket data) {
+                data = projection.project(data);
+                if (packed && data.entries().containsKey(PeerHand.LIVING)) {
+                    var actor = projection.peer(data.entityId());
+                    if (actor != null) data = PeerHand.flags(data, actor.pose(actor.getItemInMainHand()));
+                }
+                packet = data;
+            }
         }
         packet = CargoMenu.stampCarry(this, packet);
         if (icons != null) packet = icons.project(packet, packed, infIcons);
         super.sendPacket(packet);
     }
 
+    @Override public void sendPacketToViewers(SendablePacket packet) {
+        if (packet instanceof EntityEquipmentPacket equipment && equipment.entityId() == getEntityId()) {
+            for (var viewer : getViewers()) {
+                if (viewer.getInstance() != getInstance()) continue;
+                if (view != null && viewer instanceof SquadPlayer other && !other.tracks(this)) continue;
+                viewer.sendPacket(packet);
+            }
+        } else super.sendPacketToViewers(packet);
+    }
+
     @Override public void sendPacketToViewersAndSelf(SendablePacket packet) {
         var projection = view;
         if (projection != null && projection.belongsTo(getInstance()) && packet instanceof EntityMetaDataPacket data
-                && data.entries().containsKey(MetadataDef.ENTITY_FLAGS.index())) {
+                && (data.entries().containsKey(MetadataDef.ENTITY_FLAGS.index()) || data.entries().containsKey(PeerHand.LIVING))) {
             sendPacket(packet);
             for (var viewer : getViewers()) if (viewer.getInstance() == getInstance()) viewer.sendPacket(packet);
         } else super.sendPacketToViewersAndSelf(packet);

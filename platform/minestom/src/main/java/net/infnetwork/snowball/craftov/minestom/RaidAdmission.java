@@ -21,14 +21,15 @@ final class RaidAdmission {
     private boolean announced;
     private long clearBefore;
 
-    void landed(Audience player, boolean packed, String map, String tier, int squad, int members,
-                long tick, long end, RaidExits exits) {
-        landed(player, packed, map, tier, squad, members, tick, end, exits, false);
+    boolean landed(Audience player, boolean packed, String map, String tier, int squad, int members,
+                   long tick, long end, RaidExits exits) {
+        return landed(player, packed, map, tier, squad, members, tick, end, exits, false);
     }
 
-    void landed(Audience player, boolean packed, String map, String tier, int squad, int members,
-                long tick, long end, RaidExits exits, boolean compact) {
-        if (announced || tick >= end) return;
+    /** Only the first landing may extend the player's navigation line with guide instructions. */
+    boolean landed(Audience player, boolean packed, String map, String tier, int squad, int members,
+                   long tick, long end, RaidExits exits, boolean compact) {
+        if (announced || tick >= end) return false;
         announced = true;
         clearBefore = tick + DISPLAY_TICKS;
         // A lost client connection must not abort the seat lifecycle or leave a second ticket.
@@ -37,6 +38,14 @@ final class RaidAdmission {
         } catch (RuntimeException error) {
             LOG.log(System.Logger.Level.WARNING, "Could not show the raid briefing", error);
         }
+        return true;
+    }
+
+    // Extend the existing location message. Lever departures have a shared clock, unlike
+    // the personal countdown at the permanent exit named just before this hint.
+    static String directions(boolean guide) {
+        return guide ? "新手指引 · /cv exits 查看撤离点，导航箭头指向最近可用点。进入常驻撤离区等待读秒，离开该区会重置读秒。"
+                : "/cv exits 查看全部撤离点";
     }
 
     private static void announce(Audience player, boolean packed, String map, String tier, int squad,

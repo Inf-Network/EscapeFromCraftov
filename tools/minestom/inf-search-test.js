@@ -12,7 +12,8 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const host = '127.0.0.1', port = 27181
-const pack = require('./model-pack')(port)
+const atlas = require('../../platform/minestom/src/main/resources/hud/atlas.json')
+const pack = require('./model-pack')(port, atlas.sha1)
 const prefix = 'Icon' + randomBytes(4).toString('hex')
 const clients = new Set()
 // The protocol omits an unchanged default model, e.g. a plain clock or hopper.
@@ -112,6 +113,14 @@ async function login (suffix, mode, packed) {
   bot.phases = []
   bot.offers = 0
   bot.caps = 0
+  bot.hudFrames = 0
+  bot.bars = new Set()
+  bot.strips = []
+  bot._client.on('boss_bar', p => {
+    if (p.action === 0) bot.bars.add(p.entityUUID)
+    if (p.action === 1) bot.bars.delete(p.entityUUID)
+  })
+  bot._client.on('action_bar', p => bot.strips.push(pack.text(p.text)))
   const send = channel => bot._client.write('custom_payload', { channel, data: Buffer.from([1]) })
   bot._client.on('custom_payload', ({ channel, data }) => {
     try {
@@ -119,6 +128,10 @@ async function login (suffix, mode, packed) {
         assert.deepEqual([...data], [1])
         assert.equal(++bot.offers, 1)
         if (mode !== 'vanilla') send(channel)
+      } else if (mode === 'inf' && channel === 'craftov:hud_offer' && data[0]) {
+        send('craftov:hud_ack')
+      } else if (mode === 'inf' && channel === 'craftov:hud') {
+        if (++bot.hudFrames % 4 === 0) send('craftov:hud_ack')
       } else if (channel === 'craftov:state') {
         assert.equal(bot.offers, 1)
         assert.notEqual(mode, 'vanilla')
@@ -261,6 +274,8 @@ async function exercise (packed, suffixes) {
     assert.equal(bot.caps, bot === a ? 1 : 0)
     if (bot.mode !== 'vanilla') await wait(() => bot.phases.includes(2), 'INF in raid')
   }
+  if (packed) await wait(() => a.hudFrames && a.bars.size === 1, 'INF interaction dot before search')
+  const stripStart = a.strips.length
   const pending = await Promise.all([search(a), search(b)])
   for (const [index, viewer] of [a, b].entries()) {
     assert.equal(model(pending[index].slots[0]), icon(viewer, active), 'scan missing before first reveal')
@@ -269,6 +284,13 @@ async function exercise (packed, suffixes) {
   const waiting = ticket(current(b))
   click(b, waiting, 0)
   const [tape] = await views(a, b, ['tape', active, hidden, hidden])
+  if (packed) {
+    assert.equal(a.bars.size, 0, 'the INF interaction dot should hide while searching')
+    const progress = a.strips.slice(stripStart)
+    const first = progress.findIndex(s => s.includes('搜索中'))
+    assert(first >= 0 && progress.slice(first).every(s => s.trim()), 'search progress cleared: ' + JSON.stringify(progress))
+    console.log('PASS hiding the INF dot leaves search progress visible')
+  }
   assert.equal(current(b).id, waiting.id, 'initial scan should become a result in the same window')
   assert.notEqual(current(b).state, waiting.state)
   const beforeSync = current(b).syncs

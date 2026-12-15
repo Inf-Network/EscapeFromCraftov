@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom.encounter;
 
 import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
+import net.infnetwork.snowball.craftov.minestom.hud.Reticle;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.operator.Cooldowns;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
@@ -60,7 +61,7 @@ public final class Actions {
     public void skill(Player player, long now) { skills.use(player, now); }
 
     public HandProgress progress(Player player) { return items.progress(player); }
-    public boolean focusing(Player player) { return items.focusing(player); }
+    public Reticle reticle(Player player) { return items.reticle(player); }
     public int health(UUID id) { return vitals.health(id); }
     public int stamina(UUID id) { return endurance.percent(id); }
     public boolean exhausted(UUID id) { return endurance.exhausted(id); }

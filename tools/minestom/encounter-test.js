@@ -1,7 +1,8 @@
 // node tools/minestom/encounter-test.js after :platform:minestom:installDist.
 // Two parties and an isolated solo raid on the same map. Read only the profiles this run creates.
+// --reticle runs just the vanilla graphic HUD checks on 127.0.0.1:27281 (simulated pack receipts).
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { createHash, randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -14,12 +15,14 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { simplify } = fromBot('prismarine-nbt')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-assert(process.argv.length === 2 || (process.argv.length === 3 && ['--condition', '--markers'].includes(process.argv[2])), 'Use encounter-test.js [--condition|--markers]')
+assert(process.argv.length === 2 || (process.argv.length === 3 && ['--condition', '--markers', '--reticle'].includes(process.argv[2])), 'Use encounter-test.js [--condition|--markers|--reticle]')
 const markers = process.argv.includes('--markers')
-const port = process.argv.includes('--condition') && process.env.PORT !== '27729' ? 26299 : Number(process.env.PORT || 26188)
-const hash = markers ? createHash('sha1').update(fs.readFileSync(path.join(root, 'build/minestom/pack/craftov.zip'))).digest('hex') : undefined
+const reticle = process.argv.includes('--reticle')
+const port = process.argv.includes('--condition') && process.env.PORT !== '27729'
+  ? 26299 : Number(process.env.PORT || (reticle ? 27281 : 26188))
+const hash = markers || reticle ? createHash('sha1').update(fs.readFileSync(path.join(root, 'build/minestom/pack/craftov.zip'))).digest('hex') : undefined
 const modelPack = require('./model-pack')(port, hash)
-assert([26188, 26273, 26299, 27729].includes(port))
+assert(reticle ? port === 27281 : [26188, 26273, 26299, 27729].includes(port))
 const condition = port === 26299 || process.argv.includes('--condition')
 const prefix = 'enc' + randomBytes(4).toString('hex')
 const clients = []
@@ -452,15 +455,156 @@ async function exercise () {
   console.log('PASS three separate extractions, one elimination, protected item retained only by its owner')
 }
 
+// Decode only the centre face. Other HUD fonts reuse the same private-use code points.
+function reticleReader (atlas) {
+  const { javaGlyphs } = require('./perf/graphic-title')
+  const parser = fromBot('minecraft-protocol').createDeserializer({ version: '1.21.11', state: 'play', isServer: false })
+  const frames = new Map(Array.from({ length: 17 }, (_, index) => [atlas.center[`crosshair_${index}`][0], index]))
+  assert.equal(frames.size, 17)
+  return raw => {
+    const title = simplify(parser.parsePacketBuffer(javaGlyphs(raw)).data.params.title)
+    const center = []
+    let vitals = false, hand = false
+    function visit (node, font) {
+      if (Array.isArray(node)) {
+        for (const part of node) visit(part, font)
+      } else if (typeof node === 'string') {
+        for (const char of node) {
+          const code = char.codePointAt(0)
+          if (font === 'betterhud:hud_craftov_crosshair_image' && frames.has(code)) center.push(frames.get(code))
+          if (font === 'betterhud:hud_craftov_hud_image') {
+            vitals ||= code === atlas.images.panel_vitals[0]
+            hand ||= code === atlas.images.panel_weapon[0]
+          }
+        }
+      } else if (node && typeof node === 'object') {
+        visit(node.text ?? node[''], node.font || font)
+        visit(node.extra, node.font || font)
+      }
+    }
+    visit(title)
+    assert(center.length <= 1, `Overlapping centre glyphs: ${center}`)
+    return { vitals, hand, icon: center[0] }
+  }
+}
+
+function checkListener (pid) {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  assert.deepEqual(result.stdout.split('\n').filter(s => /^[pn]/.test(s)), pid ? [`p${pid}`, `n127.0.0.1:${port}`] : [])
+}
+
+async function reticleScenario () {
+  checkListener(child.pid)
+  const atlas = JSON.parse(fs.readFileSync(path.join(root, 'platform/minestom/src/main/resources/hud/atlas.json'), 'utf8'))
+  assert.equal(hash, atlas.sha1, 'Use the matching HUD atlas and exported pack')
+  const read = reticleReader(atlas)
+  const bot = await login('R')
+  const titles = [], active = new Set(), removed = []
+  bot._client.on('packet', (packet, meta, raw) => {
+    if (meta.name !== 'boss_bar') return
+    const id = packet.entityUUID
+    if (packet.action === 0) active.add(id)
+    if (packet.action === 1) {
+      active.delete(id)
+      removed.push(id)
+    }
+    if (!packet.title) return
+    try {
+      const frame = read(raw)
+      if (frame.vitals || frame.icon !== undefined) {
+        assert(active.has(id) && !removed.includes(id), 'graphic title outside the live HUD lifetime')
+        titles.push({ id, ...frame })
+      }
+    } catch (error) { failure ||= error }
+  })
+  const current = () => titles.at(-1)
+  const regular = f => f?.vitals && f.hand && f.icon >= 0 && f.icon < 16
+  const dot = f => f?.vitals && !f.hand && f.icon === 16
+  async function select (slot, expected) {
+    const mark = titles.length
+    bot.setQuickBarSlot(slot)
+    await wait(() => titles.length > mark && expected(current()), `new reticle on slot ${slot}`)
+  }
+  await bot.ask('/cv queue proving NORMAL solo', /行动 #/)
+  bot.setQuickBarSlot(0)
+  await wait(() => regular(current()), 'ordinary graphic on the primary slot')
+  const id = current().id
+  assert(id && active.has(id))
+  await select(8, dot)
+  await select(1, regular)
+  await select(3, dot)
+  await select(0, regular)
+  await sleep(800)
+  assert(regular(current()))
+  const idle = current().icon
+  console.log('PASS vanilla graphic HUD, primary -> dot -> secondary -> dot -> primary, idle frame', idle)
+
+  async function changedAndRestored (mark, what) {
+    const changed = await wait(() => titles.slice(mark).find(f => regular(f) && f.icon > idle), what + ' expands')
+    await wait(() => regular(current()) && current().icon === idle, what + ' returns to idle')
+    assert(titles.slice(mark).every(regular), what + ' must not switch to the dot or hide the graphic')
+    console.log('PASS', what, 'centre frames', idle, '->', changed.icon, '->', idle)
+  }
+  // Walk across the practice platform, keeping clear of the automatic exit and the rear wall.
+  await bot.look(0, 0, true)
+  const start = bot.entity.position.clone()
+  const moving = titles.length
+  bot.setControlState('left', true)
+  try {
+    const dx = await wait(() => {
+      const distance = Math.abs(bot.entity.position.x - start.x)
+      return distance > 1 && distance
+    }, 'lateral displacement over one block', 1800)
+    console.log('PASS lateral displacement', dx.toFixed(2), 'blocks')
+    await wait(() => titles.length > moving && regular(current()) && current().icon > idle,
+      'centre sprite changes during confirmed movement', 1000)
+  } finally { bot.clearControlStates() }
+  await changedAndRestored(moving, 'movement')
+  await sleep(600)
+  assert.equal(current().icon, idle)
+  const action = titles.length
+  let later
+  for (let i = 0; i < 8; i++) {
+    if (i === 4) later = titles.length
+    bot.swingArm('right')
+    await sleep(120)
+  }
+  await changedAndRestored(action, 'repeated input')
+  assert(titles.slice(later).some(f => f.icon > idle), 'only the first input changed the centre graphic')
+  await select(8, dot)
+  assert(titles.every(f => f.id === id), 'unexpected replacement HUD')
+  const leaving = titles.length
+  await bot.ask('/cv leave confirm', /已放弃/)
+  await bot.ask('/cv status', /大厅/)
+  await wait(() => removed.includes(id) && !active.has(id), 'graphic HUD removed on exit')
+  const cleared = titles.length
+  await sleep(1100)
+  assert.equal(titles.length, cleared, 'graphic HUD returned in the lobby')
+  assert.ifError(failure)
+  assert.equal(removed.filter(bar => bar === id).length, 1)
+  assert.equal(active.size, 0)
+  assert(titles.slice(leaving).every(dot), 'stale ordinary reticle during departure')
+  bot.result = profile(bot)
+  assert(!bot.result.activeRaid && !bot.result.deployment)
+  console.log('PASS interaction dot cleared with its HUD on return to lobby')
+}
+
 async function run () {
+  if (reticle) {
+    assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
+    checkListener()
+  }
   await start()
-  await exercise()
+  if (reticle) await reticleScenario()
+  else await exercise()
   stopping = true
   for (const bot of clients) bot.quit()
   await wait(() => clients.every(bot => bot.ended), 'logout')
   child.stdin.end('stop\n')
   await wait(() => closed, 'clean shutdown', 30000)
   assert.equal(child.exitCode, 0)
+  if (reticle) checkListener()
   for (const bot of clients) assert.deepEqual(profile(bot), bot.result, 'shutdown changed a settled profile')
 }
 

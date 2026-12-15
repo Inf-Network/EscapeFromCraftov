@@ -13,19 +13,19 @@ import java.util.List;
 /** Restores the Paper vitals and hand panels on connections that loaded the matching atlas. */
 public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, int armor, int headGrade, int bodyGrade,
                           List<Vitals.Injury> injuries, boolean pain, String held, int remaining,
-                          int reserve, String supply, boolean focus, HandProgress progress) {
+                          int reserve, String supply, Reticle reticle, HandProgress progress) {
     static final RaidOverlay EMPTY = new RaidOverlay(-1, 100, false, -1, -1, 0, 0,
-            List.of(), false, "", 0, 0, "", false, HandProgress.IDLE);
+            List.of(), false, "", 0, 0, "", Reticle.HIDDEN, HandProgress.IDLE);
     private static final int PALE = 0xE9E5DA, MUTED = 0xA4AAB3, GOLD = 0xF2B544, RED = 0xE5484D, GREEN = 0x7FD1AE;
     private static final String[] PARTS = {"head", "chest", "stomach", "right_arm", "left_arm", "right_leg", "left_leg"};
     private static final List<String> LABELS = List.of("头部", "胸部", "腹部", "右臂", "左臂", "右腿", "左腿");
 
-    public static RaidOverlay handOnly(LootCatalog catalog, Cargo bag, int slot, boolean focus, HandProgress progress) {
-        return capture(catalog, bag, slot, null, 100, 0, focus, progress);
+    public static RaidOverlay handOnly(LootCatalog catalog, Cargo bag, int slot, Reticle reticle, HandProgress progress) {
+        return capture(catalog, bag, slot, null, 100, 0, reticle, progress);
     }
 
     public static RaidOverlay capture(LootCatalog catalog, Cargo bag, int slot, Vitals.@Nullable Condition condition,
-                                      int stamina, int flags, boolean focus, HandProgress progress) {
+                                      int stamina, int flags, Reticle reticle, HandProgress progress) {
         ItemRecord hand = slot == 0 || slot == 1 ? bag.at(slot) : null;
         boolean visible = hand != null && catalog.category(hand.id) == LootCatalog.Category.WEAPON;
         String supply = visible ? hand.ammoType : null;
@@ -40,18 +40,18 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
                 percent(catalog, bag.at(Cargo.HEAD)), percent(catalog, bag.at(Cargo.ARMOR)),
                 catalog.grade(bag.at(Cargo.HEAD)), catalog.grade(bag.at(Cargo.ARMOR)),
                 condition == null ? List.of() : condition.injuries(), condition != null && condition.painkillerSeconds() > 0, visible ? catalog.name(hand.id) : "",
-                visible && hand.ammo != null ? hand.ammo : 0, reserve, supply == null ? "" : catalog.name(supply), focus, visible ? progress : HandProgress.IDLE);
+                visible && hand.ammo != null ? hand.ammo : 0, reserve, supply == null ? "" : catalog.name(supply), reticle, visible ? progress : HandProgress.IDLE);
     }
 
     // A progress frame must not re-evaluate injuries, timers, valuation or navigation.
-    RaidOverlay refreshHand(LootCatalog catalog, Cargo bag, int slot, boolean focusing, HandProgress action) {
+    RaidOverlay refreshHand(LootCatalog catalog, Cargo bag, int slot, Reticle nextReticle, HandProgress action) {
         ItemRecord item = slot == 0 || slot == 1 ? bag.at(slot) : null;
-        if (item == null && held.isEmpty()) return this;
-        if (item != null && held.equals(catalog.name(item.id)) && focus == focusing && progress.equals(action)
+        if (item == null && held.isEmpty() && reticle == nextReticle) return this;
+        if (item != null && held.equals(catalog.name(item.id)) && reticle == nextReticle && progress.equals(action)
                 && remaining == (item.ammo == null ? 0 : item.ammo)) return this;
-        var changed = handOnly(catalog, bag, slot, focusing, action);
+        var changed = handOnly(catalog, bag, slot, nextReticle, action);
         return new RaidOverlay(health, stamina, heavy, helmet, armor, headGrade, bodyGrade, injuries, pain,
-                changed.held, changed.remaining, changed.reserve, changed.supply, changed.focus, changed.progress);
+                changed.held, changed.remaining, changed.reserve, changed.supply, changed.reticle, changed.progress);
     }
 
     private static int percent(LootCatalog catalog, @Nullable ItemRecord item) {
@@ -107,8 +107,8 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
             layer.text("4_10", -78, 60, MUTED, "／" + reserve);
             if (progress == HandProgress.IDLE) layer.text("6_12", -6, -110, MUTED, supply);
             else progress.draw(layer);
-            if (!focus) layer.icon(-46, "crosshair_5");
         }
+        reticle.draw(layer);
         if (directions != 0) IncomingArcs.draw(layer, directions);
         if (marker != null) marker.draw(layer);
         return layer.build();

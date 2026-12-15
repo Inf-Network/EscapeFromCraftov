@@ -48,3 +48,12 @@ INF 1.2.0 确认接管显示后继续使用[客户端原生 HUD](inf-ui.md)。�
 `tools/minestom/pack.py` 在导出时加入八张原始 96×96 透明画布与 `craftov:incoming` 字体，避免使用裁切后的图片丢失边缘偏移。打包后运行 `python3 tools/minestom/hud_atlas.py` 更新摘要。`IncomingArcsTest` 核对方向、独立时钟、图片尺寸与字形宽度。`node tools/minestom/encounter-test.js --markers` 验证真实对局来源、队友保护和其他同局玩家不可见。
 
 原版普通屏、短屏、INF 1.9.2 使用临时显示场景逐个核对八个位置，无包回退不绘制原包字形。另在原版试验场用临时地图点位触发守卫事件，方向提示在 1,494.6 毫秒时仍可见，1,546.3 毫秒时已清除。这两帧用于确定显示消失的时间范围。
+
+## 动态准星和交互圆点（#681）
+
+正式行动、个人靶场和训练复用原版资源包的 16 档准星和一个交互圆点。静止间距按原物品表和 `hud.crosshair.pixels-per-degree` 选择最近的一档。水平位移、冲刺、潜行和腾空会改变间距。只有服务端确认过的动作才会触发展开动画。切换物品会重置动画，聚焦会隐藏准星，中心命中提示和受伤方向保持独立。显示时钟只负责动画，画面不用于命中判定，也没有逐帧复刻原服全部计算。
+
+没有手持面板时，增强端和练习场保留交互圆点。打开容器会暂时隐藏圆点，同时保留搜索进度。已有资源包即可显示，无需重新导入整合包。
+
+- `node tools/minestom/encounter-test.js --reticle` 在独立工作树启动临时服，核对切槽、实际位移、重复操作、恢复和返厅清除。
+- `python3 -B tools/minestom/proxy/overlay_shots.py --reticle normal short inf` 在原版普通屏、原版短屏和 INF 中分别记录静止、潜行、移动、连续动作、聚焦和交互圆点。`--marker normal inf` 另测练习场中心标记。

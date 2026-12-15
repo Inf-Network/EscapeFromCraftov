@@ -75,7 +75,29 @@ def exercise(shots, run, case, state, *, arrival, fabric):
     session.key('1')
     time.sleep(1.4)
     session.shot('raid')
-    if shots.PROGRESS_TEST:
+    if shots.RETICLE_TEST:
+        for key, label in [('Shift_L', 'sneak'), ('a', 'moving')]:
+            session.xdo('keydown', key)
+            try:
+                time.sleep(.5)
+                session.shot(label)
+            finally:
+                session.xdo('keyup', key)
+            time.sleep(.5)
+        session.shot('stopped')
+        with session.mouse(1):
+            for i in range(5):
+                time.sleep(.15)
+                session.shot('pulse-' + str(i), quick=True)
+        session.develop()
+        time.sleep(.9)
+        session.shot('rested')
+        with session.mouse(3):
+            time.sleep(.85)
+            session.shot('focused')
+        time.sleep(.8)
+        session.shot('released')
+    elif shots.PROGRESS_TEST:
         session.xdo('click', '1')
         time.sleep(.6)
         session.shot('spent')
@@ -171,6 +193,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cases', nargs='+', choices=CASES)
     parser.add_argument('--baseline', action='store_true')
+    parser.add_argument('--reticle', action='store_true', help='Check the center glyph across movement, input and slot changes')
     parser.add_argument('--progress', action='store_true', help='Check hand animation progress and interruption')
     parser.add_argument('--marker', action='store_true', help='Capture a confirmed practice event frame-by-frame')
     parser.add_argument('--hold', action='store_true', help='Check held input and release across menus and slot changes')
@@ -190,6 +213,7 @@ def main():
                         LAUNCHER=wrapper, exercise=exercise), patch.object(mixed, 'CONTROL', CONTROL):
         for case in args.cases:
             shots = mixed.load_shots()
+            shots.RETICLE_TEST = args.reticle
             shots.PROGRESS_TEST = args.progress
             shots.MARKER_TEST = args.marker
             shots.HOLD_TEST = args.hold

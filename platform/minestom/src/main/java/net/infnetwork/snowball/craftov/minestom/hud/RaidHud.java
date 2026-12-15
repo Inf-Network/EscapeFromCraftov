@@ -119,9 +119,12 @@ public final class RaidHud {
                     HitMarker marker = marker(viewer);
                     var arcs = incoming.get(viewer);
                     int directions = arcs == null ? 0 : arcs.mask();
-                    if (!viewer.isOnline() || !compatible(viewer)
-                            || paint.board == null && paint.state.held().isEmpty() && marker == null && directions == 0) {
-                        removeLayers(viewer);
+                    if (!viewer.isOnline() || !compatible(viewer)) {
+                        removeLayers(viewer, true);
+                    } else if (paint.board == null && paint.state.held().isEmpty()
+                            && paint.state.reticle() == Reticle.HIDDEN && marker == null && directions == 0) {
+                        // A crate may already have written search progress to the action bar this tick.
+                        removeLayers(viewer, false);
                     } else {
                         overlay(viewer, new Layers(paint.state, paint.board, marker, directions), paint.progress);
                     }
@@ -136,16 +139,16 @@ public final class RaidHud {
     }
 
     /** Refresh the right panel between navigation frames, including an empty-to-held switch. */
-    public void refreshHand(Player viewer, LootCatalog catalog, Cargo bag, boolean focus, HandProgress action, boolean enhanced) {
+    public void refreshHand(Player viewer, LootCatalog catalog, Cargo bag, Reticle reticle, HandProgress action, boolean enhanced) {
         if (!viewer.isOnline()) return;
         Layers layers = previous.get(viewer);
         BossBar bar = bars.get(viewer);
         int slot = viewer.getHeldSlot();
         if (layers == null || bar == null) {
-            if (enhanced && (slot == 0 || slot == 1)) handOnly(viewer, RaidOverlay.handOnly(catalog, bag, slot, focus, action));
+            if (enhanced) handOnly(viewer, RaidOverlay.handOnly(catalog, bag, slot, reticle, action));
             return;
         }
-        var next = layers.state.refreshHand(catalog, bag, slot, focus, action);
+        var next = layers.state.refreshHand(catalog, bag, slot, reticle, action);
         if (next != layers.state) queued.put(viewer, new Paint(next, layers.board, bar.progress()));
     }
 
@@ -234,10 +237,10 @@ public final class RaidHud {
     /** Clear both surfaces before the lobby transfer, including when settlement still has to save. */
     public void clear(Player viewer) {
         queued.remove(viewer);
-        removeLayers(viewer);
+        removeLayers(viewer, true);
     }
 
-    private void removeLayers(Player viewer) {
+    private void removeLayers(Player viewer, boolean clearStrip) {
         pending.remove(viewer);
         incoming.remove(viewer);
         previous.remove(viewer);
@@ -247,7 +250,7 @@ public final class RaidHud {
         if (bar == null) return;
         // Hiding the last viewer alone leaves the Minestom manager holding the bar.
         MinecraftServer.getBossBarManager().destroyBossBar(bar);
-        if (viewer.isOnline()) viewer.sendActionBar(Component.empty());
+        if (clearStrip && viewer.isOnline()) viewer.sendActionBar(Component.empty());
     }
 
     /** Use the same authoritative target, distance and private party list as the vanilla surfaces. */

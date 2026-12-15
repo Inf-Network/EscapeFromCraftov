@@ -51,23 +51,27 @@ final class RaidOverlay {
     }
 
     static void draw(Canvas g, InfSession.Phase phase, HudMotion motion, long now, int effects, HudSettings style) {
+        draw(g, phase, motion, now, effects, style, g.guiHeight());
+    }
+
+    static void draw(Canvas g, InfSession.Phase phase, HudMotion motion, long now, int effects, HudSettings style, int chatTop) {
         HudFrame sample = motion.current(now);
         if (sample == null) {
             badge(g, phase, motion.entrance(now), effects);
             return;
         }
         panels(g, sample, style, EDGE - Math.round(6 * (1 - motion.entrance(now))), effects,
-                motion.progress(now), motion.health(now), motion.stamina(now), false);
+                motion.progress(now), motion.health(now), motion.stamina(now), false, chatTop);
     }
 
     // The preview has its own bounds and no vanilla hotbar. It never feeds data into HudMotion.
     static void preview(Canvas g, HudFrame sample, HudSettings style) {
         float progress = sample.holdTotal() == 0 ? 0 : 1f - (float) sample.holdLeft() / sample.holdTotal();
-        panels(g, sample, style, EDGE, 0, progress, sample.health(), sample.stamina(), true);
+        panels(g, sample, style, EDGE, 0, progress, sample.health(), sample.stamina(), true, g.guiHeight());
     }
 
     private static void panels(Canvas g, HudFrame sample, HudSettings style, int left, int effects,
-                               float progress, float health, float stamina, boolean preview) {
+                               float progress, float health, float stamina, boolean preview, int chatTop) {
         // Reserve the native hotbar, offhand, item name and action line before scaling the HUD.
         int hotbarLeft = g.guiWidth() / 2 - 120;
         int vitalWidth = style.compact() ? 100 : VITAL_WIDTH;
@@ -78,6 +82,18 @@ final class RaidOverlay {
         int maxWidth = style.compact() ? 152 : 176;
         float scale = preview || g.guiHeight() >= 240 ? 1f
                 : liveScale(g.guiHeight(), bottom, effectsLeft, squadTop, maxWidth, style.compact());
+        if (!preview && chatTop - 3 < bottom) {
+            // Move only the lower stack when it fits. Never change the player's chat size,
+            // lifetime, wrapping or scroll position to make room for our panels.
+            bottom = chatTop - 3;
+            float fit = liveScale(Math.min(g.guiHeight(), bottom + HOTBAR_CLEARANCE), bottom,
+                    effectsLeft, squadTop, maxWidth, style.compact());
+            if (fit < Math.min(scale, .75f) || bottom < EFFECTS_BOTTOM && effects > 0) {
+                summary(g, sample, style, bottom, effectsLeft);
+                return;
+            }
+            scale = Math.min(scale, fit);
+        }
         int canvasWidth = (int) (g.guiWidth() / scale);
         int width = Math.min(maxWidth, canvasWidth / 2);
         int top = effectsLeft < Math.round((EDGE + width + 4) * scale) ? EFFECTS_BOTTOM : EDGE;
@@ -88,6 +104,35 @@ final class RaidOverlay {
             vitals(g, sample, left, (int) (bottom / scale), vitalWidth, health, stamina, style);
         } finally {
             if (scale < 1) g.pose().popMatrix();
+        }
+    }
+
+    // A full page of messages can leave only 50 GUI pixels at 320x180. Keep the
+    // essential live values together instead of shrinking the font below legibility.
+    private static void summary(Canvas g, HudFrame sample, HudSettings style, int bottom, int effectsLeft) {
+        int right = Math.min(effectsLeft, g.guiWidth() - EDGE);
+        int top = EDGE;
+        if (right - EDGE < 156) {
+            top = EFFECTS_BOTTOM;
+            right = g.guiWidth() - EDGE;
+        }
+        // The full-width strip must stop before the reticle, even under two rows of effects.
+        int lines = Math.min(2, (Math.min(bottom, g.guiHeight() / 2 - 8) - top - 4) / 11);
+        if (lines < 1) return;
+        int width = right - EDGE - 12;
+        g.fill(EDGE, top, right, top + 4 + lines * 11, style.panel());
+        String status = "生命 " + sample.health() + "  体力 " + sample.stamina();
+        var detail = sample.detail();
+        if (sample.has(HudFrame.DOWN)) status += "  倒地";
+        else if (detail != null && !detail.skill().isEmpty()) {
+            status += "  " + detail.skill() + (detail.cooldown() == 0 ? " 就绪" : " " + detail.cooldown() + " 秒");
+        }
+        g.text(trim(g.font(), status, width), EDGE + 6, top + 3, INK);
+        if (lines > 1) {
+            int seconds = Math.ceilDiv(sample.ticks(), 20);
+            String timer = sample.holdTotal() > 0 ? "撤离中 " + Math.ceilDiv(sample.holdLeft(), 20) + " 秒"
+                    : digits(seconds / 60) + ":" + digits(seconds % 60);
+            g.text(trim(g.font(), timer + "  " + sample.exit() + "  " + sample.bearing(), width), EDGE + 6, top + 14, GOLD);
         }
     }
 

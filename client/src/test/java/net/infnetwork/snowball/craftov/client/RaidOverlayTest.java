@@ -173,6 +173,59 @@ final class RaidOverlayTest {
             0, 65, 0, 1, "试验场", "", "", "", "", List.of(),
             new HudFrame.Detail("白鸮", "急救脉冲", 1, 10, List.of()));
 
+    @Test void temporaryChatReservesOnlyTheVisibleRowsAndReleasesThemOnFade() throws IOException {
+        var view = new Viewport(1600, 900, 3);
+        var font = font(1);
+        var motion = new HudMotion();
+        motion.phase(InfSession.Phase.RAID, 0);
+        assertTrue(motion.offer(HudFrame.VERSION, 0));
+        motion.receive(PAIR.encode(), 0);
+        var idle = render(font, view, PAIR, 180_000_000L, 0);
+        for (int rows : new int[]{1, 3, 10, 1, 0}) {
+            var probe = new Probe(font, view);
+            int chatTop = ChatSpace.top(view.height(), rows, 9, 1);
+            RaidOverlay.draw(probe, InfSession.Phase.RAID, motion, 180_000_000L, 0, HudSettings.DEFAULT, chatTop);
+            probe.check(0);
+            assertEquals(rows == 0 ? 292 : chatTop - 3, probe.panels.getLast().bottom);
+            assertEquals(idle.panels.subList(0, 2), probe.panels.subList(0, 2));
+            if (rows == 0) assertEquals(idle.labels, probe.labels);
+            assertSame(motion.current(0), motion.current(180_000_000L));
+        }
+    }
+
+    @Test void chatNeverCoversLiveTextOrMetersAcrossGuiAndChatScales() throws IOException {
+        var font = font(1);
+        for (var view : List.of(new Viewport(1280, 720, 4), new Viewport(1280, 960, 4),
+                new Viewport(1281, 721, 3), new Viewport(1600, 900, 2), new Viewport(1600, 900, 3),
+                new Viewport(1920, 1080, 4), new Viewport(3440, 1440, 4))) {
+            for (var sample : List.of(PAIR, LONG, LEGACY, HOLD, SOLO)) {
+                var motion = new HudMotion();
+                var phase = sample.holdLeft() > 0 ? InfSession.Phase.EXTRACTING : InfSession.Phase.RAID;
+                motion.phase(phase, 0);
+                assertTrue(motion.offer(HudFrame.VERSION, 0));
+                assertEquals(-1, motion.receive(sample.encode(), 0));
+                for (var style : List.of(HudSettings.DEFAULT, new HudSettings(true, 45, false))) {
+                    for (int effects : new int[]{0, 1, 9}) {
+                        for (float chatScale : new float[]{.5f, .75f, 1f}) {
+                            for (int rows : new int[]{1, 4, 5, 8, 10, 20}) {
+                                int top = ChatSpace.top(view.height(), rows, rows == 5 ? 18 : 9, chatScale);
+                                var probe = new Probe(font, view);
+                                RaidOverlay.draw(probe, phase, motion, 180_000_000L, effects, style, top);
+                                probe.check(effects);
+                                probe.checkCanvas(List.of(new Box(0, top, view.width(), view.height())));
+                                if (rows <= 10 && effects == 0) {
+                                    assertTrue(probe.labels.stream().anyMatch(label -> label.value.startsWith("生命")));
+                                    if (sample == HOLD) assertTrue(probe.labels.stream().anyMatch(label -> label.value.contains("4 秒")));
+                                }
+                                assertTrue(probe.panelColors.stream().allMatch(color -> color == style.panel()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test void shortPreviewsKeepSkillsClearOfNavigationAndExtraction() throws IOException {
         var fonts = List.of(font(1), font(1.25f));
         // Forced Unicode rounds automatic GUI scale 3 up to 4 on a 1280x720 display.

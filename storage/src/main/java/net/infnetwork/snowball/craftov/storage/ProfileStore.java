@@ -54,13 +54,7 @@ public final class ProfileStore implements AutoCloseable {
         boolean apply(Profile p) {
             boolean changed = false;
             if (readyAt != null) {
-                // Apply the original close deadline even to a snapshot taken before attachment.
-                for (var claim : p.claims) {
-                    if (!raid.equals(claim.waitingFor)) continue;
-                    claim.waitingFor = null;
-                    claim.readyAt = readyAt;
-                    changed = true;
-                }
+                changed = p.closeInsurance(raid, readyAt);
             } else if (!claims.isEmpty()) {
                 changed = p.claims.removeIf(c -> raid.equals(c.waitingFor) && c.item.uid != null && claims.contains(c.item.uid));
             }
@@ -134,6 +128,10 @@ public final class ProfileStore implements AutoCloseable {
                 // A new process has no live contracts. Redo replay has already closed paid ones.
                 changed |= EscortPayment.reclaim(profile);
                 // After redo replay no seat from a previous process can extract another UID.
+                // Preserve the original absolute fallback deadlines, even on a late login.
+                for (var result : profile.insuranceResults) {
+                    if (result.returned < 0) changed |= profile.closeInsurance(result.raid, null);
+                }
                 for (var line : profile.luck.raids) changed |= rules.close(profile.luck, line, System.currentTimeMillis());
                 if (changed) files.write(uuid, ProfileJson.write(profile));
             }
@@ -322,6 +320,27 @@ public final class ProfileStore implements AutoCloseable {
             if (close.apply(committed)) {
                 files.write(uuid, ProfileJson.write(committed));
                 synchronized (monitor) { merge(uuid, close::apply); }
+            }
+            return null;
+        });
+    }
+
+    /** Patch only the committed receipt. Never save a lobby image or touch claims to acknowledge chat. */
+    public CompletableFuture<Void> acknowledgeInsurance(UUID uuid, String raid, Object monitor) {
+        return submit(() -> {
+            if (failed.containsKey(uuid)) throw new IOException("Unsaved insurance owner: " + uuid);
+            Profile committed = files.read(uuid);
+            if (committed == null) throw new IOException("No committed insurance owner: " + uuid);
+            for (var result : committed.insuranceResults) {
+                if (!raid.equals(result.raid) || result.returned < 0 || result.announced) continue;
+                result.announced = true;
+                files.write(uuid, ProfileJson.write(committed));
+                synchronized (monitor) {
+                    merge(uuid, p -> {
+                        for (var r : p.insuranceResults) if (raid.equals(r.raid)) r.announced = true;
+                    });
+                }
+                break;
             }
             return null;
         });

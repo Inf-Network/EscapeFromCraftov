@@ -40,6 +40,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 
 /** One mutable profile per connected or reconnectable player. The store owns ordered disk access. */
 final class Accounts {
@@ -304,6 +305,43 @@ final class Accounts {
         return policy.quote(profiles.get(id), tier);
     }
 
+    String insuranceTerms() { return policy.terms(); }
+
+    private static String resultLine(Profile.InsuranceResult result) {
+        int cancelled = result.rolled - result.returned;
+        return "保险理赔 · " + result.map + " · 找回 " + result.returned + " 件，未找回 "
+                + (result.eligible - result.returned) + " 件"
+                + (cancelled > 0 ? "（其中 " + cancelled + " 件因被带出撤销理赔）" : "")
+                + (result.returned > 0 ? "。到账后请在暂存箱查收。" : "。");
+    }
+
+    synchronized List<String> insuranceHistory(UUID id) {
+        var p = lobbyProfile(id);
+        if (p == null) return List.of();
+        return p.insuranceResults.reversed().stream().filter(r -> r.returned >= 0
+                && !deadlines.containsKey(new PendingReturn(id, r.raid))).limit(3).map(Accounts::resultLine).toList();
+    }
+
+    /** Only the current lobby connection consumes a committed notice. Delivery is independent. */
+    synchronized void announceInsurance(UUID id, Consumer<String> send) {
+        var p = lobbyProfile(id);
+        if (p == null) return;
+        for (var result : p.insuranceResults) {
+            if (result.announced || result.returned < 0 || deadlines.containsKey(new PendingReturn(id, result.raid))) continue;
+            try {
+                send.accept(resultLine(result));
+            } catch (RuntimeException error) {
+                // A bad connection must not break login, delivery or a later claim settlement.
+                LOG.warn("Could not send insurance notice to {}", id, error);
+                return;
+            }
+            result.announced = true;
+            store.acknowledgeInsurance(id, result.raid, this).whenComplete((ignored, error) -> {
+                if (error != null) LOG.warn("Insurance notice acknowledgement deferred for {}", id, error);
+            });
+        }
+    }
+
     synchronized CompletableFuture<Void> autoInsure(UUID id, boolean enabled) {
         Profile owner = profiles.get(id);
         if (closed || owner == null || owner.deployment != null) {
@@ -463,6 +501,7 @@ final class Accounts {
         var mailbox = p.mailbox;
         var stats = p.stats;
         var claims = p.claims;
+        var insuranceResults = p.insuranceResults;
         var deployment = p.deployment;
         var oldLuck = p.luck;
         var luckSnapshot = oldLuck.deployed;
@@ -502,6 +541,7 @@ final class Accounts {
             p.mailbox = mailbox;
             p.stats = stats;
             p.claims = claims;
+            p.insuranceResults = insuranceResults;
             p.deployment = deployment;
             p.activeRaid = raid;
             p.luck = oldLuck;
@@ -513,12 +553,24 @@ final class Accounts {
             long now = System.currentTimeMillis();
             if (exit != null) p.money -= exit.fee();
             // Roll once. Only the new returns offset this loss, never previously pending claims.
+            var insurance = new Profile.InsuranceResult();
             List<Profile.Claim> pending = exit == null && deployment.premium > 0
-                    ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current()) : List.of();
+                    ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current(), insurance) : List.of();
+            if (insurance.eligible > 0) {
+                insurance.raid = raid;
+                insurance.map = result == null ? deployment.map : result.map();
+                insurance.rolled = pending.size();
+                p.insuranceResults = new ArrayList<>(insuranceResults);
+                // Retain recent history for manual lookup, never evict an unfinished or unread result.
+                int retained = 0;
+                for (var it = p.insuranceResults.reversed().iterator(); it.hasNext();) {
+                    if (it.next().announced && ++retained > 3) it.remove();
+                }
+                p.insuranceResults.add(insurance);
+            }
             var remains = exit == null ? Salvage.remains(catalog, bag, id, raid, pending) : List.<ItemRecord>of();
             var recovered = Salvage.recovered(bag, id, raid, exit != null);
-            boolean returns = !pending.isEmpty();
-            if (returns) {
+            if (!pending.isEmpty()) {
                 p.claims = new ArrayList<>(claims);
                 p.claims.addAll(pending);
             }
@@ -563,7 +615,7 @@ final class Accounts {
                         receipt.payment = payment;
                         receipt.remains = remains;
                         if (unsettled != null && field != null) field.register(id, unsettled);
-                        if ((returns || unsettled != null) && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
+                        if ((insurance.eligible > 0 || unsettled != null) && !closed) insured.computeIfAbsent(raid, unused -> new HashSet<>()).add(id);
                     }
                 }
             });

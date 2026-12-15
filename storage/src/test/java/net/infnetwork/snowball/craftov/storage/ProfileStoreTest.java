@@ -34,6 +34,40 @@ final class ProfileStoreTest {
     }
 
     @Test
+    void interruptedCloseUsesTheOriginalDeadlineAndKeepsTheReceiptAfterDelivery() throws Exception {
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            var result = new Profile.InsuranceResult();
+            result.raid = "closed";
+            result.eligible = 3;
+            result.rolled = 2;
+            p.insuranceResults.add(result);
+            var claim = new Profile.Claim(new ItemRecord("pack_1", 1), 45678);
+            claim.waitingFor = "closed";
+            p.claims.add(claim);
+            store.save(p).join();
+        }
+        try (var store = open()) {
+            var p = store.load(id, "Owner").join();
+            assertEquals(1, p.insuranceResults.getFirst().returned);
+            assertNull(p.claims.getFirst().waitingFor);
+            assertEquals(45678, p.claims.getFirst().readyAt);
+            p.mailbox.add(p.claims.removeFirst().item);
+            store.save(p).join();
+            store.closeClaims(id, "closed", 99999).join();
+            p.money += 90000; // Uncommitted lobby state must stay out of the acknowledgement.
+            store.acknowledgeInsurance(id, "closed", this).join();
+            store.acknowledgeInsurance(id, "closed", this).join();
+            var saved = ProfileJson.read(id, Files.readString(path()));
+            assertEquals(0, saved.money);
+            assertTrue(saved.insuranceResults.getFirst().announced);
+            assertEquals(1, saved.insuranceResults.getFirst().returned);
+            assertEquals(1, saved.mailbox.size());
+            assertTrue(saved.claims.isEmpty());
+        }
+    }
+
+    @Test
     void closingAnOldClaimNeverWritesUncommittedActivity() throws Exception {
         try (var store = open()) {
             var profile = store.load(id, "Test").join();

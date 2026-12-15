@@ -45,6 +45,8 @@ public final class Profile extends ProfileRecord {
     public List<Mail> mail = new ArrayList<>();
     /** Insured gear on its way back (InsuranceService): moves to the mailbox once it is ready. */
     public List<Claim> claims = new ArrayList<>();
+    /** Informational receipts only. Never a source of items, payments or recovery credit. */
+    public List<InsuranceResult> insuranceResults = new ArrayList<>();
 
     public Set<String> collected = new LinkedHashSet<>();
     public Set<Integer> collectionRewards = new LinkedHashSet<>();
@@ -277,6 +279,35 @@ public final class Profile extends ProfileRecord {
         public boolean hasAttachments() {
             return money > 0 || items != null && !items.isEmpty();
         }
+    }
+
+    /** One settled loss. An open raid can still lose provisional returns to another carrier. */
+    public static final class InsuranceResult extends ProfileRecord {
+        public String raid;
+        public String map;
+        public int eligible;
+        public int rolled;
+        public int returned = -1;
+        public boolean announced;
+    }
+
+    /** Freeze counts before delivery removes claims. After a crash keep their absolute fallback times. */
+    public boolean closeInsurance(String raid, @Nullable Long deadline) {
+        int found = 0;
+        for (var claim : claims) {
+            if (!raid.equals(claim.waitingFor)) continue;
+            claim.waitingFor = null;
+            if (deadline != null) claim.readyAt = deadline;
+            found++;
+        }
+        boolean changed = found > 0;
+        for (var result : insuranceResults) {
+            if (result.returned < 0 && raid.equals(result.raid)) {
+                result.returned = found;
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     /** One insured item coming back: it reaches the mailbox once {@code readyAt} (epoch millis) has passed. */

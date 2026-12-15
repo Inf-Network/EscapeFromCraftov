@@ -13,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -28,6 +29,20 @@ final class DeploymentPolicyTest {
     private DeploymentPolicy immediate(double loss) {
         return new DeploymentPolicy(ITEMS, Map.of("tiers", Map.of("CONFIDENTIAL", Map.of(
                 "entry-fee", 32000, "min-value", 60000)), "insurance", Map.of("loss-chance", loss, "return-minutes", 0)));
+    }
+
+    @Test void termsComeFromTheSamePolicyAsTheQuote() {
+        assertTrue(policy.terms().contains("普通 8% · 金色 12% · 红色 16%"));
+        assertTrue(policy.terms().contains("找回率 70%"));
+        assertTrue(policy.terms().contains("关局后 30 分钟"));
+        assertTrue(immediate(1).terms().contains("找回率 0%"));
+        assertTrue(immediate(0).terms().contains("关局后即可到账"));
+        var custom = new DeploymentPolicy(ITEMS, Map.of("tiers", Map.of("NORMAL", Map.of()),
+                "insurance", Map.of("rate", .085, "loss-chance", .3333, "return-minutes", 12,
+                        "rarity-rate", Map.of("GOLD", .123, "RED", .19))));
+        assertTrue(custom.terms().contains("普通 8.5% · 金色 12.3% · 红色 19%"));
+        assertTrue(custom.terms().contains("找回率 66.67%"));
+        assertTrue(custom.terms().contains("关局后 12 分钟"));
     }
 
     @Test void countOnlyWhatIsAtRisk() {
@@ -89,6 +104,7 @@ final class DeploymentPolicyTest {
             assertTrue(p.claims.stream().noneMatch(c -> c.item.insured != null || c.item.hasContents()));
             int count = p.claims.size();
             assertEquals(0, accounts.deliver(id, accounts.cargo(id, false)));
+            assertTrue(accounts.insuranceHistory(id).isEmpty());
             accounts.release(id);
             accounts.closeRaid("r1");
             accounts.closeRaid("r1");
@@ -98,6 +114,12 @@ final class DeploymentPolicyTest {
             assertEquals(count, accounts.deliver(id, lobby));
             assertEquals(0, accounts.deliver(id, lobby));
             assertEquals(count, lobby.mailbox().size());
+            var notices = new ArrayList<String>();
+            accounts.announceInsurance(id, notices::add);
+            accounts.announceInsurance(id, notices::add);
+            assertEquals(1, notices.size());
+            assertTrue(notices.getFirst().contains("找回 " + count + " 件，未找回 0 件"));
+            assertEquals(notices, accounts.insuranceHistory(id));
             accounts.save(id, lobby).join();
             assertEquals(count, rejoined.mailbox.size());
             assertThrows(CompletionException.class, () -> accounts.settle(id, "r1", null, false, false, bag).join());
@@ -152,12 +174,116 @@ final class DeploymentPolicyTest {
             store.flush().join();
             Cargo lobby = accounts.cargo(id, false);
             assertEquals(0, accounts.deliver(id, lobby));
+            accounts.announceInsurance(id, line -> fail("Uncommitted notice"));
+            assertTrue(accounts.insuranceHistory(id).isEmpty());
             Files.delete(marker);
             accounts.retryClaims();
             store.flush().join();
+            assertEquals(1, accounts.insuranceHistory(id).size());
             assertEquals(count, accounts.deliver(id, lobby));
             assertEquals(0, accounts.deliver(id, lobby));
             assertEquals(count, lobby.mailbox().size());
+            var notices = new ArrayList<String>();
+            accounts.announceInsurance(id, notices::add);
+            accounts.announceInsurance(id, notices::add);
+            assertEquals(1, notices.size());
+            assertTrue(notices.getFirst().contains("找回 " + count + " 件，未找回 0 件"));
+            assertEquals(notices, accounts.insuranceHistory(id));
+        } finally { accounts.shutdown(); }
+    }
+
+    @Test void allLostStillClosesAndStaleSaveCannotReviveNotice(@TempDir Path root) throws Exception {
+        var store = ProfileStore.open(root, 5000);
+        var accounts = new Accounts(store, 5000, ITEMS, immediate(1));
+        try {
+            var p = load(accounts);
+            var bag = accounts.cargo(id, true);
+            accounts.begin(id, "lost", POOL, bag).join();
+            accounts.settle(id, "lost", null, false, false, bag).join();
+            int count = p.insuranceResults.getFirst().eligible;
+            assertTrue(count > 0);
+            assertTrue(p.claims.isEmpty());
+            assertTrue(accounts.insuranceHistory(id).isEmpty());
+            accounts.closeRaid("lost");
+            store.flush().join();
+            var messages = new ArrayList<String>();
+            accounts.announceInsurance(id, messages::add);
+            assertEquals(1, messages.size());
+            assertTrue(messages.getFirst().contains("找回 0 件，未找回 " + count + " 件"));
+            store.flush().join();
+            p.insuranceResults.getFirst().announced = false;
+            store.save(p).join();
+            accounts.release(id);
+            var rejoined = accounts.load(id, "Fixture").join();
+            accounts.attach(rejoined);
+            accounts.announceInsurance(id, line -> fail("Replayed notice"));
+            assertEquals(messages, accounts.insuranceHistory(id));
+            assertTrue(rejoined.mailbox.isEmpty());
+        } finally { accounts.shutdown(); }
+    }
+
+    @Test void aPreviousLossClosesWithoutModifyingANewerDeployment(@TempDir Path root) throws Exception {
+        var store = ProfileStore.open(root, 5000);
+        var accounts = new Accounts(store, 5000, ITEMS, immediate(0));
+        try {
+            var p = load(accounts);
+            var bag = accounts.cargo(id, true);
+            accounts.begin(id, "old", POOL, bag).join();
+            accounts.settle(id, "old", null, false, false, bag).join();
+            int count = p.claims.size();
+            p.loadout.put(5, new ItemRecord("gramophone", 1));
+            var next = accounts.cargo(id, true);
+            accounts.begin(id, "new", POOL, next).join();
+            long balance = p.money;
+            accounts.closeRaid("old");
+            store.flush().join();
+            assertEquals("new", p.activeRaid);
+            assertEquals(balance, p.money);
+            accounts.announceInsurance(id, line -> fail("Not in the lobby"));
+            accounts.settle(id, "new", null, false, true, next).join();
+            accounts.closeRaid("new");
+            accounts.release(id);
+            var restored = accounts.load(id, "Fixture").join();
+            accounts.attach(restored);
+            assertEquals(1, restored.insuranceResults.size());
+            assertEquals(count, restored.insuranceResults.getFirst().returned);
+            assertEquals(count, restored.claims.size());
+            assertEquals(balance + 32000, restored.money);
+        } finally { accounts.shutdown(); }
+    }
+
+    @Test void failedChatOrReceiptWriteCannotSpendOrDuplicateAClaim(@TempDir Path root) throws Exception {
+        var store = ProfileStore.open(root, 5000);
+        var accounts = new Accounts(store, 5000, ITEMS, immediate(0));
+        try {
+            var p = load(accounts);
+            var bag = accounts.cargo(id, true);
+            accounts.begin(id, "receipt", POOL, bag).join();
+            accounts.settle(id, "receipt", null, false, false, bag).join();
+            accounts.closeRaid("receipt");
+            store.flush().join();
+            var lines = new ArrayList<String>();
+            accounts.announceInsurance(id, line -> { throw new IllegalStateException("Disconnected"); });
+            assertFalse(p.insuranceResults.getFirst().announced);
+            var marker = root.resolve("minestom-data/players/" + id + ".json.unsaved");
+            Files.createFile(marker);
+            accounts.announceInsurance(id, lines::add);
+            store.flush().join();
+            accounts.announceInsurance(id, lines::add);
+            assertEquals(1, lines.size());
+            Files.delete(marker);
+            var lobby = accounts.cargo(id, false);
+            int count = p.claims.size();
+            assertTrue(count > 0);
+            assertEquals(count, accounts.deliver(id, lobby));
+            accounts.save(id, lobby).join();
+            accounts.release(id);
+            var rejoined = accounts.load(id, "Fixture").join();
+            accounts.attach(rejoined);
+            accounts.announceInsurance(id, lines::add);
+            assertEquals(1, lines.size());
+            assertEquals(count, rejoined.mailbox.size());
+            assertTrue(rejoined.claims.isEmpty());
         } finally { accounts.shutdown(); }
     }
 
@@ -173,6 +299,7 @@ final class DeploymentPolicyTest {
             assertThrows(CompletionException.class,
                     () -> accounts.settle(id, "broken", null, false, false, bag).join());
             assertTrue(p.claims.isEmpty());
+            assertTrue(p.insuranceResults.isEmpty());
             accounts.release(id);
             Files.delete(marker);
             accounts.closeRaid("broken");
@@ -189,6 +316,7 @@ final class DeploymentPolicyTest {
             var exit = new ExitLayout.Exit("e", "常驻", Pos.ZERO, 2, ExitLayout.Type.ALWAYS, 2, 0, 0, 0, "", 0, 1);
             accounts.settle(id, "r2", exit, false, false, bag).join();
             assertTrue(p.claims.isEmpty());
+            assertTrue(p.insuranceResults.isEmpty());
             assertNull(p.loadout.get(Cargo.PACK).insured);
             assertNull(p.loadout.get(Cargo.PACK).insuredAs);
             assertTrue(p.money < 118000);
@@ -207,6 +335,7 @@ final class DeploymentPolicyTest {
             assertEquals(1, p.mail.size());
             assertEquals(5000, p.mail.getFirst().money);
             assertTrue(p.claims.isEmpty());
+            assertTrue(p.insuranceResults.isEmpty());
             assertNull(p.loadout.get(Cargo.PACK).insured);
         } finally { accounts.shutdown(); }
     }

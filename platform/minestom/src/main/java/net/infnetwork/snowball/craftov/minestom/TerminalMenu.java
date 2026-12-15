@@ -379,7 +379,8 @@ final class TerminalMenu {
         var quote = game.terminalQuote(p, choice.tier.name());
         String toggle = quote.insured() ? "关闭自动投保" : "开启自动投保";
         page.tile("insure", toggle, quote.insured() ? "next" : queued ? "dim" : "normal",
-                (queued ? "匹配中不可更改" : toggle) + " · 预计保费 ◈" + money(quote.premium()), queued ? null : () -> {
+                (queued ? "匹配中不可更改" : toggle) + " · 预计保费 ◈" + money(quote.premium())
+                        + "\n" + game.insuranceTerms(), queued ? null : () -> {
                     // The command updates the profile before queuing the save. Re-read it for this exact map and tier.
                     game.command(p, new String[]{"insurance", quote.insured() ? "off" : "on"});
                     deploy(p, requested);

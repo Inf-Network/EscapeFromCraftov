@@ -57,9 +57,10 @@ final class StashMenuTest {
         menu.install();
     }
 
-    private int carryState;
+    private int carryState, panelState;
     private final PlayerConnection connection = new PlayerConnection() {
         @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof WindowItemsPacket full && full.windowId() != 0) panelState = full.stateId();
             if (packet instanceof WindowItemsPacket full && full.windowId() == 0) carryState = full.stateId();
             if (packet instanceof SetSlotPacket slot && slot.windowId() == 0) carryState = slot.stateId();
         }
@@ -421,6 +422,77 @@ final class StashMenuTest {
         local.close(player);
     }
 
+    @Test void compactPagesKeepTheAnchorAndSelectionButNeverAnArmedSale() {
+        click(25);
+        assertEquals(27, player.getOpenInventory().getSize());
+        assertTrue(panelState > 0);
+        click(26);
+        click(0, true, false);
+        assertTrue(picked(0));
+        click(21);
+        assertEquals("minecraft:lime_dye", model(21));
+        click(8);
+        assertEquals(54, player.getOpenInventory().getSize());
+        assertTrue(picked(27));
+        assertEquals("craftov:ui/icon_sell", model(48));
+        click(25);
+        assertTrue(picked(0));
+        click(26);
+        assertEquals("craftov:pack_1", model(0));
+        assertEquals("craftov:screws", model(1));
+        click(17);
+        click(17);
+        assertEquals("craftov:pack_1", model(0));
+        click(17);
+        click(4);
+        assertEquals("craftov:pack_1", model(0));
+        assertTrue(player.getOpenInventory().getItemStack(1).isAir());
+        assertTrue(submitted.isEmpty());
+        assertEquals(26, profile.stash.size());
+    }
+
+    @Test void compactCarrierSwapsStillCheckTheVisibleTreeAndRetireBeforeSaving() {
+        var shown = packed();
+        click(25);
+        send(window(), 0, false, true);
+        profile.stash.getFirst().contents.getFirst().amount++;
+        tick();
+        assertTrue(submitted.isEmpty());
+        profile.stash.getFirst().contents.getFirst().amount--;
+        send(window(), 0, false, true);
+        send(window(), 0, false, true);
+        send(window(), 8, false, false);
+        tick();
+        assertEquals(1, submitted.size());
+        assertEquals(27, player.getOpenInventory().getSize());
+        assertEquals("pack_1", shown.at(Cargo.PACK).id);
+        assertEquals("pack_2", profile.stash.getFirst().id);
+    }
+
+    @Test void compactPickerHasNoCarryActionsAndOtherMenusKeepTheirLayout() {
+        var shown = partial(profile);
+        click(25);
+        click(17);
+        int picker = window();
+        click(27 + 27 + 3);
+        click(27 + 27 + 3, true, false);
+        click(0, true, false);
+        assertEquals(picker, window());
+        assertEquals(4, shown.at(3).amount);
+        assertEquals(2, shown.stash().size());
+        click(17);
+        click(23);
+        assertEquals(54, player.getOpenInventory().getSize());
+        click(49);
+        assertEquals(27, player.getOpenInventory().getSize());
+        click(24);
+        assertEquals(54, player.getOpenInventory().getSize());
+        click(49);
+        assertEquals(27, player.getOpenInventory().getSize());
+        click(0);
+        assertEquals(1, submitted.size());
+    }
+
     private int window() { return player.getOpenInventory().getWindowId(); }
     private String model(int slot) { return player.getOpenInventory().getItemStack(slot).get(DataComponents.ITEM_MODEL); }
     private boolean picked(int slot) { return Boolean.TRUE.equals(player.getOpenInventory().getItemStack(slot).get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)); }
@@ -429,6 +501,6 @@ final class StashMenuTest {
     private void click(int slot, boolean shift, boolean right) { send(window(), slot, shift, right); tick(); }
     private void send(int window, int slot, boolean shift, boolean right) {
         MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
-                window, 0, (short) slot, (byte) (right ? 1 : 0), shift ? QUICK_MOVE : PICKUP, Map.of(), ItemStack.Hash.AIR), connection);
+                window, panelState, (short) slot, (byte) (right ? 1 : 0), shift ? QUICK_MOVE : PICKUP, Map.of(), ItemStack.Hash.AIR), connection);
     }
 }

@@ -69,7 +69,7 @@ final class CargoMenu {
     private record CarryView(CargoMenu owner, int revision, boolean raid, @Nullable CarrySnapshot carriers,
                              @Nullable GroundPack pack) {}
     private static final Tag<CarryView> CARRY_VIEW = Tag.Transient("craftov:carry_view");
-    private static final int[] GEAR = {15, 24, 33, 42};
+    private static final String[] WORN = {"头部", "护甲", "胸挂", "背包"};
     private static final int[] KEYS = {16, 17, 25, 26, 34, 35, 43, 44};
     private static final int TIDY = 45; // Previous page occupies this cell everywhere except page one.
     private static final String[] TABS = {"all", "weapon", "ammo", "armor", "carry", "medical", "loot", "key", "attachment"};
@@ -134,13 +134,13 @@ final class CargoMenu {
         this.submit = submit;
     }
 
-    private Runnable returnToStash(Player p, int tab, int page, StashActions stash) {
+    private Runnable returnToStash(Player p, int tab, int anchor, StashActions stash) {
         // A successful listing replaces the lobby bag. Keep the view preferences, not the old panel.
         return () -> {
             Cargo updated = current.apply(p);
             if (updated == null || updated.inRaid() || editor.apply(p) == null) return;
             stash.changed(updated.stash());
-            p.openInventory(new Panel(p, updated, View.STASH, tab, page, stash));
+            p.openInventory(new Panel(p, updated, View.STASH, tab, anchor, stash));
         };
     }
 
@@ -405,9 +405,15 @@ final class CargoMenu {
                 .lore(List.of(text("数量 " + item.amount + "  ·  单价 ◈" + (item.isTest() || item.isKit() ? 0 : catalog.value(item.id))), text(action))).build();
     }
 
-    private Component title(Player p, Cargo c, View view, int tab, String stashValue) {
+    private Component title(Player p, Cargo c, View view, int tab, String stashValue, StashPage slice, boolean categories) {
         return switch (view) {
             case STASH -> {
+                if (categories) yield Component.text("仓库分类 · " + LABELS[tab], NamedTextColor.DARK_GRAY);
+                if (slice.compact()) {
+                    String label = LABELS[tab].split(" · ", 2)[0];
+                    yield Component.text("仓库 · " + label + " " + (slice.page() + 1) + "/" + slice.pages()
+                            + " · " + stashValue, NamedTextColor.DARK_GRAY);
+                }
                 Component title = text("仓库 " + c.stashUsed() + "/" + c.stashLimit() + " · " + stashValue);
                 yield background(p, "stash_" + tab, title);
             }
@@ -474,7 +480,11 @@ final class CargoMenu {
         private final Cargo cargo;
         private final View view;
         private final int tab;
-        private final int page;
+        private final StashPage slice;
+        private final boolean categories;
+        private final boolean plainCompact;
+        private final int bar;
+        private final int position;
         private final Map<Integer, Integer> entries = new HashMap<>();
         private final Map<Integer, StackSource> stacks = new HashMap<>();
         private final Map<Integer, StashListing> listings = new HashMap<>();
@@ -491,10 +501,24 @@ final class CargoMenu {
         }
 
         Panel(Player p, Cargo cargo, View view, int tab, int requested, @Nullable StashActions stash) {
+            this(p, cargo, view, tab, requested, stash, false);
+        }
+
+        Panel(Player p, Cargo cargo, View view, int tab, int requested, @Nullable StashActions stash, boolean categories) {
             var records = view == View.MAIL ? cargo.mailbox() : stash == null ? List.<ItemRecord>of() : cargo.stash();
             var value = stash == null ? null : stash.appraise(records);
-            super(InventoryType.CHEST_6_ROW, CargoMenu.this.title(p, cargo, view, tab, value == null ? "" : value.compact()));
-            revision = WindowRevisions.issue(p, getWindowId(), true);
+            List<Integer> filtered = new ArrayList<>();
+            for (int i = 0; i < records.size(); i++) {
+                if (tab == 0 || CargoMenu.this.tab(records.get(i)) == tab) filtered.add(i);
+            }
+            var range = StashPage.of(stash != null && StashPage.compact(p), filtered.size(), requested);
+            super(range.compact() ? InventoryType.SHULKER_BOX : InventoryType.CHEST_6_ROW,
+                    CargoMenu.this.title(p, cargo, view, tab, value == null ? "" : value.compact(), range, categories));
+            slice = range;
+            this.categories = categories;
+            plainCompact = slice.compact() && !hasPack.test(p);
+            bar = getSize() - 9;
+            revision = WindowRevisions.issue(p, getWindowId(), !slice.compact());
             this.cargo = cargo;
             this.view = view;
             this.tab = tab;
@@ -502,34 +526,44 @@ final class CargoMenu {
             shownSecure = view == View.SECURE ? cargo.secure() : List.of();
             this.stash = stash;
             displayed = records;
-            if (view == View.STASH || view == View.MAIL) {
-                List<Integer> filtered = new ArrayList<>();
-                for (int i = 0; i < records.size(); i++) {
-                    if (tab == 0 || tab(records.get(i)) == tab) filtered.add(i);
+            position = view == View.SECURE ? drawSecure(requested) : slice.anchor();
+            if (categories) {
+                carriers = null;
+                for (int i = 0; i < TABS.length; i++) {
+                    setItemStack(i, control("tab_" + TABS[i], LABELS[i]).with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, i == tab));
                 }
+                setItemStack(StashPage.CATEGORIES, button("arrow_left", "返回原仓库页"));
+                return;
+            }
+            if (view == View.STASH || view == View.MAIL) {
                 if (stash != null) stash.sort(filtered, records);
-                int pages = Math.max(1, Math.ceilDiv(filtered.size(), 24));
-                page = Math.clamp(requested, 0, pages - 1);
-                if (view == View.STASH) {
+                if (view == View.STASH && !slice.compact()) {
                     for (int i = 0; i < TABS.length; i++) setItemStack(i, button("tab_" + TABS[i], LABELS[i]));
                 }
-                for (int i = 0; i < 24 && page * 24 + i < filtered.size(); i++) {
-                    int index = filtered.get(page * 24 + i);
-                    int cell = 9 + i / 6 * 9 + i % 6;
+                for (int i = 0; i < slice.size() && slice.first() + i < filtered.size(); i++) {
+                    int index = filtered.get(slice.first() + i);
+                    int cell = slice.cell(i);
                     entries.put(cell, index);
                     var item = records.get(index);
                     setItemStack(cell, stash == null ? icon(item, catalog.known(item.id)
                             ? "点击入库" : "未知旧物品 · 点击整件入库") : stored(item));
                 }
-                if (page > 0) setItemStack(45, button("arrow_left", "上一页"));
-                if (page + 1 < pages) setItemStack(53, button("arrow_right", "下一页"));
-                for (int i = 0; i < GEAR.length; i++) show(GEAR[i], Cargo.HEAD - i);
-                for (int i = 0; i < KEYS.length; i++) show(KEYS[i], i);
-            } else {
-                if (view == View.BAG) {
-                    page = 0;
-                    for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
-                } else page = drawSecure(requested);
+                if (slice.page() > 0) setItemStack(bar, button("arrow_left", "上一页"));
+                if (slice.page() + 1 < slice.pages()) setItemStack(bar + 8, button("arrow_right", "下一页"));
+                for (int i = 0; i < WORN.length; i++) {
+                    int slot = Cargo.HEAD - i;
+                    if (slice.compact() && cargo.at(slot) == null) {
+                        setItemStack(slice.gear(i), ItemStack.of(Material.GRAY_STAINED_GLASS_PANE)
+                                .withCustomName(text(WORN[i] + " · 未穿戴")));
+                    } else show(slice.gear(i), slot);
+                }
+                if (!slice.compact()) {
+                    // The fixed cosmetic is still visible on the actual hotbar. Its duplicate
+                    // in the stash has no cargo record and makes room for a visible switch.
+                    for (int i = 0; i < KEYS.length; i++) if (stash == null || i != Cargo.KNIFE) show(KEYS[i], i);
+                }
+            } else if (view == View.BAG) {
+                for (int i = 0; i <= Cargo.HEAD; i++) show(i, i);
             }
             // Only visible stash entries can be clicked. Bind the projection and the live
             // source separately because a successful save can replace either item tree.
@@ -550,21 +584,21 @@ final class CargoMenu {
                 case MAIL -> new CarrierExchange(editor.apply(p), catalog, List.of(), List.of());
                 default -> null;
             };
-            if ((view == View.STASH || view == View.BAG) && page == 0 && getItemStack(TIDY).isAir()) {
-                setItemStack(TIDY, button("info_tidy", "一键整理").withLore(List.of(
+            if ((view == View.STASH || view == View.BAG) && slice.page() == 0 && getItemStack(bar).isAir()) {
+                setItemStack(bar, control("info_tidy", "一键整理").withLore(List.of(
                         text("合并胸挂与背包中的半叠"), text("快捷栏和穿戴位置不变"))));
             }
             if (value != null) stashButtons(value.exact());
-            else setItemStack(49, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
-            if (!cargo.inRaid()) setItemStack(50, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
-            if (!cargo.inRaid()) setItemStack(52, button("icon_upgrade", "仓库与安全箱扩容 · 查看价格"));
-            setItemStack(51, button("icon_secure", "安全箱 · 点击下方物资存入"));
+            else setItemStack(bar + 4, button("icon_stash", cargo.inRaid() ? "行动背包" : "仓库 · 点击下方物资入库"));
+            if (!cargo.inRaid()) setItemStack(bar + 5, button("icon_mail", "暂存箱 · " + cargo.mailbox().size()));
+            if (!cargo.inRaid()) setItemStack(bar + 7, button("icon_upgrade", "仓库与安全箱扩容 · 查看价格"));
+            setItemStack(bar + 6, button("icon_secure", "安全箱 · 点击下方物资存入"));
             if (view == View.MAIL || view == View.STASH) mailboxButtons(p);
             if (view == View.STASH || view == View.BAG) {
-                var overview = getItemStack(49);
+                var overview = getItemStack(bar + 4);
                 var lore = new ArrayList<>(LoadSummary.lore(cargo, catalog));
                 lore.addAll(overview.get(DataComponents.LORE, List.of()));
-                setItemStack(49, overview.withLore(lore));
+                setItemStack(bar + 4, overview.withLore(lore));
             }
         }
 
@@ -583,15 +617,42 @@ final class CargoMenu {
             return stack.withLore(lore).with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, picked);
         }
 
+        // Give the otherwise identical paper controls distinct icons without touching other menus.
+        private ItemStack control(String model, String label) {
+            var stack = button(model, label);
+            if (!plainCompact) return stack;
+            String icon = switch (model) {
+                case "info_tidy" -> "crafting_table";
+                case "icon_sort" -> "hopper";
+                case "info_select" -> "name_tag";
+                case "icon_sell" -> "sunflower";
+                case "info_sell_confirm" -> "lime_dye";
+                case "tab_weapon" -> "iron_pickaxe";
+                case "tab_ammo" -> "flint";
+                case "tab_attachment" -> "spyglass";
+                default -> null;
+            };
+            return icon == null ? stack : stack.with(DataComponents.ITEM_MODEL, "minecraft:" + icon);
+        }
+
         private void stashButtons(String exactValue) {
-            setItemStack(46, button("icon_sort", "排序 · " + stash.label()).withLore(List.of(text("价值 → 品质 → 类别 → 最新"))));
-            setItemStack(47, button("info_select", "多选 · " + (stash.selecting() ? "开" : "关") + " · 已选 " + stash.count())
+            boolean compact = slice.compact();
+            setItemStack(slice.switchSlot(), ItemStack.builder(Material.CHEST).amount(compact ? 6 : 3)
+                    .customName(Component.text(compact ? "切换为六行 · 标准" : "切换为三行 · 紧凑", NamedTextColor.AQUA)
+                            .decoration(TextDecoration.ITALIC, false))
+                    .lore(List.of(text("本次连接内记住选择"), text("保留多选 · 取消出售确认"))).build());
+            if (compact) {
+                setItemStack(StashPage.CATEGORIES, ItemStack.of(Material.COMPASS).withCustomName(text("分类 · " + LABELS[tab]))
+                        .withLore(List.of(text("点击选择分类"), text("仓库 " + cargo.stashUsed() + "/" + cargo.stashLimit() + " 格"))));
+            }
+            setItemStack(bar + 1, control("icon_sort", "排序 · " + stash.label()).withLore(List.of(text("价值 → 品质 → 类别 → 最新"))));
+            setItemStack(bar + 2, control("info_select", "多选 · " + (stash.selecting() ? "开" : "关") + " · 已选 " + stash.count())
                     .withLore(List.of(text("左键切换 · 右键清空已选"), text("Shift 点击也能选择")))
                     .with(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, stash.selecting()));
             var offer = stash.armed();
             long total = offer == null ? stash.total() : offer.total();
             String quote = stash.count() == 0 ? "请先选择物品" : total > 0 ? "商人出价 " + Trader.money(total) : "所选物品中有无法出售的物品";
-            setItemStack(48, button(offer == null ? "icon_sell" : "info_sell_confirm",
+            setItemStack(bar + 3, control(offer == null ? "icon_sell" : "info_sell_confirm",
                     (offer == null ? "出售所选" : "再点一次确认出售") + " · " + stash.count() + " 件")
                     .withLore(List.of(text(quote), text("包含容器内全部物品"),
                             text(offer == null ? "需要点两次才会成交" : Math.round(StashActions.CONFIRM_TICKS / 20.0) + " 秒内不点则取消")))
@@ -600,13 +661,13 @@ final class CargoMenu {
             instructions.add(text("点击下方入库 · Shift 存同类"));
             if (trades != null) instructions.add(text("右键打开商人"));
             // A separate value line would push the last shortcut below a 180-high screen.
-            setItemStack(49, button("icon_stash", "仓库总价值 " + exactValue).withLore(instructions));
+            setItemStack(bar + 4, button("icon_stash", "仓库总价值 " + exactValue).withLore(instructions));
         }
 
         private void mailboxButtons(Player player) {
             List<Component> lore = new ArrayList<>();
             if (view == View.MAIL) {
-                setItemStack(48, button("icon_fill", "全部领取 · " + displayed.size() + " 件")
+                setItemStack(bar + 3, button("icon_fill", "全部领取 · " + displayed.size() + " 件")
                         .withLore(List.of(text("从最早一件开始，整件放不下时停止"),
                                 text("仓库 " + cargo.stashUsed() + "/" + cargo.stashLimit() + " 格"))));
                 lore.add(text("点击刷新暂存箱"));
@@ -618,7 +679,7 @@ final class CargoMenu {
             if (profile != null && !profile.claims.isEmpty()) {
                 lore.add(text(claimHint(profile.claims, System.currentTimeMillis())));
             }
-            setItemStack(50, getItemStack(50).withLore(lore));
+            setItemStack(bar + 5, getItemStack(bar + 5).withLore(lore));
         }
 
         private boolean matchesMail(List<ItemRecord> records, @Nullable Integer index) {
@@ -663,12 +724,12 @@ final class CargoMenu {
             submit.save(player, order, () -> {
                 if (player.getOpenInventory() != this || editor.apply(player) != profile) return;
                 Cargo updated = current.apply(player);
-                if (updated != null && !updated.inRaid()) player.openInventory(new Panel(player, updated, view, tab, page));
+                if (updated != null && !updated.inRaid()) player.openInventory(new Panel(player, updated, view, tab, position));
             });
         }
 
         private void redraw(Player p) {
-            p.openInventory(new Panel(p, cargo, view, tab, page, stash));
+            p.openInventory(new Panel(p, cargo, view, tab, position, stash));
         }
 
         private void sell(Player p) {
@@ -716,7 +777,7 @@ final class CargoMenu {
                 var updated = current.apply(p);
                 if (updated == null || updated.inRaid()) return;
                 stash.mode(true);
-                p.openInventory(new Panel(p, updated, view, tab, page, stash));
+                p.openInventory(new Panel(p, updated, view, tab, position, stash));
             });
         }
 
@@ -757,7 +818,13 @@ final class CargoMenu {
 
         private void show(int cell, int slot) {
             carried.put(cell, slot);
-            setItemStack(cell, CargoMenu.this.cell(cargo, slot));
+            var stack = CargoMenu.this.cell(cargo, slot);
+            if (slice.compact()) {
+                // The compact layout only mirrors worn gear. Its hotbar is the real lower row.
+                stack = stack.withLore(List.of(text("已穿戴 · " + WORN[Cargo.HEAD - slot]),
+                        text(cargo.packed(slot) ? "点击连同内容一起入库" : "点击入库")));
+            }
+            setItemStack(cell, stack);
         }
 
         private boolean carrier(Player p, int index, int slot, boolean equip) {
@@ -813,7 +880,7 @@ final class CargoMenu {
                     int removed = stack && records.size() == displayed.size() ? -1 : index;
                     stash.rebind(displayed, records, removed);
                 }
-                p.openInventory(new Panel(p, updated, view, tab, page, stash));
+                p.openInventory(new Panel(p, updated, view, tab, position, stash));
             });
         }
 
@@ -850,6 +917,13 @@ final class CargoMenu {
                 return;
             }
             int slot = click.slot();
+            if (categories) {
+                // A picker never exposes storage or carry actions, even on the lower half.
+                if (bottom || !(click instanceof Click.Left || click instanceof Click.Right)) return;
+                if (slot >= 0 && slot < TABS.length) p.openInventory(new Panel(p, cargo, view, slot, 0, stash));
+                else if (slot == StashPage.CATEGORIES) redraw(p);
+                return;
+            }
             if (click instanceof Click.OffhandSwap) {
                 if (bottom || stash == null || pricing == null || !entries.containsKey(slot)) return;
                 int index = entries.get(slot);
@@ -860,7 +934,7 @@ final class CargoMenu {
                 }
                 boolean wasArmed = stash.armed() != null;
                 stash.cancel();
-                pricing.open(p, source, returnToStash(p, tab, page, stash));
+                pricing.open(p, source, returnToStash(p, tab, position, stash));
                 // A rejected listing leaves this window open, including the old sale label.
                 if (wasArmed && p.getOpenInventory() == this && current.apply(p) == cargo) redraw(p);
                 return;
@@ -881,37 +955,50 @@ final class CargoMenu {
                     return;
                 }
                 if (!(click instanceof Click.Left || click instanceof Click.Right)) return;
-                if (slot == TIDY && page == 0 && (view == View.STASH || view == View.BAG)) {
+                if (stash != null && slot == slice.switchSlot()) {
+                    stash.cancel();
+                    slice.toggle(p);
+                    redraw(p);
+                    return;
+                }
+                if (slice.compact() && slot == StashPage.CATEGORIES) {
+                    stash.cancel();
+                    p.openInventory(new Panel(p, cargo, view, tab, position, stash, true));
+                    return;
+                }
+                if (slot == bar && slice.page() == 0 && (view == View.STASH || view == View.BAG)) {
                     reorder(p, TIDY, false);
                     return;
                 }
-                if (view == View.MAIL && (slot == 48 || entries.containsKey(slot))) {
+                if (view == View.MAIL && (slot == bar + 3 || entries.containsKey(slot))) {
                     claim(p, entries.get(slot));
                     return;
                 }
                 if (stash != null) {
-                    if (slot == 46) {
+                    if (slot == bar + 1) {
                         stash.cycle();
                         p.openInventory(new Panel(p, cargo, view, tab, 0, stash));
                         return;
                     }
-                    if (slot == 47) { stash.mode(click instanceof Click.Right); redraw(p); return; }
-                    if (slot == 48) { sell(p); return; }
-                    if (trades != null && click instanceof Click.Right && (slot == 49 || slot == 50)) {
-                        trades.command(p, slot == 49 ? "trader" : "mail");
+                    if (slot == bar + 2) { stash.mode(click instanceof Click.Right); redraw(p); return; }
+                    if (slot == bar + 3) { sell(p); return; }
+                    if (trades != null && click instanceof Click.Right && (slot == bar + 4 || slot == bar + 5)) {
+                        trades.command(p, slot == bar + 4 ? "trader" : "mail");
                         return;
                     }
                 }
-                if (slot == 49) { open(p, View.STASH); return; }
-                if (slot == 50 && !cargo.inRaid()) { open(p, View.MAIL); return; }
-                if (slot == 52 && !cargo.inRaid()) { capacity(p); return; }
-                if (slot == 51) { open(p, View.SECURE); return; }
-                if (view == View.STASH && slot >= 0 && slot < 9) {
+                if (slot == bar + 4) { open(p, View.STASH); return; }
+                if (slot == bar + 5 && !cargo.inRaid()) { open(p, View.MAIL); return; }
+                if (slot == bar + 7 && !cargo.inRaid()) { capacity(p); return; }
+                if (slot == bar + 6) { open(p, View.SECURE); return; }
+                if (view == View.STASH && !slice.compact() && slot >= 0 && slot < 9) {
                     p.openInventory(new Panel(p, cargo, view, slot, 0, stash));
                     return;
                 }
-                if ((slot == 45 || slot == 53) && !getItemStack(slot).isAir()) {
-                    p.openInventory(new Panel(p, cargo, view, tab, page + (slot == 45 ? -1 : 1), stash));
+                if ((slot == bar || slot == bar + 8) && !getItemStack(slot).isAir()) {
+                    int step = slot == bar ? -1 : 1;
+                    int next = view == View.SECURE ? position + step : slice.first() + step * slice.size();
+                    p.openInventory(new Panel(p, cargo, view, tab, next, stash));
                     return;
                 }
             }

@@ -1,4 +1,4 @@
-"""Check the compact inventory workflow on a vanilla 1.21.11 or 26.4 client."""
+"""Check the compact inventory workflow on a vanilla 1.21.11 or 26.4 client, or the current INF build."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -25,7 +25,7 @@ PORT, PACK, PROXY = 26916, 26917, 26986
 mixed.CONTROL = 26918
 
 
-def main(plain, direct, total, tall, short_stash, version):
+def main(plain, direct, total, tall, short_stash, version, inf):
     if not __debug__:
         raise RuntimeError('Run the client regression with Python assertions enabled')
     shots = mixed.load_shots()
@@ -118,7 +118,7 @@ def main(plain, direct, total, tall, short_stash, version):
             sdl.install(shots)
             shots.start_client(cfg, None, state)
         else:
-            mixed.launch_glfw(shots, cfg, state)
+            mixed.launch_glfw(shots, cfg, state, fabric=inf)
         session = shots.Session(cfg, None, state['agent'])
         client_log = shots.GAME_DIR / 'client-console.log'
         session.wait_until(lambda: '独立测试档案' in client_log.read_text(errors='replace'), 60, 'offline lobby')
@@ -126,6 +126,9 @@ def main(plain, direct, total, tall, short_stash, version):
             session.wait_until(lambda: 'status=SUCCESSFULLY_LOADED' in log.read_text(), 60, 'pack accepted')
         time.sleep(11)  # Let the first-join chat warning clear the header.
         session.clear_chat()
+        if inf:
+            from inf_fixture import verify_trace
+            verify_trace(client_log.read_text(errors='replace'), 'LOBBY')
 
         def aim(slot, rows=3):
             top = (6 if rows == 3 else -21) + (height - 720) // 8
@@ -153,7 +156,7 @@ def main(plain, direct, total, tall, short_stash, version):
             with Image.open(path) as image:
                 assert image.size == (1280, height)
                 # First and last pixels of the central column of the shulker frame.
-                if tag in ('compact', 'short-stash', 'short-price', 'short-back'):
+                if tag in ('compact', 'short-stash', 'short-price', 'short-back', 'short-hotkey'):
                     rgb = image.convert('RGB')
                     edges = [y for y in range(720) if rgb.getpixel((640, y)) == (0, 0, 0)]
                     print('frame edges', edges[:5], edges[-5:], flush=True)
@@ -161,7 +164,10 @@ def main(plain, direct, total, tall, short_stash, version):
                     assert (edges[-1] - edges[0] + 1) // 4 == 166
 
         if short_stash:
-            session.cmd('cv menu compact')
+            if inf:
+                session.key('m')
+            else:
+                session.cmd('cv menu compact')
             time.sleep(.8)
             capture('compact-terminal', title='战术终端 · 三行')
             click(0)
@@ -170,6 +176,12 @@ def main(plain, direct, total, tall, short_stash, version):
             capture('compact-return', title='战术终端 · 三行')
             click(1)
             capture('short-stash', title='仓库 · 全部 1/3')
+            if inf:
+                session.key('Escape')
+                time.sleep(.5)
+                session.key('b')
+                time.sleep(.8)
+                capture('short-hotkey')
             capture('short-value', 22)
             click(17)
             capture('short-categories', 3, title='仓库分类 · 全部')
@@ -206,7 +218,15 @@ def main(plain, direct, total, tall, short_stash, version):
             capture('short-standard', 25, 6, '仓库 26/')
             assert json.loads(profile.read_text())['stash'] == stock[:1] + stock[3:] + [stock[2]]
         elif direct:
-            session.cmd('cv stash')
+            if inf:
+                session.key('m')
+                time.sleep(.8)
+                capture('standard-terminal')
+                session.key('Escape')
+                time.sleep(.5)
+                session.key('b')
+            else:
+                session.cmd('cv stash')
             time.sleep(1)
             if total:
                 capture('stash-all', 49, 6)
@@ -290,12 +310,13 @@ def main(plain, direct, total, tall, short_stash, version):
     assert server.returncode == 0
     assert gateway is None or gateway.returncode == 0
     assert log.read_text().count('status=SUCCESSFULLY_LOADED') == int(not plain)
-    print('PASS vanilla compact market', 'plain' if plain else 'packed', shots.OUT)
+    print('PASS INF menu sizing' if inf else 'PASS vanilla compact market', 'plain' if plain else 'packed', shots.OUT)
 
 
 if __name__ == '__main__':
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser()
+    parser.add_argument('--inf', action='store_true', help='Use INF shortcuts with automatic menu sizing')
     parser.add_argument('--plain', action='store_true')
     parser.add_argument('--version', choices=('1.21.11', '26.4'), default='1.21.11')
     modes = parser.add_mutually_exclusive_group()
@@ -314,4 +335,8 @@ if __name__ == '__main__':
         PORT, PACK, mixed.CONTROL = 26955, 26956, 26957
     if args.short_stash:
         PORT, PACK, mixed.CONTROL = 26981, 26982, 26983
-    main(args.plain, args.stash or args.stash_total or args.short_stash, args.stash_total, args.tall, args.short_stash, args.version)
+    if args.inf:
+        if args.version != '1.21.11' or not (args.short_stash or args.tall):
+            parser.error('--inf needs 1.21.11 with --short-stash or --stash-total --tall')
+        PORT, PACK, mixed.CONTROL = 27041, 27042, 27043
+    main(args.plain, args.stash or args.stash_total or args.short_stash, args.stash_total, args.tall, args.short_stash, args.version, args.inf)

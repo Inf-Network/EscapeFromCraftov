@@ -4,6 +4,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Per-connection presentation only. The server owns every phase change. */
 final class InfSession {
+    private static final int SIX_ROW_HEIGHT = 222;
+
     enum Phase {
         LOBBY("大厅", 0xFF70E6CE), QUEUE("排队", 0xFFF2C94C),
         RAID("局内", 0xFFFF9566), EXTRACTING("撤离中", 0xFF94EE8B);
@@ -19,12 +21,16 @@ final class InfSession {
 
     private boolean negotiated;
     private @Nullable Phase phase;
+    private boolean layoutEnabled;
+    private int lastLayout = -1;
     private long lastFrame;
     private double modifier, velocity;
 
     void reset() {
         negotiated = false;
         phase = null;
+        layoutEnabled = false;
+        lastLayout = -1;
         lastFrame = 0;
     }
 
@@ -48,6 +54,20 @@ final class InfSession {
 
     @Nullable Phase phase() {
         return phase;
+    }
+
+    void offerLayout(int version) {
+        // A phase can only be confirmed after this connection's successful hello.
+        layoutEnabled = phase != null && version == 1;
+    }
+
+    /** Return just the fit bit, or -1 when no update is due. Repeated offers must not undo a manual choice. */
+    int layoutHint(int guiHeight) {
+        if (!layoutEnabled || phase == null || guiHeight <= 0) return -1;
+        int compact = guiHeight < SIX_ROW_HEIGHT ? 1 : 0;
+        if (compact == lastLayout) return -1;
+        lastLayout = compact;
+        return compact;
     }
 
     float smooth(float target, boolean firstPerson, long now) {

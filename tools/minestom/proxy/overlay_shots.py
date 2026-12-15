@@ -75,7 +75,36 @@ def exercise(shots, run, case, state, *, arrival, fabric):
     session.key('1')
     time.sleep(1.4)
     session.shot('raid')
-    if shots.HOLD_TEST:
+    if shots.PROGRESS_TEST:
+        session.xdo('click', '1')
+        time.sleep(.6)
+        session.shot('spent')
+        session.key('q', gap=.14)
+        session.shot('start')
+        time.sleep(.55)
+        session.shot('partial')
+        session.key('2', gap=.07)
+        session.shot('switch', quick=True)
+        session.develop()
+        time.sleep(.9)
+        session.shot('other')
+        session.key('5', gap=.5)
+        session.shot('empty-hand')
+        session.key('1', gap=.04)
+        for index in range(10):
+            time.sleep(.045)
+            session.shot('drawing-' + str(index), quick=True)
+        session.develop()
+        time.sleep(1.1)
+        session.shot('cancelled')
+        session.key('q', gap=.25)
+        for index in range(8):
+            session.shot('progress-' + str(index), quick=True)
+            time.sleep(.32)
+        session.develop()
+        time.sleep(.8)
+        session.shot('complete')
+    elif shots.HOLD_TEST:
         with session.mouse(3):
             time.sleep(.85)
             session.shot('focused')
@@ -142,6 +171,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cases', nargs='+', choices=CASES)
     parser.add_argument('--baseline', action='store_true')
+    parser.add_argument('--progress', action='store_true', help='Check hand animation progress and interruption')
     parser.add_argument('--marker', action='store_true', help='Capture a confirmed practice event frame-by-frame')
     parser.add_argument('--hold', action='store_true', help='Check held input and release across menus and slot changes')
     args = parser.parse_args()
@@ -160,6 +190,7 @@ def main():
                         LAUNCHER=wrapper, exercise=exercise), patch.object(mixed, 'CONTROL', CONTROL):
         for case in args.cases:
             shots = mixed.load_shots()
+            shots.PROGRESS_TEST = args.progress
             shots.MARKER_TEST = args.marker
             shots.HOLD_TEST = args.hold
             shots.VERSION, shots.MC_DIR = driver.VERSION, mixed.GAME

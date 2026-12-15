@@ -58,3 +58,19 @@ node tools/minestom/proxy/social.js --inf-play
 ```
 
 `--inf-play` 单独使用。保留 `--auth-play` 双原版对照和 `--auth-solo` 单人场景。详见[本轮脱敏结果](evidence/inf-play-477.txt)。
+
+## 单人成功撤离（#532）
+
+保留原先的主动放弃场景。独立运行 `--auth-extract` 时，原版客户端从真实试验场的随机出生组进入行动，断开后在新的客户端目录登录同一临时账号。脚本核对原局编号、小队、出发记录以及本次登录后的新坐标。随后通过正常按键，沿出生区出口和东侧通道走到常驻撤离点。返回大厅后，要求相同账号只有一份「撤离成功 · 常驻撤离点」战报，出战和成功撤离统计各一次，已无活动局或出发记录。
+
+在准备好上文环境的独立工作树运行。每轮独占一组回环端口，完成清理后再启下一轮。
+
+```sh
+export SHOTS_PYTHON=/opt/homebrew/bin/python3
+node --test tools/minestom/proxy/{original-route,vanilla-extract,social-harness,tab-sidebar}-test.js
+for version in 1.21.11 26.1 26.1.1 26.1.2 26.2 26.3 26.4; do
+  node tools/minestom/proxy/social.js "--auth-extract=$version" || exit 1
+done
+```
+
+[七轮记录](evidence/vanilla-extract-532.txt)使用 `9595d745e` 对应的游戏逻辑，每个版本分别创建空库、一个离线测试账号和两次独立登录。每次登录核对资源包摘要与服务端加载回执。脚本使用与双人比赛相同的只读位置观察器，不改地形和角色位置。本轮覆盖普通服、试验场、单人和常驻撤离点。混合版本同队、正版账号绑定、其他撤离条件以及正式代理配置需分别验证。

@@ -9,6 +9,7 @@ import signal
 import sys
 import tempfile
 import time
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -22,7 +23,67 @@ from inf_fixture import verify_trace
 
 PORT, PACK, CONTROL = 26666, 26667, 26668
 CASES = {'standard': (1600, 900, 3), 'scale2': (1600, 900, 2), 'hd4': (1920, 1080, 4),
-         'narrow': (1280, 960, 4), 'unicode': (1280, 720, 0)}
+         'narrow': (1280, 960, 4), 'unicode': (1280, 720, 0),
+         'portrait224': (448, 608, 2), 'portrait240': (480, 600, 2)}
+SUMMARY = {'unicode', 'portrait224', 'portrait240'}
+
+
+def help_received(log):
+    # The vanilla logger escapes newlines inside a single server message.
+    for line in log.splitlines():
+        if '[System] [CHAT] 地图 ' in line:
+            rows = line.split(r'\n')
+            if len(rows) >= 10 and rows[1].startswith('/cv guide ') and '/cv report ' in rows[-1]:
+                return True
+    return False
+
+
+def summary_glyphs():
+    # Use the client's own 16x16 glyphs, independent of the world behind the HUD.
+    version = mixed.GAME / 'versions' / driver.VERSION / (driver.VERSION + '.json')
+    index = json.loads(version.read_text())['assetIndex']['id']
+    assets = mixed.GAME / 'assets'
+    objects = json.loads((assets / 'indexes' / (index + '.json')).read_text())['objects']
+    digest = objects['minecraft/font/unifont.zip']['hash']
+    wanted = {f'{ord(c):04X}'.encode(): c for c in '生命体力'}
+    masks = {}
+    with zipfile.ZipFile(assets / 'objects' / digest[:2] / digest) as archive:
+        name, = (n for n in archive.namelist() if n.endswith('.hex'))
+        with archive.open(name) as source:
+            for row in source:
+                if row[:4] in wanted and row[4:5] == b':':
+                    masks[wanted[row[:4]]] = int(row[5:], 16)
+    if len(masks) != 4:
+        raise RuntimeError('Missing vanilla summary glyphs')
+    return masks
+
+
+def check_help(frame, unit, summary):
+    # With default chat settings the ten visible lines end 40 GUI pixels above the bottom.
+    chat = frame.convert('L')
+    for i in range(10):
+        end = frame.height - (40 + 9 * i) * unit
+        band = chat.crop((2 * unit, end - 9 * unit, min(frame.width, 320 * unit), end))
+        if band.histogram()[255] < 12 * unit * unit:
+            raise RuntimeError(f'Missing visible help line {i + 1} from the bottom')
+    if not summary:
+        return
+    masks = summary_glyphs()
+    pixels = frame.load()
+
+    def glyph(x):
+        bits = 0
+        for dy in range(16):
+            for dx in range(16):
+                color = pixels[x * unit + dx * unit // 2, 11 * unit + dy * unit // 2]
+                bits = (bits << 1) | (color == (244, 247, 246))
+        return bits
+
+    # Health starts at x=14, stamina follows the variable-width health value.
+    if glyph(14) != masks['生'] or glyph(23) != masks['命']:
+        raise RuntimeError('Missing 生命 in the top summary')
+    if not any(glyph(x) == masks['体'] and glyph(x + 9) == masks['力'] for x in range(40, 60)):
+        raise RuntimeError('Missing 体力 in the top summary')
 
 
 def stamina(path, scale):
@@ -36,7 +97,7 @@ def stamina(path, scale):
 def exercise(shots, run, case, state, *, arrival, fabric):
     width, height, scale = CASES[case]
     unit = scale or 4
-    shots.OPTIONS['forceUnicodeFont'] = str(case == 'unicode').lower()
+    shots.OPTIONS['forceUnicodeFont'] = str(case in SUMMARY).lower()
     shots.GAME_DIR, shots.AGENT_DIR, shots.OUT = run / 'client', run / 'agent', run / 'shots'
     wrapper = run / 'local-java'
     policy = f'''(version 1)(allow default)(deny network-outbound (remote ip "*:*"))
@@ -93,8 +154,12 @@ exec /usr/bin/sandbox-exec -p '{policy}' /usr/bin/java "$@"
         raise RuntimeError('Chat overlaps the stamina meter or closing chat changed its anchor')
     if case == 'standard' and not single < idle:
         raise RuntimeError('Expected the skill and vitals stack to move for one line')
+    start = len(text())
     session.cmd('cv help')
-    capture('many')
+    session.wait_until(lambda: help_received(text()[start:]), 8, 'new multi-line /cv help response')
+    with Image.open(capture('many')) as image:
+        check_help(image.convert('RGB'), unit, case in SUMMARY)
+    print('PASS ten visible help rows' + (' and 生命 / 体力 summary' if case in SUMMARY else ''), flush=True)
     session.key('k')
     capture('editor')
     session.key('Escape')

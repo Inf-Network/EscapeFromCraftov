@@ -16,7 +16,7 @@
 
 聊天框关闭时，仍在显示的临时消息会占据屏幕左下角。INF 1.5.2 按原版已折行的消息、可见行数、行距和聊天缩放计算这块区域。状态栏与消息之间预留 3 个逻辑像素。空间够时位置不变，发生冲突时生命、体力和技能一起上移，消息淡出或清空后恢复。原版聊天的字号、宽度、淡出时间和可查看的历史都保持原样。
 
-在 320×180 等短屏上，如果多行消息挤占整个下半屏，HUD 会暂时缩放。空间再小就改用顶部摘要，优先保留生命、体力、技能和撤离倒计时。摘要期间队友与坐标等信息会暂时收起。自定义聊天高度极大或状态图标过多，连一行都放不下时，优先显示聊天。按 K 打开设置仍可编辑完整面板，避让不会写入配置。
+在 320×180 等短屏上，如果多行消息挤占整个下半屏，HUD 会暂时缩放。空间再小，或缩放后的生命、体力和技能面板碰到屏幕中心 16×16 的准星保留区时，改用顶部摘要，优先保留生命、体力、技能和撤离倒计时。摘要期间队友与坐标等信息会暂时收起。自定义聊天高度极大或状态图标过多，连一行都放不下时，优先显示聊天。按 K 打开设置仍可编辑完整面板，避让不会写入配置。
 
 #### 本地复测
 
@@ -25,7 +25,7 @@
 ```sh
 JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew --offline :platform:minestom:installDist
 JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew --offline -p client clean build --no-build-cache
-python3 -B client/tools/hud_chat_shots.py standard unicode scale2 hd4 narrow
+python3 -B client/tools/hud_chat_shots.py standard unicode scale2 hd4 narrow portrait224 portrait240
 ```
 
 1.21.11 Fabric 实测下表记录体力条下沿的截图像素纵坐标，数值越小表示位置越高。单行使用 `/cv status`，多行使用 `/cv help`。每档都检查打开聊天、关闭后仍有消息、淡出复位和 K 页预览。
@@ -37,6 +37,10 @@ python3 -B client/tools/hud_chat_shots.py standard unicode scale2 hd4 narrow
 | hd4 | 1920×1080，4 | 739 | 739 | 739 |
 | narrow | 1280×960，4 | 619 | 619 | 619 |
 | unicode | 1280×720，自动缩放，强制 Unicode | 380 | 380 | 380 |
+| portrait224 | 448×608，2，强制 Unicode | 437 | 437 | 437 |
+| portrait240 | 480×600，2，强制 Unicode | 429 | 429 | 429 |
+
+竖屏复核重跑了 `portrait224`、`portrait240`、`unicode` 和 `standard`。脚本只接受本次 `/cv help` 之后的新帮助回执，并在 `many.png` 中逐行检查十行白色聊天文字。前面三档还从本地 1.21.11 的 Unifont 缓存读取字形，核对顶部摘要中的「生命」与「体力」。这些像素检查使用原版字体和默认聊天设置。极窄窗口的原版聊天行右端仍可能超出屏幕。
 
 `standard` 和 `unicode` 还实测了保存紧凑密度、100% 底板和隐藏坐标，再次编辑并按 Esc 后保存值不变。`ChatSpaceTest` 与 `RaidOverlayTest` 另测消息年龄、折行、滚动位置、不同聊天缩放和行距，以及撤离读秒、长队友名与状态图标同时存在时的边界。本轮实机只使用本地普通服。
 

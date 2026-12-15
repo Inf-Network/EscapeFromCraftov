@@ -1,0 +1,235 @@
+"""Offline analysis of the private Wave File Writer stream. No host audio APIs."""
+import hashlib
+import io
+import json
+import struct
+import wave
+import zipfile
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy.signal import correlate
+import soundfile as sf
+
+RATE = 44100
+FRAMES = round(RATE * 2.3)
+HEADER = 68
+# Packed cue variants are chosen independently by the real game. Test every declared variant.
+PACKED = (('gun.k47.fp', 1.), ('hit.body', 1.))
+PLAIN = (('entity.firework_rocket.blast', 1.6), ('entity.experience_orb.pickup', 1.3))
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def segments(raw, marks, guard=0):
+    # A stopped JVM can leave the two provisional 0xffffffff lengths in WAVE_FORMAT_EXTENSIBLE.
+    # Use only whole frames witnessed on disk while the client was still running.
+    require(raw[:4] == b'RIFF' and raw[8:16] == b'WAVEfmt ' and raw[60:64] == b'data', 'Missing wave header')
+    fields = struct.unpack_from('<IHHIIHHHHI', raw, 16)
+    require(fields == (40, 65534, 2, RATE, RATE * 4, 4, 16, 22, 16, 3)
+            and raw[44:60] == bytes.fromhex('0100000000001000800000aa00389b71'), 'Expected stereo PCM16')
+    spans = {}
+    pairs = [('quiet', 'confirmed'), ('confirmed', 'input'), ('input', 'end')]
+    if 'series' in marks or 'series_end' in marks:
+        require(marks['series'] >= marks['end'], 'Overlapping practice sessions')
+        pairs.append(('series', 'series_end'))
+    for key, stop in pairs:
+        a, b = marks[key], marks[stop]
+        require(HEADER <= a < b <= len(raw) and (a - HEADER) % 4 == (b - HEADER) % 4 == 0,
+                'Bad or truncated wave offset')
+        count = FRAMES if key == 'quiet' else FRAMES + guard
+        require(a + 4 * count <= b, 'Not enough independent PCM at ' + key)
+        spans[key] = np.frombuffer(raw, '<i2', 2 * count, a).reshape(count, 2)
+    return spans
+
+
+def references(cache, pack):
+    def asset(name):
+        digest = index['objects']['minecraft/' + name]['hash']
+        blob = (cache / 'assets/objects' / digest[:2] / digest).read_bytes()
+        require(hashlib.sha1(blob).hexdigest() == digest, 'Changed cached asset ' + name)
+        return blob
+
+    def decode(bank, read, cues):
+        result = []
+        for event, pitch in cues:
+            choices = {}
+            for entry in bank[event]['sounds']:
+                name = entry if isinstance(entry, str) else entry['name']
+                key = 'sounds/' + name.removeprefix('craftov:') + '.ogg'
+                pcm, rate = sf.read(io.BytesIO(read(key)), always_2d=True)
+                mono = pcm.mean(axis=1)
+                choices[name] = np.interp(np.arange(0, len(mono), pitch * rate / RATE), np.arange(len(mono)), mono)
+            require(choices, 'Missing cue ' + event)
+            result.append(choices)
+        return result
+
+    if pack is not None:
+        with zipfile.ZipFile(pack) as archive:
+            def read(name):
+                return archive.read('assets/craftov/' + name)
+            return decode(json.loads(read('sounds.json')), read, PACKED)
+    meta = json.loads((cache / 'versions/1.21.11/1.21.11.json').read_text())['assetIndex']
+    data = (cache / 'assets/indexes' / (meta['id'] + '.json')).read_bytes()
+    require(hashlib.sha1(data).hexdigest() == meta['sha1'], 'Changed asset index')
+    index = json.loads(data)
+    return decode(json.loads(asset('sounds.json')), asset, PLAIN)
+
+
+def match(mono, choices, start=0, stop=RATE // 2):
+    # Positive evidence must start promptly, or within its own receipt window.
+    best = None
+    for name, ref in choices.items():
+        require(0 < len(ref) <= len(mono) and np.isfinite(ref).all(), 'Invalid reference ' + name)
+        ref = ref - ref.mean()
+        norm = float(np.linalg.norm(ref))
+        require(norm > 0, 'Silent reference ' + name)
+        scores = correlate(mono[start:stop + len(ref) - 1], ref, mode='valid', method='fft')
+        pos = int(np.argmax(scores))
+        window = mono[start + pos:start + pos + len(ref)]
+        score = float(scores[pos] / max(1e-12, norm * np.linalg.norm(window - window.mean())))
+        if best is None or score > best['correlation']:
+            best = dict(asset=name, correlation=score, offset_frames=start + pos)
+    return best
+
+
+def subtract(signal, choices, event):
+    # A long decaying tone has many correlated side lobes. Remove each fitted cue once
+    # so its tail cannot stand in for the next receipt or look like a duplicate.
+    start = event['offset_frames']
+    ref = choices[event['asset']]
+    window = signal[start:start + len(ref)]
+    ref = ref[:len(window)] - ref[:len(window)].mean()
+    energy = np.dot(ref, ref)
+    require(energy > 0, 'Silent reference')
+    window -= ref * max(0., np.dot(window, ref) / energy)
+
+
+def unexpected(residual, choices, floor=.00025):
+    # Normalize *every* possible onset separately. A loud early input must not hide a
+    # quieter late confirmation. Live clips include real post-roll through the last lag.
+    best = None
+    for name, ref in choices.items():
+        n = len(ref)
+        ref = ref - ref.mean()
+        count = min(FRAMES, len(residual))
+        voice = np.pad(residual, (0, max(0, count + n - 1 - len(residual))))
+        dots = correlate(voice, ref, mode='valid', method='fft')[:FRAMES]
+        sums = np.cumsum(np.r_[0., voice])
+        squares = np.cumsum(np.r_[0., voice ** 2])
+        energy = squares[n:] - squares[:-n] - (sums[n:] - sums[:-n]) ** 2 / n
+        # Do not amplify dither, or faint tails of overlapping events in a series.
+        scores = dots / (np.linalg.norm(ref) * np.sqrt(np.maximum(n * floor ** 2, energy[:len(dots)])))
+        pos = int(np.argmax(scores))
+        if best is None or scores[pos] > best['correlation']:
+            best = dict(asset=name, correlation=float(scores[pos]), offset_frames=pos)
+    return best
+
+
+def series_matches(mono, refs, anchors):
+    require(len(anchors) >= 2 and all(0 <= a < FRAMES for a in anchors)
+            and all(a < b for a, b in zip(anchors, anchors[1:])), 'Missing or ambiguous receipt anchors')
+    # Bound each search by the midpoints between receipts. Short leading portions avoid
+    # folding the following event into the comparison of long, overlapping game assets.
+    boundaries = [0] + [(a + b) // 2 for a, b in zip(anchors, anchors[1:])] + [FRAMES]
+    heads = [{k: v[:round(.07 * RATE)] for k, v in choices.items()} for choices in refs]
+    events = []
+    residual = mono.copy()
+    for i, anchor in enumerate(anchors):
+        left = max(boundaries[i], anchor - round(.06 * RATE))
+        right = min(boundaries[i + 1], anchor + round(.08 * RATE))
+        require(right > left and right + max(len(v) for group in heads for v in group.values()) <= len(mono),
+                'Bad receipt window')
+        primary = match(mono, heads[0], left, right)
+        cue = match(residual, heads[1], left, right)
+        subtract(residual, refs[1], cue)
+        events.append(dict(number=i + 1, receipt_frame=anchor, primary=primary, confirm=cue))
+    return events, unexpected(residual, refs[1], floor=.005)
+
+
+def measure(spans, refs, anchors=()):
+    result = {}
+    for key, pcm in spans.items():
+        stereo = pcm[:FRAMES].astype(float) / 32768.
+        mono = pcm.mean(axis=1) / 32768.
+        row = result[key] = dict(rms=float(np.sqrt(np.mean(stereo ** 2))), peak=float(np.max(np.abs(stereo))))
+        if key == 'series':
+            row['events'], row['extra'] = series_matches(mono, refs, anchors)
+        else:
+            row['primary'] = match(mono, refs[0])
+            row['confirm'] = unexpected(mono, refs[1]) if key == 'input' else match(mono, refs[1])
+            if key == 'confirmed':
+                subtract(mono, refs[1], row['confirm'])
+                row['extra'] = unexpected(mono, refs[1])
+    return result
+
+
+def verify(result):
+    quiet, single, both = (result[k] for k in ('quiet', 'input', 'confirmed'))
+    require(quiet['rms'] < .00025, 'Control window was not quiet')
+    require(single['rms'] > .001, 'Missing practice audio')
+    require(single['primary']['correlation'] >= .85, 'Input-only reference was not found')
+    require(single['confirm']['correlation'] < .25, 'Confirmation detected in input-only control')
+    for row in [both] + ([result['series']] if 'series' in result else []):
+        require(row['rms'] > .001, 'Missing practice audio')
+        require(row['extra']['correlation'] < .40, 'Unexpected additional confirmation')
+        for event in row.get('events', [row]):
+            primary, cue = event['primary'], event['confirm']
+            require(primary['correlation'] >= .25, 'Missing primary in mixed event')
+            require(cue['correlation'] >= .40 and cue['correlation'] - single['confirm']['correlation'] >= .25,
+                    'Missing distinct confirmation in mixed event')
+            require(abs(primary['offset_frames'] - cue['offset_frames']) <= .10 * RATE, 'Cues are not concurrent')
+
+
+def write_clip(path, pcm):
+    with wave.open(str(path), 'wb') as out:
+        out.setparams((2, 2, RATE, 0, 'NONE', 'not compressed'))
+        out.writeframes(pcm.astype('<i2', copy=False).tobytes())
+
+
+def draw(run, spans, result):
+    image = Image.new('RGB', (1120, 708), '#101923')
+    pen = ImageDraw.Draw(image)
+    face = ImageFont.truetype('/System/Library/Fonts/Hiragino Sans GB.ttc', 19)
+    title = {'plain': '原版无包', 'inf': 'INF 带包', 'vanilla': '原版带包'}[run.name]
+    pen.text((24, 16), title + '   1.21.11    |    Wave File Writer    44.1 kHz    |    同比例波形，每段 2.3 秒',
+             fill='#e5edf6', font=face)
+    for i, (k, label, color) in enumerate([('quiet', '静默', '#abbac9'), ('input', '只有输入', '#67cdd1'),
+                                           ('confirmed', '输入及确认', '#ffc567'),
+                                           ('series', '连续输入', '#9ce79a')]):
+        mid = 144 + 160 * i
+        v = result[k]
+        if k == 'series':
+            detail = '确认起点 (ms)    ' + ' / '.join(f"{e['confirm']['offset_frames'] * 1000 / RATE:.1f}"
+                                                  for e in v['events'])
+        else:
+            detail = f"输入相关 {v['primary']['correlation']:.3f}     确认相关 {v['confirm']['correlation']:.3f}"
+        pen.text((24, mid - 81), f"{label}     双声道 RMS {v['rms']:.5f}     {detail}", font=face, fill=color)
+        pen.line((24, mid, 1095, mid), fill='#3f5061')
+        for event in v.get('events', []):
+            x = 24 + round(1072 * event['confirm']['offset_frames'] / FRAMES)
+            pen.line((x, mid - 48, x, mid + 48), fill='#778fba')
+        for x, seq in enumerate(np.array_split(spans[k] / 32768., 1072), 24):
+            lo, hi = round(seq.min() * 155), round(seq.max() * 155)
+            pen.line((x, mid - min(48, hi), x, mid - max(-48, lo)), fill=color)
+    image.save(run / 'waveform.png')
+
+
+def analyse(run, cache, pack):
+    raw = (run / 'mix.wav').read_bytes()
+    marks = json.loads((run / 'marks.json').read_text())
+    receipts = json.loads((run / 'receipts.json').read_text())
+    anchors = [(event['byte'] - marks['series']) // 4 for event in receipts]
+    refs = references(cache, pack)
+    extended = segments(raw, marks, max(map(len, refs[1].values())) - 1)
+    result = measure(extended, refs, anchors)
+    spans = {k: v[:FRAMES] for k, v in extended.items()}
+    for key, pcm in spans.items():
+        write_clip(run / (key + '.wav'), pcm)
+    (run / 'correlations.json').write_text(json.dumps(result, indent=2) + '\n')
+    draw(run, spans, result)
+    verify(result)
+    return result

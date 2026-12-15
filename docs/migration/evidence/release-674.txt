@@ -1,0 +1,25 @@
+release bc94d4c2ad68
+JVM tests passed (no errors, failures or skips)
+core 37
+storage 127
+platform/minestom 1056
+client 88
+release checks 8
+staged and verified files 57
+startup 1.742s
+maps chiyuan proving rustport
+minestom.jar local and live SHA-256 79af57c0eb28a1fe6de2e019302cf68c99b614456d8f0124e8208556e5592fff
+craftov.zip local and live SHA-1 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+
+release files SHA-256
+576107eca9055329b78e6bff41797b7a5a5fe963351e1ecb0a4a7c19554fc6ea  Craftov-server-1.21.11-bc94d4c2a.zip
+0e34f472547f16daff90010f0666af50a90d38383370248747262ea8195a68b3  craftov-paper-bridge.jar
+adbfa7346acbeaec3d027bb2e68dcae9764039305b9c106432fc14d40f24741b  craftov-velocity.jar
+d389dff1cbabd61fa76141fdb6d6a2364081a456f239331c9732c1e8672953cc  inf-client-1.21.11-1.9.2.jar
+f2f10b71c44835d2fe5f8a2c62969be02a389c132f0535092feb46b515daf3d8  inf-client-1.21.11-1.9.2.mrpack
+
+local source logs SHA-256
+bc715986b81b8bc2a998fe878fd26eef9fff90af4fadf0382f1a9e7b2b76be60  final-build
+3a9c215d1ec9b25799316991321a1da03a26fea41e391229a3260a683d722200  stage
+eea823f5c2a1a65875e32b84e18e9c4c51df2a74728c9467f0e8a3073036d17a  active
+536b024e97d141807d186be136da8bd29f6055569503c97541d6231229290dfe  zip

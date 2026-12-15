@@ -1,0 +1,131 @@
+vanilla
+local log SHA-256 6fe5f5974c5da18799370472d4cfb64e87e5e10a51384d074eac9c212b616fc2
+Pack SHA-1 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 79af57c0eb28a1fe6de2e019302cf68c99b614456d8f0124e8208556e5592fff
+Original map SHA-256 9bb735367c0079e7077aa2fbe3b5a36d1521096e0396ed3b63c56a9b7d3dd023
+PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge false
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS 1.21.11 PackBridge 28459925 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS lobby unbridged ordinary permissions
+PASS 1.21.11 register and backend transfer
+PASS original solo start (43.5, 95.5)
+PASS solo deployment 行动 #1 · proving · 小队 1
+PASS 1.21.11 PackBridge 28459925 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS 1.21.11 login and backend transfer
+PASS rejoin unbridged ordinary permissions
+PASS 1.21.11 walked into permanent exit, one successful report and one extraction
+PASS 1.21.11 solo rejoin and single settlement
+Proxy backend connected count 2
+Proxy backend disconnected count 2
+PASS single temporary account after authenticated play
+Stopped test services and released listeners
+rejoin screenshot SHA-256 964c11a7351d28e13f1a66e28ab462ae1a11326f505b8bd07ef19988f369655b
+permanent-exit screenshot SHA-256 e9ca17dc76c3a280e176faecdd3b4cb03eedd16f3126928eb2439135b76b4ebd
+settlement screenshot SHA-256 6048003989d7170d76343f3974cdbd209e29bb463f55652a4fbd985fb9892c4d
+
+inf
+local log SHA-256 8e498be289b9456beb2a8a7a0183afd95b32fc62750ed4bfe5b555e331f7b425
+Pack SHA-1 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 79af57c0eb28a1fe6de2e019302cf68c99b614456d8f0124e8208556e5592fff
+Original map SHA-256 9bb735367c0079e7077aa2fbe3b5a36d1521096e0396ed3b63c56a9b7d3dd023
+PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge false
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+INF 1.9.2 Fabric 0.20.1 SHA-256 d389dff1cbabd61fa76141fdb6d6a2364081a456f239331c9732c1e8672953cc
+PASS 1.21.11 PackBridge 28459925 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS lobby unbridged ordinary permissions
+PASS INF handshake, HUD, LOBBY, no event registration
+PASS 1.21.11 register and backend transfer
+PASS original solo start (13.5, 95.5)
+PASS solo deployment 行动 #1 · proving · 小队 1
+PASS INF handshake, HUD, RAID, no event registration
+INF 1.9.2 Fabric 0.20.1 SHA-256 d389dff1cbabd61fa76141fdb6d6a2364081a456f239331c9732c1e8672953cc
+PASS 1.21.11 PackBridge 28459925 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS INF handshake, HUD, RAID, no event registration
+PASS 1.21.11 login and backend transfer
+PASS rejoin unbridged ordinary permissions
+PASS INF handshake, HUD, LOBBY, no event registration
+PASS 1.21.11 walked into permanent exit, one successful report and one extraction
+PASS 1.21.11 solo rejoin and single settlement
+Proxy backend connected count 2
+Proxy backend disconnected count 2
+PASS single temporary account after authenticated play
+Stopped test services and released listeners
+rejoin screenshot SHA-256 00e45bb96ed8eb3b06782ace636bc8b98d240ffb552715a4f63aaadf460b70ca
+permanent-exit screenshot SHA-256 925a09e0c2d1ffbff03dd7bb17ea5786f2de69a5b73fa70b24458d1eb7203ad9
+settlement screenshot SHA-256 0bce53015e8bc41a8e8ae6339ec807223c2f03d785cfbe347b5a7fe26132e1b8
+
+vanilla-bridge
+local log SHA-256 30bdda417a3843dbdfcd534a1226932eff00ca4c67b86f005e1d9a18aa2de93a
+Pack SHA-1 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 79af57c0eb28a1fe6de2e019302cf68c99b614456d8f0124e8208556e5592fff
+Original map SHA-256 9bb735367c0079e7077aa2fbe3b5a36d1521096e0396ed3b63c56a9b7d3dd023
+PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge true
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+PASS 1.21.11 PackBridge 28459925 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS lobby signed default group
+PASS 1.21.11 register and backend transfer
+PASS original solo start (73.5, 95.5)
+PASS solo deployment 行动 #1 · proving · 小队 1
+PASS 1.21.11 PackBridge 28459925 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS 1.21.11 login and backend transfer
+PASS rejoin signed default group
+PASS 1.21.11 walked into permanent exit, one successful report and one extraction
+PASS 1.21.11 solo rejoin and single settlement
+Proxy backend connected count 2
+Proxy backend disconnected count 2
+PASS single temporary account after authenticated play
+Stopped test services and released listeners
+rejoin screenshot SHA-256 07d8cb4ab44aa938f3848202fbaab33a3738f18302f3ee278f69a33eafa2709d
+permanent-exit screenshot SHA-256 ceb8ff9394c4779382d617a218cf12ebf916b9de029312512a22b54eb1459ac3
+settlement screenshot SHA-256 81ca08ef58532565a10c10ed2d9337c863a33f38e9db12da17ed93aeecc180d8
+
+inf-bridge
+local log SHA-256 5e7d3c42141e2ab37fb1f57b85c8498df472279cb40fd178d41a5c60f5536d34
+Pack SHA-1 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS temporary PostgreSQL 14.19 (Homebrew) on 127.0.0.1:26177
+minestom.jar 79af57c0eb28a1fe6de2e019302cf68c99b614456d8f0124e8208556e5592fff
+Original map SHA-256 9bb735367c0079e7077aa2fbe3b5a36d1521096e0396ed3b63c56a9b7d3dd023
+PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge true
+PASS PacketEvents 2.14.0 loaded
+PASS VelocityScoreboardAPI 2.1.1 injected
+PASS UniversalAuth READY, four migrations, empty accounts, no player login
+PASS Meta loaded (no real accounts)
+PASS Velocity + TrChat 2.5.4 + TAB 6.2.0 + LuckPerms loaded
+INF 1.9.2 Fabric 0.20.1 SHA-256 d389dff1cbabd61fa76141fdb6d6a2364081a456f239331c9732c1e8672953cc
+PASS 1.21.11 PackBridge 28459925 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS lobby signed default group
+PASS INF handshake, HUD, LOBBY, no event registration
+PASS 1.21.11 register and backend transfer
+PASS original solo start (73.5, 95.5)
+PASS solo deployment 行动 #1 · proving · 小队 1
+PASS INF handshake, HUD, RAID, no event registration
+INF 1.9.2 Fabric 0.20.1 SHA-256 d389dff1cbabd61fa76141fdb6d6a2364081a456f239331c9732c1e8672953cc
+PASS 1.21.11 PackBridge 28459925 4b3e2e71d5bdbfa263017013f436a37a00d542ca
+PASS INF handshake, HUD, RAID, no event registration
+PASS 1.21.11 login and backend transfer
+PASS rejoin signed default group
+PASS INF handshake, HUD, LOBBY, no event registration
+PASS 1.21.11 walked into permanent exit, one successful report and one extraction
+PASS 1.21.11 solo rejoin and single settlement
+Proxy backend connected count 2
+Proxy backend disconnected count 2
+PASS single temporary account after authenticated play
+Stopped test services and released listeners
+rejoin screenshot SHA-256 0d413df0255d4426ff138f68fc754eda22ea5f05237acf8ffef15d6cc7b3822a
+permanent-exit screenshot SHA-256 22ff1a4fd902e0c33f157238670ad7ec8964e9781fa9615ae0db60573c7735db
+settlement screenshot SHA-256 be22581c86da50305756a74c464b684396ff445efc17a9d93e194b88f035872f

@@ -15,10 +15,13 @@ import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
 import net.minestom.server.event.inventory.InventoryPreClickEvent;
+import net.minestom.server.event.player.PlayerPacketEvent;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
+import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
+import net.minestom.server.network.packet.server.play.SetSlotPacket;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
@@ -67,6 +70,18 @@ final class TradeMenu {
     }
 
     void install() {
+        // A late stash click can hit a purchase or claim after the window ID wraps.
+        // Check the wire revision before Minestom reduces the action to a slot number.
+        MinecraftServer.getGlobalEventHandler().addListener(PlayerPacketEvent.class, event -> {
+            if (!(event.getPacket() instanceof ClientClickWindowPacket click)) return;
+            Player player = event.getPlayer();
+            if (!(player.getOpenInventory() instanceof Panel panel) || panel.owner != this
+                    || click.windowId() != panel.getWindowId() || click.stateId() == panel.revision) return;
+            event.setCancelled(true);
+            Server.next(() -> {
+                if (player.isOnline() && player.getOpenInventory() == panel && !panel.retired) panel.update(player);
+            });
+        });
         MinecraftServer.getGlobalEventHandler().addListener(InventoryPreClickEvent.class, event -> {
             var player = event.getPlayer();
             if (!(player.getOpenInventory() instanceof Panel panel) || panel.owner != this) return;
@@ -179,6 +194,7 @@ final class TradeMenu {
 
     private final class Panel extends PersonalMenu {
         private final TradeMenu owner = TradeMenu.this;
+        private final int revision;
         private final Profile profile;
         private final Map<Integer, ItemRecord> loadout;
         private final List<Profile.Mail> mail;
@@ -191,6 +207,7 @@ final class TradeMenu {
         Panel(Player player, Profile p, @Nullable Tab tab, int requested) {
             super(InventoryType.CHEST_6_ROW, tab == null ? label("系统邮件 · 未读 " + Letters.unread(p))
                     : equipment.background(player, "trader", label("商人 · " + tab.title + " · " + money(p.money))));
+            this.revision = WindowRevisions.issue(player, getWindowId(), false);
             this.profile = p;
             this.loadout = p.loadout;
             this.mail = p.mail;
@@ -243,7 +260,11 @@ final class TradeMenu {
             setItemStack(50, icon("craftov:ui/icon_cancel", "删除已读邮件", "保留所有未领取的邮件"));
         }
 
-        @Override public void update(Player player) { CargoMenu.syncWindow(this, player); }
+        @Override public void update(Player player) { CargoMenu.syncWindow(this, player, revision); }
+
+        @Override public void sendSlotRefresh(int slot, ItemStack item) {
+            sendPacketToViewers(new SetSlotPacket(getWindowId(), revision, (short) slot, item));
+        }
 
         void click(Player player, int slot, boolean bottom, boolean shift, boolean right) {
             if (slot < 0) return;

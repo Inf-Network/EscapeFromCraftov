@@ -40,3 +40,18 @@ python3 tools/art/guiview.py --check
 ```
 
 脚本只连接自己启动并确认就绪的 `127.0.0.1:26210`，在 `build/trader-*` 下创建临时目录和随机离线账号。邮件与低资产样例仅在独立子进程退出后写入。故障场景在临时档案旁建立 `.unsaved`，验证写盘失败时没有成功提示、原文件字节不变、重新启动后余额与配装不变。脚本停服后清理临时目录。
+
+## 旧窗口点击保护（#566）
+
+商人和系统邮件使用与仓库、交易行共用的连接内窗口版本。切换页面后，旧点击不会触发当前页面的购买、出售、领取、删除或扩容操作。编号重复但版本不一致时，服务端重新同步当前窗口。现有余额和物品检查继续生效。
+
+在独立工作树准备导出地图、资源包、`tools/bot` 依赖和 `:platform:minestom:installDist`，依次运行以下回环场景。
+
+```sh
+PORT=26210 node tools/minestom/trader-test.js --reused
+PORT=26210 node tools/minestom/trader-test.js
+PORT=26210 node tools/minestom/trader-test.js --armor
+node tools/minestom/hideout-test.js
+```
+
+`--reused` 从一个仓库页面开始，实际打开后续窗口直到商人或系统邮件再次使用同一编号。旧版会误扣 ◈920 或误领 ◈350 的测试邮件。回归同时检查旧版本与零版本被拒绝，随后用当前版本重复点击。重连后只有一次购买和一次领取，余额为 ◈149,430。

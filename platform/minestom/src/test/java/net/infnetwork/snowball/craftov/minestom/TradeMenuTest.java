@@ -16,6 +16,7 @@ import net.minestom.server.network.ConnectionState;
 import net.minestom.server.network.packet.client.play.ClientClickWindowPacket;
 import net.minestom.server.network.packet.client.play.ClientCloseWindowPacket;
 import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.WindowItemsPacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
 import org.junit.jupiter.api.BeforeAll;
@@ -47,8 +48,11 @@ final class TradeMenuTest {
         menu.install();
     }
 
+    private final Map<Integer, Integer> revisions = new HashMap<>();
     private final PlayerConnection connection = new PlayerConnection() {
-        @Override public void sendPacket(SendablePacket packet) {}
+        @Override public void sendPacket(SendablePacket packet) {
+            if (packet instanceof WindowItemsPacket contents) revisions.put(contents.windowId(), contents.stateId());
+        }
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     };
     private final Player player = new Player(connection, new GameProfile(UUID.randomUUID(), "TradeTest"));
@@ -118,6 +122,30 @@ final class TradeMenuTest {
         assertTrue(player.getInventory().getCursorItem().isAir());
     }
 
+    @Test void bothHalvesOfTheShopAndMailRejectOldRevisions() {
+        var mail = new Profile.Mail();
+        mail.id = "old";
+        mail.title = "回执";
+        mail.money = 500;
+        profile.mail.add(mail);
+        for (String command : List.of("trader", "mail")) {
+            menu.command(player, command);
+            int page = window(), revision = revisions.get(page);
+            assertTrue(revision > 0);
+            for (int old : List.of(0, revision + 1)) {
+                send(page, old, 0, PICKUP);
+                send(page, old, 84, QUICK_MOVE);
+                tick();
+                assertTrue(orders.isEmpty());
+                assertEquals(page, window());
+                assertEquals(revision, revisions.get(page));
+            }
+        }
+        send(window(), 0, PICKUP);
+        tick();
+        assertEquals(1, orders.size());
+    }
+
     @Test void noOrderAfterCloseOrReplacementOrLostLobbyAccess() {
         menu.command(player, "trader");
         send(window(), 84, QUICK_MOVE);
@@ -174,7 +202,10 @@ final class TradeMenuTest {
     private int window() { return player.getOpenInventory().getWindowId(); }
     private void tick() { MinecraftServer.getSchedulerManager().processTick(); }
     private void send(int page, int slot, ClientClickWindowPacket.ClickType type) {
+        send(page, revisions.get(page), slot, type);
+    }
+    private void send(int page, int revision, int slot, ClientClickWindowPacket.ClickType type) {
         MinecraftServer.getPacketListenerManager().processClientPacket(new ClientClickWindowPacket(
-                page, 0, (short) slot, (byte) 0, type, Map.of(), ItemStack.Hash.AIR), connection);
+                page, revision, (short) slot, (byte) 0, type, Map.of(), ItemStack.Hash.AIR), connection);
     }
 }

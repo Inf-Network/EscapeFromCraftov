@@ -469,7 +469,7 @@ final class StashMenuTest {
         assertEquals("pack_2", profile.stash.getFirst().id);
     }
 
-    @Test void compactPickerHasNoCarryActionsAndOtherMenusKeepTheirLayout() {
+    @Test void compactPickerHasNoCarryActionsAndBothSubpagesReturnToCompactStash() {
         var shown = partial(profile);
         click(25);
         click(17);
@@ -482,15 +482,91 @@ final class StashMenuTest {
         assertEquals(2, shown.stash().size());
         click(17);
         click(23);
-        assertEquals(54, player.getOpenInventory().getSize());
-        click(49);
+        assertEquals(27, player.getOpenInventory().getSize());
+        assertEquals("minecraft:hopper", model(21));
+        click(22);
         assertEquals(27, player.getOpenInventory().getSize());
         click(24);
-        assertEquals(54, player.getOpenInventory().getSize());
-        click(49);
+        assertEquals(27, player.getOpenInventory().getSize());
+        assertEquals("minecraft:black_stained_glass_pane", model(3));
+        click(22);
         assertEquals(27, player.getOpenInventory().getSize());
         click(0);
         assertEquals(1, submitted.size());
+    }
+
+    @Test void securePagesLeaveTheLastRowFreeAndClampAfterRemoval() {
+        for (boolean small : new boolean[]{true, false}) {
+            int capacity = small ? 18 : 45;
+            for (int n : new int[]{0, 1, capacity, capacity + 1, 90, 10000}) {
+                var first = CargoMenu.SecurePage.of(n, n, -1, small);
+                var last = CargoMenu.SecurePage.of(n, n, Integer.MAX_VALUE, small);
+                assertEquals(0, first.index());
+                assertEquals(capacity, first.size());
+                assertEquals(Math.max(1, Math.ceilDiv(n, capacity)), last.pages());
+                assertEquals(last.pages() - 1, last.index());
+            }
+        }
+    }
+
+    @Test void hugeLegacyStackKeepsTheExactCapacityOnTheCompactButton() {
+        var item = new ItemRecord("screws", 50000);
+        profile.secure.add(item);
+        var shown = new Cargo(CATALOG, profile, false);
+        bags.put(player, shown);
+        menu.open(player, CargoMenu.View.STASH);
+        click(25);
+        click(24);
+        var window = assertInstanceOf(Inventory.class, player.getOpenInventory());
+        var plain = PlainTextComponentSerializer.plainText();
+        assertEquals("安全箱 9999+/3 · 超容", plain.serialize(window.getTitle()));
+        assertEquals("安全箱 · 10000/3 格", plain.serialize(window.getItemStack(24).get(DataComponents.CUSTOM_NAME)));
+        assertEquals(50000, shown.secure().getFirst().amount);
+        assertTrue(submitted.isEmpty());
+    }
+
+    @Test void shortSecureLastCellIsAnItemAndOldPagesCannotRemoveTheNextOne() {
+        for (int i = 0; i < 19; i++) profile.secure.add(new ItemRecord("legacy_" + i, 1));
+        var shown = new Cargo(CATALOG, profile, false);
+        bags.put(player, shown);
+        menu.open(player, CargoMenu.View.STASH);
+        click(25);
+        click(24);
+        assertTrue(panelState > 0);
+        assertEquals("minecraft:barrier", model(17));
+        int old = window();
+        click(26);
+        send(old, 17, false, false);
+        tick();
+        assertEquals(19, shown.secure().size());
+        click(0);
+        assertEquals("legacy_18", shown.mailbox().getFirst().id);
+        assertTrue(player.getOpenInventory().getItemStack(18).isAir());
+        assertTrue(player.getOpenInventory().getItemStack(26).isAir());
+        click(17);
+        assertEquals("legacy_17", shown.mailbox().getLast().id);
+        assertEquals(17, shown.secure().size());
+        assertEquals(2, shown.mailbox().size());
+    }
+
+    @Test void compactMailboxGearUsesTheOriginalSaveBarrier() {
+        var shown = packed();
+        click(25);
+        click(23);
+        assertEquals("craftov:pack_1", model(16));
+        send(window(), 16, false, false);
+        shown.at(18).extraJson = "{\"different\":true}";
+        tick();
+        assertTrue(submitted.isEmpty());
+        shown = packed();
+        click(23);
+        send(window(), 16, false, false);
+        send(window(), 16, false, true);
+        tick();
+        assertEquals(1, submitted.size());
+        assertTrue(submitted.getFirst().result().changed());
+        assertNotNull(shown.at(Cargo.PACK));
+        assertNotNull(profile.loadout.get(Cargo.PACK));
     }
 
     private int window() { return player.getOpenInventory().getWindowId(); }

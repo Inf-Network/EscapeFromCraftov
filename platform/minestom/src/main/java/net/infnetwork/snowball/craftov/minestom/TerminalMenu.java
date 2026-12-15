@@ -76,16 +76,20 @@ final class TerminalMenu {
     }
 
     void layout(Player p, TerminalLayout layout) {
-        if (layout == TerminalLayout.DIALOG) layouts.remove(p.getUuid());
-        else {
-            layouts.put(p.getUuid(), layout);
-            applyRows(p, layout);
+        if (layout == TerminalLayout.AUTO) {
+            layouts.remove(p.getUuid());
+            StashPage.autoRows(p);
+            MarketMenu.autoRows(p);
+            return;
         }
+        // An explicit dialog choice must survive an INF reconnect on a short screen.
+        layouts.put(p.getUuid(), layout);
+        if (layout != TerminalLayout.DIALOG) applyRows(p, layout);
     }
 
     void restoreRows(Player p) {
         var layout = layouts.get(p.getUuid());
-        if (layout != null) applyRows(p, layout);
+        if (layout != null && layout != TerminalLayout.DIALOG) applyRows(p, layout);
     }
 
     // Only an explicit choice or a new connection should reset per-window overrides.
@@ -225,7 +229,7 @@ final class TerminalMenu {
         game.progress(p, Guide.Step.TERMINAL);
         var next = game.nextStep(p);
         boolean painted = loaded.test(p);
-        var layout = layouts.getOrDefault(p.getUuid(), TerminalLayout.DIALOG);
+        var layout = layouts.getOrDefault(p.getUuid(), TerminalLayout.automatic(p));
         var page = new TerminalDialog(painted ? MAIN : null, "战术终端 · " + game.terminalName(p.getUuid()),
                 layout == TerminalLayout.DIALOG ? null : new ChestTerminal("main", painted, layout, () -> {
                     layout(p, layout.toggleRows());
@@ -352,7 +356,7 @@ final class TerminalMenu {
         QueueOptions options = choice.options;
         if (!queued) choices.put(p, requested);
         boolean painted = loaded.test(p);
-        var layout = layouts.getOrDefault(p.getUuid(), TerminalLayout.DIALOG);
+        var layout = layouts.getOrDefault(p.getUuid(), TerminalLayout.automatic(p));
         boolean chest = layout != TerminalLayout.DIALOG;
         boolean compactQueue = queued && layout == TerminalLayout.COMPACT;
         String mode = !options.trio() ? "单人" : options.fill() ? "三人 · 自动补位" : "三人 · 不补位";

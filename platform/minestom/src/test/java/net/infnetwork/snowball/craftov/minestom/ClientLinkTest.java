@@ -25,6 +25,33 @@ final class ClientLinkTest {
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     }, new GameProfile(UUID.randomUUID(), "InfHudTest"));
 
+    @Test void compactMenusNeedAnOfferAndOnlyAffectUnspecifiedChoices() {
+        var link = new ClientLink();
+        link.layoutHint(player, 1);
+        assertEquals(TerminalLayout.DIALOG, TerminalLayout.automatic(player));
+        link.update(player, ENTRY);
+        link.accept(player);
+        link.layoutHint(player, 1);
+        assertFalse(StashPage.compact(player));
+        link.update(player, RAID);
+        link.layoutHint(player, 1);
+        assertEquals(TerminalLayout.COMPACT, TerminalLayout.automatic(player));
+        assertTrue(StashPage.compact(player));
+        link.layoutHint(player, 2);
+        link.layoutHint(player, -1);
+        assertTrue(StashPage.compact(player));
+        StashPage.compact(player, false);
+        link.layoutHint(player, 0);
+        link.layoutHint(player, 1);
+        assertEquals(TerminalLayout.COMPACT, TerminalLayout.automatic(player));
+        assertFalse(StashPage.compact(player));
+        StashPage.autoRows(player);
+        assertTrue(StashPage.compact(player));
+        link.layoutHint(player, 0);
+        assertFalse(TerminalLayout.compact(player, null));
+        assertFalse(link.drawsHud(player, 1));
+    }
+
     @Test void requiresSeparateConfirmationAndRenewal() {
         var link = new ClientLink();
         link.acknowledge(1, 0);

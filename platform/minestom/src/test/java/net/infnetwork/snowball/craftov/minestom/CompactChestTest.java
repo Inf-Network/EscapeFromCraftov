@@ -13,7 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class CompactChestTest {
     @Test void modesAreDiscoverableAndOnlyExplicitLayoutArgumentsAreReserved() {
-        assertEquals(List.of("chest", "compact", "dialog"), TerminalLayout.OPTIONS);
+        assertEquals(List.of("auto", "chest", "compact", "dialog"), TerminalLayout.OPTIONS);
+        assertEquals(TerminalLayout.AUTO, TerminalLayout.parse("Auto"));
         assertEquals(TerminalLayout.COMPACT, TerminalLayout.parse("CoMpAcT"));
         assertEquals(TerminalLayout.COMPACT, TerminalLayout.CHEST.toggleRows());
         assertEquals(TerminalLayout.CHEST, TerminalLayout.COMPACT.toggleRows());

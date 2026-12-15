@@ -41,6 +41,15 @@ final class HudEditor {
             int w = Math.min(624, width - 12), h = Math.min(wide ? 296 : 284, height - 12);
             var frame = new Box((width - w) / 2, (height - h) / 2, w, h);
             int left = frame.x + 8, top = frame.y + 26;
+            if (height < 146) {
+                // Prioritize editing and saving over the illustration when the frame collapses.
+                int cell = (w - 28) / 3, step = cell + 6, last = w - 16 - step * 2;
+                int footer = frame.bottom() - 30, row = footer - top - 6;
+                return new Layout(frame, new Box(left, top, 0, 0), List.of(
+                        new Box(left, top, cell, row), new Box(left + step, top, cell, row),
+                        new Box(left + 2 * step, top, last, row), new Box(left, footer, cell, 22),
+                        new Box(left + step, footer, cell, 22), new Box(left + 2 * step, footer, last, 22)));
+            }
             var preview = new Box(left, top, w - (wide ? 176 : 16), h - (wide ? 34 : 106));
             if (wide) {
                 int x = preview.right() + 10;

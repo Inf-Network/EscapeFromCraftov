@@ -7,6 +7,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,11 +23,18 @@ final class HudSettingsScreen extends Screen {
     private final Path file;
     private final BooleanSupplier current;
     private final Consumer<HudSettings> apply;
+    private final @Nullable Screen parent;
     private final List<Tile> tiles = new ArrayList<>();
     private Layout layout;
 
     HudSettingsScreen(HudSettings saved, HudMotion motion, Path file, BooleanSupplier current, Consumer<HudSettings> apply) {
+        this(saved, motion, file, current, apply, null);
+    }
+
+    HudSettingsScreen(HudSettings saved, HudMotion motion, Path file, BooleanSupplier current,
+                      Consumer<HudSettings> apply, @Nullable Screen parent) {
         super(Component.literal(HudEditor.TITLE));
+        this.parent = parent;
         this.editor = new HudEditor(saved);
         this.motion = motion;
         this.file = file;
@@ -34,16 +42,23 @@ final class HudSettingsScreen extends Screen {
         this.apply = apply;
     }
 
+    @Override public void onClose() {
+        if (minecraft.screen != this) return;
+        if (parent != null && current.getAsBoolean()) minecraft.setScreen(parent);
+        else super.onClose();
+    }
+
     @Override public boolean isPauseScreen() { return false; }
 
     @Override protected void init() {
+        if (!HomeLayout.usable(width, height)) return;
         layout = Layout.fit(width, height);
         tiles.clear();
         for (Control control : Control.values()) tiles.add(addRenderableWidget(new Tile(control, layout.button(control))));
     }
 
     @Override public void tick() {
-        if (minecraft.screen == this && !current.getAsBoolean()) onClose();
+        if (minecraft.screen == this && (!HomeLayout.usable(width, height) || !current.getAsBoolean())) onClose();
     }
 
     private void activate(Control control) {
@@ -73,7 +88,7 @@ final class HudSettingsScreen extends Screen {
     }
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        if (!current.getAsBoolean()) return;
+        if (!HomeLayout.usable(width, height) || !current.getAsBoolean()) return;
         var live = motion.current(System.nanoTime());
         Box f = layout.frame(), p = layout.preview();
         g.fill(f.x() - 1, f.y() - 1, f.right() + 1, f.bottom() + 1, 0xFF45616A);
@@ -85,24 +100,26 @@ final class HudSettingsScreen extends Screen {
         g.drawString(font, title, f.x() + 26, f.y() + 9, INK, false);
         var status = editor.status(live);
         g.drawString(font, status, f.right() - 9 - font.width(status), f.y() + 9, editor.failed() ? 0xFFFF786C : GREEN, false);
-        g.enableScissor(p.x(), p.y(), p.right(), p.bottom());
-        g.pose().pushMatrix();
-        try {
-            g.pose().translate(p.x(), p.y());
-            harbor(g, p.w(), p.h());
-            float scale = layout.previewScale();
-            g.pose().scale(scale, scale);
-            var canvas = new RaidOverlay.Screen(g, font, layout.canvasWidth(), layout.canvasHeight());
-            RaidOverlay.preview(canvas, live == null ? HudEditor.EXAMPLE : live, editor.draft());
-        } finally {
-            g.pose().popMatrix();
-            g.disableScissor();
+        if (p.h() > 0) {
+            g.enableScissor(p.x(), p.y(), p.right(), p.bottom());
+            g.pose().pushMatrix();
+            try {
+                g.pose().translate(p.x(), p.y());
+                harbor(g, p.w(), p.h());
+                float scale = layout.previewScale();
+                g.pose().scale(scale, scale);
+                var canvas = new RaidOverlay.Screen(g, font, layout.canvasWidth(), layout.canvasHeight());
+                RaidOverlay.preview(canvas, live == null ? HudEditor.EXAMPLE : live, editor.draft());
+            } finally {
+                g.pose().popMatrix();
+                g.disableScissor();
+            }
         }
         super.render(g, mouseX, mouseY, delta);
     }
 
     // A layered port at dusk makes the opacity steps visible even over a dark in-game background.
-    private static void harbor(GuiGraphics g, int w, int h) {
+    static void harbor(GuiGraphics g, int w, int h) {
         int horizon = h * 2 / 3, sun = w * 3 / 5;
         g.fillGradient(0, 0, w, horizon, 0xFF294758, 0xFFE8995D);
         g.fill(sun - 8, horizon - 25, sun + 8, horizon - 9, 0xFFFFD890);

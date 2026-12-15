@@ -24,6 +24,9 @@ final class InfSession {
     private boolean layoutEnabled;
     private boolean iconsReported;
     private int lastLayout = -1;
+    private @Nullable Object cameraPlayer, cameraLevel;
+    private float cameraTarget = Float.NaN;
+    private long sampledAt;
     private long lastFrame;
     private double modifier, velocity;
 
@@ -33,7 +36,7 @@ final class InfSession {
         layoutEnabled = false;
         iconsReported = false;
         lastLayout = -1;
-        lastFrame = 0;
+        clearCamera();
     }
 
     boolean hello(int version) {
@@ -53,7 +56,7 @@ final class InfSession {
             case 3 -> Phase.EXTRACTING;
             default -> null;
         };
-        if (phase == null) lastFrame = 0;
+        if (phase == null) clearCamera();
     }
 
     @Nullable Phase phase() {
@@ -80,6 +83,61 @@ final class InfSession {
         if (compact == lastLayout) return -1;
         lastLayout = compact;
         return compact;
+    }
+
+    // A respawn or dimension transfer may replace the local player or world without a frame
+    // in between. Do not carry an old target, or its velocity, into the replacement world.
+    boolean cameraOwner(@Nullable Object player, @Nullable Object level, boolean localFirstPerson) {
+        if (phase == null || !localFirstPerson || player == null || level == null) {
+            clearCamera();
+            return false;
+        }
+        if (player != cameraPlayer || level != cameraLevel) {
+            clearCamera();
+            cameraPlayer = player;
+            cameraLevel = level;
+        }
+        return true;
+    }
+
+    private void clearCamera() {
+        cameraPlayer = null;
+        cameraLevel = null;
+        clearMotion();
+    }
+
+    private void clearMotion() {
+        cameraTarget = Float.NaN;
+        lastFrame = 0;
+    }
+
+    // The target already includes the local player's FOV Effects setting. Vanilla keeps its own
+    // half-step history for every other view, including spectator cameras and third person.
+    void cameraTick(float target, boolean localFirstPerson, long now) {
+        if (phase == null || !localFirstPerson || !Float.isFinite(target)) {
+            clearCamera();
+            return;
+        }
+        float next = Math.clamp(target, .1f, 1.5f);
+        if (!Float.isFinite(cameraTarget) || now < sampledAt || now - sampledAt > 250_000_000L) {
+            clearMotion();
+            smooth(next, true, now);
+        } else if (cameraTarget != next) {
+            // End the previous interval at the tick boundary. Otherwise a slow frame charges its
+            // entire duration to a target that may only have arrived a millisecond ago.
+            smooth(cameraTarget, true, now);
+        }
+        cameraTarget = next;
+        sampledAt = now;
+    }
+
+    float cameraFrame(float vanilla, boolean localFirstPerson, long now) {
+        if (!localFirstPerson || phase == null || !Float.isFinite(cameraTarget)
+                || now < sampledAt || now - sampledAt > 250_000_000L) {
+            clearCamera();
+            return vanilla;
+        }
+        return smooth(cameraTarget, true, now);
     }
 
     float smooth(float target, boolean firstPerson, long now) {

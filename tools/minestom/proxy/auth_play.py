@@ -77,7 +77,16 @@ def sign_in(client, password, returning):
     return prefix, start
 
 
-def connect(client, password, returning=False, *, competition=False, resume=False):
+def check_identity(client, bridge, stage):
+    identity = client.cmd('cv identity', '群组身份')
+    if bridge:
+        verify_identity(identity)
+    elif identity.strip() != '尚未收到群组身份，使用普通玩家权限。':
+        raise RuntimeError('Expected ordinary permissions without an identity bridge')
+    print('PASS', stage, 'signed default group' if bridge else 'unbridged ordinary permissions', flush=True)
+
+
+def connect(client, password, returning=False, *, competition=False, resume=False, bridge=True):
     prefix, start = sign_in(client, password, returning)
     game = client.run / 'game/console.log'
     proxy = client.run / 'proxy/console.log'
@@ -95,7 +104,7 @@ def connect(client, password, returning=False, *, competition=False, resume=Fals
         client.session.key('Escape')
         time.sleep(.5)
         client.session.clear_chat()
-        verify_identity(client.cmd('cv identity', '群组身份'))
+        check_identity(client, bridge, 'lobby')
         client.cmd('cv status', '大厅')
     if competition:
         from enroll import check_admission
@@ -119,6 +128,10 @@ def step_aside(client):
 
 def main():
     directory, proxy, game, *solo = sys.argv[1:]
+    control = re.fullmatch(r'--current=(vanilla|inf)(-bridge)?', solo[0]) if len(solo) == 1 else None
+    bridge = control is None or bool(control[2])
+    if control:
+        solo = ['--extract', '1.21.11']
     extract = solo[:1] == ['--extract']
     if extract:
         solo = solo[1:]
@@ -128,6 +141,8 @@ def main():
     enhanced = imported or solo == ['--inf-play']
     if enhanced:
         solo = []
+    elif control:
+        enhanced = control[1] == 'inf'
     if solo and (len(solo) != 1 or solo[0] not in VERSIONS):
         raise SystemExit('Expected a single cached vanilla version')
     run = Path(directory).resolve()
@@ -149,7 +164,7 @@ def main():
         for version in solo or ('1.21.11', '26.4'):
             current = player(version, 'Play' + secrets.token_hex(4))
             password = 'Px' + secrets.token_hex(12)
-            connect(current, password)
+            connect(current, password, bridge=bridge)
             clients.append((current, password))
             current.session.shot('lobby-' + version)
             if not solo and len(clients) == 1:
@@ -194,8 +209,10 @@ def main():
                 again.shots.INF_DIGEST = current.shots.INF_DIGEST
             again.shots.GAME_DIR = run / ('rejoin-' + current.version)
             again.log = again.shots.GAME_DIR / 'client-console.log'
-            connect(again, password, returning=True)
+            connect(again, password, returning=True, bridge=bridge)
             again.expect(entries[0])
+            if control:
+                check_identity(again, bridge, 'rejoin')
             check_raid(snapshot(folder, original)[again.name], original[again.name]['uuid'], raid)
             again.session.shot('rejoin-' + again.version)
             if extract:

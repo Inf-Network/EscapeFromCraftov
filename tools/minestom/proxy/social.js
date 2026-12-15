@@ -20,6 +20,13 @@ const scoreboardJars = {
   '2.1.2': ['VelocityScoreboardAPI.v2.1.2.jar', '8adf274fc76231a58b9bf106e571b142b6522dfeed3e719cb6cf0a6376980b3a']
 }
 const args = process.argv.slice(2)
+// A frozen 1.21.11 control uses the deployed proxy binaries, never its secrets or database.
+const current = args.find(arg => /^--current(?:=|$)/.test(arg))
+if (current && (args.length !== 1 || !/^--current=(vanilla|inf)(-bridge)?$/.test(current) || process.env.CRAFTOV_STATUS_PANEL === 'true')) {
+  console.error('Use --current=vanilla or --current=inf alone, optionally suffixed with -bridge')
+  process.exit(2)
+}
+const currentBridge = current?.endsWith('-bridge')
 const roles = args.find(arg => /^--tab-roles(?:=|$)/.test(arg))
 const legacyRoles = roles?.startsWith('--tab-roles=legacy')
 const gameLabels = roles?.endsWith('-game')
@@ -36,10 +43,11 @@ if (sidebar && (args.length !== 1 || process.env.CRAFTOV_STATUS_PANEL === 'true'
 if (sidebar) args.push('--craftov-tab', '--packetevents=2.15.1', '--scoreboard=2.1.2')
 const supported = ['--tab-sidebar', '--proxy44', '--mixed', '--probe', '--meta-probe', '--craftov-tab', '--no-fixture']
 if (roles) supported.push(roles)
+if (current) supported.push(current)
 const clients = ['26.3', '26.4', '1.21.11', '26.1', '26.1.1', '26.1.2', '26.2']
 const limbo = args.find(arg => /^--limbo(?:-778)?(?:=|$)/.test(arg))
 const solo = args.find(arg => /^--auth-(?:solo|extract)(?:=|$)/.test(arg))
-const extract = !!solo && solo.startsWith('--auth-extract')
+const extract = !!current || (!!solo && solo.startsWith('--auth-extract'))
 const singleFlag = extract ? '--auth-extract' : '--auth-solo'
 if (solo && (args.length !== 1 || !clients.some(v => solo === `${singleFlag}=${v}`))) {
   console.error(`Use ${singleFlag}=VERSION alone with a known vanilla client`)
@@ -58,13 +66,13 @@ if (infPlay && args.length !== 1) {
   process.exit(2)
 }
 if (infPlay) supported.push(infPlay)
-const authPlay = !!solo || !!infPlay || args.includes('--auth-play')
+const authPlay = !!current || !!solo || !!infPlay || args.includes('--auth-play')
 if (authPlay && args.length !== 1) {
   console.error('Use --auth-play alone with the isolated protocol 778 build')
   process.exit(2)
 }
 if (authPlay) supported.push('--auth-play')
-const candidate = authPlay || !!limbo && limbo.split('=')[0] === '--limbo-778'
+const candidate = (!current && authPlay) || (!!limbo && limbo.split('=')[0] === '--limbo-778')
 const limboVersion = limbo?.split('=')[1]
 if (limbo && (args.length !== 1 || limbo.split('=').length > 2 ||
     (limboVersion !== undefined && !clients.includes(limboVersion)))) {
@@ -86,8 +94,8 @@ function version (flag, jars, fallback) {
   if (!metaProbe && !selections.length) return null
   return selections[0]?.split('=')[1] ?? fallback
 }
-const packets = version('--packetevents', packetJars, '2.15.1')
-const scoreboard = version('--scoreboard', scoreboardJars, limbo || authPlay ? '2.1.2' : '2.1.1')
+const packets = version('--packetevents', packetJars, current ? '2.14.0' : '2.15.1')
+const scoreboard = version('--scoreboard', scoreboardJars, !current && (limbo || authPlay) ? '2.1.2' : '2.1.1')
 for (const arg of args) {
   if (!supported.includes(arg)) {
     console.error(`Unknown argument ${arg}. Supported: ${supported.join(' ')}`)
@@ -95,7 +103,7 @@ for (const arg of args) {
   }
 }
 const combined = !legacyRoles && (mixed || !!packets || !!scoreboard || tabProfile || args.includes('--proxy44'))
-const velocity = path.join(common, combined ? 'velocity-4.4.0-1.jar' : 'velocity-4.2.1-SNAPSHOT-36.jar')
+const velocity = path.join(common, combined && !current ? 'velocity-4.4.0-1.jar' : 'velocity-4.2.1-SNAPSHOT-36.jar')
 const via = path.join(common, 'ViaVersion-5.13.0.jar')
 const packBridge = path.join(common, 'PackBridge-0.1.0.jar')
 const pack = path.join(common, 'craftov.zip')
@@ -109,8 +117,9 @@ if (probe && (mixed || !withMeta || (metaProbe && args.includes('--probe')))) {
   console.error('Choose one of --probe or --meta-probe, without --mixed or --no-fixture')
   process.exit(2)
 }
-console.log(`Velocity ${combined ? '4.4.0-1 + ViaVersion 5.13.0 + PackBridge' : '4.2.1-SNAPSHOT-36'} | ` +
-  `LuckPerms + TAB + TrChat${!probe || combined ? ' + Craftov Bridge' : ''}` +
+const useAdapter = current ? currentBridge : !probe || combined
+console.log(`Velocity ${current ? '4.2.1-SNAPSHOT-36 + PackBridge' : combined ? '4.4.0-1 + ViaVersion 5.13.0 + PackBridge' : '4.2.1-SNAPSHOT-36'} | ` +
+  `LuckPerms + TAB + TrChat${useAdapter ? ' + Craftov Bridge' : ''}` +
   `${packets ? ` + PacketEvents ${packets}` : ''}${scoreboard ? ` + VelocityScoreboardAPI ${scoreboard}` : ''} | ` +
   (authPlay ? 'Meta + UniversalAuth + temporary PostgreSQL | synthetic account play' :
     limbo ? `Meta + UniversalAuth + temporary PostgreSQL | first screen only ${limbo}` :
@@ -156,7 +165,7 @@ function configure (proxy) {
   const tab = path.join(input, 'TAB.v6.2.0.jar')
   const trchat = path.join(input, 'TrChat-2.5.4.jar')
   const jars = [tab, trchat, path.join(common, 'LuckPerms-Velocity-5.5.71.jar')]
-  if (!probe || combined) jars.push(adapter)
+  if (useAdapter) jars.push(adapter)
   for (const [versions, selected] of [[packetJars, packets], [scoreboardJars, scoreboard]]) {
     if (!selected) continue
     const [name, sha256] = versions[selected]
@@ -196,10 +205,10 @@ skins:
   random-on-nick: false
 `)
   }
-  if (combined) {
+  if (combined && !current) {
     assert.equal(digest(velocity), '4a0961a649e969fb900b34402d4433dc8dc6e76b17f3b0b8e6c6f984e421c7ea')
     assert.equal(digest(via), 'ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f')
-    jars.push(via, packBridge)
+    jars.push(via)
     write(plugins, 'viaversion/config.yml', `checkforupdates: false
 velocity-ping-interval: -1
 velocity-ping-save: false
@@ -207,6 +216,10 @@ velocity-servers:
   craftov-test: 774
   social-peer: 774
 `)
+  }
+  if (combined) {
+    jars.push(packBridge)
+    if (current) require('./current-inputs').verify(velocity, jars, useAdapter ? adapter : null, digest)
     write(plugins, 'packbridge/config.yml', `enabled: true
 http:
   bind: "${host}"
@@ -352,10 +365,10 @@ async function main () {
   const proxy = path.join(run, 'proxy')
   const key = path.join(run, 'bridge-key')
   const secret = path.join(proxy, 'forwarding.secret')
-  const channel = { CRAFTOV_BRIDGE_FILE: key, CRAFTOV_BRIDGE_BACKEND: 'craftov-test', CRAFTOV_META: 'true', CRAFTOV_NETWORK_CHAT: 'true' }
+  const channel = current && !useAdapter ? {} : { CRAFTOV_BRIDGE_FILE: key, CRAFTOV_BRIDGE_BACKEND: 'craftov-test', CRAFTOV_META: 'true', CRAFTOV_NETWORK_CHAT: 'true' }
   let pg
   try {
-    write(run, 'bridge-key', randomBytes(32))
+    if (!current || useAdapter) write(run, 'bridge-key', randomBytes(32))
     write(proxy, 'forwarding.secret', randomBytes(32).toString('hex'))
     configure(proxy)
     if (metaProbe) {
@@ -364,7 +377,7 @@ async function main () {
     }
     let game, peer, startGame
     if (!probe || authPlay) {
-      for (const file of [path.join(lib, 'minestom.jar'), adapter]) {
+      for (const file of [path.join(lib, 'minestom.jar'), ...(useAdapter ? [adapter] : [])]) {
         console.log(path.basename(file), createHash('sha256').update(fs.readFileSync(local(file))).digest('hex'))
       }
       const forward = { CRAFTOV_AUTH: 'velocity', CRAFTOV_FORWARDING_FILE: secret }
@@ -399,7 +412,12 @@ async function main () {
     assert.match(gateway.read(), /Loaded plugin tab 6\.2\.0/i)
     assert.match(gateway.read(), /\[TrChat\].*Velocity/)
     assert.match(gateway.read(), /\[TAB\]: Enabled in/)
-    if (combined) {
+    if (current) {
+      assert.doesNotMatch(gateway.read(), /Loaded plugin viaversion/i)
+      assert.equal(/Loaded plugin craftov-bridge/i.test(gateway.read()), useAdapter)
+      assert.match(gateway.read(), /PackBridge active/)
+      console.log('PASS pinned Velocity 4.2.1, eight plugins, optional identity bridge', useAdapter)
+    } else if (combined) {
       assert.match(gateway.read(), /Loaded plugin viaversion 5\.13\.0/i)
       assert.match(gateway.read(), /Loaded plugin craftov-bridge/i)
       assert.match(gateway.read(), /PackBridge active/)
@@ -454,13 +472,14 @@ async function main () {
       checkErrors(gateway)
     }
     if (authPlay) {
-      assert.match(gateway.read(), /Limbo protocols=1\.20\.\.26\.4,/)
+      assert.match(gateway.read(), current ? /Limbo protocols=1\.20\.\.26\.3,/ : /Limbo protocols=1\.20\.\.26\.4,/)
       const match = route || infPlay === '--inf-match'
       const enrollment = infPlay === '--inf-enroll' || match
-      const players = match ? 2 : solo || enrollment ? 1 : 2
+      const players = match ? 2 : current || solo || enrollment ? 1 : 2
       const script = ['-B', path.join(__dirname, match ? 'competition_raid.py' : enrollment ? 'enroll.py' : 'auth_play.py'), run, String(gateway.child.pid), String(game.child.pid)]
       if (route) script.push(firstBay ? '--first-bay' : '--original')
-      if (extract) script.push('--extract')
+      if (current) script.push(current)
+      else if (extract) script.push('--extract')
       if (solo) script.push(solo.split('=')[1])
       if (infPlay && !enrollment) script.push(infPlay)
       let switches = 0

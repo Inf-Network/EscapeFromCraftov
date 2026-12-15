@@ -369,7 +369,7 @@ final class CargoMenu {
         if (!c.unlocked(slot)) return slot < 18 ? button("locked_rig", "胸挂未解锁") : button("locked_pack", "背包未解锁");
         ItemRecord item = c.at(slot);
         if (item == null) return ItemStack.AIR;
-        ItemStack stack = icon(item, c.inRaid() ? "物品栏内点击移位 · 行动背包内点击存入安全箱" : "点击移位 · Shift 点击入库");
+        ItemStack stack = carriedIcon(c, item, c.inRaid() ? "物品栏内点击移位 · 行动背包内点击存入安全箱" : "点击移位 · Shift 点击入库");
         if (c.inRaid() && GroundHandoff.transferable(c, slot)) {
             var lore = new ArrayList<>(stack.get(DataComponents.LORE, List.of()));
             lore.add(text("可转交 · Q 丢下一个 · Ctrl+Q 丢下整叠"));
@@ -394,6 +394,15 @@ final class CargoMenu {
 
     private static ItemStack button(String model, String label) {
         return ItemStack.of(Material.PAPER).with(DataComponents.ITEM_MODEL, "craftov:ui/" + model).withCustomName(text(label));
+    }
+
+    private ItemStack carriedIcon(Cargo cargo, ItemRecord item, String action) {
+        var stack = icon(item, action);
+        if (!cargo.insured(item)) return stack;
+        var lore = new ArrayList<>(stack.get(DataComponents.LORE, List.of()));
+        // Keep the action or read-only warning as the final line.
+        lore.add(1, Component.text("✔ 本局已投保", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false));
+        return stack.withLore(lore);
     }
 
     private ItemStack icon(ItemRecord item, String action) {
@@ -858,7 +867,7 @@ final class CargoMenu {
                     setItemStack(cell, ItemStack.of(Material.GRAY_STAINED_GLASS_PANE)
                             .withCustomName(text(WORN[i] + " · 未穿戴")));
                 } else {
-                    var preview = icon(item, WORN[i] + " · 已穿戴 · 仅展示");
+                    var preview = carriedIcon(cargo, item, WORN[i] + " · 已穿戴 · 仅展示");
                     var lore = new ArrayList<>(preview.get(DataComponents.LORE));
                     for (String line : MarketPreview.condition(catalog, item)) lore.add(text(line));
                     setItemStack(cell, preview.withLore(lore));

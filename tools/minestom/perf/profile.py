@@ -36,13 +36,13 @@ for event in json.load(sys.stdin)['recording']['events']:
 
 for suffix in ['entity/Entity.tick', 'entity/Entity.movementTick', 'entity/Entity.touchTick',
                'entity/Entity.synchronizePosition', 'instance/InstanceContainer.retrieveChunk',
-               'thread/TickSchedulerThread.waitUntilNextTick', 'org/yaml/snakeyaml/Yaml.load',
+               'thread/TickSchedulerThread.waitUntilNextTick', 'TickPacer.awaitNext', 'org/yaml/snakeyaml/Yaml.load',
                'Game.launch', 'encounter/Actions.<init>', 'loot/Crates.<init>',
                'world/Terrain.loadChunk', 'world/Terrain.decode', 'world/RegionTags.read',
                'network/player/PlayerSocketConnection.flushSync', 'net/kyori/adventure/nbt/BinaryTagReaderImpl.read']:
     if suffix.startswith(('org/', 'net/kyori/')):
         name = suffix
-    elif suffix.startswith(('Game.', 'encounter/', 'loot/', 'world/')):
+    elif suffix.startswith(('Game.', 'TickPacer.', 'encounter/', 'loot/', 'world/')):
         name = 'net/infnetwork/snowball/craftov/minestom/' + suffix
     else:
         name = 'net/minestom/server/' + suffix

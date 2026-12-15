@@ -1,13 +1,48 @@
 """Summarize matched runs. Pass directories explicitly so old runs never enter a new comparison."""
 import json
 import sys
+from math import ceil
 from pathlib import Path
 from statistics import median
+
+
+def pacing_metrics(record, rows):
+    """End-of-tick spacing includes gameplay. Estimate start spacing using monitor work time."""
+    assert all(len(row) == 13 for row in rows), 'Missing monotonic or scheduler samples'
+    assert abs((int(rows[-1][12]) - int(rows[0][12])) / 1e9 - record['schedulerCpuSec']) < .02
+    assert 0 < record['schedulerCpuSec'] <= record['processCpuSec']
+    starts = [int(row[11]) - round(float(row[2]) * 1e6) for row in rows]
+    intervals = sorted((b - a) / 1e6 for a, b in zip(starts, starts[1:]))
+    assert intervals[0] > 0
+    for percentile in (1, 50, 99):
+        value = intervals[ceil(len(intervals) * percentile / 100) - 1]
+        record[f'estimatedStartP{percentile:02}'] = round(value, 3)
+    record['estimatedStartMax'] = round(intervals[-1], 3)
+    record['estimatedStartsOver55ms'] = sum(ms > 55 for ms in intervals)
+    record['cpuMsPerTick'] = round(record['processCpuSec'] * 1000 / len(intervals), 3)
+    record['schedulerMsPerTick'] = round(record['schedulerCpuSec'] * 1000 / len(intervals), 3)
+
+
+def check_schedulers(records):
+    assert {r['label'] for r in records} == {'before', 'after'}, 'Need both scheduler paths'
+    assert len({r['jar'] for r in records}) == 1, 'Different builds in a scheduler comparison'
+    opt_in = '-Dcraftov.paced-tick-scheduler=true'
+    override = '-Dcraftov.stock-tick-scheduler=true'
+    configs = set()
+    for r in records:
+        stock = r['label'] == 'before'
+        assert r.get('scheduler') == ('stock' if stock else 'paced'), 'Wrong scheduler'
+        assert opt_in in r['jvm'] and r['jvm'].count(override) == int(stock), 'Wrong flags'
+        configs.add(tuple(arg for arg in r['jvm'] if arg != override))
+    assert len(configs) == 1, 'Other JVM flags changed between schedulers'
 
 
 def collect(folder, heap_trial=False):
     record = json.loads((folder / 'report.json').read_text())
     log = (folder / 'server.log').read_text()
+    if 'scheduler' in record:
+        assert log.count('Craftov tick scheduler=') == 1, folder
+        assert f"Craftov tick scheduler={record['scheduler']} tps=20" in log, folder
     assert '在线 8 · 活动对局 0 · 保留席位 0' in log, folder
     assert 'ERROR' not in log and 'Exception' not in log, folder
     assert 'stopped successfully' in log and not (folder / 'sample.jfr').exists(), folder
@@ -20,6 +55,8 @@ def collect(folder, heap_trial=False):
     if 'totalAllocatedMiB' in record:
         measured = log.rsplit('在线 8', 1)[0]
         rows = [line.split() for line in measured.splitlines() if line.startswith('tick ')]
+        if 'schedulerCpuSec' in record:
+            pacing_metrics(record, rows)
         times = [float(row[2]) for row in rows]
         record['measuredTicks'] = len(times)
         record['measuredMaxMs'] = round(max(times), 3)
@@ -54,7 +91,10 @@ def summarize(runs):
         values = [r[key] for r in runs]
         stats[key] = median(values) if None not in values else None
     for key in ('startupMs', 'totalAllocatedMiB', 'processCpuSec', 'elapsedSec',
-                'measuredTicks', 'measuredMaxMs', 'ticksOver50ms', 'actualTps'):
+                'measuredTicks', 'measuredMaxMs', 'ticksOver50ms', 'actualTps',
+                'schedulerCpuSec', 'cpuMsPerTick', 'schedulerMsPerTick', 'intervalP01', 'intervalP50',
+                'intervalP99', 'intervalMax', 'intervalsOver55ms', 'estimatedStartP01', 'estimatedStartP50',
+                'estimatedStartP99', 'estimatedStartMax', 'estimatedStartsOver55ms'):
         if all(key in r for r in runs):
             stats[key] = median(r[key] for r in runs)
     return stats
@@ -62,9 +102,13 @@ def summarize(runs):
 
 if __name__ == '__main__':
     heap_trial = sys.argv[1:2] == ['--heap-trial']
-    directories = sys.argv[2:] if heap_trial else sys.argv[1:]
+    admission = sys.argv[1:2] == ['--scheduler-check']
+    directories = sys.argv[2:] if heap_trial or admission else sys.argv[1:]
     records = [collect(Path(arg).resolve(), heap_trial) for arg in directories]
-    if heap_trial:
+    if admission or any('scheduler' in r for r in records):
+        assert not heap_trial
+        check_schedulers(records)
+    elif heap_trial:
         assert len({r['jar'] for r in records}) == 1, 'Different builds in a heap comparison'
         for r in records:
             initial = '-Xms128m' if r['label'] == 'before' else '-Xms64m'
@@ -75,6 +119,13 @@ if __name__ == '__main__':
     assert len({'totalAllocatedMiB' in r for r in records}) == 1, 'Mixed probe versions'
     assert len(set(Path(arg).resolve() for arg in directories)) == len(records), 'Repeated run directory'
     assert len({r.get('pocketValue') for r in records}) == 1, 'Mixed profile fixtures'
+    if any('schedulerCpuSec' in r for r in records):
+        assert all('schedulerCpuSec' in r and 'spawnSeed' in r for r in records), 'Mixed pacing probes'
+        assert len({(r['spawnSeed'], r['java'], r['node']) for r in records}) == 1, 'Unmatched pacing input'
+    if admission:
+        assert len(records) == 2 and all(r['checkAdmission'] for r in records), 'Expected one admission run per scheduler'
+        print(json.dumps({'admissionChecks': records}, indent=2))
+        sys.exit(0)
     assert not any(r.get('checkAdmission') for r in records), 'Exclude admission regression runs from timings'
     data = {label: [r for r in records if r['label'] == label] for label in ('before', 'after')}
     assert len(data['before']) == len(data['after'])

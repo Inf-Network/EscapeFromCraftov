@@ -52,6 +52,8 @@ public final class InfClient implements ClientModInitializer {
     private static void reportLayout(Minecraft game) {
         // Check the previous handler even while Minecraft has no local player.
         if (!connected(BACKEND.owner()) || SESSION.phase() == null) return;
+        // Vanilla skips the player FOV sample while a non-player entity owns the camera.
+        localCamera(game);
         int hint = SESSION.layoutHint(game.getWindow().getGuiScaledHeight());
         if (hint >= 0) ClientPlayNetworking.send(new LayoutHint(hint));
     }
@@ -147,12 +149,22 @@ public final class InfClient implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath("inf_client", "phase"), (graphics, delta) -> drawPhase(graphics));
     }
 
+    private static boolean localCamera(Minecraft game) {
+        return SESSION.cameraOwner(game.player, game.level, game.getCameraEntity() == game.player
+                && game.options.getCameraType().isFirstPerson() && game.options.fovEffectScale().get() > 0);
+    }
+
+    public static void sampleFovModifier(float target) {
+        if (SESSION.phase() == null) return;
+        Minecraft game = Minecraft.getInstance();
+        if (connected(game.getConnection())) SESSION.cameraTick(target, localCamera(game), System.nanoTime());
+    }
+
     public static float smoothFovModifier(float vanilla) {
         if (SESSION.phase() == null) return vanilla;
         Minecraft game = Minecraft.getInstance();
         if (!connected(game.getConnection())) return vanilla;
-        return SESSION.smooth(vanilla, game.options.getCameraType().isFirstPerson()
-                && game.getCameraEntity() == game.player, System.nanoTime());
+        return SESSION.cameraFrame(vanilla, localCamera(game), System.nanoTime());
     }
 
     private static void drawPhase(GuiGraphics graphics) {

@@ -28,7 +28,8 @@ BACKEND, ORIGIN, mixed.CONTROL, PROXY = 26666, 26667, 26668, 26672
 # Framebuffer, requested GUI scale (0 = auto), force Unicode, expected measured scale.
 CASES = {'narrow': (1280, 960, 4, False, 4), 'normal': (1600, 900, 3, False, 3),
          'auto': (1280, 720, 0, False, 3), 'manual': (1280, 720, 4, False, 3),
-         'unicode': (1280, 720, 0, True, 4)}
+         'unicode': (1280, 720, 0, True, 4),
+         'retina': (3456, 1956, 8, False, 8), 'retina-half': (1728, 978, 4, False, 4)}
 
 
 def seed(folder, uid, name, full, guide=False):
@@ -222,6 +223,53 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
                 raise RuntimeError(f'Missing top shortcut {index}')
             click(x, ys[0] + 4 * unit)
 
+    def check_right_column(home):
+        # Click the actual rightmost tiles near their far edges. Compare each result
+        # to the same destination opened directly, so any other window fails the test.
+        start, task = terminal_tiles(home, unit)
+        edge = width // 2 + 134 * unit
+        left = width // 2 - 137 * unit
+        gold = (242, 181, 68)
+        # Test both outer corners on each side before sampling the rightmost hit boxes.
+        for label, x, y, tile_height in [('开始行动', left, start, 43), ('每日任务', left, task, 25),
+                                          ('商人', edge - 1, start, 25), ('收藏室', edge - 1, task, 25)]:
+            for row in (y, y + tile_height * unit - 1):
+                if home.getpixel((x, row)) != gold:
+                    raise RuntimeError(f'{label} border clipped at {x}, {row}')
+        print('Terminal bounds', left, edge - 1, 'margins', left, width - edge, 'scale', unit, flush=True)
+        for tag, title, cmd, y in [('trader', '商人', 'trader', start), ('collection', '收藏室', 'collection', task)]:
+            # Pick an interior pixel near the lower right; the panel gaps are deliberately inert.
+            click(edge - 3 * unit, y + 22 * unit)
+            reached = capture('edge-' + tag, title)
+            if heading(reached) == heading(home):
+                raise RuntimeError(f'{title} did not open from its right edge')
+            session.key('Escape')
+            time.sleep(.45)
+            if tag == 'collection':
+                # Collection returns to its parent via Escape.
+                session.key('Escape')
+                time.sleep(.45)
+            session.cmd('cv ' + cmd)
+            direct = capture('direct-' + tag, title)
+            if tag == 'trader':
+                box = (width // 2 - 84 * unit, height // 2 - 56 * unit,
+                       width // 2 + 84 * unit, height // 2 - 6 * unit)
+                if reached.crop(box).tobytes() != direct.crop(box).tobytes():
+                    raise RuntimeError('Right edge did not match the direct trader inventory')
+            elif not heading(direct) or heading(reached) != heading(direct):
+                raise RuntimeError('Right edge did not match the direct collection page')
+            session.key('Escape')
+            time.sleep(.5)
+            if tag == 'collection':
+                session.key('Escape')
+                time.sleep(.5)
+            session.cmd('cv')
+            back = capture('edge-return-' + tag, '战术终端')
+            if heading(back) != heading(home) or terminal_tiles(back, unit) != (start, task):
+                raise RuntimeError(f'Terminal moved after {title}')
+            print('PASS right edge', tag, edge - 3 * unit, y + 22 * unit, flush=True)
+        return back
+
     def check_task_row(home):
         _, top = terminal_tiles(home, unit)
         print('Task row pixels', top, top + 25 * unit - 1, flush=True)
@@ -258,6 +306,8 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         session.cmd('cv')
         time.sleep(9 if cfg.plain else 5)  # Do not compare a title covered by the first-join toast.
         home = capture('terminal', '战术终端')
+        if cfg.terminal == 'packed' and case in ('retina', 'retina-half', 'unicode'):
+            home = check_right_column(home)
         shortcut(home, 1)
         reports = capture('reports', '个人战报 · 1/7')
         if not heading(reports) or heading(reports) == heading(home):

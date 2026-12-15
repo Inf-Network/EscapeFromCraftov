@@ -3,7 +3,8 @@ import unittest
 
 import numpy as np
 
-from practice_video import ACTIONS, FPS, RATE, SECONDS, align, check_events
+from practice_video import (ACTIONS, FPS, LATE, OLD_ACTIONS, RATE, SAMPLES, SECONDS, align,
+                            check_events, post_roll)
 from test_client_audio import HEADER
 
 
@@ -35,24 +36,96 @@ class Timeline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 align(frames, self.raw)
 
-    def test_actions_and_separate_pcm_confirmations(self):
+    def test_post_roll_must_be_recorded_and_stays_out_of_clip(self):
+        guard = 5291
+        raw = self.raw[:len(HEADER) + 4 * (RATE + SAMPLES + guard)]
+        extended, _, _ = align(self.frames, raw, guard)
+        self.assertEqual(len(extended), SAMPLES + guard)
+        self.assertEqual(extended[:SAMPLES].tobytes(), self.raw[len(HEADER) + 4 * RATE:-4 * RATE])
+        with self.assertRaisesRegex(ValueError, 'post-roll'):
+            align(self.frames, raw[:-1], guard)
+
+
+class PracticeAudio(unittest.TestCase):
+    def setUp(self):
         rng = np.random.default_rng(707)
-        refs = [{'sound': rng.standard_normal(2400)} for _ in range(2)]
-        actions = [dict(command=c, value=v, begin=t, end=t + .03) for t, c, v in ACTIONS]
-        pcm = np.zeros((RATE * SECONDS, 2))
+        self.refs = [{'sound': rng.standard_normal(n)} for n in (12000, 5292, 6615, 3528)]
+        self.pcm = np.zeros((SAMPLES + post_roll(self.refs), 2))
         receipts = []
         for n, t in enumerate((.8, 1.9, 2.0, 2.1), 1):
             start = round(t * RATE)
             receipts.append(dict(number=n, time=t, byte=len(HEADER) + 4 * start))
-            for group in refs:
-                pcm[start:start + 2400] += group['sound'][:, None] * 3000
-        timeline = dict(actions=actions, receipts=receipts)
-        self.assertEqual(check_events(timeline, pcm, len(HEADER), refs), [800., 1900., 2000., 2100.])
-        for bad in [dict(timeline, actions=actions[:-1]), dict(timeline, receipts=receipts[1:]),
-                    dict(timeline, receipts=receipts[:-1]),
-                    dict(timeline, receipts=receipts[:-1] + [dict(receipts[-1], time=4.)])]:
+            self.add(self.pcm, 0, start)
+            self.add(self.pcm, 1, start)
+        self.focus = round(3.3 * RATE)
+        self.restored = round(7.65 * RATE)
+        self.add(self.pcm, 2, self.focus)
+        self.add(self.pcm, 3, self.restored)
+        self.timeline = dict(actions=self.actions(ACTIONS), receipts=receipts)
+
+    @staticmethod
+    def actions(plan):
+        return [dict(command=c, value=v, begin=t, end=t + .03) for t, c, v in plan]
+
+    def add(self, pcm, cue, start, gain=3000):
+        signal = self.refs[cue]['sound']
+        window = pcm[start:start + len(signal)]
+        window += signal[:len(window), None] * gain
+
+    def check(self, pcm, **changes):
+        return check_events(dict(self.timeline, **changes), pcm, len(HEADER), self.refs)
+
+    def test_actions_and_separate_pcm_confirmations(self):
+        for plan in (ACTIONS, OLD_ACTIONS):
+            report = self.check(self.pcm, actions=self.actions(plan))
+            self.assertEqual(report['confirmation_ms'], [800., 1900., 2000., 2100.])
+            self.assertEqual(report['focus']['offset_frames'], self.focus)
+            self.assertEqual(report['restored']['offset_frames'], self.restored)
+        receipts = self.timeline['receipts']
+        for bad in [dict(actions=self.timeline['actions'][:-1]), dict(receipts=receipts[1:]),
+                    dict(receipts=receipts[:-1]), dict(receipts=receipts[:-1] + [dict(receipts[-1], time=4.)])]:
             with self.assertRaises(ValueError):
-                check_events(bad, pcm, len(HEADER), refs)
-        pcm[2 * RATE:2 * RATE + 2400] = 0
+                self.check(self.pcm, **bad)
+        self.pcm[2 * RATE:2 * RATE + 5292] = 0
         with self.assertRaises(ValueError):
-            check_events(timeline, pcm, len(HEADER), refs)
+            self.check(self.pcm)
+
+    def test_extra_confirmations_anywhere_including_last_possible_onset(self):
+        for start in (0, RATE, LATE, 5 * RATE, SAMPLES - 1):
+            bad = self.pcm.copy()
+            self.add(bad, 1, start)
+            with self.subTest(start=start), self.assertRaisesRegex(ValueError, 'Additional confirmation'):
+                self.check(bad)
+        with self.assertRaisesRegex(ValueError, 'post-roll'):
+            self.check(self.pcm[:-1])
+
+    def test_unexpected_late_input_even_without_confirmation(self):
+        for start in (LATE, 6 * RATE, SAMPLES - 1):
+            bad = self.pcm.copy()
+            self.add(bad, 0, start)
+            with self.subTest(start=start), self.assertRaisesRegex(ValueError, 'Unexpected input'):
+                self.check(bad)
+
+    def test_quiet_copy_muted_tail_and_guard_cannot_substitute_for_clip(self):
+        almost_silent = self.pcm * .001
+        almost_silent[SAMPLES:] = 30000
+        with self.assertRaisesRegex(ValueError, 'Low stereo RMS in practice clip'):
+            self.check(almost_silent)
+        muted = self.pcm.copy()
+        muted[round(2.9 * RATE):SAMPLES] = 0
+        muted[SAMPLES:] = 30000
+        with self.assertRaisesRegex(ValueError, 'Low stereo RMS after'):
+            self.check(muted)
+
+    def test_focus_and_completion_must_be_audible_and_in_their_own_windows(self):
+        for cue, start, label in [(2, self.focus, 'focus'), (3, self.restored, 'restored')]:
+            for gain in (0, 1):
+                bad = self.pcm.copy()
+                self.add(bad, cue, start, gain - 3000)
+                self.add(bad, cue, 6 * RATE)
+                with self.subTest(cue=label, gain=gain), self.assertRaisesRegex(ValueError, 'Missing ' + label):
+                    self.check(bad)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -114,7 +114,7 @@ final class RaidOverlayTest {
             }
             for (var mark : marks) checkBounds(mark, excluded);
             for (var label : labels) {
-                assertFalse(label.value.isEmpty());
+                assertFalse(label.value.isEmpty(), () -> view + " empty label in " + labels);
                 assertTrue(label.value.codePoints().noneMatch(cp -> cp >= 0xd800 && cp <= 0xdfff));
                 assertTrue(panels.stream().anyMatch(panel -> panel.contains(label.box)),
                         () -> view + " clipped " + label + " in " + panels);
@@ -172,6 +172,99 @@ final class RaidOverlayTest {
     private static final HudFrame SOLO = new HudFrame(0, 1, 0, HudFrame.DOWN | HudFrame.HEAVY, 0, 0,
             0, 65, 0, 1, "试验场", "", "", "", "", List.of(),
             new HudFrame.Detail("白鸮", "急救脉冲", 1, 10, List.of()));
+
+    @Test void temporaryChatReservesOnlyTheVisibleRowsAndReleasesThemOnFade() throws IOException {
+        var view = new Viewport(1600, 900, 3);
+        var font = font(1);
+        var motion = new HudMotion();
+        motion.phase(InfSession.Phase.RAID, 0);
+        assertTrue(motion.offer(HudFrame.VERSION, 0));
+        motion.receive(PAIR.encode(), 0);
+        var idle = render(font, view, PAIR, 180_000_000L, 0);
+        for (int rows : new int[]{1, 3, 10, 1, 0}) {
+            var probe = new Probe(font, view);
+            int chatTop = ChatSpace.top(view.height(), rows, 9, 1);
+            RaidOverlay.draw(probe, InfSession.Phase.RAID, motion, 180_000_000L, 0, HudSettings.DEFAULT, chatTop);
+            probe.check(0);
+            assertEquals(rows == 0 ? 292 : chatTop - 3, probe.panels.getLast().bottom);
+            assertEquals(idle.panels.subList(0, 2), probe.panels.subList(0, 2));
+            if (rows == 0) assertEquals(idle.labels, probe.labels);
+            assertSame(motion.current(0), motion.current(180_000_000L));
+        }
+    }
+
+    @Test void portraitChatFallsBackOnlyWhenTheProjectedStackReachesTheReticle() throws IOException {
+        var font = font(1);
+        var motion = new HudMotion();
+        motion.phase(InfSession.Phase.RAID, 0);
+        assertTrue(motion.offer(HudFrame.VERSION, 0));
+        assertEquals(-1, motion.receive(PAIR.encode(), 0));
+        for (var view : List.of(new Viewport(448, 608, 2), new Viewport(480, 600, 2))) {
+            for (int rows : new int[]{0, 1, 10, 0}) {
+                int top = ChatSpace.top(view.height(), rows, 9, 1);
+                var probe = new Probe(font, view);
+                RaidOverlay.draw(probe, InfSession.Phase.RAID, motion, 180_000_000L, 0, HudSettings.DEFAULT, top);
+                probe.check(0);
+                probe.checkCanvas(List.of(new Box(0, top, view.width(), view.height())));
+                if (rows == 10) {
+                    assertEquals(1, probe.panels.size());
+                    assertTrue(probe.labels.getFirst().value.startsWith("生命 34  体力 10"));
+                } else {
+                    probe.label("生命");
+                    probe.label("体力");
+                }
+            }
+        }
+        // At 240 wide, compact mode ends at x=108 and the reticle starts at x=112.
+        var compact = new Probe(font, new Viewport(480, 600, 2));
+        RaidOverlay.draw(compact, InfSession.Phase.RAID, motion, 180_000_000L, 0,
+                HudSettings.DEFAULT.toggleDensity(), ChatSpace.top(300, 10, 9, 1));
+        compact.check(0);
+        compact.label("生命");
+
+        // Three effect icons reduce the available width. At this scale the raw x=120
+        // would collide, but the projected edge is left of the reserved x=104.
+        var scaled = new Probe(font, new Viewport(448, 532, 2));
+        RaidOverlay.draw(scaled, InfSession.Phase.RAID, motion, 180_000_000L, 3,
+                HudSettings.DEFAULT, ChatSpace.top(266, 10, 9, 1));
+        scaled.check(3);
+        scaled.label("生命");
+        assertTrue(scaled.scale < 1 && scaled.panels.getLast().right * scaled.scale <= 104);
+    }
+
+    @Test void chatNeverCoversLiveTextOrMetersAcrossGuiAndChatScales() throws IOException {
+        var font = font(1);
+        for (var view : List.of(new Viewport(1280, 720, 4), new Viewport(1280, 960, 4),
+                new Viewport(1281, 721, 3), new Viewport(1600, 900, 2), new Viewport(1600, 900, 3),
+                new Viewport(1920, 1080, 4), new Viewport(3440, 1440, 4),
+                new Viewport(448, 608, 2), new Viewport(480, 600, 2))) {
+            for (var sample : List.of(PAIR, LONG, LEGACY, HOLD, SOLO)) {
+                var motion = new HudMotion();
+                var phase = sample.holdLeft() > 0 ? InfSession.Phase.EXTRACTING : InfSession.Phase.RAID;
+                motion.phase(phase, 0);
+                assertTrue(motion.offer(HudFrame.VERSION, 0));
+                assertEquals(-1, motion.receive(sample.encode(), 0));
+                for (var style : List.of(HudSettings.DEFAULT, new HudSettings(true, 45, false))) {
+                    for (int effects : new int[]{0, 1, 9}) {
+                        for (float chatScale : new float[]{.5f, .75f, 1f}) {
+                            for (int rows : new int[]{1, 4, 5, 8, 10, 20}) {
+                                int top = ChatSpace.top(view.height(), rows, rows == 5 ? 18 : 9, chatScale);
+                                var probe = new Probe(font, view);
+                                RaidOverlay.draw(probe, phase, motion, 180_000_000L, effects, style, top);
+                                probe.check(effects);
+                                probe.checkCanvas(List.of(new Box(0, top, view.width(), view.height())));
+                                if (rows <= 10 && effects == 0) {
+                                    assertTrue(probe.labels.stream().anyMatch(label -> label.value.startsWith("生命")));
+                                    if (sample == HOLD) assertTrue(probe.labels.stream().anyMatch(label -> label.value.contains("4 秒")));
+                                }
+                                assertTrue(probe.panelColors.stream().allMatch(color -> color == style.panel()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     @Test void shortPreviewsKeepSkillsClearOfNavigationAndExtraction() throws IOException {
         var fonts = List.of(font(1), font(1.25f));

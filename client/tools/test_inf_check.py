@@ -18,11 +18,13 @@ from test_inf_update import archive, digest, mod
 
 TOOLS = Path(__file__).resolve().parent
 MC = '1.21.11'
+CURRENT = '1.5.2'
 LOADER = '0.20.1'
 API = '0.141.7+1.21.11'
 MANUAL = ['--minecraft', MC, '--loader', LOADER, '--java', '21']
 
 
+# The proxy's historical import fixture still calls client() with a 1.5.0 filename.
 def client(version='1.5.0', omit=None, **kwargs):
     with zipfile.ZipFile(io.BytesIO(mod(version=version, **kwargs))) as jar:
         files = {n: jar.read(n) for n in jar.namelist()}
@@ -61,15 +63,15 @@ class CheckTest(unittest.TestCase):
         self.mods = self.game / 'mods'
         self.mods.mkdir(parents=True)
         self.active = self.mods / '改名后的 INF.jar'
-        self.active.write_bytes(client())
+        self.active.write_bytes(client(version=CURRENT))
         self.fabric = self.mods / 'api.jar'
         self.fabric.write_bytes(api())
         self.dist = self.root / 'release'
         self.dist.mkdir()
-        self.jar = self.dist / 'inf-client-1.21.11-1.5.0.jar'
-        self.jar.write_bytes(client())
+        self.jar = self.dist / f'inf-client-{MC}-{CURRENT}.jar'
+        self.jar.write_bytes(client(version=CURRENT))
         self.pack = self.jar.with_suffix('.mrpack')
-        self.index = {'game': 'minecraft', 'formatVersion': 1, 'versionId': '1.5.0',
+        self.index = {'game': 'minecraft', 'formatVersion': 1, 'versionId': CURRENT,
                       'dependencies': {'minecraft': MC, 'fabric-loader': LOADER},
                       'files': [{'path': 'mods/fabric-api-' + API + '.jar', 'fileSize': len(api()),
                                  'env': {'client': 'required'}, 'downloads': ['https://example.invalid/api.jar'],
@@ -114,7 +116,7 @@ class CheckTest(unittest.TestCase):
 
     def test_jar_and_pack_independent_of_launcher(self):
         for flag, path in [('--jar', self.jar), ('--mrpack', self.pack)]:
-            self.assertIn('1.5.0', self.run_check(flag, path, '--sha256', digest(client()), game=False))
+            self.assertIn(CURRENT, self.run_check(flag, path, '--sha256', digest(client(version=CURRENT)), game=False))
             self.run_check(flag, path, '--sha256', 'a' * 64, game=False, code=1)
 
     def test_prism_component_and_game_directory(self):
@@ -210,9 +212,9 @@ class CheckTest(unittest.TestCase):
         self.run_check(*MANUAL, code=3)
 
     def test_required_mixin_cannot_disappear_with_its_declaration(self):
-        for name in ('GameRendererMixin', 'ConnectionMixin'):
+        for name in ('GameRendererMixin', 'ConnectionMixin', 'ChatComponentAccessor'):
             with self.subTest(name=name):
-                self.active.write_bytes(client(omit=name))
+                self.active.write_bytes(client(version=CURRENT, omit=name))
                 self.run_check(*MANUAL, code=1)
                 self.jar.write_bytes(self.active.read_bytes())
                 self.publish()
@@ -221,6 +223,14 @@ class CheckTest(unittest.TestCase):
                 self.run_check('--release', self.dist, game=False, code=1)
         self.active.write_bytes(client(version='1.0.0', omit='ConnectionMixin'))
         self.run_check(*MANUAL)
+
+    def test_chat_layout_is_required_starting_with_152(self):
+        self.active.write_bytes(client(version='1.5.1', omit='ChatComponentAccessor'))
+        self.run_check(*MANUAL)
+        self.active.write_bytes(client(version='1.5.2'))
+        self.run_check(*MANUAL)
+        self.active.write_bytes(client(version='1.5.2', omit='ChatComponentAccessor'))
+        self.assertIn('INF 包损坏', self.run_check(*MANUAL, code=1))
 
     def test_pack_version_must_be_integer_and_links_must_be_complete(self):
         for invalid in (True, 1.0, '1'):
@@ -247,9 +257,9 @@ class CheckTest(unittest.TestCase):
 
     def test_duplicates_and_disabled_mods(self):
         for name in ['.hidden.jar', 'duplicate.jar.disabled', 'notes.txt']:
-            (self.mods / name).write_bytes(client())
+            (self.mods / name).write_bytes(client(version=CURRENT))
         self.run_check(*MANUAL)
-        (self.mods / 'dup.JAR').write_bytes(client())
+        (self.mods / 'dup.JAR').write_bytes(client(version=CURRENT))
         (self.mods / 'dedupe.jar').write_bytes(api())
         output = self.run_check(*MANUAL, code=1)
         for text in ['重复安装 INF', '重复安装 Fabric API', 'dup.JAR', self.active.name, 'dedupe.jar']:
@@ -288,7 +298,7 @@ class CheckTest(unittest.TestCase):
         for data in (b'not a zip', client(mc='1.21.10'), client(entry=False), mod(), client(marker=b'different')):
             self.active.write_bytes(data)
             self.run_check(*MANUAL, '--jar', self.jar, code=1)
-        self.active.write_bytes(client())
+        self.active.write_bytes(client(version=CURRENT))
         (self.mods / 'alias.jar').write_bytes(archive({'fabric.mod.json': '{"id":"other","provides":["inf_client"]}'}))
         self.assertIn('声明提供', self.run_check(*MANUAL, code=1))
 

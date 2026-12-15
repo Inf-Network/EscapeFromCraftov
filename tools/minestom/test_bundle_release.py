@@ -31,6 +31,10 @@ def region_bytes(x, z, block='stone', status='full'):
 
 
 class BundleTest(unittest.TestCase):
+    def test_client_build_matches_packaging_version(self):
+        build = (Path(__file__).resolve().parents[2] / 'client/build.gradle').read_text(encoding='utf-8')
+        self.assertIn(f"version = '{bundle.INF}'", build.splitlines())
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

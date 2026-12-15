@@ -101,6 +101,9 @@ public final class InfClient implements ClientModInitializer {
 
         if (game.screen != null) return;
         long now = System.nanoTime();
-        RaidOverlay.draw(new RaidOverlay.Screen(graphics, game.font), phase, HUD, now, game.player.getActiveEffects().size(), settings);
+        int height = graphics.guiHeight();
+        int chatTop = HUD.current(now) == null ? height : ChatSpace.top(game, height);
+        RaidOverlay.draw(new RaidOverlay.Screen(graphics, game.font), phase, HUD, now,
+                game.player.getActiveEffects().size(), settings, chatTop);
     }
 }

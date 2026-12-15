@@ -63,3 +63,26 @@ node tools/minestom/hideout-test.js
 ```
 
 `--reused` 从一个仓库页面开始，实际打开后续窗口直到商人或系统邮件再次使用同一编号。旧版会误扣 ◈920 或误领 ◈350 的测试邮件。回归同时检查旧版本与零版本被拒绝，随后用当前版本重复点击。重连后只有一次购买和一次领取，余额为 ◈149,430。
+
+## 短屏回归（#573）
+
+准备上面的构建和地图。假人使用独立账号与临时档案，以下四条命令各自在自己的游戏端口运行。`--compact` 和 `--reused` 都会实际分配窗口直到编号复用。
+
+```sh
+PORT=27014 node tools/minestom/trader-test.js --compact
+PORT=27015 node tools/minestom/trader-test.js --reused
+PORT=27016 node tools/minestom/trader-test.js
+PORT=27017 node tools/minestom/trader-test.js --armor
+```
+
+- 从 `/cv menu compact` 直接打开商人和系统邮件。各切换 127 次，使六行窗口与原三行窗口同编号，重放旧点击和零版本点击，检查余额、配装、仓库、邮件及窗口同步。
+- 用 46 封不同邮件检查两种布局、删除已读、批量领取与旧点击。双击领取的背包内有两份绷带，删信、批领及重启后仓库仍只有一个该背包。商品测试对照两种布局的列表顺序，从尾页购买，核对整组买卖及余额。原有脚本继续覆盖满仓、未知附件、免费补给、重复操作和写盘失败。
+
+在 macOS 上准备只读原版缓存 `build/clients/mc`、`build/minestom/pack/craftov.zip`、Python 与 Pillow。两轮顺序运行，使用本地游戏端口 27011、包端口 27012 和客户端控制端口 27013。输出在 `build/trade-plain-*/shots` 与 `build/trade-packed-*/shots`。
+
+```sh
+python3 -B tools/minestom/trader-compact-shots.py --plain
+python3 -B tools/minestom/trader-compact-shots.py
+```
+
+原版 1.21.11 开启强制 Unicode，1280×720 自动缩放到 320×180。三行边框从物理像素行 24 到 687，高 166 个逻辑像素。六行上下仍有裁切，中部切换按钮可用。脚本比对从终端和从菜单打开的标题，检查商品两页的 12 + 2 格与翻页箭头。邮件第二页切到六行时检查两侧边框，回三行时核对原页标题。购买一次后余额从 ◈75,000 变为 ◈74,080，领取「机库补给 13」后为 ◈75,380，仓库中只有两份绝缘胶带。最后对照邮件返回的仓库与 `/cv stash` 直达的仓库。若默认商品目录或资源包边框改版，需一并核对相应的格数和像素断言。

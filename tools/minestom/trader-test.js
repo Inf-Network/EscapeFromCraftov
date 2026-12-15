@@ -1,7 +1,7 @@
 // node tools/minestom/trader-test.js after :platform:minestom:installDist.
 // Use local exported templates. Fixtures are only written while the private server is stopped.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -14,7 +14,7 @@ const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('min
 const port = Number(process.env.PORT || 26210)
 const modelPack = require('./model-pack')(port)
 const { text } = modelPack
-assert([26210, 26223, 26290].includes(port))
+assert([26210, 26223, 26290, 27014, 27015, 27016, 27017].includes(port))
 const username = 'shop' + randomBytes(5).toString('hex')
 const opened = new WeakSet()
 let cwd, server, bot, uuid, interrupted
@@ -35,7 +35,14 @@ async function wait (check, what, timeout = 12000) {
   }
 }
 
+function listener () {
+  const r = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (r.error || r.stderr || ![0, 1].includes(r.status)) throw r.error || Error(r.stderr)
+  return r.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+
 async function start () {
+  if (port >= 27014) assert.deepEqual(listener(), [])
   assert(!server || server.closed)
   bot = null
   assert(fs.existsSync(path.join(root, 'build/world-content/maps/proving.yml')))
@@ -61,6 +68,7 @@ async function start () {
   }
   // A port collision must fail before the bot attempts to connect.
   await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
+  if (port >= 27014) assert.deepEqual(listener(), [`p${child.pid}`, `n127.0.0.1:${port}`])
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   const modelsReady = modelPack.attach(session)
   bot = session
@@ -99,6 +107,7 @@ async function stop () {
   server.child.stdin.write('stop\n')
   await wait(() => server.closed, 'clean shutdown', 30000)
   assert.equal(server.child.exitCode, 0)
+  if (port >= 27014) assert.deepEqual(listener(), [])
 }
 
 function message (text, from) {
@@ -127,16 +136,16 @@ const slotOf = (page, key) => {
   return slot
 }
 
-async function open (cmd, title) {
+async function open (cmd, title, size = 54) {
   const previous = bot.currentWindow
   bot.chat('/cv ' + cmd)
-  return pageAfter(previous, title)
+  return pageAfter(previous, title, size)
 }
 
-async function pageAfter (previous, title) {
+async function pageAfter (previous, title, size = 54) {
   const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && bot.currentWindow, title)
   assert(text(page.title).startsWith(title), text(page.title))
-  assert.equal(page.inventoryStart, 54)
+  assert.equal(page.inventoryStart, size)
   return page
 }
 
@@ -148,13 +157,13 @@ function tap (page, slot, mode = 0, mouseButton = 0) {
   })
 }
 
-async function twice (slot, result, title, mode = 0, button = 0) {
+async function twice (slot, result, title, mode = 0, button = 0, size = 54) {
   const page = bot.currentWindow
   const mark = bot.lines.length
   tap(page, slot, mode, button)
   tap(page, slot, mode, button)
   await message(result, mark)
-  const next = await pageAfter(page, title)
+  const next = await pageAfter(page, title, size)
   await sleep(160)
   assert.equal(bot.currentWindow, next)
   assert.equal(bot.lines.slice(mark).filter(s => s.includes(result)).length, 1)
@@ -443,6 +452,148 @@ async function armorService () {
   console.log('PASS failed repair did not acknowledge, debit or restore durability across restart')
 }
 
+async function rejectReplayed (old, panel, slot) {
+  assert.equal(panel.id, old.id, 'the fixture must actually recycle the window id')
+  const before = profile()
+  const fresh = panel.revision
+  for (const previous of [old, { id: panel.id, revision: 0 }]) {
+    const count = panel.syncs
+    tap(previous, slot)
+    await wait(() => bot.currentWindow !== panel || panel.syncs > count, 'reject and restore the current page')
+    await sleep(150)
+    assert.equal(profile().money, before.money, 'a stale click changed the balance')
+    assert.deepEqual(profile().mail, before.mail)
+    assert.deepEqual(profile().loadout, before.loadout)
+    assert.deepEqual(profile().stash, before.stash)
+    assert(bot.currentWindow === panel)
+    assert.equal(panel.revision, fresh)
+  }
+  assert(fresh > 0 && fresh !== old.revision)
+}
+
+async function compactWindows () {
+  await stop()
+  const mail = Array.from({ length: 46 }, (_, i) => ({ id: 'fixture-' + i, title: '物资 ' + i,
+    time: Date.now() + i, body: '验证', claimed: false, money: 10 + i, items: [], future: { i } }))
+  const parcel = { id: 'pack_1', amount: 1, contents: [{ id: 'bandage', amount: 2 }] }
+  mail[21].items = [parcel]
+  seed({ money: 150000, stash: [], loadout: {}, mail, tutorialDone: true, briefed: true })
+  await start()
+  const click = async (slot, title, size = 27) => {
+    const old = bot.currentWindow
+    tap(old, slot)
+    return pageAfter(old, title, size)
+  }
+  const title = '系统邮件'
+  const shop = '商人'
+  const shown = page => page.slots.slice(0, page.inventoryStart).filter(i => i && i.customName &&
+    /^(已读|未读) · 物资 /.test(text(i.customName))).map(i => Number(text(i.customName).split(' ').at(-1)))
+  // Each explicit compact choice starts at six rows, including after a manual override.
+  const initial = profile()
+  for (const [slot, name] of [[9, shop], [14, title]]) {
+    const terminal = await open('menu compact', '战术终端', 27)
+    assert(text(terminal.slots[slot].customName).includes(name === shop ? shop : '邮件'))
+    const compact = await click(slot, name)
+    assert.equal(compact.slots[8].count, 6)
+    if (name === shop) await click(23, '商人 · 医疗')
+    const old = bot.currentWindow
+    // The 127th toggle opens a six-row page on the same wire ID as a real short window.
+    let page = old
+    for (let i = 0; i < 127; i++) page = i % 2 ? await click(26, name) : await click(8, name, 54)
+    assert.equal(page.inventoryStart, 54)
+    if (name === shop) assert.equal(model(page.slots[0]), 'craftov:bandage')
+    else assert.equal(shown(page)[0], 45)
+    await rejectReplayed(old, page, 0)
+    assert.deepEqual(profile(), initial)
+    console.log('PASS compact terminal to', name, 'recycled three to six rows', old.id, old.revision, page.revision)
+  }
+  const first = await open('mail', title)
+  assert.deepEqual(shown(first), Array.from({ length: 44 }, (_, i) => 45 - i))
+  const last = await click(53, title, 54)
+  assert.deepEqual(shown(last), [1, 0])
+  const short = await click(26, title)
+  assert.deepEqual(shown(short), [9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+  const roundTrip = await click(8, title, 54)
+  assert.deepEqual(shown(roundTrip), [1, 0])
+  await click(26, title)
+  const third = await click(18, title)
+  assert.deepEqual(shown(third), Array.from({ length: 12 }, (_, i) => 21 - i))
+  const before = profile()
+  tap(first, 0)
+  tap(last, 0)
+  tap({ id: third.id, revision: 0 }, 0)
+  tap({ id: third.id, revision: third.revision + 1 }, 21)
+  await sleep(250)
+  assert.deepEqual(profile(), before)
+  const paid = await twice(0, '已领取「物资 21」', title, 0, 0, 27)
+  assert.equal(profile().money, 150031)
+  assert.deepEqual(profile().mail.filter(m => m.claimed).map(m => m.id), ['fixture-21'])
+  assert.deepEqual(profile().stash, [parcel])
+  assert.equal(shown(paid)[0], 21)
+  await twice(0, '邮件已删除', title, 1, 0, 27)
+  assert.equal(profile().mail.length, 45)
+  assert.equal(profile().money, 150031)
+  await twice(21, '已领取 45 封邮件', title, 0, 0, 27)
+  const balance = 150000 + mail.reduce((sum, m) => sum + m.money, 0)
+  assert.equal(profile().money, balance)
+  assert(profile().mail.every(m => m.claimed && m.id === 'fixture-' + m.future.i))
+  const empty = await twice(23, '已删除 45 封', title, 0, 0, 27)
+  assert.equal(text(empty.slots[4].customName), '没有系统邮件')
+  assert(!empty.slots[18] && !empty.slots[26])
+  assert.deepEqual(profile().mail, [])
+  assert.deepEqual(profile().stash, [parcel])
+  console.log('PASS 46 distinct letters, both page sizes, anchor round trip, stale mail, one claim, Shift delete and claim all')
+
+  const stash = await click(19, '仓库')
+  assert.equal(stash.slots[8].count, 6)
+  const compact = await open('trader', shop, 27)
+  assert.equal(compact.slots[8].count, 6)
+  const catalogue = await click(19, shop)
+  const stock = p => p.slots.slice(0, 15).filter((item, i) => i % 9 < 6 && item).map(model)
+  assert.equal(stock(catalogue).length, 12)
+  const tail = await click(17, shop)
+  assert(stock(tail).length > 0)
+  const full = await click(8, shop, 54)
+  assert.deepEqual([...stock(catalogue), ...stock(tail)], full.slots.slice(0, 17).filter(Boolean).map(model))
+  const back = await click(26, shop)
+  assert.deepEqual(stock(back), stock(tail))
+  tap(catalogue, 0)
+  tap(full, 0)
+  await sleep(220)
+  assert.equal(profile().money, balance)
+  const amount = Number(text(back.slots[0].customLore[0]).match(/×(\d+)/)[1])
+  const cost = Number(text(back.slots[0].customLore[0]).split('◈')[1].replaceAll(',', ''))
+  const id = model(back.slots[0]).split(':')[1]
+  const next = await twice(0, '已购买', shop, 0, 0, 27)
+  assert.equal(model(next.slots[0]), model(back.slots[0]))
+  assert.equal(profile().money, balance - cost)
+  assert.equal(Object.values(profile().loadout).filter(i => i.id === id).reduce((n, i) => n + i.amount, 0), amount)
+  const meds = await click(23, '商人 · 医疗')
+  assert.equal(model(meds.slots[0]), 'craftov:bandage')
+  const after = await twice(0, '已购买', '商人 · 医疗', 0, 1, 27)
+  const lower = after.slots.findIndex((i, slot) => slot >= 27 && model(i) === 'craftov:bandage')
+  assert(lower >= 27)
+  assert.equal(profile().money, balance - cost - 2760)
+  const mark = bot.lines.length
+  tap(after, lower)
+  await message('商人收购价', mark)
+  await twice(lower, '已出售', shop, 1, 0, 27)
+  assert.equal(profile().money, balance - cost - 2760 + 1320)
+  const service = await click(26, '商人 · 服务')
+  for (const i of [1, 3, 5, 10, 12, 14]) assert(service.slots[i])
+  await click(3, title)
+  await click(8, title, 54)
+  const saved = profile()
+  await click(26, title)
+  await stop()
+  await start()
+  await open('trader', shop)
+  assert.deepEqual(profile(), saved)
+  await stop()
+  assert.deepEqual(saved.stash, [parcel])
+  console.log('PASS full catalogue, last page purchase, stack purchase, lower sale, services, shared preference and reset on server restart')
+}
+
 async function reusedWindows () {
   await stop()
   seed({ money: 150000, stash: [{ id: 'tape', amount: 1 }], mail: [
@@ -462,27 +613,13 @@ async function reusedWindows () {
       tap(panel, 50)
       panel = await pageAfter(panel, '商人 · 医疗')
     }
-    assert.equal(panel.id, old.id, 'the fixture must actually recycle the stash window id')
     const slot = mail ? 0 : slotOf(panel, 'bandage')
     const before = profile()
-    const fresh = panel.revision
-    for (const previous of [old, { id: panel.id, revision: 0 }]) {
-      const count = panel.syncs
-      tap(previous, slot)
-      await wait(() => bot.currentWindow !== panel || panel.syncs > count, 'reject and restore the current page')
-      await sleep(150)
-      assert.equal(profile().money, before.money, 'a stale click changed the balance')
-      assert.deepEqual(profile().mail, before.mail)
-      assert.deepEqual(profile().loadout, before.loadout)
-      assert.deepEqual(profile().stash, before.stash)
-      assert(bot.currentWindow === panel)
-      assert.equal(panel.revision, fresh)
-    }
-    assert(fresh > 0 && fresh !== old.revision)
+    await rejectReplayed(old, panel, slot)
     await twice(slot, mail ? '已领取「回执」' : '已购买', mail ? '系统邮件' : '商人')
     assert.equal(profile().money, before.money + (mail ? 350 : -920))
     if (mail) assert.equal(profile().mail[0].claimed, true)
-    console.log('PASS recycled stash to', mail ? 'mail' : 'shop', old.id, old.revision, fresh, 'one current edit')
+    console.log('PASS recycled stash to', mail ? 'mail' : 'shop', old.id, old.revision, panel.revision, 'one current edit')
   }
   await stop()
   await start()
@@ -498,6 +635,7 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(root, 'build/trader-'))
   console.log('Isolated Minestom', port, cwd, username)
   await start()
+  if (process.argv.includes('--compact')) return compactWindows()
   if (process.argv.includes('--reused')) return reusedWindows()
   if (process.argv.includes('--armor')) return armorService()
   await shopping()

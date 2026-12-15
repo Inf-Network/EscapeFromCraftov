@@ -205,5 +205,14 @@ class Analysis(unittest.TestCase):
                 pcm.match(self.zero[:, 0], {'ref': ref})
 
 
+class PracticeTrace(unittest.TestCase):
+    def test_server_search_window_leaves_recorded_positions_intact(self):
+        row = dict(byte=68 + 4000)
+        self.assertEqual(pcm.receipt_frame(row, 68), 1000)
+        row['source'] = 'server'
+        self.assertEqual(pcm.receipt_frame(row, 68), 1000 + pcm.RATE // 20)
+        self.assertEqual(row['byte'], 4068)
+
+
 if __name__ == '__main__':
     unittest.main()

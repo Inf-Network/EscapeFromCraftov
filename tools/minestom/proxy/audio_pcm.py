@@ -223,11 +223,18 @@ def draw(run, spans, result):
     image.save(run / 'waveform.png')
 
 
+def receipt_frame(event, first):
+    # A server confirmation precedes the local render and mixer queues. Advance only
+    # the centre of the search window by one tick. Preserve all recorded PCM positions.
+    ahead = RATE // 20 if event.get('source') == 'server' else 0
+    return (event['byte'] - first) // 4 + ahead
+
+
 def analyse(run, cache, pack):
     raw = (run / 'mix.wav').read_bytes()
     marks = json.loads((run / 'marks.json').read_text())
     receipts = json.loads((run / 'receipts.json').read_text())
-    anchors = [(event['byte'] - marks['series']) // 4 for event in receipts]
+    anchors = [receipt_frame(event, marks['series']) for event in receipts]
     refs = references(cache, pack)
     extended = segments(raw, marks, max(map(len, refs[1].values())) - 1)
     result = measure(extended, refs, anchors)

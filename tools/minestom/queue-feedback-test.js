@@ -89,9 +89,14 @@ async function login (suffix) {
   bot.actions = []
   bot.phases = []
   bot.frames = 0
+  bot.raidTitles = []
   bot._client.on('boss_bar', p => {
     if (p.action === 1) bot.bars.delete(p.entityUUID)
-    if (p.title) bot.bars.set(p.entityUUID, JSON.stringify(nbt.simplify(p.title)))
+    if (p.title) {
+      const title = JSON.stringify(nbt.simplify(p.title))
+      bot.bars.set(p.entityUUID, title)
+      if (title.includes('betterhud:compass_craftov_compass') && title.includes('小队')) bot.raidTitles.push(title)
+    }
   })
   bot._client.on('action_bar', p => bot.actions.push(plain(nbt.simplify(p.text))))
   bot._client.on('custom_payload', ({ channel, data }) => {
@@ -219,10 +224,14 @@ async function run () {
   assert(deploying?.includes('试验场 常规 · 地图准备中 00:00'), sequence)
   assert(!deploying.includes('cancel'))
   assert(sequence.some(line => line.includes('1秒出发')))
-  await wait(() => a.phases.at(-1) === 2 && a.actions.at(-1)?.includes('小队'), 'raid HUD')
+  await wait(() => a.phases.at(-1) === 2 && a.raidTitles.length && a.bars.size === 1 && !guide(a), 'raid HUD')
+  const titles = a.raidTitles.length
   const after = a.actions.length
   await sleep(1200)
-  assert(a.actions.length > after)
+  // The matched atlas puts squad and clock in the graphic title rather than the action bar.
+  assert(a.raidTitles.length > titles)
+  assert(a.raidTitles.slice(titles).every(t => t.includes('试验场') && !t.includes('大厅 · 干员')))
+  assert.equal(a.bars.size, 1)
   assert(!a.actions.slice(after).some(line => waiting(line) || !line))
   assert(!again.actions.some(waiting) && !e.actions.some(waiting))
   assert.deepEqual(a.phases, [0, 1, 0, 1, 0, 1, 2])

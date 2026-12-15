@@ -20,6 +20,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 [混合版本群组联测](docs/migration/proxy44.md)已在隔离环境验证 1.21.11 与 26.4 同时进入大厅、跨版本组队和结算。测试组合使用 PacketEvents 2.15.1、VelocityScoreboardAPI 2.1.2。隔离测试还检查了 [UniversalAuth 入口兼容性](docs/migration/limbo.md)。旧构建拒绝 26.4。候选构建下，七个实测版本分别完成了[注册、转服、单人入局、原局重连和放弃结算](docs/migration/auth-play.md)。原版 1.21.11 和 26.4 还通过了同队实测。[INF 1.5.0 与原版 26.4 同队](docs/migration/auth-play.md#inf-与原版同队验证477)已验证重连后的增强 HUD，也已实测[从本地导入包启动和重新登录](docs/migration/inf-prepare.md#从导入包启动游戏481)。所有账号均为临时离线账号。共享代理未切换，正版绑定未验证。
 
+机库中加载匹配资源包后，左上显示当前干员、块币和战备值，右上显示等级和段位。新手指引把目标和方向距离分成两行。靠近并看向可用站点时，准星下方会显示对应的右键提示。
+
 机库里可右键展台打开部署、仓库、商人、交易行、干员、护航大厅、收藏室和战绩，也可以直接走到个人靶场入口或赛季榜台。未加载资源包时使用原版图标。详见[大厅站点位置和用法](docs/migration/lobby-stations.md)。
 
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)。输入 `/cv guide 1`、`/cv guide 2` 或 `/cv guide 3` 可直达目标、规则或操作页。每页保留两步进度，短屏上无需滚动即可开始或跳过。可从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。

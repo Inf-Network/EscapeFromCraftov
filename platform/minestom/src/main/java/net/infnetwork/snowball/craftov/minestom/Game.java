@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.hud.HangarOverlay;
 import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
 import net.infnetwork.snowball.craftov.minestom.hud.Reticle;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
@@ -1509,6 +1510,15 @@ final class Game {
         }
     }
 
+    private @Nullable HangarOverlay hangarPanel(Player player) {
+        if (!hud.compatible(player) || !canUseTerminal(player) || queued(player) || replay.watching(player)
+                || player.getOpenInventory() != null) return null;
+        UUID id = player.getUuid();
+        Profile profile = accounts.lobbyProfile(id);
+        if (profile == null) return null;
+        return HangarOverlay.capture(profile, lobby.get(id).equippedValue(), stations.prompt(player));
+    }
+
     void tick() {
         if (stopping) return;
         // Minestom unschedules a repeating task if an exception escapes the callback.
@@ -1583,7 +1593,7 @@ final class Game {
             }
             if (now % 5 == 0) {
                 stations.guide(now, p -> canUseTerminal(p) && !queued(p) && !replay.watching(p)
-                        && p.getOpenInventory() == null ? nextStep(p) : null);
+                        && p.getOpenInventory() == null ? nextStep(p) : null, this::hangarPanel);
             }
             if (now % 900 == 0) {
                 for (Player p : online.values()) {

@@ -78,16 +78,21 @@ async function login (suffix, status) {
   return bot
 }
 
-async function cleared (bot) {
+async function cleared (bot, hangar = false) {
   const hud = bot.hud
-  assert.equal(hud.added, 1)
+  if (hangar) await wait(() => hud.top.includes('大厅 · 干员'), 'personal panel restored in the hangar')
+  assert.equal(hud.added, hangar ? 2 : 1)
   assert.equal(hud.removed, 1)
-  assert.equal(hud.bars.size, 0)
-  assert.equal(hud.top, '')
+  assert.equal(hud.bars.size, hangar ? 1 : 0)
+  if (hangar) {
+    assert(hud.top.includes('战备值'))
+    assert(!hud.title.includes('compass_craftov_compass'))
+  } else assert.equal(hud.top, '')
   assert.equal(hud.bottom, '')
   const index = hud.events.length
   await sleep(550)
-  assert(!hud.events.slice(index).some(Boolean), 'HUD reappeared after returning home')
+  assert(hud.events.slice(index).every(line => !line || (hangar && line.includes('大厅 · 干员'))),
+    'raid HUD reappeared after returning home')
 }
 
 async function exercise () {
@@ -149,7 +154,7 @@ async function exercise () {
     assert(a.hud.events.some(line => line.includes('撤离中 1秒')))
     await a.ask('/cv status', '大厅')
   }
-  await cleared(a)
+  await cleared(a, exported)
   console.log('PASS', exported ? 'published map labels' : 'turning, timed extraction and return to lobby')
 }
 

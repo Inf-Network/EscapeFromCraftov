@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.hud.HangarOverlay;
 import net.infnetwork.snowball.craftov.minestom.LobbyStations.Station;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
@@ -32,7 +33,8 @@ final class GuideWaypoints implements AutoCloseable {
     // A close-up billboard clips the top HUD. Leave a half-block margin before showing it again.
     private static final double HIDE_AT = 4.5, RESTORE_AT = 5.0;
     private record Arrow(Station station, boolean packed) {}
-    private record View(@Nullable Entity marker, BossBar bar) {
+    private record View(@Nullable Entity marker, BossBar bar, String objective, String bearing,
+                        @Nullable HangarOverlay panel) {
         void clear(Player player) {
             if (marker != null) marker.removeViewer(player);
             // Hiding a bar alone leaves it registered. Other HUDs own their own bars and action text.
@@ -51,6 +53,10 @@ final class GuideWaypoints implements AutoCloseable {
     }
 
     void tick(long now, Function<Player, Guide.@Nullable Step> next) {
+        tick(now, next, ignored -> null);
+    }
+
+    void tick(long now, Function<Player, Guide.@Nullable Step> next, Function<Player, @Nullable HangarOverlay> panels) {
         var players = lobby.getPlayers();
         views.entrySet().removeIf(entry -> {
             Player player = entry.getKey();
@@ -59,7 +65,7 @@ final class GuideWaypoints implements AutoCloseable {
             return true;
         });
         for (Player player : players) {
-            if (player.isOnline() && player.getInstance() == lobby) update(player, next.apply(player));
+            if (player.isOnline() && player.getInstance() == lobby) update(player, next.apply(player), panels.apply(player));
         }
         if (now % BOB == 0) {
             var offset = new Vec(0, now % (BOB * 2) == 0 ? 0 : .18, 0);
@@ -74,39 +80,48 @@ final class GuideWaypoints implements AutoCloseable {
         }
     }
 
-    boolean guiding(Player player) { return views.containsKey(player); }
+    boolean guiding(Player player) {
+        View view = views.get(player);
+        return view != null && !view.objective.isEmpty();
+    }
 
-    void update(Player player, Guide.@Nullable Step step) {
+    void update(Player player, Guide.@Nullable Step step) { update(player, step, null); }
+
+    void update(Player player, Guide.@Nullable Step step, @Nullable HangarOverlay panel) {
         Station station = step == null ? null : step.station();
         View old = views.get(player);
-        if (station == null || !player.isOnline() || player.getInstance() != lobby) {
+        if ((station == null && panel == null) || !player.isOnline() || player.getInstance() != lobby) {
             if (old != null) views.remove(player).clear(player);
             return;
         }
-        Pos from = player.getPosition();
-        double distance = Math.hypot(station.base.x() - from.x(), station.base.z() - from.z());
-        boolean show = old != null && old.marker == null ? distance >= RESTORE_AT : distance > HIDE_AT;
-        var marker = show ? arrows.computeIfAbsent(new Arrow(station, loaded.test(player)), this::spawn) : null;
-        String objective = switch (step) {
-            case MODULE -> "靶场 · 菜单试装";
-            case EXTRACT -> "开始行动 · 成功撤离";
-            default -> station.title;
-        };
-        var title = Component.text("下一站 · " + objective, NamedTextColor.GOLD)
-                .append(Component.text("   " + bearing(from, station.base), NamedTextColor.WHITE));
-        if (old == null) {
-            if (marker != null) marker.addViewer(player);
-            var bar = BossBar.bossBar(title, 1, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
-            views.put(player, new View(marker, bar));
-            player.showBossBar(bar);
-        } else {
-            if (old.marker != marker) {
-                if (old.marker != null) old.marker.removeViewer(player);
-                if (marker != null) marker.addViewer(player);
-                views.put(player, new View(marker, old.bar));
+        Entity marker = null;
+        String objective = "", direction = "";
+        if (station != null) {
+            Pos from = player.getPosition();
+            double distance = Math.hypot(station.base.x() - from.x(), station.base.z() - from.z());
+            boolean hidden = old != null && !old.objective.isEmpty() && old.marker == null;
+            if (hidden ? distance >= RESTORE_AT : distance > HIDE_AT) {
+                marker = arrows.computeIfAbsent(new Arrow(station, loaded.test(player)), this::spawn);
             }
-            if (!old.bar.name().equals(title)) old.bar.name(title);
+            objective = switch (step) {
+                case MODULE -> "靶场 · 菜单试装";
+                case EXTRACT -> "开始行动 · 成功撤离";
+                default -> station.title;
+            };
+            direction = bearing(from, station.base);
         }
+        if (old != null && old.marker == marker && old.objective.equals(objective) && old.bearing.equals(direction)
+                && java.util.Objects.equals(old.panel, panel)) return;
+        Component title = panel == null ? Component.text("下一站 · " + objective, NamedTextColor.GOLD)
+                .append(Component.text("   " + direction, NamedTextColor.WHITE)) : panel.render(objective, direction);
+        if (old == null || old.marker != marker) {
+            if (old != null && old.marker != null) old.marker.removeViewer(player);
+            if (marker != null) marker.addViewer(player);
+        }
+        BossBar bar = old == null ? BossBar.bossBar(title, 1, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS) : old.bar;
+        views.put(player, new View(marker, bar, objective, direction, panel));
+        if (old == null) player.showBossBar(bar);
+        else if (!bar.name().equals(title)) bar.name(title);
     }
 
     static String bearing(Pos from, Pos to) {

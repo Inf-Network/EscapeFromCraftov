@@ -61,13 +61,23 @@ async function start () {
   }
   // A port collision must fail before the bot attempts to connect.
   await wait(() => current.stdout.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
-  assert.deepEqual(listener(), [`p${child.pid}`, `n127.0.0.1:${port}`])
+  await connect()
+}
+
+async function connect () {
+  assert.deepEqual(listener(), [`p${server.child.pid}`, `n127.0.0.1:${port}`])
   const session = mineflayer.createBot({ host: '127.0.0.1', port, username, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   const modelsReady = modelPack.attach(session)
   bot = session
   session.lines = []
   session.on('messagestr', (line, type) => { if (type !== 'game_info') session.lines.push(line) })
   session.on('windowOpen', window => opened.add(window))
+  for (const event of ['window_items', 'set_slot']) session._client.on(event, packet => {
+    const window = session.currentWindow
+    if (!window || window.id !== packet.windowId) return
+    window.revision = packet.stateId
+    if (event === 'window_items') window.syncs = (window.syncs || 0) + 1
+  })
   session.on('error', error => { session.failure = error })
   session.on('kicked', reason => { session.failure = Error(`Kicked: ${JSON.stringify(reason)}`) })
   session.once('end', () => {
@@ -79,6 +89,15 @@ async function start () {
   uuid ??= bot._client.uuid
   assert.match(uuid, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
   assert.equal(bot._client.uuid, uuid)
+}
+
+async function rejoin (expected) {
+  const previous = bot
+  bot = null
+  previous.quit()
+  await wait(() => previous.ended, 'logout before reconnect')
+  await connect()
+  assert.deepEqual(profile(), expected)
 }
 
 async function stop () {
@@ -119,7 +138,8 @@ async function open (cmd, title) {
 }
 
 async function pageAfter (previous, title) {
-  const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) && bot.currentWindow, title)
+  const page = await wait(() => bot.currentWindow !== previous && opened.has(bot.currentWindow) &&
+    Number.isInteger(bot.currentWindow.revision) && bot.currentWindow, title)
   assert(text(page.title).startsWith(title), text(page.title))
   assert.equal(page.inventoryStart, 54)
   return page
@@ -127,8 +147,9 @@ async function pageAfter (previous, title) {
 
 // A second click on exactly the same page must not act on its replacement.
 function tap (page, slot, mode = 0, mouseButton = 0) {
+  assert(Number.isInteger(page.revision), 'missing server window revision')
   bot._client.write('window_click', {
-    windowId: page.id, stateId: 0, slot, mouseButton, mode, changedSlots: [], cursorItem: null
+    windowId: page.id, stateId: page.revision, slot, mouseButton, mode, changedSlots: [], cursorItem: null
   })
 }
 
@@ -163,8 +184,11 @@ const lore = item => item.customLore.map(text).join(' ')
 async function reject (slot, reason) {
   const before = profile()
   const index = bot.lines.length
-  tap(bot.currentWindow, slot)
+  const page = bot.currentWindow
+  tap(page, slot)
   await message(reason, index)
+  assert(bot.currentWindow === page, 'refusal replaced the inventory')
+  assert(!bot.lines.slice(index).some(line => /已领取|已取出容器/.test(line)))
   assert.deepEqual(profile(), before)
 }
 
@@ -182,13 +206,25 @@ async function exercise () {
   assert.equal(model(first.slots[48]), 'craftov:ui/icon_fill')
   assert(lore(first.slots[50]).includes('最早约 20 分钟后到账'))
   assert(JSON.stringify(first.slots[10].components).includes(legacy.id))
-  tap(first, 53)
-  const last = await pageAfter(first, '暂存箱')
+  // Reuse the original ID on page two. A constant zero would fail the genuine claim below.
+  let current = first
+  for (let i = 0; i < 126; i++) {
+    tap(current, 50)
+    current = await pageAfter(current, '暂存箱')
+  }
+  tap(current, 53)
+  const last = await pageAfter(current, '暂存箱')
+  assert.equal(last.id, first.id)
+  assert(last.revision > 0 && last.revision !== first.revision)
   assert(last.slots[45] && !last.slots[53])
   const before = profile()
+  const syncs = last.syncs
   tap(first, 48)
+  await wait(() => last.syncs > syncs, 'stale revision resync')
   await sleep(160)
+  assert(bot.currentWindow === last)
   assert.deepEqual(profile(), before)
+  console.log(`PASS reused mailbox window ${last.id}, rejected state ${first.revision}, current state ${last.revision}`)
   const empty = await twice(48, '已领取 28 件物品', '暂存箱')
   assert(!empty.slots[9] && !empty.slots[45])
   const saved = profile()
@@ -229,50 +265,87 @@ async function exercise () {
   console.log('PASS an oversized UID record cannot split, merge or consume its neighbour')
 }
 
-async function movedIdentities () {
-  const child = { ...screws(1), uid: 'delivered-child' }
-  const worn = { id: 'pack_1', amount: 1, uid: 'delivered-pack' }
-  const parcel = { ...worn, contents: [child] }
-  seed({ loadout: {}, secure: [], stash: [], mailbox: [parcel, child, worn, screws(2)] })
+const child = { ...screws(1), uid: 'delivered-child', future: { serial: 17 } }
+const worn = { id: 'pack_1', amount: 1, uid: 'delivered-pack' }
+const parcel = { ...worn, contents: [child] }
+
+async function conflictingCarrier (duplicate) {
+  // Isolate each collision: the outer UID must not mask a missing check on the child.
+  const remaining = [duplicate, screws(2)]
+  seed({ loadout: {}, secure: [], stash: [], mailbox: [parcel, ...remaining] })
   await start()
   await open('mailbox', '暂存箱')
-  await twice(48, '已领取 1 件物品 · 暂存箱剩余 3 件 · 物品记录异常', '暂存箱')
-  assert.deepEqual(profile().stash, [parcel])
-  await reject(9, '无法移动')
+  await twice(48, '已领取 1 件物品 · 暂存箱剩余 2 件 · 物品记录异常', '暂存箱')
+  const saved = profile()
+  assert.deepEqual(saved.stash, [parcel])
+  assert.deepEqual(saved.mailbox, remaining)
+  assert.deepEqual(saved.loadout, {})
+  assert.deepEqual(saved.secure, [])
+  await reject(9, '物品记录异常')
+  await reject(48, '物品记录异常')
   const page = await open('stash', '仓库')
   assert.equal(model(page.slots[9]), 'craftov:pack_1')
-  tap(page, 9)
-  await pageAfter(page, '仓库')
-  await wait(() => profile().loadout[18]?.uid === child.uid, 'unpack into carry cells')
-  assert.deepEqual(profile().loadout, { 18: child, 36: worn })
-  assert.deepEqual(profile().stash, [])
+  await reject(9, '无法移动，请检查容器内容、物品编号和仓库容量')
+  await rejoin(saved)
+  await stop()
+  assert.deepEqual(profile(), saved)
+  console.log('PASS conflicting carrier stays packed through rejection and reconnect', duplicate.uid)
+}
+
+async function rejectDuplicates () {
   await open('mailbox', '暂存箱')
-  await reject(48, '无法移动')
-  await reject(10, '无法移动')
+  await reject(48, '物品记录异常')
+  await reject(9, '物品记录异常')
+  await reject(10, '物品记录异常')
+}
+
+async function laterDelivery () {
+  seed({ loadout: {}, secure: [], stash: [], mailbox: [parcel] })
+  await start()
+  await open('mailbox', '暂存箱')
+  await twice(9, '已领取 1 件物品 · 暂存箱剩余 0 件', '暂存箱')
+  assert.deepEqual(profile().stash, [parcel])
+  assert.deepEqual(profile().mailbox, [])
+  await open('stash', '仓库')
+  await twice(9, '已取出容器，配装已保存', '仓库')
+  const equipped = profile()
+  assert.deepEqual(equipped.loadout, { 18: child, 36: worn })
+  assert.deepEqual(equipped.stash, [])
+  assert.deepEqual(equipped.secure, [])
+  assert.deepEqual(equipped.mailbox, [])
+  await stop()
+  assert.deepEqual(profile(), equipped)
+
+  // Only add the simulated late delivery after the legitimate equip has committed.
+  const delivery = [child, worn, screws(2)]
+  seed({ mailbox: delivery })
+  await start()
+  const delivered = { ...equipped, mailbox: delivery }
+  assert.deepEqual(profile(), delivered)
+  await rejectDuplicates()
+  await rejoin(delivered)
+  await rejectDuplicates()
   const safe = await open('secure', '安全箱')
-  const slot = safe.inventoryStart + 9 // The bottom row group starts at carry slot 9.
+  const slot = safe.inventoryStart + 9 // Carry cell 18 in the lower inventory.
   assert.equal(model(safe.slots[slot]), 'craftov:screws')
   tap(safe, slot)
   await pageAfter(safe, '安全箱')
   await wait(() => profile().secure[0]?.uid === child.uid, 'move into secure storage')
-  await open('mailbox', '暂存箱')
-  await reject(9, '无法移动')
+  const protectedProfile = { ...delivered, loadout: { 36: worn }, secure: [child] }
+  assert.deepEqual(profile(), protectedProfile)
+  await rejectDuplicates()
   await twice(11, '已领取 1 件物品 · 暂存箱剩余 2 件', '暂存箱')
-  const saved = profile()
-  assert.deepEqual(saved.stash, [screws(2)])
-  assert.deepEqual(saved.loadout, { 36: worn })
-  assert.deepEqual(saved.secure, [child])
-  assert.deepEqual(saved.mailbox, [child, worn])
+  const saved = { ...protectedProfile, stash: [screws(2)], mailbox: [child, worn] }
+  assert.deepEqual(profile(), saved)
+  await rejoin(saved)
+  await rejectDuplicates()
   await stop()
   await start()
   assert.deepEqual(profile(), saved)
-  await open('mailbox', '暂存箱')
-  await reject(48, '无法移动')
-  await reject(9, '无法移动')
-  await reject(10, '无法移动')
+  await rejectDuplicates()
   await stop()
   assert.deepEqual(profile(), saved)
-  console.log('PASS duplicate UIDs blocked across unpacking, wearing, secure storage, later claims and restart')
+  console.log('PASS clean equip, late duplicate delivery blocked in carry and secure cells, one valid later claim, reconnect and restart')
 }
 
 async function failedSave () {
@@ -309,7 +382,9 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(root, 'build/mailbox-bulk-'))
   await start()
   await exercise()
-  await movedIdentities()
+  await conflictingCarrier(child)
+  await conflictingCarrier(worn)
+  await laterDelivery()
   await failedSave()
   assert.deepEqual(listener(), [])
   console.log('PASS clean shutdown on loopback', port)

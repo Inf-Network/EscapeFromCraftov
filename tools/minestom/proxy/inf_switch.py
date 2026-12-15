@@ -127,6 +127,7 @@ def exercise(shots, session, run, profile, hidden):
         phases = [line.split(' -> ')[1] for line in debug if line.startswith('Received craftov:state ')]
         require(debug.count('Replied to craftov:hello 1') == count and debug.count('Enabled INF HUD v1') == count,
                 'Unexpected hello or HUD negotiation count')
+        require(debug.count('Enabled local Craftov search models v1') == count, 'Incorrect model negotiation count')
         require([phase for phase in phases if phase != 'null'] == states, f'Unexpected states {phases}')
         require(not any('Sent craftov:proof' in line for line in debug), 'Unexpected competition proof')
 

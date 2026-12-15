@@ -125,6 +125,27 @@ final class SpectatorLabelsTest implements RaidAccess {
         return TEXT.serialize(bars.iterator().next().name());
     }
 
+    @Test void delayedChatCannotCrossFromPlaybackToLiveFollowing() {
+        begin();
+        assertTrue(replay.saved(viewer, null, () -> returns++));
+        long playback = replay.chatSequence();
+        assertNull(replay.followedPlayer(viewer, playback));
+        replay.tick(12);
+        long live = replay.chatSequence();
+        assertNull(replay.followedPlayer(viewer, playback));
+        assertSame(first, replay.followedPlayer(viewer, live));
+        assertNull(replay.followedPlayer(new Actor(raid, viewer.getUuid(), "Reconnect"), live));
+        actors.remove(first);
+        assertNull(replay.followedPlayer(viewer, live));
+        replay.tick(13);
+        assertSame(second, replay.followedPlayer(viewer, live));
+        assertNull(replay.followedPlayer(viewer, playback));
+        assertTrue(replay.command(viewer, "leave"));
+        assertNull(replay.followedPlayer(viewer, live));
+        replay.tick(14);
+        assertNull(replay.followedPlayer(viewer, replay.chatSequence()));
+    }
+
     @Test void onlyTheOriginalConnectionCanReviewItsFirstSavedReceiptWhileFollowing() {
         begin();
         assertFalse(replay.receipt(viewer));

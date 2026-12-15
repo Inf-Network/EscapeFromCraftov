@@ -149,7 +149,9 @@ async function chat (sender, recipients, viewer, channel = '小队') {
     for (const line of messages) {
       assert(line.startsWith(`[${channel}] `), line)
       if (privateNames && channel === '小队' && (sender === viewer || actor === viewer)) {
-        assert(!line.includes(sender.username) && line.includes('号'), line)
+        const seat = ['a', 'b', 'c'].indexOf(sender.username.slice(-1)) + 1
+        assert(seat > 0)
+        assert.equal(line, `[小队] ${seat} 号 » ${token}`)
       } else assert(line.includes(sender.username), line)
     }
   }

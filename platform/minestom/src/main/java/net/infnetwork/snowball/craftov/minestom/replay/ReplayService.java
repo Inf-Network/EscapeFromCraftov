@@ -26,6 +26,10 @@ public final class ReplayService {
     private final boolean enabled;
     private final Map<Instance, ReplayTrack> recordings = new IdentityHashMap<>();
     private final Map<Player, Session> sessions = new IdentityHashMap<>();
+    // Only the tick thread increments this counter. Incoming chat reads it without touching sessions.
+    private volatile long followSequence;
+
+    public long chatSequence() { return followSequence; }
 
     public ReplayService(Worlds worlds, boolean enabled) {
         this.worlds = worlds;
@@ -85,6 +89,15 @@ public final class ReplayService {
         session.summary = summary;
         session.home = home;
         return true;
+    }
+
+    /** Follow only a validated live seat. A recording must never grant a live chat audience. */
+    public @Nullable Player followedPlayer(Player viewer, long sentAt) {
+        var session = sessions.get(viewer);
+        if (session == null || session.leaving || session.clip != null || session.home == null
+                || session.firstFollow == 0 || session.firstFollow > sentAt) return null;
+        var target = session.currentTarget();
+        return target == null ? null : target.player();
     }
 
     /** Only the original connection, while actually following a current squadmate. */
@@ -150,6 +163,7 @@ public final class ReplayService {
         SpectatorLabels.@Nullable Target target;
         int index;
         double time;
+        long firstFollow;
         boolean skip, leaving, announced;
 
         Session(Player viewer, RaidAccess access, SpectatorLabels labels, ReplayTrack.@Nullable Clip clip, long tick) {
@@ -207,6 +221,7 @@ public final class ReplayService {
                 boolean firstTarget = target == null;
                 target = current;
                 room.following(current);
+                if (firstTarget) firstFollow = ++followSequence;
                 // Switching seats or refreshing a nickname must not repeat the receipt.
                 if (firstTarget && summary != null) viewer.sendMessage(summary);
                 if (switched) viewer.sendMessage(current.hint());

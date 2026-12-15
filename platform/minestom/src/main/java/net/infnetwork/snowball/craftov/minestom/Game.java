@@ -1307,16 +1307,47 @@ final class Game {
         return from == null ? to == null : to != null && to.raid == from.raid && from.squad == to.squad;
     }
 
-    void chat(Player player, Instance source, String message) {
-        if (!links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
-        Seat from = seats.get(player.getUuid());
-        if (from == null ? !socialLobby(player) : source != from.raid.world()) return;
-        if (network.blocked(player) || from == null && network.selected(player, message)) return;
-        Component line = Component.text((from == null ? "[大厅] " : "[小队] ")
-                + identity.prefix(player) + network.name(player) + " » " + message);
-        for (Player recipient : online.values()) {
-            if (from == null ? socialLobby(recipient) : recipient.getInstance() == source && visible(player, recipient)) {
-                recipient.sendMessage(line);
+    // Follow the original raid seat, never the current lobby party. A seat goes away before
+    // a player can follow a live teammate, so a settled viewer needs a fresh camera check.
+    private @Nullable Seat chatSeat(Player player, long sentAt) {
+        if (online.get(player.getUuid()) != player || !player.isOnline() || player.isRemoved() || transfers.busy(player)) return null;
+        Player active = replay.watching(player) ? replay.followedPlayer(player, sentAt) : player;
+        if (active == null) return null;
+        Seat seat = seats.get(active.getUuid());
+        if (seat == null || !seat.members.contains(player.getUuid()) || !new Access(seat.raid).active(active)) return null;
+        return seat;
+    }
+
+    // A replay and its follow camera share an instance. Capture the last live follow before
+    // queuing the message so the next tick cannot add a sender or recipient mid-delivery.
+    Runnable chatDelivery(Player player, Instance source, String message) {
+        long sentAt = replay.chatSequence();
+        return () -> chat(player, source, message, sentAt);
+    }
+
+    private void chat(Player player, Instance source, String message, long sentAt) {
+        if (stopping || !links.containsKey(player) || player.getInstance() != source || transfers.busy(player)) return;
+        boolean lobbyChat = socialLobby(player);
+        Seat from = lobbyChat ? null : chatSeat(player, sentAt);
+        if (!lobbyChat && from == null) return;
+        if (network.blocked(player) || lobbyChat && network.selected(player, message)) return;
+        String name = network.name(player);
+        Component line = Component.text((lobbyChat ? "[大厅] " : "[小队] ")
+                + identity.prefix(player) + name + " » " + message);
+        if (from == null) {
+            for (Player recipient : online.values()) if (socialLobby(recipient)) recipient.sendMessage(line);
+            return;
+        }
+        // Never reveal a login name through the private camera while Meta is pending.
+        boolean hideName = spectatorAliases && name.equalsIgnoreCase(player.getUsername());
+        Component anonymous = hideName ? Component.text("[小队] " + (from.members.indexOf(player.getUuid()) + 1)
+                + " 号 » " + message) : line;
+        for (UUID id : from.members) {
+            Player recipient = online.get(id);
+            if (recipient == null) continue;
+            Seat to = chatSeat(recipient, sentAt);
+            if (to != null && to.raid == from.raid && to.squad == from.squad) {
+                recipient.sendMessage(replay.watching(player) || replay.watching(recipient) ? anonymous : line);
             }
         }
     }

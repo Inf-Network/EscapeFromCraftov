@@ -1,4 +1,4 @@
-// Private spectator labels and the saved personal receipt. The only host is our own headless child on loopback.
+// Private spectator labels, saved receipts and live squad chat. The only host is our own headless child on loopback.
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { createRequire } = require('node:module')
 const { randomBytes } = require('node:crypto')
@@ -138,6 +138,25 @@ function expectedReceipt (r) {
     ` · 经验 +${r.xp} · 排位分 ${points} · /cv report 重看`
 }
 
+async function chat (sender, recipients, viewer, channel = '小队') {
+  const token = 'signal' + randomBytes(6).toString('hex')
+  sender.chat(token)
+  for (const receiver of recipients) await receiver.expect(token)
+  await sleep(220)
+  for (const actor of clients) {
+    const messages = actor.lines.filter(line => line.includes(token))
+    assert.equal(messages.length, Number(recipients.includes(actor)), `${sender.username} -> ${actor.username}: ${messages}`)
+    for (const line of messages) {
+      assert(line.startsWith(`[${channel}] `), line)
+      if (privateNames && channel === '小队' && (sender === viewer || actor === viewer)) {
+        const seat = ['a', 'b', 'c'].indexOf(sender.username.slice(-1)) + 1
+        assert(seat > 0)
+        assert.equal(line, `[小队] ${seat} 号 » ${token}`)
+      } else assert(line.includes(sender.username), line)
+    }
+  }
+}
+
 async function scenario () {
   const [victim, first, second, rival] = await Promise.all(['a', 'b', 'c', 'd'].map(login))
   for (const mate of [first, second]) {
@@ -148,6 +167,7 @@ async function scenario () {
   for (const p of clients) await p.expect('行动 #')
   await sleep(650)
   await Promise.all([side(first, 1), side(second, -1)])
+  const lobby = await login('f')
   const late = await login('e')
   await late.ask('/cv queue proving NORMAL', '已加入匹配')
   await late.expect('行动 #')
@@ -187,6 +207,8 @@ async function scenario () {
     assert.deepEqual(p.cameras, [])
   }
   console.log('PASS saved once before playback, private camera, no live or foreign players')
+  await chat(victim, [], victim)
+  await chat(first, [first, second], victim)
   if (!privateNames) await shift(victim)
   const targets = [first, second]
   const label = p => {
@@ -226,12 +248,19 @@ async function scenario () {
     assert.deepEqual(victim.profile(), saved)
   }
   await verify(initial)
+  await chat(victim, [victim, first, second], victim)
+  await chat(other, [first, second, victim], victim)
+  await chat(rival, [rival], victim)
+  await chat(late, [late], victim)
+  await chat(lobby, [lobby], victim, '大厅')
   const bar = [...victim.bars.keys()][0]
   const mark = victim.lines.length
   if (privateNames) initial.disconnect()
   else await initial.ask('/cv leave confirm', '已放弃')
   await victim.expect(caption(other), mark)
   await verify(other)
+  await chat(victim, [victim, other], victim)
+  await chat(other, [victim, other], victim)
   await sleep(500)
   assert.deepEqual([...victim.bars.keys()], [bar])
   assert.deepEqual(victim.labels, [caption(initial), caption(other)])
@@ -256,6 +285,9 @@ async function scenario () {
   assert.equal(victim.cameras.at(-1), victim.entity.id)
   assert.equal(victim.cues.at(-1), '')
   assert.deepEqual(victim.profile(), saved)
+  if (!privateNames) await chat(other, [other], victim)
+  await chat(victim, [victim, lobby, privateNames ? other : initial], victim, '大厅')
+  console.log('PASS live spectator chat, no playback, rival, cross-raid or lobby leakage, switch and clean return')
   console.log('PASS anonymous actors, unrelated raid, one settlement and clean return', privateNames ? 'private' : 'local')
 }
 

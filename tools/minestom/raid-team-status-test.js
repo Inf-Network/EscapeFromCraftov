@@ -118,8 +118,51 @@ async function walk (bot, extract) {
   bot.setControlState('forward', true)
   await wait(() => extract ? bot.entity.position.x > 19 : bot.entity.position.x < 10.5, 'separate players')
   bot.clearControlStates()
-  if (extract && !bot.failSave) await bot.expect('撤离成功，已返回大厅')
 }
+// A separate disposable login holds the single profile writer ahead of the exit.
+// Open the FIFO only once its reader is present, so no timing guess can produce a pass.
+async function delayedExit (owner, viewer, expected) {
+  const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
+  const name = 'Delay' + prefix
+  const uuid = nameToMcOfflineUUID(name)
+  const pipe = path.join(cwd, 'minestom-data/players', uuid + '.json')
+  execFileSync('mkfifo', [pipe])
+  const loading = login('Delay').catch(error => { failure = error })
+  const fd = await wait(() => {
+    try { return fs.openSync(pipe, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK) } catch (e) {
+      if (e.code !== 'ENXIO') throw e
+    }
+  }, 'profile reader at FIFO', 6000)
+  try {
+    fs.unlinkSync(pipe)
+    const before = owner.profile()
+    assert(before.activeRaid)
+    await walk(owner, true)
+    const pending = '结算中 ' + owner.username
+    const deadline = Date.now() + 6500
+    while (true) {
+      const panel = await rows(viewer)
+      if (panel.includes(pending)) break
+      assert.deepEqual(panel, [...expected, alive(owner)])
+      assert(Date.now() < deadline, 'missing pending outcome')
+      await sleep(200)
+    }
+    await sleep(300)
+    await check(viewer, ...expected, pending)
+    assert.deepEqual(owner.profile(), before)
+    assert(!owner.lines.some(line => line.includes('撤离成功')))
+  } finally {
+    try { fs.writeSync(fd, JSON.stringify({ uuid, name, receivedStarter: true })) } finally { fs.closeSync(fd) }
+  }
+  const peer = await loading
+  if (failure) throw failure
+  peer.disconnect()
+  await owner.expect('撤离成功，已返回大厅')
+  assert(!owner.profile().activeRaid)
+  await check(viewer, ...expected, '已撤离 ' + owner.username)
+  console.log('PASS two pending terminal reads with unchanged disk profile, then committed extraction')
+}
+
 // The client is external to Mineflayer. Each step waits for both sides of the transition.
 async function shots (leader, mate) {
   const input = require('node:readline').createInterface({ input: process.stdin })
@@ -146,6 +189,7 @@ async function shots (leader, mate) {
     const back = await login('Beryl')
     await back.expect('行动 #')
     await walk(back, true)
+    await back.expect('撤离成功，已返回大厅')
     await check(leader, alive(leader), '已撤离 ' + back.username, '存活 ❤100 ' + camera)
     await leader.ask('/cv leave confirm', '已放弃')
     await stage('final')
@@ -173,7 +217,8 @@ async function run () {
   await back.expect('行动 #')
   await check(b, alive(a), alive(b), alive(back))
   console.log('PASS fixed roster, same-instance opponents hidden, disconnect and rejoin')
-  await Promise.all([walk(b, false), walk(back, true)])
+  await walk(b, false)
+  await delayedExit(back, b, [alive(a), alive(b)])
   const extracted = '已撤离 ' + back.username
   await check(b, alive(a), alive(b), extracted)
   await back.ask('/party leave', '已离开小队')

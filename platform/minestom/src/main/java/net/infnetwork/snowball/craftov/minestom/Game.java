@@ -236,6 +236,13 @@ final class Game {
             seats.get(id).avatar.received(now, actor);
             match.detachedHit(id, actor, points);
         }
+        @Override public void detachedAreaHit(Entity target, double points) {
+            UUID id = detachedOwner(target);
+            if (id == null || rejoinProtected(id)) return;
+            // Environmental events have no opponent and cannot extend the logout penalty.
+            Actions match = actions.get(world());
+            if (match != null) match.detachedHit(id, null, points);
+        }
         @Override public void cast(Player user, double points, double range) {
             Actions match = actions.get(world());
             if (match != null && active(user)) match.cast(user, points, range);

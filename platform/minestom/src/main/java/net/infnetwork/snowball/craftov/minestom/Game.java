@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.hud.ActionClock;
 import net.infnetwork.snowball.craftov.minestom.hud.HangarOverlay;
 import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
 import net.infnetwork.snowball.craftov.minestom.hud.Reticle;
@@ -2068,8 +2069,7 @@ final class Game {
         if (match != null && match.downed(id)) {
             seat.hold.reset();
             links.get(player).update(player, Phase.RAID);
-            hud.clear(player);
-            if (links.get(player).drawsHud(player, now)) display(player, seat, match, null, Component.empty());
+            display(player, seat, match, null, Component.empty());
             return;
         }
         var access = accounts.access(id, seat.bag, packedCursor(player));
@@ -2105,13 +2105,20 @@ final class Game {
         int flags = (match.downed(id) ? HudFrame.DOWN : 0) | (match.exhausted(id) ? HudFrame.TIRED : 0)
                 | (match.overloaded(id) ? HudFrame.HEAVY : 0);
         boolean graphics = hud.compatible(player);
-        boolean extracting = target != null && !target.blocked() && target.holdLeft() > 0;
-        String prompt = !extracting && graphics ? match.prompt(player, seat.luck) : "";
-        if (!links.get(player).drawsHud(player, now)) {
+        ActionClock clock = graphics ? ActionClock.capture(target, match.personalProgress(id)) : null;
+        boolean down = (flags & HudFrame.DOWN) != 0;
+        boolean enhanced = links.get(player).drawsHud(player, now);
+        if (down) {
+            if (clock != null) hud.handOnly(player, RaidOverlay.countdown(clock));
+            else hud.clear(player);
+            if (!enhanced) return;
+        }
+        String prompt = !down && clock == null && graphics ? match.prompt(player, seat.luck) : "";
+        if (!enhanced) {
             hud.update(player, view, new RaidHud.Status(match.health(id), match.stamina(id), flags,
                     seat.operator == null ? "" : seat.operator.skill, cooldowns.left(id, now)),
                     graphics ? RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(),
-                            match.condition(id), match.stamina(id), flags, match.reticle(player), match.progress(player), prompt) : null,
+                            match.condition(id), match.stamina(id), flags, match.reticle(player), match.progress(player), prompt, clock) : null,
                     TerminalMenu.Tier.valueOf(seat.raid.pool().tier()).label,
                     seat.operator == null ? "" : seat.operator.label, graphics ? seat.bag.equippedValue() : 0);
             return;
@@ -2126,9 +2133,10 @@ final class Game {
                     operator == null ? "" : operator.skill, cooldown.remaining(), cooldown.duration(), states));
         }
         player.sendPluginMessage("craftov:hud", frame.encode());
-        if (!match.downed(id) && graphics) {
+        if (down) return;
+        if (graphics) {
             hud.handOnly(player, RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(), null, 100, 0,
-                    match.reticle(player), match.progress(player), prompt));
+                    match.reticle(player), match.progress(player), prompt, clock));
         } else hud.clear(player);
     }
 

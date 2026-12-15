@@ -11,7 +11,12 @@ const path = require('node:path')
 const { setTimeout: sleep } = require('node:timers/promises')
 
 const root = path.resolve(__dirname, '../..')
-const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
+const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
+const mineflayer = fromBot('mineflayer')
+const { simplify } = fromBot('prismarine-nbt')
+const { javaGlyphs } = require('./perf/graphic-title')
+const atlas = require('../../platform/minestom/src/main/resources/hud/atlas.json')
+const parser = fromBot('minecraft-protocol').createDeserializer({ version: '1.21.11', state: 'play', isServer: false })
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 const pack = path.join(root, 'build/minestom/pack/craftov.zip')
 const exported = process.argv.includes('--exported')
@@ -19,7 +24,6 @@ const maps = path.join(root, 'build/world-content')
 const prefix = 'h' + randomBytes(2).toString('hex')
 const clients = new Set()
 const port = Number(process.env.PORT || 26193)
-assert([26193, 26954].includes(port))
 let child, cwd, failure, closed, stopping
 let log = ''
 
@@ -42,10 +46,73 @@ function plain (tag) {
   return plain(tag.text) + plain(tag['']) + plain(tag.extra)
 }
 
+// Both suites inspect the same wire representation. Never combine labels and
+// images from different titles, or mistake another font's private glyph for a bar.
+const fills = new Map()
+for (const kind of ['extract', 'downed', 'med']) {
+  for (let step = 1; step <= 32; step++) fills.set(atlas.images[`${kind}_bar_left_32_${step}`][0], { kind, step })
+}
+assert.equal(fills.size, 96)
+
+function clockFrame (raw) {
+  const title = simplify(parser.parsePacketBuffer(javaGlyphs(raw)).data.params.title)
+  const frame = { label: '', info: false, compass: false, track: false }
+  function visit (node, font) {
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, font)
+    } else if (typeof node === 'string') {
+      if (font === 'betterhud:hud_craftov_hud_text_1_56_1' || font === 'betterhud:hud_craftov_hud_text_1_58_1' ||
+          font === 'betterhud:hud_craftov_hud_text_2_57_1') frame.label += node
+      if (font === 'betterhud:compass_craftov_compass') frame.compass = true
+      if (font !== 'betterhud:hud_craftov_hud_image') return
+      for (const char of node) {
+        const code = char.codePointAt(0)
+        frame.info ||= code === atlas.images.panel_info[0]
+        if (code === atlas.images.progress_empty[0]) frame.track = 'exit'
+        if (code === atlas.images.progress_empty_2[0]) frame.track = 'vitals'
+        const fill = fills.get(code)
+        if (!fill) continue
+        assert(!frame.kind, `overlapping action bars: ${frame.kind}, ${fill.kind}`)
+        Object.assign(frame, fill)
+      }
+    } else if (node && typeof node === 'object') {
+      visit(node.text ?? node[''], node.font || font)
+      visit(node.extra, node.font || font)
+    }
+  }
+  visit(title)
+  if (frame.kind) {
+    assert.equal(frame.track, frame.kind === 'extract' ? 'exit' : 'vitals', `wrong background for ${frame.kind}`)
+    assert.match(frame.label, /\d+\.\d秒/, 'missing action countdown')
+  }
+  return frame
+}
+
+function watchClocks (bot, fail) {
+  const live = new Map(), titles = [], strips = []
+  bot._client.on('packet', (packet, meta, raw) => {
+    if (meta.name === 'action_bar') strips.push(plain(packet.text))
+    if (meta.name !== 'boss_bar') return
+    const id = packet.entityUUID
+    if (packet.action === 1) return live.delete(id)
+    if (!packet.title) return
+    try {
+      assert(packet.action === 0 || live.has(id), 'title outside live BossBar lifetime')
+      const frame = { id, text: plain(packet.title), ...clockFrame(raw) }
+      live.set(id, frame)
+      titles.push(frame)
+    } catch (error) { fail(error) }
+  })
+  return { titles, strips, live, get current () { return live.size === 1 ? live.values().next().value : null } }
+}
+
+module.exports = { watchClocks }
+
 async function login (suffix, status) {
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, auth: 'offline', version: '1.21.11', viewDistance: 'tiny' })
   clients.add(bot)
+  bot.clock = watchClocks(bot, error => { failure ||= error })
   bot.hud = { top: '', bottom: '', added: 0, removed: 0, bars: new Set(), events: [] }
   const hud = bot.hud
   const lines = []
@@ -93,6 +160,27 @@ async function cleared (bot, hangar = false) {
   await sleep(550)
   assert(hud.events.slice(index).every(line => !line || (hangar && line.includes('大厅 · 干员'))),
     'raid HUD reappeared after returning home')
+  assert([...bot.clock.live.values()].every(frame => !frame.track && !frame.kind), 'action clock survived settlement')
+}
+
+async function walkTo (bot, z) {
+  const pos = bot.entity.position
+  await bot.look(Math.atan2(pos.x - 8.5, pos.z - z), 0, true)
+  bot.setControlState('forward', true)
+  try {
+    await wait(() => Math.hypot(bot.entity.position.x - 8.5, bot.entity.position.z - z) < 1.2, `walk to z=${z}`)
+  } finally { bot.clearControlStates() }
+}
+
+async function extraction (bot) {
+  const mark = bot.clock.titles.length
+  await walkTo(bot, 8.5)
+  await wait(() => {
+    const frame = bot.clock.current
+    return frame?.kind === 'extract' && frame.label.includes('撤离中') && bot.hud.top.includes('撤离中') &&
+      bot.hud.progress > 0 && bot.hud.progress < 1 && bot.clock.titles.slice(mark).some(prior =>
+        prior.id === frame.id && prior.kind === 'extract' && prior.step < frame.step)
+  }, 'advancing graphic extraction clock and native progress')
 }
 
 async function exercise () {
@@ -143,15 +231,17 @@ async function exercise () {
     await wait(() => a.hud.top.includes('↓ 后方'), 'turn away from exit')
     await a.look(0, 0, true)
     await wait(() => a.hud.top.includes('↑ 前方'), 'face exit')
-    a.setControlState('forward', true)
-    try {
-      await wait(() => Math.hypot(a.entity.position.x - 8.5, a.entity.position.z - 8.5) < 1.2, 'walk to exit')
-    } finally {
-      a.clearControlStates()
-    }
-    await wait(() => a.hud.top.includes('撤离中') && a.hud.progress > 0 && a.hud.progress < 1, 'extraction progress')
+    await extraction(a)
+    await walkTo(a, 13.5)
+    await wait(() => {
+      const frame = a.clock.current
+      return frame?.compass && frame.info && !frame.kind && !frame.track && !frame.label && !frame.text.includes('撤离中')
+    }, 'leaving the exit clears the clock but keeps navigation')
+    assert.equal(a.hud.removed, 0)
+    const restart = a.hud.events.length
+    await extraction(a)
     await wait(() => a.hud.removed, 'extraction finished')
-    assert(a.hud.events.some(line => line.includes('撤离中 1秒')))
+    assert(a.hud.events.slice(restart).some(line => line.includes('撤离中 1秒')))
     await a.ask('/cv status', '大厅')
   }
   await cleared(a, exported)
@@ -159,8 +249,10 @@ async function exercise () {
 }
 
 async function run () {
+  assert([26193, 26954].includes(port))
   fs.accessSync(launcher, fs.constants.X_OK)
   fs.accessSync(pack, fs.constants.R_OK)
+  assert.equal(require('node:crypto').createHash('sha1').update(fs.readFileSync(pack)).digest('hex'), atlas.sha1)
   if (exported) fs.accessSync(path.join(maps, 'maps/rustport.yml'), fs.constants.R_OK)
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-hud-'))
   child = spawn(launcher, [], { cwd, env: {
@@ -188,15 +280,17 @@ async function run () {
   assert.equal(child.exitCode, 0)
 }
 
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
-run().catch(error => {
-  process.exitCode = 1
-  console.error(error, [...clients].map(p => [p.username, p.hud.top, p.hud.bottom]), log)
-}).finally(async () => {
-  for (const bot of clients) bot.quit()
-  if (child && !closed) {
-    if (child.pid && child.exitCode == null && child.signalCode == null) child.kill('SIGKILL')
-    await new Promise(resolve => child.once('close', resolve))
-  }
-  if (cwd) fs.rmSync(cwd, { recursive: true, force: true })
-})
+if (require.main === module) {
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
+  run().catch(error => {
+    process.exitCode = 1
+    console.error(error, [...clients].map(p => [p.username, p.hud.top, p.hud.bottom, p.clock.current]), log)
+  }).finally(async () => {
+    for (const bot of clients) bot.quit()
+    if (child && !closed) {
+      if (child.pid && child.exitCode == null && child.signalCode == null) child.kill('SIGKILL')
+      await new Promise(resolve => child.once('close', resolve))
+    }
+    if (cwd) fs.rmSync(cwd, { recursive: true, force: true })
+  })
+}

@@ -42,7 +42,7 @@ public final class Vitals {
     private boolean closed;
 
     private record Use(int slot, ItemRecord item, Med med, long end, boolean held) {}
-    private record Rescue(UUID helper, Pos origin, long end) {}
+    private record Rescue(UUID helper, Pos origin, long end, int total) {}
 
     private static final class State {
         final UUID id;
@@ -61,6 +61,8 @@ public final class Vitals {
         long updated;
         @Nullable Use use;
         @Nullable Rescue rescue;
+        // Reverse link only. Both players read the patient's single rescue clock.
+        @Nullable State helping;
         double speed;
         long nextHint;
 
@@ -102,6 +104,41 @@ public final class Vitals {
         State s = states.get(player.getUuid());
         int hp = health(player.getUuid());
         return "生命 " + hp + "/100 · " + (s != null && s.downTicks > 0 ? "倒地" : "正常");
+    }
+
+    /** Both durations are game ticks. Down marks the countdown shown outside rescue and self-revival. */
+    public record Progress(String label, int remaining, int total, boolean down) {}
+
+    /** Read the live action without binding a connection, advancing time or performing rescue checks. */
+    public @Nullable Progress progress(UUID id) {
+        State s = states.get(id);
+        if (s == null || s.player == null) return null;
+        if (s.use == null && s.downTicks <= 0 && s.helping == null) return null;
+        if (!active(s.player)) return null;
+        Use use = s.use;
+        if (use != null && use.end() > now) {
+            if (tooLate(s, use)) {
+                return new Progress("自救时间不足", (int) Math.ceil(s.downTicks), downDuration(s.downs), true);
+            }
+            String label = use.med().effect() == Effect.SELF_REVIVE
+                    ? "自救" : "使用" + access.catalog().name(use.item().id);
+            return new Progress(label, (int) (use.end() - now), use.med().ticks(), false);
+        }
+        State patient = s.rescue != null ? s : s.helping;
+        if (patient != null && patient.rescue != null) {
+            Rescue rescue = patient.rescue;
+            State other = patient == s ? states.get(rescue.helper()) : patient;
+            if (other != null && other.player != null && active(other.player) && rescue.end() > now) {
+                return new Progress(patient == s ? "被救援" : "救援队友",
+                        (int) (rescue.end() - now), rescue.total(), false);
+            }
+        }
+        if (s.downTicks <= 0) return null;
+        return new Progress("倒地", (int) Math.ceil(s.downTicks), downDuration(s.downs), true);
+    }
+
+    private static int downDuration(int downs) {
+        return downs == 1 ? RULES.firstTicks() : RULES.secondTicks();
     }
 
     /** A read-only snapshot taken on demand, without binding a player or advancing any timers. */
@@ -148,9 +185,8 @@ public final class Vitals {
 
     public boolean blocksSlide(UUID id) {
         State s = states.get(id);
-        if (s != null && (s.downTicks > 0 || s.use != null || now >= s.painkillerUntil && s.wounds.legs() > 0)) return true;
-        for (State patient : states.values()) if (patient.rescue != null && patient.rescue.helper().equals(id)) return true;
-        return false;
+        return s != null && (s.downTicks > 0 || s.use != null || s.helping != null
+                || now >= s.painkillerUntil && s.wounds.legs() > 0);
     }
 
     /** The original knockdown attribution survives the shorter combat logout window. */
@@ -294,7 +330,7 @@ public final class Vitals {
         interrupt(s.id);
         s.use = null;
         s.hp = 1;
-        s.downTicks = ++s.downs == 1 ? RULES.firstTicks() : RULES.secondTicks();
+        s.downTicks = downDuration(++s.downs);
         s.updated = now;
         s.source = source;
         s.cause = cause;
@@ -355,8 +391,9 @@ public final class Vitals {
             return true;
         }
         interrupt(helper.id);
-        long ticks = access.operator(helper.id) == Operator.MEDIC ? (long) Math.ceil(RULES.reviveTicks() / 1.5) : RULES.reviveTicks();
-        patient.rescue = new Rescue(helper.id, user.getPosition(), now + ticks);
+        int ticks = access.operator(helper.id) == Operator.MEDIC ? (int) Math.ceil(RULES.reviveTicks() / 1.5) : RULES.reviveTicks();
+        patient.rescue = new Rescue(helper.id, user.getPosition(), now + ticks, ticks);
+        helper.helping = patient;
         user.sendMessage("正在救援 " + access.name(target) + "，请保持原位。");
         return true;
     }
@@ -390,14 +427,22 @@ public final class Vitals {
                 return true;
             }
         }
-        patient.rescue = null;
+        endRescue(patient);
         return false;
     }
 
+    private void endRescue(State patient) {
+        if (patient.rescue == null) return;
+        State helper = states.get(patient.rescue.helper());
+        if (helper != null && helper.helping == patient) helper.helping = null;
+        patient.rescue = null;
+    }
+
     private void interrupt(UUID id) {
-        for (State s : states.values()) {
-            if (s.rescue != null && (s.id.equals(id) || s.rescue.helper().equals(id))) s.rescue = null;
-        }
+        State s = states.get(id);
+        if (s == null) return;
+        endRescue(s);
+        if (s.helping != null) endRescue(s.helping);
     }
 
     private void revive(State s) {
@@ -408,7 +453,7 @@ public final class Vitals {
         s.getUpUntil = now + RULES.getUpTicks();
         s.nextBleed = now + BLEED_TICKS;
         s.source = null;
-        s.rescue = null;
+        endRescue(s);
         s.use = null;
         if (s.player != null) {
             if (RULES.getUpTicks() <= 0) s.player.setPose(EntityPose.STANDING);
@@ -449,7 +494,7 @@ public final class Vitals {
         if (med == null) return false;
         State s = bind(user);
         if (s.use != null || s.rescue != null || user.getOpenInventory() != null) return true;
-        if (states.values().stream().anyMatch(other -> other.rescue != null && other.rescue.helper().equals(s.id))) {
+        if (s.helping != null) {
             user.sendMessage("救援时不能使用医疗物资。");
         } else if ((med.effect() == Effect.SELF_REVIVE) != downed(s.id)) {
             user.sendMessage(downed(s.id) ? "倒地时只能使用自救注射器。" : "只有倒地时才能自救。");
@@ -466,6 +511,11 @@ public final class Vitals {
                 access.operator(s.id) == Operator.MEDIC ? 1.2 : 1);
     }
 
+    // The down clock is checked before a use can complete, including a tie on the last tick.
+    private boolean tooLate(State state, Use use) {
+        return use.med().effect() == Effect.SELF_REVIVE && state.downTicks > 0 && state.downTicks <= use.end() - now;
+    }
+
     private void continueUse(State s, Player user, Use use) {
         Cargo cargo = access.inventory(s.id);
         if (cargo == null || !cargo.inRaid() || !cargo.unlocked(use.slot())
@@ -476,7 +526,8 @@ public final class Vitals {
             return;
         }
         if (now < use.end()) {
-            bar(s, "使用" + access.catalog().name(use.item().id) + " · " + (use.end() - now + 19) / 20 + " 秒");
+            if (tooLate(s, use)) bar(s, "自救时间不足 · 倒地剩余 " + (int) Math.ceil(s.downTicks / 20) + " 秒");
+            else bar(s, "使用" + access.catalog().name(use.item().id) + " · " + (use.end() - now + 19) / 20 + " 秒");
             return;
         }
         s.use = null;
@@ -500,7 +551,7 @@ public final class Vitals {
     }
 
     private void bar(State s, String line) {
-        if (s.player == null || now < s.nextHint) return;
+        if (s.player == null || now < s.nextHint || access.vitalsPack(s.player)) return;
         s.nextHint = now + 5;
         s.player.sendActionBar(Component.text(line));
     }

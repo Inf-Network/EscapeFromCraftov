@@ -14,7 +14,7 @@ final class RaidOverlayTest {
     private static String plain(Component value) { return PlainTextComponentSerializer.plainText().serialize(value); }
 
     private static RaidOverlay frame(int health, boolean focused, List<Vitals.Injury> injuries) {
-        return new RaidOverlay(health, 52, true, 100, 33, 2, 3, injuries, true, "测试", 29, 60, "物资", focused ? Reticle.HIDDEN : Reticle.nearest(8), HandProgress.IDLE, "");
+        return new RaidOverlay(health, 52, true, 100, 33, 2, 3, injuries, true, "测试", 29, 60, "物资", focused ? Reticle.HIDDEN : Reticle.nearest(8), HandProgress.IDLE, "", null);
     }
 
     @Test void changingTheHandDoesNotLeaveTheReticleOrDuplicateEnhancedVitals() {

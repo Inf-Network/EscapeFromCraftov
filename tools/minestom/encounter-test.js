@@ -1,5 +1,6 @@
 // node tools/minestom/encounter-test.js after :platform:minestom:installDist.
 // Two parties and an isolated solo raid on the same map. Read only the profiles this run creates.
+// --markers also uses the exported atlas and a separate two-player medical clock scenario.
 // --reticle runs just the vanilla graphic HUD checks on 127.0.0.1:27281 (simulated pack receipts).
 const assert = require('node:assert/strict')
 const { spawn, spawnSync } = require('node:child_process')
@@ -14,6 +15,7 @@ const root = path.resolve(__dirname, '../..')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { simplify } = fromBot('prismarine-nbt')
+const { watchClocks } = require('./hud-test')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
 assert(process.argv.length === 2 || (process.argv.length === 3 && ['--condition', '--markers', '--reticle'].includes(process.argv[2])), 'Use encounter-test.js [--condition|--markers|--reticle]')
 const markers = process.argv.includes('--markers')
@@ -78,6 +80,7 @@ async function login (suffix, packed = true) {
     bot.declined = true
   })
   bot.cues = require('./action-cues')(bot)
+  bot.clock = watchClocks(bot, error => { failure ??= error })
   bot.flashes = []
   bot.incoming = 0
   bot._client.on('boss_bar', p => {
@@ -264,6 +267,7 @@ async function settled (bot, extracted) {
   }, `${bot.username} settlement`)
   await wait(() => distance(bot.entity.position, 0.5, 18.5) < 1, `${bot.username} back in lobby`)
   await bot.ask('/cv status', /^大厅$/)
+  assert.equal(bot.clock.live.size, 0, `${bot.username} retained a raid bar in the empty lobby`)
   assert.equal(saved.stats.raids, 1)
   assert.equal(saved.stats.extracts ?? 0, extracted ? 1 : 0)
   assert.equal(saved.stats.deaths ?? 0, extracted ? 0 : 1)
@@ -289,9 +293,33 @@ async function settled (bot, extracted) {
 
 async function extract (bot, x, z) {
   const from = bot.lines.length
+  const mark = bot.clock.titles.length
   await walk(bot, x, z, true)
   await message(bot, /撤离成功/, from)
+  const frames = bot.clock.titles.slice(mark)
+  if (markers && !bot.declined) {
+    assert(frames.some(frame => frame.kind === 'extract' && frame.label.includes('撤离中')), 'missing extraction clock')
+  } else {
+    assert(frames.some(frame => frame.text.includes('撤离中 1秒')), 'missing text extraction countdown')
+    assert(frames.every(frame => !frame.kind && !frame.track), 'unexpected graphics on the fallback HUD')
+  }
   await settled(bot, true)
+}
+
+// A patient gets just the action. The helper keeps their own raid navigation.
+function action (bot, kind, label, navigation) {
+  return wait(() => {
+    const frame = bot.clock.current
+    return frame?.kind === kind && frame.label.includes(label) && frame.compass === navigation &&
+      frame.info === navigation && frame
+  }, `${bot.username} ${kind} ${label} navigation=${navigation}`, 2500)
+}
+
+function idleNavigation (bot) {
+  return wait(() => {
+    const frame = bot.clock.current
+    return frame?.compass && frame.info && !frame.track && !frame.kind && !frame.label
+  }, `${bot.username} navigation without a pending action`, 2500)
 }
 
 async function downAtExit (rival, target) {
@@ -326,6 +354,17 @@ async function rescue (mate, target) {
   await mate.activateEntityAt(other, other.position.offset(0, 0.3, 0))
   if (markers) {
     await wait(() => !mate.prompt?.includes('[右键] 救援 '), 'rescue prompt yields to progress', 2000)
+    const helping = () => Promise.all([action(target, 'med', '被救援', false), action(mate, 'med', '救援队友', true)])
+    await helping()
+    await walk(mate, 11.8, 10.8)
+    await Promise.all([action(target, 'downed', '倒地', false), idleNavigation(mate)])
+    assert((await vitals(target)).down, 'interrupted rescue revived the patient')
+    await walk(mate, 10.65, 10.4)
+    const again = await nearby(mate, target, 2.2)
+    await mate.activateEntityAt(again, again.position.offset(0, 0.3, 0))
+    const [patient, helper] = await helping()
+    await wait(() => target.clock.current?.kind === 'med' && target.clock.current.step > patient.step &&
+      mate.clock.current?.kind === 'med' && mate.clock.current.step > helper.step, 'both rescue clocks advance', 2500)
     console.log('PASS private rescue prompt appears only before the rescue starts')
   }
   const deadline = Date.now() + 15000
@@ -339,6 +378,15 @@ async function rescue (mate, target) {
     await sleep(400)
   }
   active(target)
+  if (markers) {
+    await Promise.all([idleNavigation(mate), action(target, 'extract', '撤离中', true)])
+    assert(![...mate.clock.strips, ...target.clock.strips].some(line => /救援|倒地 · 剩余/.test(line)),
+      'duplicate text clock on a matched connection')
+    console.log('PASS rescue interruption, retry and transition back to extraction')
+  } else {
+    assert(target.clock.strips.some(line => line.includes('队友正在救援你')))
+    assert(mate.clock.strips.some(line => line.includes('正在救援')))
+  }
   await message(target, /撤离成功/, from)
   await settled(target, true)
 }
@@ -374,11 +422,7 @@ async function exercise () {
   await walk(c, 11.55, 3.5)
   await walk(c, 11.55, 7.5)
   await walk(a, 11.55, 9.5)
-  const bars = new Set()
-  a._client.on('boss_bar', packet => {
-    if (packet.action === 1) bars.delete(packet.entityUUID)
-    else bars.add(packet.entityUUID)
-  })
+  if (markers) await idleNavigation(a)
   await downAtExit(c, a)
   const feedback = c.cues()
   assert(feedback.hit > 0 && feedback.hit <= feedback.primary - 1, JSON.stringify(feedback))
@@ -402,7 +446,12 @@ async function exercise () {
   assert.equal(feedback.vanilla, 0)
   assert.deepEqual([a, b, d].map(bot => bot.cues()), observers, 'private feedback leaked to another player')
   console.log('PASS private packed action cues and server-confirmed hit markers', feedback)
-  await wait(() => bars.size === 0, 'native progress bar cleared after downing')
+  if (markers) {
+    await action(a, 'downed', '倒地', false)
+  } else {
+    await wait(() => a.clock.live.size === 0, 'native progress bar cleared after downing')
+    await wait(() => a.clock.strips.some(line => line.includes('倒地 · 剩余')), 'text down countdown')
+  }
   assert.deepEqual(await vitals(d), friendly)
   console.log('PASS same raid, two distinct squads, friendly protection and opposing player downed')
 
@@ -412,10 +461,18 @@ async function exercise () {
     if (!inExit(a.entity.position)) failure ??= Error('Downed player left the exit during the control hold')
   }
   a.on('move', checkPosition)
+  const down = a.clock.current
+  const downMark = a.clock.titles.length
   try {
     await extract(d, 7.6, 7.6)
   } finally {
     a.off('move', checkPosition)
+  }
+  if (markers) {
+    const later = await action(a, 'downed', '倒地', false)
+    assert(later.step < down.step, 'down clock did not count down during the control hold')
+    assert(a.clock.titles.slice(downMark).every(f => f.kind === 'downed' && !f.info && !f.compass),
+      'navigation or extraction returned while downed')
   }
   assert(inExit((await nearby(b, a)).position), 'teammate sees downed player outside the exit')
   if (condition) {
@@ -464,6 +521,69 @@ async function exercise () {
   assert.equal(copies.length, 1, 'protected item must remain with its owner exactly once')
   for (const player of clients) assert.deepEqual(profile(player), player.result, `${player.username} settled twice`)
   console.log('PASS three separate extractions, one elimination, protected item retained only by its owner')
+}
+
+// Keep the original encounter's starter loadouts, single elimination and ownership checks intact.
+async function medicalClocks () {
+  const name = prefix + 'F'
+  const uuid = fromBot('minecraft-protocol/src/datatypes/uuid').nameToMcOfflineUUID(name)
+  const loadout = { 4: { id: 'medkit_s', amount: 1 }, 5: { id: 'revive_kit', amount: 1 } }
+  fs.writeFileSync(path.join(cwd, 'minestom-data/players', uuid + '.json'), JSON.stringify({
+    uuid, name, loadout, receivedStarter: true, briefed: true, tutorialDone: true, money: 100000, level: 9
+  }), { flag: 'wx' })
+  const [patient, other] = await Promise.all([login('F'), login('G')])
+  for (const bot of [patient, other]) await bot.ask('/cv queue proving NORMAL solo', /已加入匹配/)
+  await Promise.all([patient, other].map(async (bot, index) => {
+    await message(bot, /行动 #\d+ · proving · 小队/)
+    await wait(() => distance(bot.entity.position, 8.5, index ? 3.5 : 13.5) < 0.3, 'medical fixture arrival')
+    await idleNavigation(bot)
+    await walk(bot, 11.55, index ? 3.5 : 13.5)
+    await walk(bot, 11.55, index ? 7.5 : 9.5)
+  }))
+  for (let attempt = 0; attempt < 8 && !(await vitals(patient)).down; attempt++) await primary(other, patient)
+  assert((await vitals(patient)).down)
+  await action(patient, 'downed', '倒地', false)
+
+  // Switching interrupts a held item. The command retry independently uses the stored injector.
+  async function interrupt (slot, label, standing) {
+    patient.setQuickBarSlot(slot)
+    await vitals(patient)
+    patient.activateItem()
+    await action(patient, 'med', label, standing)
+    patient.setQuickBarSlot(3)
+    patient.deactivateItem()
+    if (standing) await idleNavigation(patient)
+    else await action(patient, 'downed', '倒地', false)
+    assert.equal(patient.lines.filter(line => line.includes('已使用' + (standing ? '急救包' : '自救注射器'))).length, 0)
+  }
+  await interrupt(5, '自救', false)
+  const start = patient.lines.length
+  patient.chat('/cv revive')
+  await action(patient, 'med', '自救', false)
+  await message(patient, /已使用自救注射器/, start)
+  await idleNavigation(patient)
+  const revived = await vitals(patient)
+  assert(!revived.down && revived.hp > 0)
+  await interrupt(4, '使用急救包', true)
+  patient.setQuickBarSlot(4)
+  await vitals(patient)
+  patient.activateItem()
+  await action(patient, 'med', '使用急救包', true)
+  await message(patient, /已使用急救包/, start)
+  patient.deactivateItem()
+  await idleNavigation(patient)
+  assert((await vitals(patient)).hp > revived.hp)
+  assert(!patient.clock.strips.some(line => /倒地 · 剩余|使用急救包|使用自救注射器/.test(line)),
+    'interrupted action left a duplicate text clock')
+  assert(!other.clock.titles.some(frame => frame.kind), 'private medical progress leaked to another player')
+  for (const bot of [patient, other]) {
+    await bot.ask('/cv leave confirm', /已放弃/)
+    await bot.ask('/cv status', /^大厅$/)
+    assert.equal(bot.clock.live.size, 0)
+    bot.result = profile(bot)
+    assert(!bot.result.activeRaid && !bot.result.deployment)
+  }
+  console.log('PASS private self-recovery and healing clocks, slot interrupts, retries and cleanup')
 }
 
 // Decode only the centre face. Other HUD fonts reuse the same private-use code points.
@@ -602,6 +722,7 @@ async function reticleScenario () {
 }
 
 async function run () {
+  if (markers) assert.equal(hash, require('../../platform/minestom/src/main/resources/hud/atlas.json').sha1)
   if (reticle) {
     assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
     checkListener()
@@ -609,6 +730,7 @@ async function run () {
   await start()
   if (reticle) await reticleScenario()
   else await exercise()
+  if (markers) await medicalClocks()
   stopping = true
   for (const bot of clients) bot.quit()
   await wait(() => clients.every(bot => bot.ended), 'logout')
@@ -622,7 +744,7 @@ async function run () {
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { failure = Error(signal) })
 run().catch(error => {
   process.exitCode = 1
-  console.error(error, clients.map(bot => [bot.username, bot.entity?.position, bot.lines.slice(-12)]), log)
+  console.error(error, clients.map(bot => [bot.username, bot.entity?.position, bot.clock.current, bot.lines.slice(-12)]), log)
 }).finally(async () => {
   stopping = true
   for (const bot of clients) if (!bot.ended) bot.quit()

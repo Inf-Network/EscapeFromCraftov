@@ -71,6 +71,7 @@ public final class Actions {
     public boolean boosted(UUID id) { return vitals.boosted(id); }
     public boolean downed(UUID id) { return vitals.downed(id); }
     public @Nullable UUID downedBy(UUID id) { return vitals.downedBy(id); }
+    public Vitals.@Nullable Progress personalProgress(UUID id) { return vitals.progress(id); }
     public Vitals.Condition condition(UUID id) { return vitals.condition(id); }
     public InjuryRecap recap(UUID id) { return vitals.recap(id); }
     public String status(Player player) { return vitals.status(player); }

@@ -76,10 +76,14 @@ final class OverlayAtlas {
         text(face, x, maxWidth, color, value, false);
     }
 
+    void center(String face, int width, int color, String value) {
+        text(face, 0, width, color, value, true);
+    }
+
     void prompt(String value) {
         if (value.isEmpty()) return;
         icon(-100, "prompt_band");
-        text("1_55", 0, 190, 0xF2C94C, value, true);
+        center("1_55", 190, 0xF2C94C, value);
     }
 
     private void text(String face, int x, int maxWidth, int color, String value, boolean center) {

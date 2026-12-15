@@ -13,7 +13,8 @@ import java.util.Set;
 /** Only the action and display fields of the shared game tables are needed here. */
 final class ItemRules {
     record Skill(String group, int capacity, int interval, int restoreTicks, int drawTicks, int focusTicks,
-                 @Nullable String defaultView, double zoom, double points, double range, String audio) {}
+                 @Nullable String defaultView, double zoom, double points, double range, String audio,
+                 double idlePixels, double travelPixels) {}
 
     private final Set<String> continuous = new HashSet<>();
     private final Map<String, Skill> skills = new HashMap<>();
@@ -23,6 +24,8 @@ final class ItemRules {
 
     ItemRules() {
         var config = section(ContentTables.CONFIG, "weapons");
+        var crosshair = section(section(ContentTables.CONFIG, "hud"), "crosshair");
+        double pixels = number(crosshair, "pixels-per-degree", 4).doubleValue();
         var handling = section(config, "handling");
         var view = section(config, "ads");
         var baseZoom = section(view, "iron");
@@ -47,7 +50,9 @@ final class ItemRules {
                     ticks(section(handling, "ads"), speed, 0.5, 0.1),
                     (String) action.get("scope"), number(baseZoom, style, number(baseZoom, "default", 1.25)).doubleValue(),
                     number(action, "damage", 30).doubleValue(), number(action, "max-range", 160).doubleValue(),
-                    action.getOrDefault("audio", id).toString()));
+                    action.getOrDefault("audio", id).toString(),
+                    pixels * number(action, "hip-spread", 2).doubleValue(),
+                    pixels * number(action, "move", 2).doubleValue()));
         }
         if (skills.isEmpty() || resources.isEmpty()) throw new IllegalStateException("Missing item action data");
     }

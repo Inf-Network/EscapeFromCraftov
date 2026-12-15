@@ -1,12 +1,14 @@
 package net.infnetwork.snowball.craftov.minestom.encounter.items;
 
 import net.infnetwork.snowball.craftov.minestom.hud.HandProgress;
+import net.infnetwork.snowball.craftov.minestom.hud.Reticle;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Player;
 import org.jspecify.annotations.Nullable;
 
@@ -48,7 +50,7 @@ public final class ItemActions implements AutoCloseable {
         for (Player player : access.players()) {
             Hand hand = hand(player);
             if (hand == null) {
-                if (valid(player)) access.handFrame(player, false, HandProgress.IDLE);
+                if (valid(player)) access.handFrame(player, Reticle.DOT, HandProgress.IDLE);
                 continue;
             }
             if (hand.refill != null && now >= hand.refill.end) finishRefill(hand);
@@ -56,7 +58,8 @@ public final class ItemActions implements AutoCloseable {
             if (hand.focused && now > Math.max(hand.focusAt, hand.lastUse) + RULES.releaseTimeout) release(player);
             hand.view.show(hand.item, hand.mark(now));
             hand.view.point(now);
-            access.handFrame(player, hand.focused, hand.progress(now));
+            hand.updateReticle(now);
+            access.handFrame(player, hand.reticle, hand.progress(now));
         }
     }
 
@@ -83,6 +86,7 @@ public final class ItemActions implements AutoCloseable {
     public void presentCast(Player user) {
         Hand hand = hands.get(user.getUuid());
         if (hand != null && hand.matches(user, access.inventory(user.getUuid()))) {
+            hand.motion.confirm(now);
             ActionCues.primary(access, user, hand.skill.audio());
         }
     }
@@ -108,6 +112,12 @@ public final class ItemActions implements AutoCloseable {
         Hand hand = hands.get(user.getUuid());
         return hand != null && hand.player == user && valid(user)
                 && hand.matches(user, access.inventory(user.getUuid())) ? hand.progress(now) : HandProgress.IDLE;
+    }
+
+    public Reticle reticle(Player user) {
+        if (!valid(user)) return Reticle.HIDDEN;
+        Hand hand = hands.get(user.getUuid());
+        return hand != null && hand.matches(user, access.inventory(user.getUuid())) ? hand.reticle : Reticle.DOT;
     }
 
     public boolean focusing(Player user) {
@@ -262,6 +272,9 @@ public final class ItemActions implements AutoCloseable {
         private final ItemRecord item;
         private final ItemRules.Skill skill;
         private final HandView view;
+        private final Reticle.Motion motion;
+        private Reticle reticle = Reticle.HIDDEN;
+        private Pos previous;
         private final long ready;
         private final ItemKey key;
         private long lastUse;
@@ -277,7 +290,19 @@ public final class ItemActions implements AutoCloseable {
             this.key = new ItemKey(player.getUuid(), item.uid == null || item.uid.isBlank() ? item : item.uid);
             this.skill = skill;
             this.view = view;
+            this.motion = new Reticle.Motion(skill.idlePixels(), skill.travelPixels());
+            this.previous = player.getPosition();
             this.ready = ready;
+        }
+
+        void updateReticle(long now) {
+            // Sample actual travel. A held key against a wall is not movement, and some
+            // clients send position updates without separate directional key events.
+            Pos at = player.getPosition();
+            double dx = at.x() - previous.x(), dz = at.z() - previous.z();
+            previous = at;
+            boolean moving = dx * dx + dz * dz > 0.0001;
+            reticle = motion.frame(now, focused, moving, player.isSprinting(), player.isSneaking(), player.isOnGround());
         }
 
         int charges() { return item.ammo == null ? 0 : item.ammo; }

@@ -149,7 +149,7 @@ final class Practice implements RaidAccess {
             return;
         }
         if (visible == null) items.tick(now);
-        game.practiceOverlay(owner, bag, items.focusing(owner), items.progress(owner));
+        game.practiceOverlay(owner, bag, items.reticle(owner), items.progress(owner));
         if (movement != null) movement.tick(now);
         if (course == null) {
             for (Target target : targets) target.advance(now);

@@ -133,7 +133,7 @@ final class CommandCompletion {
     }
 
     private List<String> party(Player player, List<String> args) {
-        if (!available(player)) return List.of();
+        if (!available(player)) return args.isEmpty() && game.queuedInvite(player) ? List.of("accept") : List.of();
         if (args.isEmpty()) return PARTY;
         if (args.size() != 1 || !List.of("invite", "kick").contains(args.getFirst())) return List.of();
         var group = game.terminalRoster(player);
@@ -142,7 +142,8 @@ final class CommandCompletion {
         var people = new ArrayList<Member>();
         for (Player other : MinecraftServer.getConnectionManager().getOnlinePlayers()) {
             if (other.getInstance() instanceof PracticeWorld) continue;
-            boolean lobby = available(other) && (other == player || !other.isInvisible() && other.isViewer(player));
+            boolean lobby = (available(other) || !kick && game.partyInviteTarget(other))
+                    && (other == player || !other.isInvisible() && other.isViewer(player));
             people.add(new Member(other.getUuid(), other.getUsername(), game.terminalName(other.getUuid()), lobby,
                     lobby && game.terminalRoster(other).size() == 1));
         }

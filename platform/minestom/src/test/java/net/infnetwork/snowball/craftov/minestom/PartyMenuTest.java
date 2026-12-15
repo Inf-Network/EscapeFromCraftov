@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -48,10 +49,14 @@ final class PartyMenuTest {
     private final Map<Player, String> aliases = new HashMap<>();
     private final Set<UUID> busy = new HashSet<>();
     private final Set<Player> practicing = new HashSet<>();
+    private final Set<Player> leavingLobby = new HashSet<>();
     private final Map<UUID, UUID> absences = new HashMap<>();
     private final List<UUID> departures = new ArrayList<>();
-    private final Parties parties = new Parties(online, busy::contains, practicing::contains,
-            p -> aliases.getOrDefault(p, p.getUsername()), departures::add, (actor, member) -> absences.get(member));
+    private final MatchQueue queue = new MatchQueue(4, 5);
+    private final List<Player> cancelled = new ArrayList<>();
+    private final Parties parties = new Parties(online, id -> busy.contains(id) || queue.queued(id), practicing::contains,
+            p -> aliases.getOrDefault(p, p.getUsername()), departures::add, (actor, member) -> absences.get(member),
+            queue, p -> !busy.contains(p.getUuid()) && !leavingLobby.contains(p), cancelled::add);
     private final Visitor a = add("Alice"), b = add("Bob"), c = add("Carol");
     private long tick;
     private TerminalDialog page;
@@ -95,6 +100,127 @@ final class PartyMenuTest {
         var button = dialog().actions().stream().filter(b -> text(b.label()).equals(label)).findFirst().orElseThrow();
         var command = ((DialogAction.RunCommand) button.action()).command();
         return java.util.Objects.requireNonNull(page.action(command.substring("/cv ui ".length())));
+    }
+
+    private static final MatchQueue.Pool POOL = new MatchQueue.Pool("rustport", "SECRET");
+
+    private long signup(Visitor player) {
+        UUID member = player.getUuid();
+        assertTrue(queue.enqueue(POOL, new MatchQueue.Squad(List.of(member), true, true), tick));
+        parties.queued(member);
+        return queue.soloTicket(member);
+    }
+
+    @Test void onlyTheWaitingRecipientCanJoinAndAnOldClickCannotConsumeAReplacement() {
+        long ticket = signup(b);
+        assertTrue(parties.candidates(a).contains(b));
+        var first = invite(a, b);
+        open(b);
+        assertEquals(List.of("接受邀请", "刷新"), labels());
+        var stale = action("接受邀请");
+        String second = invite(c, b);
+        stale.run();
+        assertEquals("没有有效邀请。", command(b, first));
+        assertEquals(ticket, queue.soloTicket(b.getUuid()));
+        assertTrue(cancelled.isEmpty());
+        var accept = action("接受邀请");
+        accept.run();
+        accept.run();
+        assertEquals("没有有效邀请。", command(b, second));
+        assertEquals(List.of(c.getUuid(), b.getUuid()), parties.group(b.getUuid()));
+        assertEquals(List.of(b), cancelled);
+        assertEquals(0, queue.queuedCount(POOL));
+    }
+
+    @Test void anEarlierInviteKeepsItsExpiryAndCannotFollowAnotherSignup() {
+        var link = invite(a, b);
+        tick = 1199;
+        long ticket = signup(b);
+        assertEquals(1200, parties.pending(b.getUuid(), tick).expiry());
+        tick = 1200;
+        assertEquals("没有有效邀请。", command(b, link));
+        assertEquals(ticket, queue.soloTicket(b.getUuid()));
+        link = invite(a, b);
+        assertTrue(queue.cancel(b.getUuid()));
+        long fresh = signup(b);
+        assertNotEquals(ticket, fresh);
+        assertEquals("没有有效邀请。", command(b, link));
+        assertEquals(fresh, queue.soloTicket(b.getUuid()));
+        assertTrue(cancelled.isEmpty());
+        assertTrue(queue.poll(1299, ignored -> 4).isEmpty());
+        assertEquals(List.of(b.getUuid()), queue.poll(1300, ignored -> 4).getFirst().squads().getFirst().members());
+    }
+
+    @Test void aQueuedSenderOrUnavailableSeatCannotWithdrawTheRecipient() {
+        var link = invite(a, b);
+        long recipient = signup(b);
+        long sender = signup(a);
+        assertTrue(command(b, link).contains("无法加入"));
+        assertEquals(sender, queue.soloTicket(a.getUuid()));
+        assertEquals(recipient, queue.soloTicket(b.getUuid()));
+        assertTrue(queue.cancel(a.getUuid()));
+        busy.add(b.getUuid());
+        assertTrue(command(b, "accept").contains("不能改动"));
+        assertEquals(recipient, queue.soloTicket(b.getUuid()));
+        assertTrue(cancelled.isEmpty());
+        busy.clear();
+        assertEquals("已加入小队。", command(b, link));
+        assertEquals(List.of(b), cancelled);
+    }
+
+    @Test void pendingSignupSurvivesTheLastSeatBecomingUnavailableDuringTransfer() {
+        String link = invite(a, b);
+        long ticket = signup(b);
+        assertEquals("已加入小队。", command(c, invite(a, c)));
+        leavingLobby.add(c);
+        assertTrue(command(b, link).contains("无法加入"));
+        assertEquals(ticket, queue.soloTicket(b.getUuid()));
+        assertEquals(List.of(a.getUuid(), c.getUuid()), parties.group(a.getUuid()));
+        assertTrue(cancelled.isEmpty());
+        leavingLobby.clear();
+        assertEquals("已加入小队。", command(b, link));
+        assertEquals(List.of(a.getUuid(), c.getUuid(), b.getUuid()), parties.group(a.getUuid()));
+        assertEquals(List.of(b), cancelled);
+    }
+
+    @Test void competingWaitingSolosLeaveTheLoserInTheOriginalPool() {
+        var d = add("Dee");
+        command(b, invite(a, b));
+        signup(c);
+        long last = signup(d);
+        String left = invite(a, c), right = invite(a, d);
+        assertEquals("已加入小队。", command(c, left));
+        assertTrue(command(d, right).contains("无法加入"));
+        assertEquals(last, queue.soloTicket(d.getUuid()));
+        assertEquals(List.of(c), cancelled);
+        assertEquals(List.of(d.getUuid()), parties.group(d.getUuid()));
+        assertEquals(1, queue.queuedCount(POOL));
+    }
+
+    @Test void onlyAnIndividualWaitingSignupCanUseTheException() {
+        var link = invite(a, b);
+        var duo = new MatchQueue.Squad(List.of(b.getUuid(), c.getUuid()), false);
+        assertTrue(queue.enqueue(POOL, duo, 0));
+        assertFalse(parties.candidates(a).contains(b));
+        assertTrue(command(b, link).contains("不能改动"));
+        assertEquals(2, queue.queuedCount(POOL));
+        assertTrue(queue.cancel(c.getUuid()));
+        signup(b);
+        open(b);
+        var old = action("接受邀请");
+        var launch = queue.poll(100, ignored -> 4).getFirst();
+        old.run();
+        assertEquals(List.of(b.getUuid()), launch.squads().getFirst().members());
+        assertEquals(List.of(b.getUuid()), parties.group(b.getUuid()));
+        assertTrue(cancelled.isEmpty());
+    }
+
+    @Test void escortCannotUseTheOrdinaryInvitationException() {
+        long before = signup(b);
+        assertNotNull(parties.escort(a.getUuid(), b.getUuid()));
+        assertNotNull(parties.escort(b.getUuid(), a.getUuid()));
+        assertEquals(before, queue.soloTicket(b.getUuid()));
+        assertTrue(departures.isEmpty() && cancelled.isEmpty());
     }
 
     @Test void chatAndMenuExpireAtExactlyTheOriginalTickWithoutRefreshExtension() {

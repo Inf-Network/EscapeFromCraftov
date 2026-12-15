@@ -378,7 +378,9 @@ final class Game {
         replay = new ReplayService(worlds, !(ContentTables.CONFIG.get("replay") instanceof Map<?, ?> cfg)
                 || !Boolean.FALSE.equals(cfg.get("enabled")));
         network = new LobbyNetwork(settings, identity, this::socialLobby, online.values(), environment);
-        parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave, this::partyAbsence);
+        this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
+        parties = new Parties(online, this::busy, this::practicing, network::name, accounts.contracts()::leave,
+                this::partyAbsence, queue, this::partyLobby, this::joinedFromQueue);
         this.packs = packs;
         terminal = new TerminalMenu(this, worlds, packs::rewardPanels, trades);
         // Match Server.launch's separate tournament profile root. Simulations never start the reader.
@@ -398,7 +400,6 @@ final class Game {
         // A proxy may already own the sidebar. Only a standalone local trial can assume it is free.
         hud = new RaidHud(packs, Boolean.parseBoolean(environment.getOrDefault("CRAFTOV_STATUS_PANEL",
                 Boolean.toString(settings.auth() instanceof net.minestom.server.Auth.Offline))));
-        this.queue = new MatchQueue(settings.squads(), settings.waitSeconds());
     }
 
     // Constructors are also used by offline simulations. Install listeners only on the live host.
@@ -712,6 +713,22 @@ final class Game {
         if (seat == null || !seat.durable || !seat.life.reconnecting() || seat.life.waiting() || seat.life.pending()
                 || seat.life.expired(now) || now >= seat.raid.end()) return null;
         return seat.avatar.partyTicket();
+    }
+
+    private boolean partyLobby(Player player) {
+        return canUseTerminal(player) && !player.isRemoved() && !loading.containsKey(player.getUuid())
+                && !practicing(player) && !replay.watching(player);
+    }
+
+    private void joinedFromQueue(Player player) {
+        // The original signup is gone. Do not cancel the party that just received this player.
+        queueFeedback.cancel(player.getUuid(), player);
+        idle(player.getUuid(), "已取消自己的单人匹配，请由新队长重新报名。");
+    }
+
+    boolean partyInviteTarget(Player player) { return partyLobby(player) && parties.canInvite(player); }
+    boolean queuedInvite(Player player) {
+        return parties.waitingSolo(player) && parties.pending(player.getUuid(), now) != null;
     }
 
     void party(Player player, String[] args) {
@@ -1293,6 +1310,7 @@ final class Game {
         }
         for (UUID member : squad) {
             Player mate = online.get(member);
+            parties.queued(member);
             terminal.queued(mate, map, tier, options, member.equals(id));
             equipment.close(mate);
             market.close(mate);

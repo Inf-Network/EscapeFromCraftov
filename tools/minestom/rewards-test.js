@@ -144,6 +144,38 @@ async function twice (bot, token, reply) {
   assert.equal(bot.lines.slice(index).filter(line => line.includes(reply)).length, 1)
 }
 
+async function importedDailies () {
+  const old = JSON.parse(fs.readFileSync(file('h'), 'utf8'))
+  const bot = await login('h')
+  const dialog = await page(bot, '/cv tasks', '每日任务')
+  assert(!dialog.actions.some(a => a.label === '更换任务 1'))
+  assert(button(dialog, '更换任务 2'))
+  assert(button(dialog, '更换任务 3'))
+  const saved = await wait(() => {
+    const current = bot.profile()
+    return current.tasks[1].kind !== 'MELEE_KILL' && current
+  }, 'free replacement of an imported objective')
+  assert.deepEqual(saved.tasks[0], old.tasks[0])
+  assert.deepEqual(saved.tasks[2], old.tasks[2])
+  assert.equal(saved.taskDay, old.taskDay)
+  assert.equal(saved.money, 127)
+  assert.equal(saved.stats.tasks_done, 1)
+  assert.equal(saved.seasonXp, old.seasonXp)
+  assert(['PLAYER_KILL', 'EXTRACT', 'EXTRACT_VALUE', 'AI_KILL', 'BOSS_KILL'].includes(saved.tasks[1].kind))
+  assert.equal(saved.tasks[1].progress, 0)
+  assert.equal(saved.tasks[1].done, false)
+  await stop()
+  await start()
+  const returning = await login('h')
+  await page(returning, '/cv tasks', '每日任务')
+  await stop()
+  const again = JSON.parse(fs.readFileSync(file('h'), 'utf8'))
+  for (const field of ['tasks', 'taskDay', 'money', 'level', 'xp', 'seasonXp', 'stats']) {
+    assert.deepEqual(again[field], saved[field], `unexpected ${field} after restarting`)
+  }
+  console.log('PASS same-day legacy replacement, retained progress, no debit or new reward, unchanged after restart')
+}
+
 async function terminal () {
   const a = await login('a')
   const stranger = await login('b')
@@ -421,6 +453,12 @@ async function run () {
     collected: ['gold_crown', 'star_crystal', 'gramophone'], secure: [{ id: 'pocket_watch', amount: 1 }] })
   seed('d', { level: 1, xp: 799, tasks: [task('SEARCH', 1, 900), task('EXTRACT', 1, 7000), task('PLAYER_KILL', 2, 32000)] })
   seed('e', { tasks: [task('EXTRACT_MAP', 1, 12000, { map: 'rustport', mapName: '锈港' }), task('SEARCH', 8, 7200), task('PLAYER_KILL', 2, 32000)] })
+  seed('h', { briefed: true, money: 127, stats: { tasks_done: 1 }, tasks: [
+    task('HEADSHOT', 3, 9000, { done: true, progress: 3 }), task('MELEE_KILL', 2, 18000, { progress: 1 }),
+    task('SEARCH', 8, 7200, { progress: 6 })
+  ] })
+  await start()
+  await importedDailies()
   await start()
   await terminal()
   await failedClaim()

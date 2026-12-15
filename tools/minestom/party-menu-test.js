@@ -12,11 +12,12 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
+const accepting = process.argv[2] === '--queue-accept'
 const succession = process.argv[2] === '--succession'
 const numbered = process.argv[2] === '--numbers'
 const settled = numbered || succession || process.argv[2] === '--settled'
-const port = Number(process.env.PORT || (numbered ? 27057 : succession ? 27051 : settled ? 26855 : 26293))
-assert([26293, 26464, 26855, 26857, 27051, 27052, 27053, 27057].includes(port), 'Use an isolated party test port')
+const port = Number(process.env.PORT || (accepting ? 27101 : numbered ? 27057 : succession ? 27051 : settled ? 26855 : 26293))
+assert([26293, 26464, 26855, 26857, 27051, 27052, 27053, 27057, 27101, 27103, 27104, 27105, 27106].includes(port), 'Use an isolated party test port')
 const prefix = 'p' + randomBytes(6).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
@@ -46,8 +47,8 @@ async function start () {
   assert.deepEqual(listener(), [])
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
-    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: numbered ? '14' : succession ? '90' : settled ? '30' : '5',
-    TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: settled ? 'content' : path.join(root, 'build/world-content')
+    CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: accepting ? '9' : '4', CRAFTOV_RECONNECT_SECONDS: numbered ? '14' : succession ? '90' : settled ? '30' : '5',
+    TZ: 'UTC', JAVA_OPTS: '-Djava.awt.headless=true -Duser.timezone=UTC', CRAFTOV_CONTENT: settled || accepting ? 'content' : path.join(root, 'build/world-content')
   } })
   const run = { child, log: '', stdout: '' }
   server = run
@@ -82,6 +83,8 @@ async function login (suffix) {
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
   clients.add(bot)
   bot.lines = []
+  bot.bars = []
+  if (accepting) bot._client.on('action_bar', packet => bot.bars.push(JSON.stringify(nbt.simplify(packet.text))))
   bot.dialogs = []
   bot.links = []
   bot._client.on('system_chat', packet => {
@@ -688,17 +691,119 @@ async function numberedParty (a, b, c, timeout) {
   await wait(() => !clients.size, 'numbered round cleanup')
 }
 
+async function acceptWaiting (a, b, c, d) {
+  const join = (bot, map = 'first') => bot.ask(`/cv queue ${map} CONFIDENTIAL trio ranked fill`, '已加入匹配')
+  const send = (leader, target) => invite(leader, target, '/party invite ' + target.username)
+  const unchanged = (bot, before) => {
+    const p = bot.profile()
+    assert(!p.activeRaid && !p.deployment)
+    for (const key of ['money', 'loadout', 'secure', 'reports', 'escortEscrow']) assert.deepEqual(p[key], before[key], key)
+  }
+  const before = b.profile()
+  await join(b)
+  await wait(() => b.bars.some(s => s.includes('匹配中')), 'waiting timer')
+  const first = await send(a, b)
+  const panel = await page(b, '/party')
+  assert(body(panel).includes('接受后取消自己的单人匹配'))
+  assert.deepEqual(panel.actions.map(x => x.label), ['接受邀请', '刷新'])
+  const replaced = await send(c, b)
+  const newer = await page(b, button(panel, '接受邀请'))
+  assert(body(newer).includes(c.username))
+  await b.ask(first, '没有有效邀请')
+  await join(c, 'second')
+  await b.ask(replaced, '无法加入')
+  for (const bot of [b, c]) await bot.ask('/cv status', '匹配中')
+  unchanged(b, before)
+  const last = b.bars.length
+  await wait(() => b.bars.slice(last).some(s => s.includes('匹配中')), 'timer continues after refusal', 3000)
+  assert(!b.bars.some(s => s.includes('已取消匹配')))
+  await c.ask('/cv cancel', '已取消匹配')
+  const link = button(await page(b, '/squad'), '接受邀请')
+  const start = b.lines.length
+  const joined = await page(b, link, '2/3')
+  assert(body(joined).includes('队长 · ' + c.username))
+  b.chat(link)
+  await b.ask(replaced, '没有有效邀请')
+  await b.ask('/cv status', '大厅')
+  assert.equal(b.lines.slice(start).filter(line => line.includes('已取消自己的单人匹配')).length, 1)
+  assert.equal(b.bars.filter(s => s.includes('已取消匹配')).length, 1)
+  const cleared = b.bars.length
+  unchanged(b, before)
+  console.log('PASS waiting solo: stale link, menu replacement, busy inviter, one cancellation, unchanged fees')
+
+  // The winner joins the existing duo. The loser must actually launch on its original ticket.
+  await join(a)
+  await join(d, 'second')
+  const offers = await Promise.all([send(c, a), send(c, d)])
+  const contenders = [a, d]
+  const marks = contenders.map(bot => bot.lines.length)
+  contenders.forEach((bot, index) => bot.chat(offers[index]))
+  const results = await Promise.all(contenders.map((bot, i) => wait(() => bot.lines.slice(marks[i])
+    .find(line => /已加入小队|无法加入|小队已变化/.test(line)), 'last seat decision')))
+  assert.equal(results.filter(line => line.includes('已加入小队')).length, 1)
+  const i = results.findIndex(line => line.includes('已加入小队'))
+  const winner = contenders[i], loser = contenders[1 - i]
+  await roster(winner, c, b, winner)
+  await winner.ask('/cv status', '大厅')
+  await loser.ask('/cv status', '匹配中')
+  assert.equal(loser.profile().money, 150000)
+  assert.equal(winner.profile().money, 150000)
+  const entry = await loser.expect('行动 #', marks[1 - i])
+  const active = loser.profile()
+  assert(entry.includes(loser === a ? '· first ·' : '· second ·'))
+  assert(active.activeRaid && active.deployment.premium > 0 && active.deployment.entryFee === 32000)
+  assert.equal(active.money, 150000 - 32000 - active.deployment.premium)
+  await loser.ask(offers[1 - i], '不能改动小队')
+  assert.deepEqual(loser.profile().deployment, active.deployment)
+  assert.equal(loser.profile().money, active.money)
+  assert(!winner.profile().activeRaid && !b.profile().activeRaid)
+  assert(!b.bars.slice(cleared).some(s => /匹配中|正在部署/.test(s)))
+  await extract(loser)
+  await winner.ask('/party leave', '已离开小队')
+  await b.ask('/party leave', '已离开小队')
+  console.log('PASS last seat: losing signup starts its paid raid once; old link cannot change the launch')
+
+  const posted = await page(b, '/cv escort create 50000', '护航大厅')
+  const id = posted.actions.find(x => x.label.startsWith('取消 #')).label.split('#')[1]
+  const held = b.profile()
+  assert.equal(held.escortEscrow, 50000)
+  const stale = await send(c, b)
+  await join(b)
+  await b.ask('/cv cancel', '已取消匹配')
+  await join(b)
+  await b.ask(stale, '没有有效邀请')
+  await c.ask('/cv escort accept ' + id, '请等双方小队')
+  await b.ask('/cv status', '匹配中')
+  unchanged(b, held)
+  await send(c, b)
+  await b.ask('/cv party accept', '已加入小队')
+  await roster(c, c, b)
+  unchanged(b, held)
+  await b.ask('/cv escort cancel', '赏金已退回')
+  assert.equal(b.profile().money, before.money)
+  assert.equal(b.profile().escortEscrow, 0)
+  console.log('PASS identical requeue invalidates the prior invitation; escort lock and escrow survive until explicit cancellation')
+}
+
 async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/party-menu-'))
   fs.mkdirSync(path.dirname(file('a')), { recursive: true })
-  if (settled) settledMaps()
+  if (settled || accepting) settledMaps()
   const suffixes = numbered ? ['a', 'b', 'c', 'd', 'e', 'f'] : settled ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd']
   for (const suffix of suffixes) {
     const name = prefix + suffix
     const profile = { name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
       briefed: true, tutorialDone: true, level: 8, money: 150000, loadout: {}, stash: [] }
-    if (settled) {
+    if (accepting) {
+      // The login save can publish defaults after spawn. Compare explicit values in both snapshots.
+      profile.secure = [{ id: 'screws', amount: 2 }]
+      profile.reports = []
+      profile.escortEscrow = 0
+      profile.autoInsure = true
+      profile.loadout[39] = { id: 'helmet_6', amount: 1, uid: 'gear-' + suffix }
+    }
+    if (settled || accepting) {
       // Keep random extraction objectives from changing the balances under test.
       profile.taskDay = Math.floor((Date.now() - 14400000) / 86400000)
       profile.tasks = ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 10 }))
@@ -713,7 +818,8 @@ async function run () {
     return
   }
   const players = await Promise.all(suffixes.map(login))
-  if (succession) await successionParty(...players)
+  if (accepting) await acceptWaiting(...players)
+  else if (succession) await successionParty(...players)
   else if (settled) await settledParty(...players)
   else {
     await exercise(...players)

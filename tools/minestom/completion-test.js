@@ -1,6 +1,6 @@
 // Run with the installed distribution and local map templates. No external server is used.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -12,7 +12,13 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-const port = 26304
+const port = Number(process.env.PORT || 26304)
+assert([26304, 27102].includes(port))
+function listener () {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  return result.stdout.split('\n').filter(line => /^[pn]/.test(line))
+}
 const prefix = 'p' + randomBytes(6).toString('hex')
 const clients = new Set()
 let sequence = 0
@@ -33,6 +39,7 @@ async function wait (check, what, timeout = 16000) {
 
 async function start () {
   assert(!server || server.closed)
+  assert.deepEqual(listener(), [])
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '4', CRAFTOV_RECONNECT_SECONDS: '5',
@@ -58,6 +65,7 @@ async function stop () {
   child.stdin.write('stop\n')
   await wait(() => server.closed && !clients.size, 'shutdown', 30000)
   assert.equal(child.exitCode, 0)
+  assert.deepEqual(listener(), [])
 }
 
 function file (suffix) {
@@ -65,6 +73,7 @@ function file (suffix) {
 }
 
 async function login (suffix) {
+  assert.deepEqual(listener(), [`p${server.child.pid}`, `n127.0.0.1:${port}`])
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
   clients.add(bot)
@@ -196,7 +205,13 @@ async function exercise (a, b, c, d, e) {
   await expect(a, '/cv vit', ['vitals'])
   await expect(d, '/squad invite ', [c.username, e.username])
   await c.ask('/cv queue proving NORMAL', '已加入匹配')
-  await expect(d, '/party invite ', [e.username])
+  await expect(d, '/party invite ', [c.username, e.username])
+  await expect(c, '/party ', [])
+  await d.ask('/party invite ' + c.username, '已发出邀请')
+  await expect(c, '/party ', ['accept'])
+  await expect(c, '/cv party ', ['accept'])
+  await expect(c, '/squad invite ', [])
+  await expect(c, '/party kick ', [])
   await c.expect('· proving · 小队')
   assert(a.profile().activeRaid && c.profile().activeRaid)
   assert.notEqual(a.profile().activeRaid, c.profile().activeRaid)

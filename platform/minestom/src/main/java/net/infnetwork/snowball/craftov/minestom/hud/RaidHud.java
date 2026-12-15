@@ -62,17 +62,25 @@ public final class RaidHud {
 
     private final PackService packs;
     private final boolean statusPanel;
-    private record Layers(RaidOverlay state, @Nullable OverlayBoard board, @Nullable HitMarker marker, int directions) {
-        Component render() { return state.render(board, marker, directions); }
+    private record Layers(RaidOverlay state, @Nullable OverlayBoard board, @Nullable HitMarker marker, int directions,
+                          @Nullable DefeatBadge badge) {
+        Component render() { return state.render(board, marker, directions, badge); }
     }
     private record Paint(RaidOverlay state, @Nullable OverlayBoard board, float progress) {}
     private final Map<Player, Paint> queued = new IdentityHashMap<>();
     private final Map<Player, IncomingArcs> incoming = new IdentityHashMap<>();
     private final Map<Player, HitMarker.Flash> pending = new IdentityHashMap<>();
+    private final Map<Player, DefeatBadge> streaks = new IdentityHashMap<>();
     private long tick;
 
     public void beginTick(long now) {
+        long previousTick = tick;
         tick = now;
+        if (!streaks.isEmpty()) streaks.entrySet().removeIf(entry -> {
+            var badge = entry.getValue();
+            if (badge.faded(previousTick, now)) repaint(entry.getKey());
+            return badge.expired(now);
+        });
         if (!incoming.isEmpty()) incoming.entrySet().removeIf(entry -> {
             IncomingArcs arcs = entry.getValue();
             if (arcs.expire(now)) repaint(entry.getKey());
@@ -93,6 +101,22 @@ public final class RaidHud {
         incoming.computeIfAbsent(viewer, ignored -> new IncomingArcs()).show(side, tick);
         // INF can own every other layer while the hand is empty.
         if (!repaint(viewer)) handOnly(viewer, RaidOverlay.EMPTY);
+    }
+
+    /** The caller owns score attribution. A sound or title failure must not interrupt settlement. */
+    public void confirmed(Player viewer) {
+        if (!viewer.isOnline()) return;
+        try {
+            var badge = DefeatBadge.next(streaks.get(viewer), tick);
+            streaks.put(viewer, badge);
+            if (compatible(viewer)) {
+                if (!repaint(viewer)) handOnly(viewer, RaidOverlay.EMPTY);
+                mark(viewer, HitMarker.DEFEAT);
+            }
+            viewer.playSound(badge.sound(packs.loaded(viewer)));
+        } catch (RuntimeException error) {
+            LOG.log(System.Logger.Level.WARNING, "Could not show personal score", error);
+        }
     }
 
     public boolean mark(Player viewer, HitMarker marker) {
@@ -117,16 +141,18 @@ public final class RaidHud {
             queued.forEach((viewer, paint) -> {
                 try {
                     HitMarker marker = marker(viewer);
+                    DefeatBadge badge = streaks.get(viewer);
+                    if (badge != null && !badge.visible(tick)) badge = null;
                     var arcs = incoming.get(viewer);
                     int directions = arcs == null ? 0 : arcs.mask();
                     if (!viewer.isOnline() || !compatible(viewer)) {
                         removeLayers(viewer, true);
                     } else if (paint.board == null && paint.state.clock() == null && paint.state.held().isEmpty()
-                            && paint.state.reticle() == Reticle.HIDDEN && marker == null && directions == 0) {
+                            && paint.state.reticle() == Reticle.HIDDEN && marker == null && directions == 0 && badge == null) {
                         // A crate may already have written search progress to the action bar this tick.
                         removeLayers(viewer, false);
                     } else {
-                        overlay(viewer, new Layers(paint.state, paint.board, marker, directions), paint.progress);
+                        overlay(viewer, new Layers(paint.state, paint.board, marker, directions, badge), paint.progress);
                     }
                 } catch (RuntimeException error) {
                     previous.remove(viewer);
@@ -236,6 +262,12 @@ public final class RaidHud {
 
     /** Clear both surfaces before the lobby transfer, including when settlement still has to save. */
     public void clear(Player viewer) {
+        streaks.remove(viewer);
+        hide(viewer);
+    }
+
+    /** Yield the surfaces to another renderer without ending this connection's scoring window. */
+    public void hide(Player viewer) {
         queued.remove(viewer);
         removeLayers(viewer, true);
     }

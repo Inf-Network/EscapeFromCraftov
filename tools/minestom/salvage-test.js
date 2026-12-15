@@ -133,6 +133,7 @@ async function connect (suffix) {
   if (packTest) {
     for (const event of ['window_items', 'set_slot']) bot._client.on(event, packet => {
       if (packet.windowId === 0) bot.revision = packet.stateId
+      else if (bot.currentWindow?.id === packet.windowId) bot.currentWindow.revision = packet.stateId
     })
   }
   bot.lines = []
@@ -223,6 +224,97 @@ async function openBody (bot, filter = () => true) {
 
 function botPack (bot) { return bot.inventory.slots[8]?.componentMap.get('item_model')?.data === 'craftov:pack_1' }
 
+async function privateCollision (donor, rival) {
+  prepare(donor, rival)
+  const uid = 'private-child'
+  seed(donor, p => {
+    p.loadout[20] = { id: 'helmet_2', amount: 1, uid, dura: 11.5 }
+    p.loadout[39] = { id: 'helmet_1', amount: 1, uid: 'kept' }
+    p.secure = []
+  })
+  // Reproduce two legacy accounts reusing an identifier. A different id also fits a secure cell.
+  seed(rival, p => {
+    p.autoInsure = false
+    p.loadout[4] = { id: 'pocket_watch', amount: 1, uid }
+  })
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  const [raid, other] = await Promise.all([deploy(a), deploy(b)])
+  assert(raid && raid === other)
+  a._client.write('window_click', { windowId: 0, stateId: a.revision, slot: 8, mouseButton: 0,
+    mode: 4, changedSlots: [], cursorItem: null })
+  await message(a, '仅本人可取回')
+  await leave(b)
+  const { hit } = await openBody(a)
+  for (const [mode, mouseButton, reason] of [[0, 0, '物资仍在箱内'], [2, 4, '无法放入该快捷栏'], [1, 0, '无法存入安全箱']]) {
+    const page = a.currentWindow
+    const mark = a.lines.length
+    assert(Number.isInteger(page.revision))
+    a._client.write('window_click', { windowId: page.id, stateId: page.revision, slot: 0, mouseButton,
+      mode, changedSlots: [], cursorItem: null })
+    await message(a, reason, mark)
+    await wait(() => a.currentWindow !== page && opened.has(a.currentWindow), 'unspent original offer')
+    assert.equal(lootWindow.stacks(a.currentWindow)[0].componentMap.get('item_model').data, 'craftov:pocket_watch')
+    assert(a.entities[hit.id])
+  }
+  await extract(a)
+  await message(a, '找回 2 件，未找回 0 件')
+  await wait(() => profile(a).mailbox.length === 2 && profile(a).insuranceResults[0].announced, 'settled ground claims')
+  const verify = () => {
+    const saved = profile(a)
+    assert.equal(saved.insuranceResults[0].eligible, 2)
+    assert.equal(saved.loadout[39].uid, 'kept')
+    assert.deepEqual(saved.mailbox.map(i => i.uid).sort(), ['insured-pack', uid])
+    assert.equal(saved.mailbox.find(i => i.uid === uid).dura, 11.5)
+    assert.equal(saved.claims.length, 0)
+    const all = [...equipment(saved), ...equipment(profile(b))]
+    for (const key of [uid, 'insured-pack', 'kept']) assert.equal(all.filter(i => i.uid === key).length, 1, key)
+    assert(!all.some(i => i.id === 'pocket_watch'))
+  }
+  verify()
+  await stop()
+  await start()
+  await Promise.all(['A', 'B'].map(connect))
+  verify()
+  await stop()
+  console.log('PASS duplicate UID refused via ordinary, hotbar and secure pickups, one retained and two returned items after restart')
+}
+
+async function combinedPackLoss (donor, rival) {
+  prepare(donor, rival)
+  seed(donor, p => {
+    p.loadout[20] = { id: 'helmet_2', amount: 1, uid: 'ground-helmet', dura: 8.5 }
+    p.loadout[39] = { id: 'helmet_1', amount: 1, uid: 'worn-helmet' }
+  })
+  await start()
+  const [a, b] = await Promise.all(['A', 'B'].map(connect))
+  const [raid, other] = await Promise.all([deploy(a), deploy(b)])
+  assert(raid && raid === other)
+  a._client.write('window_click', { windowId: 0, stateId: a.revision, slot: 8, mouseButton: 0,
+    mode: 4, changedSlots: [], cursorItem: null })
+  await message(a, '仅本人可取回')
+  await leave(a)
+  const receipt = () => profile(a).insuranceResults.find(r => r.raid === raid)
+  assert.deepEqual(profile(a).claims.map(c => c.item.uid).sort(), ['ground-helmet', 'insured-pack', 'worn-helmet'])
+  assert.equal(receipt().eligible, 3)
+  assert.equal(receipt().rolled, 3)
+  assert.equal(receipt().returned, -1)
+  const { items } = await openBody(b)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].componentMap.get('item_model').data, 'craftov:helmet_1')
+  await b.clickWindow(0, 0, 0)
+  await message(b, '已放入行动背包')
+  await extract(b)
+  await message(a, '找回 2 件，未找回 1 件（其中 1 件因被带出撤销理赔）')
+  await wait(() => profile(a).mailbox.length === 2 && receipt().announced, 'combined insurance closure')
+  assert.equal(receipt().returned, 2)
+  assert.deepEqual(profile(a).mailbox.map(i => i.uid).sort(), ['ground-helmet', 'insured-pack'])
+  assert.equal(profile(b).loadout[39].uid, 'worn-helmet')
+  assert.equal(profile(a).claims.length, 0)
+  await stop()
+  console.log('PASS one receipt for carried and ground losses, only the carried UID revoked, two ground returns')
+}
+
 async function playerTest (crash) {
   await start()
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
@@ -272,6 +364,12 @@ async function playerTest (crash) {
     const count = bot => equipment(profile(bot)).filter(item => item.uid === 'insured-pack').length
     assert.equal(count(one), Number(crash))
     assert.equal(count(two), Number(!crash))
+    if (packTest) {
+      const receipt = profile(one).insuranceResults.find(entry => entry.raid === first)
+      assert.equal(receipt.eligible, 1)
+      assert.equal(receipt.rolled, 1)
+      assert.equal(receipt.returned, Number(crash))
+    }
     assert.equal(profile(one).secure[0].id, 'pocket_watch')
     if (crash) assert.equal(profile(two).mail.length, 1)
     await stop()
@@ -585,6 +683,8 @@ async function exercise () {
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
   await stop()
   if (packTest) {
+    await privateCollision(a, b)
+    await combinedPackLoss(a, b)
     for (const crash of [false, true]) {
       prepare(a, b)
       seed(b, p => { p.mail = [] })

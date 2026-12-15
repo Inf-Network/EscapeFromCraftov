@@ -29,6 +29,12 @@ Paper 的 `RaidManager` 检查脚部穿戴格和光标上的装满背包，`onPi
 
 卸下者正常结算时，留在地上的本人投保记录由 `DeploymentPolicy` 按原规则逐件核算。即使从禁背包点成功撤离，留在地上的投保背包仍有理赔机会，未投保的内容不会随包返还。已取回的包从待核对记录中移除。其他人的保险标记沿用原 `Salvage` 和跨档案结算流程，只有实际带出才撤销对应的原主待赔。作废局恢复出发快照和费用，不另发理赔。
 
+### 重复编号与保险结案
+
+私有落地背包仍占用原席位的物品 UID，包括背包本身和各层内容。普通搜箱、全部拾取、数字键放入和直接存入安全箱都会先核对此编号。冲突物品留在原箱，其他可取物资仍能正常领取。穿回背包后，同一编号继续由随身格保护。
+
+成功撤离只核算留在地上的本人投保物品。阵亡时随身和地面物品共用一份结案记录，同一 UID 只参与一次抽取。即使全部未找回，关局后也会收到结果。其他玩家带出遗留物资时，只撤销对应 UID 的待赔。用 `/cv insurance` 可查看最近三份[保险结案记录](insurance.md)。
+
 ## 隔离复测
 
 准备 JDK 25、Node.js、Python 3、PyYAML、`lsof` 和本工作树 `build/world-content` 的导出地图。以下脚本仅用本机回环、独立临时目录及随机账号。
@@ -38,10 +44,13 @@ npm ci --offline --ignore-scripts --no-audit --no-fund --prefix tools/bot
 JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew --offline :core:test :storage:test :platform:minestom:test :platform:minestom:installDist
 node tools/minestom/ground-handoff-test.js --packs
 node tools/minestom/ground-handoff-test.js --packs --crash
+node tools/minestom/ground-handoff-test.js --packs --live
+node tools/minestom/ground-handoff-test.js --packs --live --zero
 node tools/minestom/salvage-test.js --packs
 node tools/minestom/ground-handoff-test.js
 ```
 
 - 26547 四人同局。原主带有编号、成色和扩展字段的出发物资，卸包后别人无法领取，断线重连可恢复原格。两人争抢另一只本局新包，只有一人带出全部新物资。另一名玩家先穿包站圈受阻，卸包后从禁背包点撤离。分别正常关服和强制中断测试子进程，核对出发物品、费用、战报和两件独立理赔。
-- 26548 两人跨档案。拾取别人遗留的投保背包后卸下、穿回、重放旧丢弃包。分别验证拾取者带出和中途作废，各重启两次，原 UID 最终只归一人。
-- 26431 复测原散件交接、抢拾和回收。背包专项回环为便于核对使用固定物资池、零理赔损失概率和零等待时间，未修改正式配置。
+- 26547 的 `--live` 让原局正常结束，验证穿回后带出的装备不理赔，另一个席位卸包撤离后收到两件找回通知。加 `--zero` 验证没有物品返还时仍收到一次全损通知。两轮均检查历史查询和重启后的通知去重。
+- 26548 两人跨档案。拾取别人遗留的投保背包后卸下、穿回、重放旧丢弃包。分别验证拾取者带出和中途作废，各重启两次，原 UID 最终只归一人。另用重复 UID 的临时旧档验证三条搜箱入口均拒绝冲突记录，结案重启后两人档案中该 UID 合计只有一件。阵亡混合损失场景核对三件符合条件、一件被带出撤赔、两件地面装备到账。
+- 26431 复测原散件交接、抢拾和回收。背包专项回环为便于核对使用固定物资池、确定的全赔或全损概率和零等待时间，未修改正式配置。

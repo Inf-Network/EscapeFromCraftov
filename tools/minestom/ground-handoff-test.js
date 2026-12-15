@@ -15,6 +15,10 @@ const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const crash = process.argv.includes('--crash')
 const packs = process.argv.includes('--packs')
+const zero = process.argv.includes('--zero')
+const live = process.argv.includes('--live')
+assert(!zero || live, '--zero requires --live')
+assert(!live || (packs && !crash), '--live requires --packs and a normal close')
 const port = packs ? 26547 : 26431
 const modelPack = require('./model-pack')(port)
 const host = '127.0.0.1'
@@ -64,7 +68,7 @@ config['ai']['operator-chance'] = [0,0,0]
 config['luck']['qualify'] = {'min-seconds':0, 'min-searches':1}
 loot['jackpots'] = {'master_chip':0.0}
 if 'safe' in json.loads(sys.argv[2]):
-    config['insurance'].update({'loss-chance':0, 'return-minutes':0})
+    config['insurance'].update({'loss-chance':int(sys.argv[3]), 'return-minutes':0})
     loot['containers']['safe'].update(items=[1,1],categories={'BACKPACK':1},rarity={'WHITE':1})
 loot['containers']['crate'].update(items=[5,5],categories={'VALUABLE':1},rarity={'WHITE':1})
 for key,item in items['items'].items():
@@ -74,7 +78,7 @@ for key,data in [('config',config),('loot',loot),('items',items)]:
     (overlay/(key+'.yml')).write_text(yaml.safe_dump(data,allow_unicode=True,sort_keys=False))
 assert items['items']['screws']['stack']==5
 print(items['items']['screws']['value'])
-`, root, JSON.stringify(points)], { cwd, encoding: 'utf8' }))
+`, root, JSON.stringify(points), zero ? '1' : '0'], { cwd, encoding: 'utf8' }))
   assert(price > 0)
   fs.mkdirSync(path.dirname(file('A')), { recursive: true })
   for (const suffix of 'ABCDE') {
@@ -353,10 +357,22 @@ async function packExit (price) {
   const light = d.saved()
   assert(light.reports[0].outcome.includes('禁背包'))
   assert(!light.loadout[36] && !light.loadout[23] && !light.loadout[26])
-  assert.deepEqual(light.claims.map(x => x.item.uid).sort(), ['D-child', 'D-shell'])
+  const uids = zero ? [] : ['D-child', 'D-shell']
+  const receipt = p => {
+    assert.equal(p.insuranceResults.length, 1)
+    const row = p.insuranceResults[0]
+    assert.equal(row.raid, raids[0])
+    assert.equal(row.eligible, 2)
+    assert.equal(row.rolled, uids.length)
+    return row
+  }
+  assert.equal(receipt(light).returned, -1)
+  assert.deepEqual(light.claims.map(x => x.item.uid).sort(), uids)
   assert(light.claims.every(x => x.waitingFor === raids[0] && !x.item.insured && !x.item.contents))
-  assert.equal(light.claims.find(x => x.item.uid === 'D-child').item.dura, 10.5)
-  console.log('PASS blocked while worn, NO_BACKPACK extraction after unload, exact two pending insured UIDs')
+  if (!zero) assert.equal(light.claims.find(x => x.item.uid === 'D-child').item.dura, 10.5)
+  const notice = `找回 ${uids.length} 件，未找回 ${2 - uids.length} 件`
+  assert.equal(count(d, '保险理赔 · '), 0)
+  console.log('PASS blocked while worn, NO_BACKPACK exit, two eligible, pending returns', uids.length)
 
   await obtain(a, 'safe')
   const total = await obtain(a)
@@ -379,6 +395,39 @@ async function packExit (price) {
   assert.equal(result.reports[0].profit, total * price + 3000)
   assert(!inventory(result).some(i => i.uid?.startsWith('A-')))
   console.log('PASS contested public pack delivered once, carried out before donor void', total)
+  if (live) {
+    // A picks the original insured pack back up. D's settled loss must close even with zero rolls.
+    const mark = a.lines.length
+    a.setControlState('sneak', true)
+    await a.expect(received, mark)
+    a.clearControlStates()
+    const retained = await extract(a)
+    assert.equal(retained.loadout[36].uid, 'A-shell')
+    assert.equal(retained.loadout[23].uid, 'A-child')
+    assert(!retained.loadout[36].insured && !retained.loadout[23].insured)
+    assert.equal(retained.claims.length + retained.insuranceResults.length, 0)
+    await extract(other)
+    await d.expect(notice)
+    await wait(() => receipt(d.saved()).announced, 'durable live notice')
+    assert.equal(receipt(d.saved()).returned, uids.length)
+    assert.equal(count(d, '保险理赔 · '), 1)
+    await wait(() => d.saved().mailbox.length === uids.length, 'live delivery')
+    assert.deepEqual(d.saved().mailbox.map(i => i.uid).sort(), uids)
+    assert.equal(d.saved().claims.length, 0)
+    const history = d.lines.length
+    d.chat('/cv insurance')
+    await d.expect(notice, history)
+    await stop()
+    await start()
+    const again = await login('D')
+    await sleep(500)
+    assert.equal(count(again, '保险理赔 · '), 0)
+    assert.equal(receipt(again.saved()).returned, uids.length)
+    assert.deepEqual(again.saved().mailbox.map(i => i.uid).sort(), uids)
+    await stop()
+    console.log('PASS rewear, live closure, manual history, no duplicate delivery or notice after restart', notice)
+    return
+  }
   await stop(crash)
   await start()
   const restored = await login('A')
@@ -398,6 +447,11 @@ async function packExit (price) {
   await wait(() => claimed.saved().mailbox.length === 2, 'insurance delivery after original raid closed')
   assert.deepEqual(claimed.saved().mailbox.map(i => i.uid).sort(), ['D-child', 'D-shell'])
   assert.equal(claimed.saved().claims.length, 0)
+  await claimed.expect(notice)
+  await wait(() => receipt(claimed.saved()).announced, 'notice after recovery')
+  assert.equal(receipt(claimed.saved()).returned, 2)
+  assert.equal(count(claimed, '保险理赔 · '), 1)
+  assert.equal(back.insuranceResults.length, 0)
   await stop()
   console.log('PASS original deployment and fees restored, settled items and insurance delivered once', crash ? 'crash' : 'normal')
 }

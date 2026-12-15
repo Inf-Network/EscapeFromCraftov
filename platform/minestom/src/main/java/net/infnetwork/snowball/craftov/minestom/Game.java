@@ -901,9 +901,9 @@ final class Game {
             return;
         }
         terminal.close(player);
-        boolean layout = args.length == 2 && (sub.equals("menu") || sub.equals("deploy"))
-                && (args[1].equalsIgnoreCase("chest") || args[1].equalsIgnoreCase("dialog"));
-        if (layout && canUseTerminal(player)) terminal.useChests(player, args[1].equalsIgnoreCase("chest"));
+        var layout = args.length == 2 && (sub.equals("menu") || sub.equals("deploy"))
+                ? TerminalLayout.parse(args[1]) : null;
+        if (layout != null && canUseTerminal(player)) terminal.layout(player, layout);
         if (sub.equals("menu") && canUseTerminal(player)) {
             terminal.main(player);
             return;
@@ -912,7 +912,7 @@ final class Game {
             raidTerminal(player);
             return;
         }
-        if (sub.equals("deploy") && (args.length == 1 || layout)) {
+        if (sub.equals("deploy") && (args.length == 1 || layout != null)) {
             if (canUseTerminal(player)) terminal.deploy(player);
             else player.sendMessage("请先回到大厅。");
             return;
@@ -1028,6 +1028,7 @@ final class Game {
                     ? "比赛尚未开放。客户端版本声明不能作为参赛凭证。" : "比赛设备验证通过。");
             default -> player.sendMessage("地图 " + String.join("、", visibleMaps(player))
                     + "\n/cv guide 新手指引 · /cv training 训练行动 · /cv range 个人靶场"
+                    + "\n/cv menu compact 三行终端 · /cv deploy compact 三行部署"
                     + "\n/cv tasks 每日任务 · /cv season 赛季通行证 · /cv collection 收藏室"
                     + "\n/cv operator 选择干员 · /cv skill 或潜行 + F 释放技能"
                     + "\n/cv hideout 藏身处 · /cv expand 仓库与安全箱扩容"

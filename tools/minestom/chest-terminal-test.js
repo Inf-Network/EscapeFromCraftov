@@ -87,7 +87,7 @@ async function login (suffix) {
     }
   })
   bot._client.on('add_resource_pack', packet => {
-    bot._client.write('resource_pack_receive', { uuid: packet.uuid, result: suffix === 'a' ? 0 : 1 })
+    bot._client.write('resource_pack_receive', { uuid: packet.uuid, result: ['a', 'k'].includes(suffix) ? 0 : 1 })
   })
   bot._client.on('tab_complete', result => {
     if (bot.responses.has(result.transactionId)) bot.failure = Error('duplicate answer ' + result.transactionId)
@@ -172,21 +172,22 @@ async function unchanged (bot, window, action) {
   assert(bot.currentWindow === window, 'stale or inactive button replaced the current window')
 }
 async function wrap (bot, initial) {
+  const [trio, ranked, start] = initial.inventoryStart === 27 ? [13, 14, 22] : [30, 32, 40]
   let current = initial
-  for (let i = 0; i < 127; i++) current = await pick(bot, 30, '部署行动')
+  for (let i = 0; i < 127; i++) current = await pick(bot, trio, '部署行动')
   assert.equal(current.id, initial.id, 'expected the same container ID after a complete cycle')
   console.log(`Reused window ${initial.id}, state ${initial.revision} -> ${current.revision}`)
   const version = current.revision
   const syncs = current.syncs
-  await unchanged(bot, current, () => click(bot, initial, 32))
+  await unchanged(bot, current, () => click(bot, initial, ranked))
   assert(version > 0 && version <= 32767 && version !== initial.revision)
   await wait(() => current.syncs > syncs, 'resync after same-ID old click')
-  await unchanged(bot, current, () => click(bot, { id: current.id, revision: 0 }, 40))
+  await unchanged(bot, current, () => click(bot, { id: current.id, revision: 0 }, start))
   assert.equal(current.revision, version)
   // Exercise Mineflayer's own state tracking, including resync after a rejected click.
-  await chest(bot, () => bot.clickWindow(32, 1, 0).catch(error => { bot.failure = error }), '排位')
+  await chest(bot, () => bot.clickWindow(ranked, 1, 0).catch(error => { bot.failure = error }), '排位')
   console.log('PASS recycled ID rejects old/zero revisions, current right click still works')
-  return pick(bot, 32, '部署行动')
+  return pick(bot, ranked, '部署行动')
 }
 
 function cargo (profile) {
@@ -201,8 +202,8 @@ async function lowerInventory (bot) {
   assert.equal(before.stash[0].id, 'gold_bar')
   assert.equal(before.secure[0].id, 'pocket_watch')
   const main = await chest(bot, '/cv menu chest', '战术终端')
-  for (const rows of [6, 5]) {
-    const page = rows === 6 ? main : await pick(bot, 10, '部署行动')
+  for (const [rows, action] of [[6, null], [5, 10], [3, 26], [3, 18]]) {
+    const page = action === null ? main : await pick(bot, action, action === 18 ? '战术终端' : '部署行动')
     assert.equal(page.inventoryStart, rows * 9)
     const slot = page.inventoryStart + 27 + 3
     const version = page.revision
@@ -222,7 +223,7 @@ async function lowerInventory (bot) {
       assert(!page.selectedItem)
     }
   }
-  await pick(bot, 36, '战术终端')
+  await pick(bot, 25, '战术终端')
   const stash = await pick(bot, 11, '仓库')
   assert.equal(stash.revision, 0, 'ordinary storage must keep its unversioned protocol')
   const secure = await pick(bot, 51, '安全箱')
@@ -266,14 +267,106 @@ async function shortcuts (a, b) {
   console.log('PASS shared shortcut tokens, cross-player and stale clicks, report return, mail and overflow')
 }
 
+async function compact (a, b) {
+  const first = await dialog(a, '/cv', '战术终端')
+  const stale = first.actions.find(action => action.label === '个人战报').action.command
+  const regular = await chest(a, '/cv menu chest', '战术终端')
+  assert(label(regular, 35).includes('切换三行模式'))
+  const short = await chest(a, () => { click(a, regular, 35); click(a, regular, 35) }, '战术终端')
+  assert.equal(short.inventoryStart, 27)
+  assert(!title(short).includes('craftov:ui'))
+  assert.equal(model(short, 0), 'craftov:ui/icon_deploy')
+  assert.equal(model(short, 25), 'craftov:ui/icon_mode')
+  for (let slot = 0; slot < 27; slot++) assert(short.slots[slot], `empty compact slot ${slot}`)
+  await unchanged(a, short, () => { a.chat(stale); click(a, regular, 9) })
+  const deploy = await pick(a, 0, '部署行动')
+  assert.equal(deploy.inventoryStart, 27)
+  assert.equal(model(deploy, 22), 'craftov:ui/icon_start')
+  for (const text of ['预计保费', '普通 8%', '金色 12%', '红色 16%', '找回率 70%', '30 分钟', '作废退费不理赔']) {
+    assert(label(deploy, 17).includes(text), `missing ${text}: ${label(deploy, 17)}`)
+  }
+  assert(label(deploy, 20).includes('战备') && label(deploy, 20).includes('入场'))
+  const hot = await pick(a, find(deploy, '赤渊地热站'), '机密')
+  await unchanged(a, hot, () => click(a, hot, 9))
+  const high = await pick(a, 11, '绝密')
+  assert(label(high, 20).includes('250,000'))
+  const long = await pick(a, 25, '绝密')
+  assert.equal(long.inventoryStart, 45)
+  await unchanged(a, long, () => click(a, high, 22))
+  const restored = await pick(a, 26, '绝密')
+  assert.equal(restored.inventoryStart, 27)
+  await pick(a, find(restored, '试验场'), '试验场')
+  const normal = await pick(a, 9, '常规')
+  const toggled = await chest(a, () => { click(a, normal, 17); click(a, normal, 17) }, '常规')
+  assert(label(toggled, 17).includes('关闭自动投保'))
+  await a.expect('自动投保已开启')
+  assert.equal(a.lines.filter(line => line.includes('自动投保已开启')).length, 1)
+  const fallback = await chest(b, '/cv deploy COMPACT', '部署行动')
+  assert.equal(fallback.inventoryStart, 27)
+  assert.equal(model(fallback, 22), undefined)
+  await wrap(b, fallback)
+  await pick(b, 18, '战术终端')
+  await dialog(b, '/cv menu dialog', '战术终端')
+  await dialog(b, '/cv deploy', '部署行动')
+  const back = await chest(b, '/cv menu compact', '战术终端')
+  assert.equal(back.inventoryStart, 27)
+  assert.equal(model(back, 0), undefined)
+  const full = await pick(b, 25, '战术终端')
+  assert.equal(full.inventoryStart, 54)
+  console.log('PASS packed and plain compact switches, all slots, single insurance toggle, tier and quote')
+
+  const old = await chest(a, '/cv deploy', '试验场')
+  await a.ask('/party invite ' + b.username, '已发出邀请')
+  await b.ask('/party accept', '已加入小队')
+  const changed = await chest(a, () => { click(a, old, 22); click(a, old, 22) }, '试验场')
+  assert(label(changed, 19).includes('小队已变化') && label(changed, 19).includes(b.username))
+  await unchanged(a, changed, () => click(a, old, 22))
+  assert(!a.lines.some(line => line.includes('已加入匹配')))
+  const member = await chest(b, '/cv deploy compact', '部署行动')
+  click(b, member, 22)
+  await b.expect('只有队长可以排队')
+  click(a, changed, 22); click(a, changed, 22)
+  await a.expect('已加入匹配 proving · NORMAL')
+  await b.expect('已加入匹配 proving · NORMAL')
+  const queued = await chest(a, '/cv', '匹配中')
+  assert.equal(queued.inventoryStart, 27)
+  assert(label(queued, 22).includes('取消匹配'))
+  assert.equal(model(queued, 22), 'craftov:ui/icon_cancel')
+  assert.equal(model(queued, 18), 'craftov:ui/arrow_left')
+  assert(label(queued, 18).includes('继续匹配'))
+  await unchanged(a, queued, () => { click(a, queued, 17); click(a, queued, 11); click(a, changed, 22) })
+  const mate = await chest(b, '/cv deploy', '匹配中')
+  assert(label(mate, 22).includes('取消匹配') && label(mate, 22).includes('三人'))
+  assert.equal(mate.slots[18].name, 'arrow')
+  click(b, mate, 18)
+  await wait(() => !b.currentWindow, 'leave compact menu without cancelling')
+  await chest(b, '/cv', '匹配中')
+  click(a, queued, 22); click(a, queued, 22)
+  await Promise.all([a.expect('已取消匹配'), b.expect('已取消匹配')])
+  await wait(() => !a.currentWindow && !b.currentWindow, 'close compact queue')
+  assert.equal(a.lines.filter(line => line.includes('已加入匹配')).length, 1)
+  assert.equal(a.lines.filter(line => line.includes('已取消匹配')).length, 1)
+  assert.equal(a.lines.filter(line => line.includes('自动投保已开启')).length, 1)
+  assert(!a.lines.some(line => line.includes('自动投保已关闭')))
+  a.quit(); b.quit()
+  await wait(() => !clients.has(a) && !clients.has(b), 'compact logout')
+  await sleep(450)
+  const again = await login('k')
+  const home = await chest(again, '/cv', '战术终端')
+  assert.equal(home.inventoryStart, 27)
+  await unchanged(again, home, () => click(again, changed, 22))
+  again.quit()
+  console.log('PASS compact roster reconfirmation, leader-only signup, locked queue, single cancellation and reconnect')
+}
+
 async function exercise (a, b, c) {
   await shortcuts(a, b)
   const old = await dialog(a, '/cv', '战术终端')
   assert(JSON.stringify(old).includes('craftov:panel'))
   const plain = await dialog(b, '/cv deploy', '部署行动')
   const oldToken = plain.actions.find(x => x.label === '开始匹配').action.command
-  await expect(a, '/cv menu ', ['chest', 'dialog'])
-  await expect(a, '/cv deploy ', ['chest', 'dialog', 'chiyuan', 'proving', 'rustport'])
+  await expect(a, '/cv menu ', ['chest', 'compact', 'dialog'])
+  await expect(a, '/cv deploy ', ['chest', 'compact', 'dialog', 'chiyuan', 'proving', 'rustport'])
   await expect(a, '/cv queue ch', ['chiyuan'])
   await chest(a, '/cv menu chest', '战术终端')
   await dialog(a, '/cv deploy dialog', '部署行动')
@@ -306,7 +399,12 @@ async function exercise (a, b, c) {
   await dialog(c, '/cv', '战术终端')
   const novice = await chest(c, '/cv deploy chest', '部署行动')
   assert.equal(find(novice, '训练行动'), 10)
-  click(c, novice, 10)
+  const tutorial = await pick(c, 26, '部署行动')
+  assert.equal(tutorial.inventoryStart, 27)
+  assert.equal(find(tutorial, '训练行动'), 1)
+  const restoredTraining = await pick(c, 25, '部署行动')
+  assert.equal(find(restoredTraining, '训练行动'), 10)
+  click(c, restoredTraining, 10)
   await c.expect('已进入训练行动')
   await c.ask('/cv leave', '原配装已恢复')
   let fallback = await chest(b, '/cv deploy CHEST', '部署行动')
@@ -340,6 +438,7 @@ async function exercise (a, b, c) {
   const insured = await chest(a, () => { click(a, ranked, 34); click(a, ranked, 34) }, '试验场')
   assert(label(insured, 34).includes('关闭自动投保'))
   await unchanged(a, insured, () => click(a, ranked, 34))
+  await a.expect('自动投保已开启')
   assert.equal(a.lines.filter(line => line.includes('自动投保已开启')).length, 1)
   console.log('PASS map tiers, entry rejection, solo, trio, fill, rank and insurance')
 
@@ -357,7 +456,7 @@ async function exercise (a, b, c) {
   const line = await a.expect('已加入匹配 proving · NORMAL · 排位', joined)
   assert(!line.includes('自动补位'))
   await b.expect('已加入匹配 proving')
-  await expect(a, '/cv deploy ', ['chest', 'dialog'])
+  await expect(a, '/cv deploy ', ['chest', 'compact', 'dialog'])
   const queued = await chest(a, '/cv', '匹配中')
   assert(title(queued).includes('取消匹配'))
   const mate = await chest(b, '/cv deploy', '匹配中')
@@ -401,7 +500,7 @@ async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/chest-terminal-'))
   fs.mkdirSync(path.dirname(file('a')), { recursive: true })
-  const suffixes = ['a', 'b', 'c']
+  const suffixes = ['a', 'b', 'c', 'k', 'l']
   for (const suffix of suffixes) {
     const name = prefix + suffix
     fs.writeFileSync(file(suffix), JSON.stringify({ name, uuid: nameToMcOfflineUUID(name), receivedStarter: true,
@@ -415,7 +514,8 @@ async function run () {
   await start()
   const holder = await login('d')
   const before = await lowerInventory(holder)
-  await exercise(...await Promise.all(suffixes.map(login)))
+  await compact(await login('k'), await login('l'))
+  await exercise(...await Promise.all(['a', 'b', 'c'].map(login)))
   await stop()
   assert.deepEqual(cargo(holder.profile()), before, 'shutdown must persist unchanged cargo')
   console.log('PASS occupied lower slots, shift, swap, drop, unchanged cargo after shutdown and zero-state stash')
@@ -427,6 +527,7 @@ async function run () {
   const proving = fs.readFileSync(path.join(original, 'maps/proving.yml'), 'utf8')
   fs.writeFileSync(path.join(content, 'maps/proving.yml'), proving)
   fs.writeFileSync(path.join(content, 'maps/chest.yml'), proving.replace(/^id: proving$/m, 'id: chest').replace(/^name: .*$/m, 'name: 自定义箱图'))
+  fs.writeFileSync(path.join(content, 'maps/compact.yml'), proving.replace(/^id: proving$/m, 'id: compact').replace(/^name: .*$/m, 'name: 三行同名图'))
   for (let i = 0; i < 9; i++) {
     fs.writeFileSync(path.join(content, 'maps', `extra${i}.yml`),
       proving.replace(/^id: proving$/m, `id: zone${i}`).replace(/^name: .*$/m, `name: 额外地图${i}`))
@@ -435,6 +536,8 @@ async function run () {
   const b = await login('b')
   await dialog(b, '/cv', '战术终端')
   await expect(b, '/cv queue chest', ['chest'])
+  await expect(b, '/cv queue compact', ['compact'])
+  await expect(b, '/cv deploy comp', ['compact'])
   const extra = await login('q')
   const initial = await chest(b, '/cv deploy chest', '部署行动')
   await extra.ask('/cv queue zone8 NORMAL', '已加入匹配 zone8 · NORMAL')
@@ -450,6 +553,20 @@ async function run () {
   await b.ask('/cv queue chest', '已加入匹配 chest · NORMAL')
   await b.ask('/cv cancel', '已取消匹配')
   console.log('PASS /cv queue chest still queues a custom map named chest')
+  const short = await chest(b, '/cv deploy compact', '部署行动')
+  assert.equal(short.inventoryStart, 27)
+  await extra.ask('/cv queue zone8 NORMAL', '已加入匹配 zone8 · NORMAL')
+  const next = await pick(b, 8, '部署行动')
+  assert(label(next, find(next, '额外地图8')).includes('等待 1 人'))
+  await extra.ask('/cv cancel', '已取消匹配')
+  await unchanged(b, next, () => click(b, short, 1))
+  const selectedExtra = await pick(b, find(next, '额外地图8'), '额外地图8')
+  assert(label(selectedExtra, find(selectedExtra, '额外地图8')).includes('等待 0 人'))
+  const previous = await pick(b, 0, '额外地图8')
+  await pick(b, find(previous, '试验场'), '试验场')
+  await b.ask('/cv queue compact NORMAL', '已加入匹配 compact · NORMAL')
+  await b.ask('/cv cancel', '已取消匹配')
+  console.log('PASS compact pages rebuild queue counts and preserve the compact map command')
   await stop()
   console.log('PASS restart restores the dialog default, extra map navigation retains controls and rejects stale pages')
 }

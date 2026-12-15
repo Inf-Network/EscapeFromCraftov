@@ -17,12 +17,11 @@ import net.minestom.server.instance.Instance;
 import net.minestom.server.timer.TaskSchedule;
 import org.jspecify.annotations.Nullable;
 
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -52,7 +51,7 @@ final class TerminalMenu {
     }
 
     // The preference survives reconnects. Open pages are always connection-local.
-    private final Set<UUID> chests = new HashSet<>();
+    private final Map<UUID, TerminalLayout> layouts = new HashMap<>();
     private final Map<Player, Page> visible = new IdentityHashMap<>();
     private final Map<Player, Choice> choices = new IdentityHashMap<>();
     private final Map<Player, Choice> signups = new IdentityHashMap<>();
@@ -76,9 +75,9 @@ final class TerminalMenu {
         this.trades = trades;
     }
 
-    void useChests(Player p, boolean enabled) {
-        if (enabled) chests.add(p.getUuid());
-        else chests.remove(p.getUuid());
+    void layout(Player p, TerminalLayout layout) {
+        if (layout == TerminalLayout.DIALOG) layouts.remove(p.getUuid());
+        else layouts.put(p.getUuid(), layout);
     }
 
     // A replaced page has no remaining right to send a close packet or execute its buttons.
@@ -211,9 +210,14 @@ final class TerminalMenu {
         game.progress(p, Guide.Step.TERMINAL);
         var next = game.nextStep(p);
         boolean painted = loaded.test(p);
+        var layout = layouts.getOrDefault(p.getUuid(), TerminalLayout.DIALOG);
         var page = new TerminalDialog(painted ? MAIN : null, "战术终端 · " + game.terminalName(p.getUuid()),
-                chests.contains(p.getUuid()) ? new ChestTerminal("main", painted) : null);
-        page.tile("deploy", "开始行动", painted && (next == Guide.Step.DEPLOY || next == Guide.Step.EXTRACT) ? "next" : "normal", "选择地图和难度", () -> deploy(p));
+                layout == TerminalLayout.DIALOG ? null : new ChestTerminal("main", painted, layout, () -> {
+                    layout(p, layout.toggleRows());
+                    main(p);
+                }, -1, null));
+        page.tile("deploy", "开始行动", painted && (next == Guide.Step.DEPLOY || next == Guide.Step.EXTRACT) ? "next" : "normal",
+                layout == TerminalLayout.DIALOG ? "选择地图和难度\n短屏可用 /cv menu compact" : "选择地图和难度", () -> deploy(p));
         page.tile("range", "个人靶场", painted && (next == Guide.Step.RANGE || next == Guide.Step.MODULE) ? "next" : "normal", "单人练习，免费借用", () -> game.command(p, new String[]{"range"}));
         if (next != null) page.roster("新手指引 · " + next.hint, false);
         page.tile("briefing", "新手指引", "normal", "简报与进度", () -> game.command(p, new String[]{"guide"}));
@@ -333,13 +337,18 @@ final class TerminalMenu {
         QueueOptions options = choice.options;
         if (!queued) choices.put(p, requested);
         boolean painted = loaded.test(p);
-        boolean chest = chests.contains(p.getUuid());
+        var layout = layouts.getOrDefault(p.getUuid(), TerminalLayout.DIALOG);
+        boolean chest = layout != TerminalLayout.DIALOG;
+        boolean compactQueue = queued && layout == TerminalLayout.COMPACT;
         String mode = !options.trio() ? "单人" : options.fill() ? "三人 · 自动补位" : "三人 · 不补位";
         var page = new TerminalDialog(painted ? DEPLOY : null, (queued ? "匹配中" : "部署行动") + " · "
                 + current.name() + " · " + choice.tier.label + (options.ranked() ? " · 排位" : "")
                 + (queued || chest ? "" : " · " + current.summary(choice.tier))
-                + (queued && !painted ? " · " + mode : ""),
-                chest ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted, offset,
+                + (queued && !painted && !compactQueue ? " · " + mode : ""),
+                chest ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted, layout, () -> {
+                    layout(p, layout.toggleRows());
+                    deploy(p, requested, changed || !party.equals(game.terminalParty(p)), offset);
+                }, offset,
                         next -> deploy(p, requested, !party.equals(game.terminalParty(p)), next)) : null);
         boolean training = !queued && game.trainingOffered(p);
         page.tile("training", "训练行动", training ? "normal" : "dim", training ? "单人训练，装备原样归还" : "暂不可选",
@@ -401,6 +410,7 @@ final class TerminalMenu {
             }
         });
         String start = queued ? "退出当前匹配" : "按当前配装和难度出发";
+        if (compactQueue) start += "\n" + mode;
         if (check != null) start = (check.leader() ? check.status() : "由队长报名") + " · 点击报价查看本人条件";
         page.tile("start", queued ? "取消匹配" : "开始匹配", queued ? "cancel" : "normal", start, () -> {
             if (queued) {

@@ -408,19 +408,23 @@ async function helmetWindows () {
 
 async function compactWindows () {
   await start()
-  const a = await login('S'), b = await login('B')
+  const a = await login('S'), b = await login('B'), filler = await login('F')
   await stop()
+  const backups = path.join(cwd, 'minestom-data/backups')
+  const priorBackups = new Set(fs.readdirSync(backups))
   const worn = { id: 'helmet_2', amount: 1, dura: 10.5, future: { n: 37 } }
   const stock = Array.from({ length: 36 }, (_, i) => ({ id: 'tape', amount: 1, future: { n: i } }))
   seed(a, [...stock, worn])
   seed(b, [])
+  seed(filler, [])
   const listings = {}
   const created = Date.now(), expires = created + 3600000
   const items = fs.readFileSync(path.join(root, 'src/main/resources/items.yml'), 'utf8')
-  const other = randomUUID()
   for (const [, id] of items.matchAll(/^  ([a-z0-9_]+):/gm)) {
-    if (!id.includes('e') || id.startsWith('helmet_')) continue
-    listings[id] = { id, seller: other, sellerName: 'Fixture', item: { id, amount: 1 }, price: 99999999, created, expires }
+    // The market automatically withdraws untradeable cosmetics for existing sellers.
+    if (!id.includes('e') || id.startsWith('helmet_') || id.startsWith('knife_')) continue
+    listings[id] = { id, seller: filler._client.uuid, sellerName: filler.username,
+      item: { id, amount: 1 }, price: 99999999, created, expires }
   }
   for (let i = 0; i < 10; i++) {
     const id = 'helmet' + i
@@ -499,8 +503,16 @@ async function compactWindows () {
   tooltip(quote, 8, '整组 ◈2,875')
   const back = await pick(seller, 15, '从仓库上架')
   tooltip(back, 0, '37 · 轻型战术头盔 ×1')
-  await pick(seller, 0, '整组定价')
-  for (const slot of [1, 2, 6, 7, 9, 10, 12, 11, 7]) await pick(seller, slot, '整组定价')
+  tooltip(await pick(seller, 0, '整组定价'), 4, '售价 ◈2,614')
+  // Check both displays before a later preset can hide a broken adjustment.
+  for (const [slot, price] of [
+    [1, '2,353'], [2, '2,329'], [6, '2,352'], [7, '2,587'],
+    [9, '2,153'], [10, '2,353'], [12, '3,137'], [11, '2,614'], [7, '2,875']
+  ]) {
+    const adjusted = await pick(seller, slot, '整组定价')
+    tooltip(adjusted, 4, `售价 ◈${price}`)
+    tooltip(adjusted, 8, `整组 ◈${price}`)
+  }
   const send = seller.currentWindow
   tooltip(send, 8, '整组 ◈2,875', '税后入账 ◈2,731')
   const mine = rows(await page(seller, () => { click(seller, send, 8); click(seller, send, 8) }, '我的上架'), 3)
@@ -555,6 +567,22 @@ async function compactWindows () {
   assert.equal(book().revision, initialBook.revision + 3)
   await stop()
   console.log('PASS second-page purchase, tax and payout once, cross-size ID reuse, reopen and connection reset')
+
+  // The setup shutdown predates all listings and cannot prove the final market was backed up.
+  const fresh = fs.readdirSync(backups).filter(name => name.endsWith('-shutdown.zip') && !priorBackups.has(name))
+  assert.equal(fresh.length, 1, server.log)
+  const drillRoot = path.join(cwd, 'restored')
+  const drill = spawnSync('java', ['-Djava.awt.headless=true', '-cp', path.join(root, 'platform/minestom/build/install/craftov/lib/*'),
+    'net.infnetwork.snowball.craftov.storage.RestoreDrill', path.join(backups, fresh[0]), drillRoot], {
+    cwd, encoding: 'utf8', timeout: 30000,
+    env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8' }
+  })
+  assert.equal(drill.status, 0, drill.error?.message || drill.stderr)
+  for (const file of [seller.file, buyer.file, filler.file, path.join(cwd, 'minestom-data/market.json')]) {
+    const relative = path.relative(cwd, file)
+    assert.deepEqual(fs.readFileSync(path.join(drillRoot, relative)), fs.readFileSync(file), relative)
+  }
+  console.log('PASS final shutdown backup restores all three profiles and the market byte for byte')
 }
 
 async function exercise () {

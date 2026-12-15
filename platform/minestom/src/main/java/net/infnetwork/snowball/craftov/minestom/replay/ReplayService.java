@@ -87,6 +87,14 @@ public final class ReplayService {
         return true;
     }
 
+    /** Follow only a validated live seat. A recording must never grant a live chat audience. */
+    public @Nullable Player followedPlayer(Player viewer) {
+        var session = sessions.get(viewer);
+        if (session == null || session.leaving || session.clip != null || session.home == null) return null;
+        var target = session.currentTarget();
+        return target == null ? null : target.player();
+    }
+
     /** Only the original connection, while actually following a current squadmate. */
     public boolean receipt(Player viewer) {
         var session = sessions.get(viewer);

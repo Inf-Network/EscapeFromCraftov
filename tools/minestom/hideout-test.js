@@ -69,6 +69,10 @@ function file (suffix) {
 async function login (suffix) {
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
+  for (const event of ['window_items', 'set_slot']) bot._client.on(event, packet => {
+    const page = bot.currentWindow
+    if (page && page.id === packet.windowId) page.revision = packet.stateId
+  })
   clients.add(bot)
   bot.lines = []
   bot.dialogs = []
@@ -147,7 +151,8 @@ async function window (bot, action) {
 }
 
 function click (bot, slot) {
-  bot._client.write('window_click', { windowId: bot.currentWindow.id, stateId: 0, slot, mouseButton: 0, mode: 0,
+  assert(Number.isInteger(bot.currentWindow.revision), 'missing window revision')
+  bot._client.write('window_click', { windowId: bot.currentWindow.id, stateId: bot.currentWindow.revision, slot, mouseButton: 0, mode: 0,
     changedSlots: [], cursorItem: null })
 }
 

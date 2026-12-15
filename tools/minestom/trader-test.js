@@ -70,6 +70,13 @@ async function start () {
   session._client.on('show_dialog', packet => session.dialogs.push(nbt.simplify(packet.dialog.data)))
   session.on('messagestr', (line, type) => { if (type !== 'game_info') session.lines.push(line) })
   session.on('windowOpen', window => opened.add(window))
+  for (const event of ['window_items', 'set_slot']) session._client.on(event, packet => {
+    const window = session.currentWindow
+    if (window && window.id === packet.windowId) {
+      window.revision = packet.stateId
+      if (event === 'window_items') window.syncs = (window.syncs || 0) + 1
+    }
+  })
   session.on('error', error => { session.failure = error })
   session.on('kicked', reason => { session.failure = Error(`Kicked: ${JSON.stringify(reason)}`) })
   session.once('end', () => {
@@ -135,8 +142,9 @@ async function pageAfter (previous, title) {
 
 // A second click on exactly the same page must not act on its replacement.
 function tap (page, slot, mode = 0, mouseButton = 0) {
+  assert(Number.isInteger(page.revision), 'missing window revision')
   bot._client.write('window_click', {
-    windowId: page.id, stateId: 0, slot, mouseButton, mode, changedSlots: [], cursorItem: null
+    windowId: page.id, stateId: page.revision, slot, mouseButton, mode, changedSlots: [], cursorItem: null
   })
 }
 
@@ -435,12 +443,62 @@ async function armorService () {
   console.log('PASS failed repair did not acknowledge, debit or restore durability across restart')
 }
 
+async function reusedWindows () {
+  await stop()
+  seed({ money: 150000, stash: [{ id: 'tape', amount: 1 }], mail: [
+    { id: 'late', time: Date.now(), title: '回执', body: '测试', money: 350, items: [], claimed: false }
+  ] })
+  await start()
+  for (const mail of [true, false]) {
+    const old = await open('stash', '仓库')
+    assert(Number.isInteger(old.revision))
+    let panel = await open('trader', '商人')
+    for (let i = 1; i < 126; i++) {
+      tap(panel, 50)
+      panel = await pageAfter(panel, '商人')
+    }
+    if (mail) panel = await open('mail', '系统邮件')
+    else {
+      tap(panel, 50)
+      panel = await pageAfter(panel, '商人 · 医疗')
+    }
+    assert.equal(panel.id, old.id, 'the fixture must actually recycle the stash window id')
+    const slot = mail ? 0 : slotOf(panel, 'bandage')
+    const before = profile()
+    const fresh = panel.revision
+    for (const previous of [old, { id: panel.id, revision: 0 }]) {
+      const count = panel.syncs
+      tap(previous, slot)
+      await wait(() => bot.currentWindow !== panel || panel.syncs > count, 'reject and restore the current page')
+      await sleep(150)
+      assert.equal(profile().money, before.money, 'a stale click changed the balance')
+      assert.deepEqual(profile().mail, before.mail)
+      assert.deepEqual(profile().loadout, before.loadout)
+      assert.deepEqual(profile().stash, before.stash)
+      assert(bot.currentWindow === panel)
+      assert.equal(panel.revision, fresh)
+    }
+    assert(fresh > 0 && fresh !== old.revision)
+    await twice(slot, mail ? '已领取「回执」' : '已购买', mail ? '系统邮件' : '商人')
+    assert.equal(profile().money, before.money + (mail ? 350 : -920))
+    if (mail) assert.equal(profile().mail[0].claimed, true)
+    console.log('PASS recycled stash to', mail ? 'mail' : 'shop', old.id, old.revision, fresh, 'one current edit')
+  }
+  await stop()
+  await start()
+  assert.equal(profile().money, 150000 - 920 + 350)
+  assert.equal(profile().mail[0].claimed, true)
+  await stop()
+  console.log('PASS one purchase and one claim after reconnect')
+}
+
 async function run () {
   assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use an independent worktree')
   fs.accessSync(launcher, fs.constants.X_OK)
   cwd = fs.mkdtempSync(path.join(root, 'build/trader-'))
   console.log('Isolated Minestom', port, cwd, username)
   await start()
+  if (process.argv.includes('--reused')) return reusedWindows()
   if (process.argv.includes('--armor')) return armorService()
   await shopping()
   await letters()

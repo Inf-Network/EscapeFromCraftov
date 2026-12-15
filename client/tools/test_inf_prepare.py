@@ -95,6 +95,7 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(fingerprint(self.release), release)
         self.assertEqual(self.api.read_bytes(), original)
         pack, = self.out.glob('*.mrpack')
+        self.assertEqual(pack.name, f'INF-Network-{CURRENT}-local.mrpack')
         self.assertEqual({p.name for p in self.out.iterdir()},
                          {'.minecraft', 'instance.cfg', 'mmc-pack.json', pack.name})
         self.assertIn('InstanceType=OneSix', (self.out / 'instance.cfg').read_text())
@@ -110,6 +111,7 @@ class PrepareTest(unittest.TestCase):
             meta = json.loads(z.read('modrinth.index.json'))
             self.assertEqual(meta['dependencies'], self.index['dependencies'])
             self.assertEqual(meta['versionId'], CURRENT)
+            self.assertEqual(meta['name'], f'INF Network {CURRENT} - MC {MC}')
             self.assertEqual(meta['files'], [])
             for name, data in expected.items():
                 self.assertEqual(z.read('overrides/mods/' + name), data)

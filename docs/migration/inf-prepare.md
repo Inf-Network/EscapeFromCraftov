@@ -19,7 +19,7 @@ python3 -I -B client/tools/inf_prepare.py \
 
 ## 选一种使用方式
 
-- **从文件导入**。在支持 Modrinth 的启动器中选择「导入新实例」，打开新目录里的 `Craftov-INF-1.6.0-local.mrpack`。两份模组都已放在 `overrides/mods/` 下，下载列表为空。该文件仅供本地导入，请保留原版发行件用于以后核对。
+- **从文件导入**。在支持 Modrinth 的启动器中选择「导入新实例」，打开新目录里的 `INF-Network-1.7.0-local.mrpack`。两份模组都已放在 `overrides/mods/` 下，下载列表为空。该文件仅供本地导入，请保留原版发行件用于以后核对。
 - **使用实例目录**。根目录的 `instance.cfg`、`mmc-pack.json` 和 `.minecraft/mods/` 按 Prism / MultiMC 布局准备。支持选择已有实例目录的启动器可选根目录。若启动器只支持指定游戏目录，请选择 `.minecraft` 并另行指定 Minecraft `1.21.11` 和 Fabric Loader `0.20.1`。请勿将整个目录叠加到旧实例，或把 `.mrpack` 放入 `mods/`。
 
 选择 Java 21 或更高版本。组件清单指定了 Minecraft、对应的 Intermediary 和 Fabric Loader。实例中的两个 JAR 与本地 INF、Fabric API 原件逐字节相同。工具不设置 Java 路径，不安装游戏运行库，不读取登录配置、密钥或存档，也不向启动器注册实例。
@@ -67,7 +67,7 @@ Python 3.14.7 另用本地缓存的 `minecraft-launcher-lib 8.0` 实际导入新
 
 本地导入使用 `minecraft-launcher-lib 8.0`，游戏和 Fabric Loader 使用本机缓存。客户端由测试脚本启动，未验证图形启动器的账号管理、自动发现和资源下载。登录使用隔离认证代理和临时离线账号，普通服不要求比赛登记。
 
-按[混合客户端联测](auth-play.md)准备本树的依赖、游戏、资源包和导出地图。将新实例中的 `Craftov-INF-1.6.0-local.mrpack` 复制到工作树 `build/clients/fabric/`，与对应 Fabric API 放在一起。使用已安装 `minecraft-launcher-lib 8.0` 的 Python 解释器。
+按[混合客户端联测](auth-play.md)准备本树的依赖、游戏、资源包和导出地图。将新实例中的 `INF-Network-1.7.0-local.mrpack` 复制到工作树 `build/clients/fabric/`，与对应 Fabric API 放在一起。使用已安装 `minecraft-launcher-lib 8.0` 的 Python 解释器。
 
 ```sh
 ./gradlew --offline -Djava.awt.headless=true -p client build

@@ -1,8 +1,8 @@
-# INF 1.6.0 菜单与对局 HUD
+# INF 1.7.0 菜单与对局 HUD
 
 ## 安装与显示
 
-在支持 Modrinth 格式的启动器中导入 `inf-client-1.21.11-1.6.0.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.6.0.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
+在支持 Modrinth 格式的启动器中导入 `inf-client-1.21.11-1.7.0.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.7.0.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
 
 标题页可直接打开[INF 客户端首页](inf-home.md)，进服前查看按键和编辑 HUD。
 
@@ -72,7 +72,7 @@ python3 -B tools/minestom/market-compact-shots.py --inf --stash-total --tall --p
 
 ## 菜单快捷键（#399）
 
-在「选项 → 控制 → 按键绑定 → INF · Craftov」可以调整或解除以下绑定。打开菜单不需要切换手持物品。
+在「选项 → 控制 → 按键绑定 → INF Network · Craftov」可以调整或解除以下绑定。打开菜单不需要切换手持物品。
 
 | 默认按键 | 大厅 | 排队 | 行动和撤离中 |
 | --- | --- | --- | --- |
@@ -84,7 +84,7 @@ python3 -B tools/minestom/market-compact-shots.py --inf --stash-total --tall --p
 
 ## 行动 HUD 设置与预览（#454）
 
-1. 进入支持增强 HUD 的服务器，在大厅、排队或行动中按 **K**。可在「选项 → 控制 → 按键绑定 → INF · Craftov → 打开行动 HUD 设置」改键或解除绑定。
+1. 进入支持增强 HUD 的服务器，在大厅、排队或行动中按 **K**。可在「选项 → 控制 → 按键绑定 → INF Network · Craftov → 打开行动 HUD 设置」改键或解除绑定。
 2. 点击「信息密度」「底板不透明度」「坐标显示」循环切换。预览即时更新。也可用 Tab 移动焦点，按回车或空格激活按钮。
 3. 点击「保存」写入当前 Fabric 实例的 `config/inf-hud.json` 并应用。点击「取消」或按 Esc 丢弃草稿。「恢复默认」只改变草稿，仍需保存。保存失败时页面保留草稿并提示重试。
 

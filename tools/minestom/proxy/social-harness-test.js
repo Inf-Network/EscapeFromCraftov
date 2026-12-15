@@ -341,7 +341,7 @@ with TemporaryDirectory() as directory:
     fabric = root / f'fabric-api-{API}.jar'
     fabric.write_bytes(api())
     mod = inspect_inf(jar.name, jar.read_bytes())
-    source = root / 'Craftov-INF-1.5.0-local.mrpack'
+    source = root / 'INF-Network-1.5.0-local.mrpack'
     data = instance_files(mod, jar.read_bytes(), fabric.read_bytes())[source.name]
     with patch.object(offline_import, 'install') as install:
         for invalid in (data[:-1], data + b'1', bytes([data[0] ^ 1]) + data[1:]):

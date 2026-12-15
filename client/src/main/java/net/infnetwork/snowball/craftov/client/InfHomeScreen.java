@@ -47,7 +47,7 @@ final class InfHomeScreen extends Screen {
     static boolean local(Minecraft game) { return game.level == null && game.getConnection() == null; }
 
     private InfHomeScreen(TitleScreen parent, List<KeyMapping> bindings, Consumer<Screen> edit, String version) {
-        super(Component.literal("INF 客户端"));
+        super(Component.literal("INF Network 增强整合包"));
         this.parent = parent;
         this.bindings = bindings;
         this.edit = edit;
@@ -86,7 +86,7 @@ final class InfHomeScreen extends Screen {
         int y = layout.statusY();
         String size = width + " × " + height;
         String hint = InfSession.needsCompact(height) ? "自动布局 · 三行" : "自动布局 · 标准";
-        g.drawString(font, scene.h() == 0 ? "INF v" + version + " · " + size : "界面 " + size, f.x() + 9, y, SOFT, false);
+        g.drawString(font, scene.h() == 0 ? "INF  ·  Craftov" : "Craftov  ·  " + size, f.x() + 9, y, SOFT, false);
         g.drawString(font, hint, f.right() - 9 - font.width(hint), y, MINT, false);
         for (int i = 0; i < bindings.size(); i++) {
             var key = bindings.get(i);
@@ -117,7 +117,7 @@ final class InfHomeScreen extends Screen {
             g.pose().scale(2f, 2f);
             g.drawString(font, "INF", 0, 0, GOLD, false);
             g.pose().popMatrix();
-            g.drawString(font, "客户端", 48, top + 6, INK, false);
+            g.drawString(font, "Network", 48, top + 6, INK, false);
             g.drawString(font, "v" + version, 11, top + 21, SOFT, false);
         } finally {
             g.pose().popMatrix();
@@ -128,7 +128,7 @@ final class InfHomeScreen extends Screen {
     private static final class Entry extends Button {
         private final Font font;
         Entry(Box box, Font font, Runnable action) {
-            super(box.x(), box.y(), box.w(), box.h(), Component.literal("INF 客户端"), b -> action.run(), DEFAULT_NARRATION);
+            super(box.x(), box.y(), box.w(), box.h(), Component.literal("INF 设置"), b -> action.run(), DEFAULT_NARRATION);
             this.font = font;
         }
         @Override protected void renderContents(GuiGraphics g, int mouseX, int mouseY, float delta) {

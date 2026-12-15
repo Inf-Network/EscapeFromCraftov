@@ -28,9 +28,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.logging.Logger;
 
 /** One connection's borrowed kit, targets and objectives. No live profile or raid seat is held. */
 final class Practice implements RaidAccess {
+    private static final Logger LOG = Logger.getLogger(Practice.class.getName());
     private static final List<Pos> COURSE_TARGETS = List.of(new Pos(22.5, 65, -6.5), new Pos(30.5, 65, -16.5),
             new Pos(38.5, 65, -26.5));
     private static final List<Pos> RANGE_TARGETS = List.of(new Pos(4.5, 65, -18), new Pos(14.5, 65, -18),
@@ -45,6 +48,7 @@ final class Practice implements RaidAccess {
     private final CargoMenu equipment;
     private final @Nullable Locomotion movement;
     private final ItemActions items = new ItemActions(this);
+    private final RangeBar rangeBar = new RangeBar(this::objective);
     private final Set<Target> targets = new HashSet<>();
     private final long started, deadline;
     private Cargo bag;
@@ -134,6 +138,35 @@ final class Practice implements RaidAccess {
     }
     private void hint() { owner.sendMessage(name() + " · " + objective()); }
 
+    /** The input phase precedes the practice tick. Publish its latest confirmation
+     * after the other HUD writers, then resume the live objective once it expires. */
+    static final class RangeBar {
+        private final Supplier<String> objective;
+        private @Nullable String pending;
+        private long nextObjective;
+
+        RangeBar(Supplier<String> objective) { this.objective = objective; }
+
+        void hit(String label, int total) {
+            pending = "命中" + label + " · 共 " + total + " 次";
+            LOG.fine(pending);
+        }
+
+        void defer(long tick) { nextObjective = tick + 30; }
+
+        @Nullable String poll(long tick) {
+            if (pending != null) {
+                String line = pending;
+                pending = null;
+                defer(tick);
+                return line;
+            }
+            if (tick < nextObjective || nextObjective == 0 && tick % 20 != 0) return null;
+            nextObjective = tick + 20;
+            return objective.get();
+        }
+    }
+
     void motion(Locomotion.Input input) {
         if (movement != null && visible == null) movement.input(owner, input);
     }
@@ -155,7 +188,11 @@ final class Practice implements RaidAccess {
         if (course == null) {
             boolean packed = packLoaded(owner);
             for (Target target : targets) target.advance(now, packed);
-        } else if (hits == 3 && refilled && !injured && owner.getPosition().x() >= 51) {
+            String line = rangeBar.poll(now);
+            if (line != null) owner.sendActionBar(Component.text(line));
+            return;
+        }
+        if (hits == 3 && refilled && !injured && owner.getPosition().x() >= 51) {
             injured = true;
             hint();
         } else if (departure != 0 && now >= departure) {
@@ -223,7 +260,8 @@ final class Practice implements RaidAccess {
                     lend(trial(bag.at(0).ammoType, 60));
                     sync(owner);
                 }
-                items.dropKey(owner);
+                // A later explicit action can put a new message on the fallback strip.
+                if (items.dropKey(owner) && course == null && !pointerEnabled(owner)) rangeBar.defer(now);
             }
             case RELEASE -> items.release(owner);
             case SWITCH -> items.switched(owner);
@@ -341,6 +379,8 @@ final class Practice implements RaidAccess {
 
     @Override public void sync(Player p) {
         int current = bag.at(0).ammo;
+        // ItemActions sends its completion notice immediately after synchronising the kit.
+        if (course == null && current > previous) rangeBar.defer(now);
         if (course != null && looted && !refilled && current > previous) {
             refilled = true;
             if (hits == 3) openGate(45);
@@ -371,7 +411,7 @@ final class Practice implements RaidAccess {
         } else {
             hits++;
             target.score(points);
-            owner.sendMessage("命中" + target.label() + " · 共 " + hits + " 次");
+            rangeBar.hit(target.label(), hits);
         }
         ActionCues.hit(this, p);
     }

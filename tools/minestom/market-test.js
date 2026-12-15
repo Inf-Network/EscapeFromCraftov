@@ -1,6 +1,6 @@
 // Run after :platform:minestom:installDist in the market worktree. Only this child owns the fixture.
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { randomBytes, randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -11,12 +11,13 @@ const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/cr
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const simplify = fromBot('prismarine-nbt').simplify
-assert(process.argv.length === 2 || (process.argv.length === 3 && ['--search', '--condition'].includes(process.argv[2])),
-  'Use market-test.js [--search | --condition]')
+assert(process.argv.length === 2 || (process.argv.length === 3 && ['--search', '--condition', '--compact'].includes(process.argv[2])),
+  'Use market-test.js [--search | --condition | --compact]')
 const search = process.argv.includes('--search')
 const condition = process.argv.includes('--condition')
-const port = Number(process.env.PORT ?? (condition ? 26669 : search ? 26294 : 26221))
-assert(Number.isInteger(port) && ([26221, 26294].includes(port) || (port >= 26666 && port <= 26679)))
+const compact = process.argv.includes('--compact')
+const port = Number(process.env.PORT ?? (compact ? 26911 : condition ? 26669 : search ? 26294 : 26221))
+assert(Number.isInteger(port) && ([26221, 26294].includes(port) || (port >= 26666 && port <= 26679) || (port >= 26911 && port <= 26915)))
 const modelPack = require('./model-pack')(port)
 const tag = 'Mx' + randomBytes(4).toString('hex')
 const bots = new Set()
@@ -34,7 +35,14 @@ async function wait (check, what, timeout = 15000) {
   }
 }
 
+function listener () {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  return result.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+
 async function start () {
+  assert.deepEqual(listener(), [], 'Loopback port is busy')
   assert(!server || server.closed)
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8',
@@ -61,6 +69,7 @@ async function stop () {
 }
 
 async function login (suffix) {
+  assert.deepEqual(listener(), [`p${server.child.pid}`, `n127.0.0.1:${port}`])
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + suffix, version: '1.21.11',
     auth: 'offline', viewDistance: 'tiny', logErrors: false })
   const modelsReady = modelPack.attach(bot)
@@ -138,8 +147,9 @@ function respond (bot, dialog, keyword) {
 async function prompt (bot, initial = '') {
   const old = bot.currentWindow
   const start = bot.dialogs.length
-  click(bot, old, 41)
-  click(bot, old, 41)
+  const searchSlot = old.inventoryStart - 13
+  click(bot, old, searchSlot)
+  click(bot, old, searchSlot)
   const dialog = await wait(() => valid(bot, () => bot.dialogs[start]), 'market search input')
   assert.equal(dialog.title, '交易行搜索', JSON.stringify(dialog))
   assert.equal(dialog.inputs[0].key, 'keyword', JSON.stringify(dialog))
@@ -286,7 +296,7 @@ async function searchWindows () {
 
 function tooltip (window, slot, ...expected) {
   const item = window.slots[slot]
-  const lines = [item.componentMap.get('custom_name').data, ...item.componentMap.get('lore').data].map(modelPack.text)
+  const lines = [item.componentMap.get('custom_name').data, ...(item.componentMap.get('lore')?.data ?? [])].map(modelPack.text)
   for (const line of expected) assert(lines.includes(line), `slot ${slot} missing ${line} in ${JSON.stringify(lines)}`)
   return lines
 }
@@ -396,12 +406,192 @@ async function helmetWindows () {
   console.log(`PASS reused window ${offers.id} states ${offers.revision}/${current.revision}, current return and single cancellation`)
 }
 
+async function compactWindows () {
+  await start()
+  const a = await login('S'), b = await login('B'), filler = await login('F')
+  await stop()
+  const backups = path.join(cwd, 'minestom-data/backups')
+  const priorBackups = new Set(fs.readdirSync(backups))
+  const worn = { id: 'helmet_2', amount: 1, dura: 10.5, future: { n: 37 } }
+  const stock = Array.from({ length: 36 }, (_, i) => ({ id: 'tape', amount: 1, future: { n: i } }))
+  seed(a, [...stock, worn])
+  seed(b, [])
+  seed(filler, [])
+  const listings = {}
+  const created = Date.now(), expires = created + 3600000
+  const items = fs.readFileSync(path.join(root, 'src/main/resources/items.yml'), 'utf8')
+  for (const [, id] of items.matchAll(/^  ([a-z0-9_]+):/gm)) {
+    // The market automatically withdraws untradeable cosmetics for existing sellers.
+    if (!id.includes('e') || id.startsWith('helmet_') || id.startsWith('knife_')) continue
+    listings[id] = { id, seller: filler._client.uuid, sellerName: filler.username,
+      item: { id, amount: 1 }, price: 99999999, created, expires }
+  }
+  for (let i = 0; i < 10; i++) {
+    const id = 'helmet' + i
+    listings[id] = { id, seller: a._client.uuid, sellerName: a.username,
+      item: { id: 'helmet_2', amount: 1, dura: 20 + i, future: { n: i } }, price: 4500 + i, created, expires }
+  }
+  fs.writeFileSync(path.join(cwd, 'minestom-data/market.json'), JSON.stringify({ revision: 1, listings }))
+  await start()
+  const seller = await login('S')
+  let buyer = await login('B')
+  const initialBook = book()
+  const rows = (window, count) => {
+    assert.equal(window.inventoryStart, count * 9)
+    assert.equal(window.slots[count * 9 - 11].count, count === 3 ? 6 : 3)
+    return window
+  }
+  const toggle = async (bot, label) => {
+    const old = bot.currentWindow
+    return rows(await page(bot, () => {
+      click(bot, old, old.inventoryStart - 11)
+      click(bot, old, old.inventoryStart - 11)
+    }, label), old.inventoryStart === 54 ? 3 : 6)
+  }
+  const unchanged = async (bot, old, slot) => {
+    const page = bot.currentWindow, before = book(), saved = profile(bot)
+    click(bot, old, slot)
+    await sleep(170)
+    assert.equal(bot.currentWindow, page)
+    assert.deepEqual(book(), before)
+    assert.deepEqual(profile(bot), saved)
+  }
+  const home = rows(await panel(buyer, 'search e', '交易行 · e'), 6)
+  const second = await pick(buyer, 44, '交易行 · e')
+  const short = await toggle(buyer, '交易行 · e')
+  assert.equal(model(short.slots[0]), model(second.slots[0]))
+  assert(model(short.slots[0]))
+  assert.equal(rows(await panel(seller, 'browse', '全部'), 6).inventoryStart, home.inventoryStart)
+  const prior = await pick(buyer, 9, '交易行 · e')
+  assert.equal(model(prior.slots[0]), model(home.slots[27]))
+  const input = await prompt(buyer, 'e')
+  const restored = await page(buyer, () => respond(buyer, input), '交易行 · e')
+  assert.equal(model(restored.slots[0]), model(home.slots[27]))
+  assert.equal(model((await toggle(buyer, '交易行 · e')).slots[0]), model(home.slots[0]))
+  assert.equal(model((await toggle(buyer, '交易行 · e')).slots[0]), model(home.slots[27]))
+  const another = await prompt(buyer, 'e')
+  const empty = await page(buyer, () => respond(buyer, another, '没有这个商品'), '没有这个商品')
+  tooltip(empty, 4, '暂无商品')
+  for (const [i, label] of ['全部', '主装备', '弹药', '护甲', '头盔', '医疗', '物资', '收藏品'].entries()) {
+    rows(await pick(buyer, 18 + i, label), 3)
+  }
+  await pick(buyer, 22, '头盔')
+  await pick(buyer, 0, '轻型战术头盔')
+  const offer2 = await pick(buyer, 17, '轻型战术头盔')
+  tooltip(offer2, 0, '耐久 29/30')
+  await toggle(buyer, '轻型战术头盔')
+  const offerAgain = await toggle(buyer, '轻型战术头盔')
+  tooltip(offerAgain, 0, '耐久 29/30')
+  await unchanged(buyer, offer2, 0)
+  await pick(buyer, 15, '头盔')
+  assert.deepEqual(book(), initialBook)
+  console.log('PASS six-row default, independent choices, absolute offsets, search cancel, categories and offer return')
+
+  await toggle(seller, '全部')
+  await pick(seller, 13, '从仓库上架')
+  for (let i = 1; i < 5; i++) await pick(seller, 17, '从仓库上架')
+  tooltip(seller.currentWindow, 0, '37 · 轻型战术头盔 ×1', '耐久 10.5/30')
+  await pick(seller, 0, '整组定价')
+  const changed = await pick(seller, 7, '整组定价')
+  tooltip(changed, 8, '整组 ◈2,875', '上架手续费 ◈58', '耐久 10.5/30')
+  const full = await toggle(seller, '整组定价')
+  tooltip(full, 26, '整组 ◈2,875')
+  await unchanged(seller, changed, 8)
+  await toggle(seller, '整组定价')
+  const query = await prompt(seller)
+  const quote = await page(seller, () => respond(seller, query), '整组定价')
+  tooltip(quote, 8, '整组 ◈2,875')
+  const back = await pick(seller, 15, '从仓库上架')
+  tooltip(back, 0, '37 · 轻型战术头盔 ×1')
+  tooltip(await pick(seller, 0, '整组定价'), 4, '售价 ◈2,614')
+  // Check both displays before a later preset can hide a broken adjustment.
+  for (const [slot, price] of [
+    [1, '2,353'], [2, '2,329'], [6, '2,352'], [7, '2,587'],
+    [9, '2,153'], [10, '2,353'], [12, '3,137'], [11, '2,614'], [7, '2,875']
+  ]) {
+    const adjusted = await pick(seller, slot, '整组定价')
+    tooltip(adjusted, 4, `售价 ◈${price}`)
+    tooltip(adjusted, 8, `整组 ◈${price}`)
+  }
+  const send = seller.currentWindow
+  tooltip(send, 8, '整组 ◈2,875', '税后入账 ◈2,731')
+  const mine = rows(await page(seller, () => { click(seller, send, 8); click(seller, send, 8) }, '我的上架'), 3)
+  assert.equal(profile(seller).money, 9942)
+  assert.deepEqual(profile(seller).stash, stock)
+  const added = Object.values(book().listings).find(l => !listings[l.id])
+  assert.deepEqual(added.item, worn)
+  assert.equal(added.price, 2875)
+  await pick(seller, 17, '我的上架')
+  tooltip(seller.currentWindow, 1, '耐久 29/30')
+  await toggle(seller, '我的上架')
+  await toggle(seller, '我的上架')
+  tooltip(seller.currentWindow, 1, '耐久 29/30')
+  await pick(seller, 9, '我的上架')
+  await unchanged(seller, mine, 0)
+  const cancel = seller.currentWindow
+  const cancelled = await page(seller, () => { click(seller, cancel, 0); click(seller, cancel, 0) }, '我的上架')
+  assert(!book().listings[added.id])
+  assert.equal(profile(seller).money, 9942)
+  assert.deepEqual(profile(seller).mailbox, [worn])
+  await pick(seller, 15, '全部')
+  await unchanged(seller, cancelled, 0)
+  console.log('PASS stash page five, every price control, switching and search return, one fee and one cancellation')
+
+  await panel(buyer, 'search helmet_2', 'helmet_2')
+  await pick(buyer, 0, '轻型战术头盔')
+  const order = await pick(buyer, 17, '轻型战术头盔')
+  rows(await page(buyer, () => { click(buyer, order, 0); click(buyer, order, 0) }, '全部'), 3)
+  assert.deepEqual(profile(buyer).stash, [listings.helmet9.item])
+  assert.equal(profile(buyer).money, 5491)
+  assert.equal(profile(seller).money, 9942 + 4509 - 225)
+  assert.equal(profile(seller).stats.market_sales, 1)
+  assert.equal(book().revision, initialBook.revision + 3)
+  // Cycle IDs until a six-row listing occupies the exact ID of the old three-row purchase.
+  await toggle(buyer, '全部')
+  for (let i = 0; i < 124; i++) await pick(buyer, 49, '头盔')
+  const recycled = rows(await pick(buyer, 0, '轻型战术头盔'), 6)
+  assert.equal(recycled.id, order.id)
+  assert.notEqual(recycled.revision, order.revision)
+  await unchanged(buyer, order, 0)
+  await unchanged(buyer, { id: order.id, revision: 0 }, 0)
+  await pick(buyer, 42, '头盔')
+  await toggle(buyer, '头盔')
+  buyer.closeWindow(buyer.currentWindow)
+  await sleep(160)
+  rows(await panel(buyer, 'mine', '我的上架'), 3)
+  buyer.quit()
+  await wait(() => !bots.has(buyer), 'buyer logout')
+  buyer = await login('B')
+  rows(await panel(buyer, 'browse', '全部'), 6)
+  assert.deepEqual(profile(buyer).stash, [listings.helmet9.item])
+  assert.equal(book().revision, initialBook.revision + 3)
+  await stop()
+  console.log('PASS second-page purchase, tax and payout once, cross-size ID reuse, reopen and connection reset')
+
+  // The setup shutdown predates all listings and cannot prove the final market was backed up.
+  const fresh = fs.readdirSync(backups).filter(name => name.endsWith('-shutdown.zip') && !priorBackups.has(name))
+  assert.equal(fresh.length, 1, server.log)
+  const drillRoot = path.join(cwd, 'restored')
+  const drill = spawnSync('java', ['-Djava.awt.headless=true', '-cp', path.join(root, 'platform/minestom/build/install/craftov/lib/*'),
+    'net.infnetwork.snowball.craftov.storage.RestoreDrill', path.join(backups, fresh[0]), drillRoot], {
+    cwd, encoding: 'utf8', timeout: 30000,
+    env: { PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8' }
+  })
+  assert.equal(drill.status, 0, drill.error?.message || drill.stderr)
+  for (const file of [seller.file, buyer.file, filler.file, path.join(cwd, 'minestom-data/market.json')]) {
+    const relative = path.relative(cwd, file)
+    assert.deepEqual(fs.readFileSync(path.join(drillRoot, relative)), fs.readFileSync(file), relative)
+  }
+  console.log('PASS final shutdown backup restores all three profiles and the market byte for byte')
+}
+
 async function exercise () {
   assert(fs.statSync(path.join(root, '.git')).isFile())
   fs.accessSync(launcher, fs.constants.X_OK)
   fs.accessSync(path.join(root, 'build/world-content/maps/proving.yml'))
   cwd = fs.mkdtempSync(path.join(root, 'build/market-'))
   console.log('Isolated Minestom', port, cwd, tag)
+  if (compact) return compactWindows()
   if (condition) return helmetWindows()
   if (search) await searchWindows()
   await start()

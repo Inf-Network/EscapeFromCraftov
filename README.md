@@ -138,6 +138,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 交易行入口是 `/cv market`。可以查价、按整组寄售和撤单，买家收货与卖家结算会一起保存，异常退出后自动核对。见[交易行与跨档案恢复](docs/migration/market.md)。
 
+交易行默认六行。小窗口看不全时，点击**分类栏上一行、从右数第二格**的箱子图标，切换到[三行紧凑模式](docs/migration/market-compact.md)。图标上的 3 或 6 表示切换后的行数。紧凑模式每页 9 组，切换保留筛选和已调好的价格。关窗再开仍用本次选择，重新连接恢复六行。
+
 大厅使用 `/cv trader` 打开商人，`/cv kit` 领取符合条件的免费补给，`/cv mail` 阅读和领取系统邮件。详见[商人、免费补给与系统邮件](docs/migration/trader.md)。
 
 排队前可用 `/cv quote SECRET` 查看战备门槛、费用与余额。大厅输入 `/cv insurance on` 或 `/cv insurance off` 设置自动投保。常规免费，机密和绝密按原表收费。详见[入场和保险](docs/migration/insurance.md)。

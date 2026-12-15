@@ -1,0 +1,171 @@
+"""Check the 320 by 180 compact market on the unmodified 1.21.11 client."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE / 'proxy'))
+import mixed
+
+PORT, PACK = 26916, 26917
+mixed.CONTROL = 26918
+
+
+def main(plain):
+    shots = mixed.load_shots()
+    if not shots.MACOS or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
+        raise RuntimeError('Use the independent macOS worktree with no server override')
+    for port in (PORT, PACK, mixed.CONTROL):
+        if shots.listener_pid(port) is not None:
+            raise RuntimeError(f'Port {port} is busy')
+    version = '1.21.11'
+    jar = mixed.GAME / 'versions' / version / f'{version}.jar'
+    if hashlib.sha1(jar.read_bytes()).hexdigest() != mixed.VERSIONS[version]:
+        raise RuntimeError('Expected vanilla 1.21.11')
+    run = Path(tempfile.mkdtemp(prefix='market-plain-' if plain else 'market-packed-', dir=ROOT / 'build'))
+    print(run, flush=True)
+    shots.MC_DIR, shots.GAME_DIR = mixed.GAME, run / 'client'
+    shots.AGENT_DIR, shots.OUT = run / 'agent', run / 'shots'
+    name = 'Shop' + secrets.token_hex(4)
+    uid = shots.offline_uuid(name)
+    profile = run / 'minestom-data' / 'players' / (uid + '.json')
+    profile.parent.mkdir(parents=True)
+    worn = dict(id='helmet_2', amount=1, dura=10.5)
+    profile.write_text(json.dumps(dict(uuid=uid, name=name, receivedStarter=True, tutorialDone=True,
+                                       briefed=True, level=8, money=75000, stash=[worn])))
+    seller = shots.offline_uuid('MarketTester')
+    other = profile.with_name(seller + '.json')
+    other.write_text(json.dumps(dict(uuid=seller, name='MarketTester', level=8, money=10000, receivedStarter=True)))
+    book = run / 'minestom-data/market.json'
+    now = int(time.time() * 1000)
+    offers = {}
+    # More than one compact page in both the catalogue and the selected item.
+    products = ['battery', 'copper_coil', 'gold_bar', 'pocket_watch', 'tape', 'screws', 'medkit_s',
+                'pack_1', 'rig_2', 'toolset', 'water_tabs'] + ['helmet_2'] * 11
+    for i, item in enumerate(products):
+        key = secrets.token_hex(16)
+        offers[key] = dict(id=key, seller=seller, sellerName='MarketTester', item=dict(id=item, amount=1),
+                           price=5000 + i if item == 'helmet_2' else 9999999, created=now, expires=now + 3600000)
+    book.write_text(json.dumps(dict(revision=1, listings=offers)))
+    shots.OPTIONS['forceUnicodeFont'] = 'true'
+    wrapper = run / 'local-java'
+    policy = f'(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:{PORT}") (remote ip "localhost:{PACK}"))'
+    wrapper.write_text(f"#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{policy}' /usr/bin/java \"$@\"\n")
+    wrapper.chmod(0o700)
+    cfg = SimpleNamespace(java=str(wrapper), name=name, size='1280x720', lang='zh_cn', port=PORT,
+                          gui_scale=0, managed_group=True)
+    log = run / 'server.log'
+    launcher = ROOT / 'platform/minestom/build/install/craftov/bin/craftov'
+    pack = {} if plain else dict(CRAFTOV_PACK_FILE=str(ROOT / 'build/minestom/pack/craftov.zip'),
+                                 CRAFTOV_PACK_PORT=str(PACK))
+    with log.open('wb') as out:
+        server = subprocess.Popen([launcher], cwd=run, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
+                                  env=dict(PATH=os.environ['PATH'], HOME=str(run), TMPDIR=str(run), LANG='en_US.UTF-8',
+                                           JAVA_OPTS='-Djava.awt.headless=true', CRAFTOV_PORT=str(PORT), CRAFTOV_AUTH='local',
+                                           CRAFTOV_CONTENT=str(ROOT / 'build/world-content'), **pack))
+    state = {}
+    try:
+        for _ in range(300):
+            if server.poll() is not None:
+                raise RuntimeError(f'Server exited, see {log}')
+            if f'127.0.0.1:{PORT} maps=' in log.read_text(errors='replace'):
+                break
+            time.sleep(.1)
+        if shots.listener_pid(PORT) != server.pid or shots.process_cwd(server.pid) != run:
+            raise RuntimeError('Unexpected listener')
+        mixed.launch_glfw(shots, cfg, state)
+        session = shots.Session(cfg, None, state['agent'])
+        client_log = shots.GAME_DIR / 'client-console.log'
+        session.wait_until(lambda: '独立测试档案' in client_log.read_text(errors='replace'), 60, 'offline lobby')
+        if not plain:
+            session.wait_until(lambda: 'status=SUCCESSFULLY_LOADED' in log.read_text(), 60, 'pack accepted')
+        time.sleep(11)  # Let the first-join chat warning clear the header.
+        session.clear_chat()
+
+        def aim(slot, rows=3):
+            top = 6 if rows == 3 else -21
+            session.mouse_to((88 + slot % 9 * 18) * 4, (top + 26 + slot // 9 * 18) * 4)
+            time.sleep(.22)
+
+        def click(slot, rows=3):
+            aim(slot, rows)
+            session.xdo('click', '1')
+            time.sleep(.5)
+
+        def capture(tag, hover=None, rows=3):
+            if hover is None:
+                session.park_mouse()
+            else:
+                aim(hover, rows)
+            time.sleep(.3)
+            path = session.shot(tag)
+            with Image.open(path) as image:
+                assert image.size == (1280, 720)
+                # First and last pixels of the central column of the shulker frame.
+                if tag == 'compact':
+                    rgb = image.convert('RGB')
+                    edges = [y for y in range(720) if rgb.getpixel((640, y)) == (0, 0, 0)]
+                    print('frame edges', edges[:5], edges[-5:], flush=True)
+                    assert edges[:4] == [24, 25, 26, 27] and edges[-4:] == [684, 685, 686, 687]
+                    assert (edges[-1] - edges[0] + 1) // 4 == 166
+
+        session.cmd('cv market')
+        time.sleep(1)
+        capture('standard', 43, 6)
+        click(43, 6)
+        capture('compact')
+        capture('switch', 16)
+        click(17)
+        capture('second')
+        click(22)
+        click(0)
+        capture('offers', 0)
+        click(17)
+        capture('offer-next', 0)
+        click(0)
+        session.wait_until(lambda: json.loads(profile.read_text())['money'] == 69980, 5, 'page two purchase')
+        assert json.loads(other.read_text())['money'] == 14769
+        click(13)
+        capture('stash', 0)
+        click(0)
+        click(7)
+        capture('price', 8)
+        click(8)
+        session.wait_until(lambda: json.loads(profile.read_text())['money'] == 69922, 5, 'one fee')
+        capture('mine', 0)
+        click(0)
+        session.wait_until(lambda: json.loads(profile.read_text())['mailbox'] == [worn], 5, 'one return')
+        capture('cancelled')
+        click(15)
+        click(16)
+        capture('standard-return', 43, 6)
+        assert len(json.loads(book.read_text())['listings']) == len(offers) - 1
+    finally:
+        mixed.stop_child(state.get('child'))
+        if server.poll() is None:
+            try:
+                server.stdin.write(b'stop\n')
+                server.stdin.flush()
+                server.wait(timeout=15)
+            finally:
+                mixed.stop_child(server)
+    assert server.returncode == 0
+    print('PASS vanilla compact market', 'plain' if plain else 'packed', shots.OUT)
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--plain', action='store_true')
+    main(parser.parse_args().plain)

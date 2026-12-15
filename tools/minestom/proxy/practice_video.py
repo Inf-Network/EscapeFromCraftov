@@ -1,12 +1,12 @@
 """Replay an isolated practice scene using only the game framebuffer and its private WAV."""
 import json
-import re
 import subprocess
 import time
 
 import numpy as np
+from practice_trace import observe
 
-from audio_pcm import (HEADER, HEAD_FRAMES, RATE, check_header, match, references, require, series_matches,
+from audio_pcm import (HEADER, HEAD_FRAMES, RATE, check_header, match, receipt_frame, references, require, series_matches,
                        subtract, unexpected, write_clip)
 
 FPS = 30
@@ -22,39 +22,36 @@ ACTIONS = ((.70, 'click', '1'), (1.80, 'mousedown', '1'), (2.18, 'mouseup', '1')
 OLD_ACTIONS = ACTIONS[:-2] + ((7.45, 'key', '2'), (8.15, 'key', '1'))
 
 
-def capture(session, run, chat):
+def capture(session, run):
     folder = run / 'frames'
     folder.mkdir()
     wave = run / 'mix.wav'
     inode = wave.stat().st_ino
-    offset = len(chat())
-    frames, actions, receipts = [], [], []
+    frames, actions = [], []
     start = time.monotonic()
 
     def clock():
         return time.monotonic() - start
 
-    while clock() < SECONDS + .30:
-        if len(actions) < len(ACTIONS) and clock() >= ACTIONS[len(actions)][0]:
-            _, command, value = ACTIONS[len(actions)]
+    with observe(run, start) as receipts:
+        while clock() < SECONDS + .30:
+            if len(actions) < len(ACTIONS) and clock() >= ACTIONS[len(actions)][0]:
+                _, command, value = ACTIONS[len(actions)]
+                before = clock()
+                session.xdo(command, value)
+                actions.append(dict(begin=before, end=clock(), command=command, value=value))
+            index = len(frames)
+            require(index < 500, 'Excessive frame count')
             before = clock()
-            session.xdo(command, value)
-            actions.append(dict(begin=before, end=clock(), command=command, value=value))
-        index = len(frames)
-        require(index < 500, 'Excessive frame count')
-        before = clock()
-        session.link.call(f'shot 0 {folder / (str(index) + ".png")}')
-        after = clock()
-        stat = wave.stat()
-        require(stat.st_ino == inode and (not frames or stat.st_size >= frames[-1]['byte']), 'Wave reset')
-        frames.append(dict(begin=before, end=after, byte=stat.st_size))
-        hits = re.findall(r'\[CHAT\] 命中\S+ · 共 (\d+) 次', chat()[offset:])
-        for hit in hits[len(receipts):]:
-            receipts.append(dict(number=int(hit), time=clock(), byte=stat.st_size))
-        # Bound the number of uncompressed framebuffers held by the asynchronous encoder.
-        if index % 32 == 31:
-            session.link.call('flush')
-        time.sleep(max(0., before + 1 / 36 - clock()))
+            session.link.call(f'shot 0 {folder / (str(index) + ".png")}')
+            after = clock()
+            stat = wave.stat()
+            require(stat.st_ino == inode and (not frames or stat.st_size >= frames[-1]['byte']), 'Wave reset')
+            frames.append(dict(begin=before, end=after, byte=stat.st_size))
+            # Bound the number of uncompressed framebuffers held by the asynchronous encoder.
+            if index % 32 == 31:
+                session.link.call('flush')
+            time.sleep(max(0., before + 1 / 36 - clock()))
     session.link.call('flush')
     (run / 'timeline.json').write_text(json.dumps(dict(frames=frames, actions=actions, receipts=receipts), indent=2))
     print('Captured', len(frames), 'frames', receipts, flush=True)
@@ -116,9 +113,10 @@ def check_events(timeline, pcm, first, refs):
     require(overall > .001, 'Low stereo RMS in practice clip')
     require(late > .001, 'Low stereo RMS after 2.9 seconds')
     mono = pcm.mean(axis=1) / 32768.
-    anchors = [(e['byte'] - first) // 4 for e in receipts]
+    anchors = [receipt_frame(e, first) for e in receipts]
     require(all(RATE // 2 <= a < LATE for a in anchors), 'Receipt outside input window')
-    events, extra = series_matches(mono, refs[:2], anchors, frames=SAMPLES)
+    events, extra = series_matches(mono, refs[:2], anchors, frames=SAMPLES,
+                                   server=all(e.get('source') == 'server' for e in receipts))
     require(extra['correlation'] < .40, 'Additional confirmation in practice clip')
     for event in events:
         primary, confirm = event['primary'], event['confirm']

@@ -19,6 +19,7 @@ import zipfile
 import mixed
 from audio_pcm import analyse
 from ui_proxy import sandbox
+from practice_trace import enable_trace, observe, trace
 
 ROOT = mixed.ROOT
 CACHE = mixed.GAME
@@ -116,32 +117,23 @@ def wrapper(run, native, packed):
     return script
 
 
-def continuous(session, run, chat, mark, packed):
-    # Observe the independent practice counter. Log delivery and PCM writes are buffered,
-    # so these byte positions are anchors, not sample-accurate game event timestamps.
-    offset = len(chat())
-    audio = run / 'mix.wav'
-    receipts = []
+def continuous(session, run, mark, packed):
     mark('series')
     start = time.monotonic()
 
-    def observe(until):
-        while time.monotonic() - start < until:
-            hits = re.findall(r'\[CHAT\] 命中\S+ · 共 (\d+) 次', chat()[offset:])
-            for hit in hits[len(receipts):]:
-                receipts.append(dict(number=int(hit), byte=audio.stat().st_size,
-                                     observed_ms=round(1000 * (time.monotonic() - start), 2)))
-            time.sleep(.01)
+    def until(seconds):
+        time.sleep(max(0, start + seconds - time.monotonic()))
 
-    if packed:
-        with session.mouse(1):
-            observe(.36)
-    else:
-        # The plain client can emit only one event on a hold. Use distinct native presses.
-        for step in range(3):
-            observe(.28 * step)
-            session.xdo('click', '1')
-    observe(3.1)
+    with observe(run, start) as receipts:
+        if packed:
+            with session.mouse(1):
+                until(.36)
+        else:
+            # The plain client can emit only one event on a hold. Use distinct native presses.
+            for step in range(3):
+                until(.28 * step)
+                session.xdo('click', '1')
+        until(3.1)
     mark('series_end')
     (run / 'receipts.json').write_text(json.dumps(receipts, indent=2) + '\n')
     print('Series receipts', receipts, flush=True)
@@ -209,7 +201,8 @@ def exercise(run, case, server, state, native, pack, shots, video):
         from practice_video import capture
         session.clear_chat()
         start = len(chat())
-        capture(session, run, chat)
+        capture(session, run)
+        require('命中复位靶' not in chat()[start:], 'Practice should not flood chat')
         session.cmd('cv leave')
         wait(lambda: '原配装已恢复' in chat()[start:], 'practice exit')
     else:
@@ -233,22 +226,23 @@ def audio_controls(run, session, audio, packed, chat, wait):
 
     mark('quiet')
     time.sleep(2.5)
-    start = len(chat())
+    start = len(trace(run))
     mark('confirmed')
     session.xdo('click', '1')
-    wait(lambda: '命中复位靶' in chat()[start:], 'confirmed practice event')
+    wait(lambda: 'FINE 命中复位靶' in trace(run)[start:], 'confirmed practice event')
     time.sleep(2.6)
     session.mouse_to(640, 360)
     time.sleep(.25)
     session.mouse_to(1840, 360)
     time.sleep(.85)
-    offset = len(chat())
+    offset = len(trace(run))
     mark('input')
     session.xdo('click', '1')
     time.sleep(3.1)
-    require('命中复位靶' not in chat()[offset:] and chat()[start:].count('命中复位靶') == 1,
+    require('命中复位靶' not in trace(run)[offset:] and trace(run)[start:].count('命中复位靶') == 1,
             'Expected exactly one confirmed event')
     mark('end')
+    offset = len(chat())
     session.cmd('cv leave')
     wait(lambda: '原配装已恢复' in chat()[offset:], 'practice exit')
     # A new range visit resets the camera and the practice counter via the normal UI.
@@ -257,7 +251,7 @@ def audio_controls(run, session, audio, packed, chat, wait):
     session.cmd('cv range')
     wait(lambda: '已进入个人靶场' in chat()[offset:], 'second solo practice', 20)
     time.sleep(3)
-    continuous(session, run, chat, mark, packed)
+    continuous(session, run, mark, packed)
     session.cmd('cv leave')
     wait(lambda: '原配装已恢复' in chat()[offset:], 'second practice exit')
     print('PASS markers', marks, flush=True)
@@ -275,6 +269,7 @@ def run_case(parent, case, native, pack, video):
     env = dict(PATH=os.environ['PATH'], HOME=str(folder), TMPDIR=str(folder), LANG='en_US.UTF-8',
                JAVA_OPTS='-Djava.awt.headless=true -XX:ActiveProcessorCount=4', CRAFTOV_PORT=str(SERVER),
                CRAFTOV_AUTH='local', CRAFTOV_CONTENT=str(ROOT / 'build/world-content'))
+    env['JAVA_OPTS'] += ' -Djava.util.logging.config.file=' + enable_trace(folder).name
     if case != 'plain':
         env.update(CRAFTOV_PACK_FILE=str(pack), CRAFTOV_PACK_PORT=str(PACK))
     with (run / 'server.log').open('xb') as output:

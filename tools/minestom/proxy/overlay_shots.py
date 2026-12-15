@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import dialog_matrix as driver
 import mixed
+from practice_trace import enable_trace, trace
 
 PORT, ORIGIN, CONTROL = 27242, 27243, 27244
 CASES = {'normal': (1600, 900, 3), 'short': (1280, 720, 4), 'plain': (1280, 720, 4),
@@ -54,13 +55,17 @@ def exercise(shots, run, case, state, *, arrival, fabric):
         time.sleep(2)
         session.clear_chat()
         session.shot('range-before')
+        receipt = len(trace(run))
         start = len(connected())
         session.xdo('click', '1')
         for index in range(12):
             session.shot('marker-' + str(index), quick=True)
             time.sleep(.035)
         session.develop()
-        session.wait_until(lambda: '命中复位靶' in connected()[start:], 6, 'confirmed practice hit')
+        session.wait_until(lambda: 'FINE 命中复位靶' in trace(run)[receipt:]
+                           or shots.BASELINE and '命中复位靶' in connected()[start:], 6, 'confirmed practice hit')
+        if not shots.BASELINE and '命中复位靶' in connected()[start:]:
+            raise RuntimeError('Unexpected practice chat notification')
         time.sleep(.5)
         session.shot('expired')
         session.cmd('cv leave')
@@ -207,7 +212,11 @@ def main():
     print(folder, flush=True)
     launcher = mixed.ROOT / 'build/baseline/bin/craftov' if args.baseline else driver.LAUNCHER
     wrapper = folder / 'local-server'
-    wrapper.write_text('#!/bin/sh\nexport CRAFTOV_STATUS_PANEL=false\nexec ' + shlex.quote(str(launcher)) + '\n')
+    config = enable_trace(folder) if args.marker else None
+    wrapper.write_text('#!/bin/sh\nexport CRAFTOV_STATUS_PANEL=false\n'
+                       + ('export JAVA_OPTS="$JAVA_OPTS -Djava.util.logging.config.file="'
+                          + shlex.quote(str(config)) + '\n' if config else '')
+                       + 'exec ' + shlex.quote(str(launcher)) + '\n')
     wrapper.chmod(0o700)
     with patch.multiple(driver, PORT=PORT, ORIGIN=ORIGIN, CONTROL=CONTROL, CASES=CASES,
                         LAUNCHER=wrapper, exercise=exercise), patch.object(mixed, 'CONTROL', CONTROL):
@@ -215,6 +224,7 @@ def main():
             shots = mixed.load_shots()
             shots.RETICLE_TEST = args.reticle
             shots.PROGRESS_TEST = args.progress
+            shots.BASELINE = args.baseline
             shots.MARKER_TEST = args.marker
             shots.HOLD_TEST = args.hold
             shots.VERSION, shots.MC_DIR = driver.VERSION, mixed.GAME

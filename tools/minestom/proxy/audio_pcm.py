@@ -134,7 +134,7 @@ def unexpected(residual, choices, floor=.00025, *, frames=FRAMES):
     return best
 
 
-def series_matches(mono, refs, anchors, *, frames=FRAMES):
+def series_matches(mono, refs, anchors, *, frames=FRAMES, server=False):
     require(len(anchors) >= 2 and all(0 <= a < frames for a in anchors)
             and all(a < b for a, b in zip(anchors, anchors[1:])), 'Missing or ambiguous receipt anchors')
     # Bound each search by the midpoints between receipts. Short leading portions avoid
@@ -144,8 +144,13 @@ def series_matches(mono, refs, anchors, *, frames=FRAMES):
     events = []
     residual = mono.copy()
     for i, anchor in enumerate(anchors):
-        left = max(boundaries[i], anchor - round(.06 * RATE))
-        right = min(boundaries[i + 1], anchor + round(.08 * RATE))
+        # A server receipt can cross one 20 ms mixer update at the midpoint. Allow
+        # that overlap, but never reuse an onset or search outside the original limits.
+        margin = RATE // 50 if server else 0
+        left = max(0, boundaries[i] - margin, anchor - round(.06 * RATE))
+        if server and events:
+            left = max(left, max(events[-1][key]['offset_frames'] for key in ('primary', 'confirm')) + margin)
+        right = min(frames, boundaries[i + 1] + margin, anchor + round(.08 * RATE))
         require(right > left and right + max(len(v) for group in heads for v in group.values()) <= len(mono),
                 'Bad receipt window')
         primary = match(mono, heads[0], left, right)
@@ -223,11 +228,18 @@ def draw(run, spans, result):
     image.save(run / 'waveform.png')
 
 
+def receipt_frame(event, first):
+    # A server confirmation precedes the local render and mixer queues. Advance only
+    # the centre of the search window by one tick. Preserve all recorded PCM positions.
+    ahead = RATE // 20 if event.get('source') == 'server' else 0
+    return (event['byte'] - first) // 4 + ahead
+
+
 def analyse(run, cache, pack):
     raw = (run / 'mix.wav').read_bytes()
     marks = json.loads((run / 'marks.json').read_text())
     receipts = json.loads((run / 'receipts.json').read_text())
-    anchors = [(event['byte'] - marks['series']) // 4 for event in receipts]
+    anchors = [receipt_frame(event, marks['series']) for event in receipts]
     refs = references(cache, pack)
     extended = segments(raw, marks, max(map(len, refs[1].values())) - 1)
     result = measure(extended, refs, anchors)

@@ -57,6 +57,8 @@ async function login (suffix, packed) {
   const bot = mineflayer.createBot({ host, port, username, version: '1.21.11', auth: 'offline', viewDistance: 6, logErrors: false })
   clients.add(bot)
   bot.lines = []
+  bot.bars = []
+  bot._client.on('action_bar', packet => bot.bars.push(text(packet.text)))
   bot.audio = []
   bot.cues = require('./action-cues')(bot)
   bot.on('messagestr', (text, type) => { if (type !== 'game_info') bot.lines.push(text) })
@@ -103,26 +105,43 @@ async function enter (bot, packed) {
   }
   await sleep(850)
 }
-async function hit (bot, body, title) {
-  const mark = bot.lines.length
+async function fullNotice (bot) {
+  const objective = '命中 0 次 · 第 9 格右键打开练习菜单'
+  await wait(() => bot.bars.at(-1) === objective, 'initial range objective')
+  const mark = bot.bars.length
+  bot._client.write('block_dig', { status: 4, location: { x: 0, y: 0, z: 0 }, face: 1, sequence: 1 })
+  await wait(() => bot.bars.slice(mark).includes('已补满'), 'full notice')
+  // Cross the old one-second refresh boundary during the 30-tick hold.
+  await sleep(1100)
+  assert.equal(bot.bars.at(-1), '已补满', 'periodic objective covered the item hint')
+  await wait(() => bot.bars.at(-1) === objective, 'objective after item hint', 2500)
+  assert.deepEqual(bot.bars.slice(bot.bars.indexOf('已补满', mark)), ['已补满', objective])
+}
+async function hit (bot, body, title, total) {
   await bot.lookAt(body.position.offset(0, 1.2, 0), true)
   await sleep(230)
+  const mark = bot.bars.length
+  const expected = `命中${title} · 共 ${total} 次`
   bot.swingArm('right')
-  await wait(() => bot.lines.slice(mark).some(s => s.includes('命中' + title)), title)
+  await wait(() => bot.bars.slice(mark).includes(expected), expected, 1000)
+  assert.equal(bot.bars.at(-1), expected)
+  assert(!bot.lines.some(line => line.includes('命中' + title)), 'range confirmation leaked into chat')
 }
 async function exercise () {
   const a = await login('Packed', true), b = await login('Plain', false)
   await Promise.all([enter(a, true), enter(b, false)])
+  await Promise.all([fullNotice(a), fullNotice(b)])
+  console.log('PASS both pack states preserve the full notice and resume the current objective')
   const moving = entities(a, 'item_display').find(e => e.position.x > 20)
   const start = moving.position.x
   await wait(() => Math.abs(moving.position.x - start) > .25, 'moving plate')
-  await hit(a, nearest(a, 'armor_stand', 4.5), '固定靶')
+  await hit(a, nearest(a, 'armor_stand', 4.5), '固定靶', 1)
   await wait(() => label(a, 4.5).includes('命中 1 次'), 'board tally')
   assert(label(b, 4.5).includes('命中 0 次'))
   const reset = nearest(a, 'husk', 14.5), plate = nearest(a, 'item_display', 14.5)
   const mark = a.changes.length
-  for (const value of ['64/100', '28/100', '3 秒复位']) {
-    await hit(a, reset, '复位靶')
+  for (const [i, value] of ['64/100', '28/100', '3 秒复位'].entries()) {
+    await hit(a, reset, '复位靶', i + 2)
     await wait(() => label(a, 14.5).includes(value), value)
   }
   await wait(() => reset.position.y < 64, 'original reset body hidden')
@@ -138,10 +157,11 @@ async function exercise () {
   assert.deepEqual(a.audio, ['craftov:impact.wood', ...Array(3).fill('craftov:impact.metal'),
     'block.iron_trapdoor.close', 'block.anvil.land', 'block.piston.extend'])
   assert.deepEqual(b.audio, [])
+  assert(!b.bars.some(line => line.includes(' · 共 ')), 'other session received a hit counter')
   assert(label(b, 14.5).includes('100/100'))
   console.log('PASS nine original bodies, local model and vanilla fallback, movement, four confirmed hits, six rotations and private sounds')
-  await hit(b, nearest(b, 'armor_stand', 4.5), '固定靶')
-  await hit(b, nearest(b, 'husk', 14.5), '复位靶')
+  await hit(b, nearest(b, 'armor_stand', 4.5), '固定靶', 1)
+  await hit(b, nearest(b, 'husk', 14.5), '复位靶', 2)
   assert.deepEqual(b.audio, ['block.wood.hit', 'block.metal.hit'])
   assert.equal(b.cues().hit, 2)
   await Promise.all([a, b].map(bot => bot.ask('/cv leave', '原配装已恢复')))

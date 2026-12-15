@@ -233,8 +233,9 @@ public final class ItemActions implements AutoCloseable {
         hint(hand.player, added > 0 ? "已补充 " + added + " 份物资" : "物资位置已变化，补充取消");
     }
 
-    private static void hint(Player user, String text) {
+    private void hint(Player user, String text) {
         user.sendActionBar(Component.text(text, NamedTextColor.GOLD));
+        access.itemHintSent(user);
     }
 
     private boolean valid(Player player) {

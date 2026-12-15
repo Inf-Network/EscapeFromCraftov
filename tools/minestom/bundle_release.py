@@ -21,7 +21,7 @@ import release_chunks
 
 ROOT = Path(__file__).resolve().parents[2]
 MC = '1.21.11'
-INF = '1.9.0'
+INF = '1.9.1'
 CLIENT = f'inf-client-{MC}-{INF}'
 BRIDGE = 'craftov-velocity.jar'
 PAPER = 'craftov-paper-bridge.jar'
@@ -108,6 +108,9 @@ def clients(build):
         icons = ('ui/search_active', 'ui/search_hidden', 'ui/info_take_all', 'screws', 'tape', 'quantum_cpu')
         assets = {f'assets/craftov_enhancement/{directory}/{key}.{ext}' for key in icons
                   for directory, ext in (('items', 'json'), ('models/item', 'json'), ('textures/item', 'png'))}
+        assets.update(f'assets/craftov_enhancement/{directory}/gui/{key}.{ext}'
+                      for key in ('screws', 'tape', 'quantum_cpu')
+                      for directory, ext in (('models/item', 'json'), ('textures/item', 'png')))
         assets.add('assets/craftov_enhancement/textures/item/ui/search_active.png.mcmeta')
         for path in assets:
             require(z.read(path) == read(build / 'client/src/main/resources' / path), f'增强物品与源文件不一致 {path}')

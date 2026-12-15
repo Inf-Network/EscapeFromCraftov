@@ -67,6 +67,8 @@ class Canvas:
         self.img.save(path)
 
 
+RARITY_COLORS = {'WHITE': '#C8CCD2', 'GREEN': '#5BD16B', 'BLUE': '#4FA3FF', 'PURPLE': '#B66BFF', 'GOLD': '#FFC23D', 'RED': '#FF4D4D'}
+
 TILE = 36          # a GUI item texture: the whole 18x18 slot at 2 texture pixels per GUI pixel
 TILE_ICON = 2      # where the 32x32 icon sits on the tile (its 16 GUI pixels, as vanilla draws an item)
 TILE_SCALE = TILE / 32  # the GUI model's scale, so the 32 px icon keeps its size and the tile fills the well

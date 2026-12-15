@@ -14,7 +14,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static net.infnetwork.snowball.craftov.minestom.trader.Trader.money;
 
@@ -128,6 +130,10 @@ public final class MarketRules {
         return null;
     }
 
+    public String returnDestination(ItemRecord item) {
+        return catalog.category(item.id) == LootCatalog.Category.MELEE ? "外观收藏" : "暂存箱";
+    }
+
     public @Nullable String cancel(MarketBook book, Profile seller, String id) {
         Listing l = book.listings.get(id);
         if (l == null || !seller.uuid.equals(l.seller)) return "商品已售出或不是你的挂单";
@@ -135,6 +141,24 @@ public final class MarketRules {
         if (catalog.category(l.item.id) == LootCatalog.Category.MELEE) seller.knives.add(l.item.id);
         else seller.mailbox.add(l.item);
         return null;
+    }
+
+    /** This is a preview. The writer still checks both full account drafts, including private restrictions. */
+    public String purchaseHint(Profile buyer, Listing listing, OptionalInt sellerLevel) {
+        if (buyer.uuid.equals(listing.seller)) return "本人挂单 · 可在我的上架撤单";
+        if (buyer.level < level) return "需要账号等级 " + level + " 才能购买";
+        if (sellerLevel.isPresent() && sellerLevel.getAsInt() < level) return "卖家等级不足 " + level + " · 仅系统可买";
+        if (buyer.money < listing.price) return "块币不足";
+        if ((long) buyer.stashUsed() + listing.item.footprint() > buyer.stashCapacity) return "仓库空间不足";
+        if (sellerLevel.isEmpty()) return "点击核对购买资格 · 双方需 " + level + " 级";
+        return "点击购买 · 双方等级需达到 " + level;
+    }
+
+    public String soldNotice(Listing listing, String buyer) {
+        long credited = payout(listing.price);
+        return "交易行「" + catalog.name(listing.item.id) + "」×" + listing.item.amount + " 已由" + buyer
+                + "买下，成交价 " + money(listing.price) + "，税费 " + money(listing.price - credited)
+                + "，税后入账 " + money(credited);
     }
 
     public @Nullable String buy(MarketBook book, Profile buyer, Profile seller, String id, long now) {
@@ -169,9 +193,24 @@ public final class MarketRules {
 
     /** Recheck expiry and the per-seller quota inside the serial transaction. */
     public @Nullable String process(MarketBook book, Profile seller, String id, long now, double roll) {
+        return process(book, seller, id, now, roll, ignored -> {});
+    }
+
+    /** Collect text alongside draft edits. Only a successful commit may publish these notices. */
+    public @Nullable String process(MarketBook book, Profile seller, String id, long now, double roll,
+                                    Consumer<String> pending) {
         Listing l = book.listings.get(id);
         if (l == null || !seller.uuid.equals(l.seller)) return "商品已下架";
-        if (now >= l.expires || !allowed(l.item)) return cancel(book, seller, id);
+        boolean withdrawn = !allowed(l.item);
+        if (now >= l.expires || withdrawn) {
+            var failure = cancel(book, seller, id);
+            if (failure == null) {
+                String reason = withdrawn ? "已停止交易" : "已过期";
+                String destination = returnDestination(l.item);
+                pending.accept("交易行「" + catalog.name(l.item.id) + "」×" + l.item.amount + reason + "，已退回" + destination + "。");
+            }
+            return failure;
+        }
         if (roll >= virtualChance(book, l, now)) return "本轮未成交";
         long today = day(now);
         if (book.virtualDay != today) {
@@ -180,6 +219,7 @@ public final class MarketRules {
         }
         if (number("virtual-daily-cap", 10).intValue() > 0) book.virtualSales.merge(key(l.seller, l.item.id), 1, Math::addExact);
         sold(book, seller, l, false, today);
+        pending.accept(soldNotice(l, "系统买家"));
         return null;
     }
 

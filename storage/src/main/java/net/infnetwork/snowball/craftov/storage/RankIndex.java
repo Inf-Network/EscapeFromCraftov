@@ -11,13 +11,19 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.TreeSet;
 import java.util.UUID;
 
 /** Public leaderboard fields only. Login and completed settlements supersede the initial disk snapshot. */
 public final class RankIndex implements AutoCloseable {
-    public record Row(UUID id, String name, int points, long extracted) {
-        private Row(Profile p) { this(p.uuid, p.name, p.rankPoints, p.stat("extracted_value")); }
+    public record Row(UUID id, String name, int points, long extracted, int level) {
+        public Row(UUID id, String name, int points, long extracted) { this(id, name, points, extracted, 1); }
+        private Row(Profile p) {
+            // A rejoining seller can have uncommitted daily rewards that a void will undo.
+            this(p.uuid, p.name, p.rankPoints, p.stat("extracted_value"),
+                    p.deployment == null ? p.level : p.deployment.level);
+        }
     }
     public record Board(List<Row> points, List<Row> extracted, boolean loading, boolean incomplete) {}
 
@@ -86,6 +92,12 @@ public final class RankIndex implements AutoCloseable {
         players.put(next.id, next);
         points.add(next);
         extracted.add(next);
+    }
+
+    /** Reuse the existing offline scan. A missing or unreadable profile has no level estimate. */
+    public synchronized OptionalInt level(UUID id) {
+        Row row = players.get(id);
+        return row == null ? OptionalInt.empty() : OptionalInt.of(row.level());
     }
 
     public synchronized Board board() {

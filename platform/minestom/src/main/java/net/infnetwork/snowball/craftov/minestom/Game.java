@@ -138,7 +138,7 @@ final class Game {
     private long now;
 
     private record Raid(int number, Instance world, Pool pool, long end, RaidExits exits, RaidBlocks blocks,
-                        Set<UUID> extracted, RaidAlerts alerts) {}
+                        Set<UUID> extracted, RaidAlerts alerts, RaidTeamStatus teamStatus) {}
 
     private final class Access implements RaidAccess {
         private final Raid raid;
@@ -801,14 +801,26 @@ final class Game {
     private void raidTerminal(Player player) {
         UUID id = player.getUuid();
         Seat seat = seats.get(id);
-        var match = actions.get(seat.raid.world());
-        crates.get(seat.raid.world()).cancel(player);
-        // The original signup can include someone who has already joined another match.
-        var names = new ArrayList<String>();
-        names.add(seat.name);
-        for (var mate : teammates(seat)) names.add(mate.name() + (mate.position() == null ? "（离线）" : ""));
+        if (seat == null || !canUseRaidTerminal(player)) return;
+        Raid raid = seat.raid;
+        var match = actions.get(raid.world());
+        crates.get(raid.world()).cancel(player);
+        var rows = raid.teamStatus().rows(seat.squad, seat.members, member -> {
+            Seat mate = seats.get(member);
+            if (mate == null || mate.raid != raid || mate.squad != seat.squad) return "状态未确认";
+            // Vitals are detached before the write completes. Their default HP would look like a revive.
+            if (mate.life.waiting() || settling.contains(member)) return "结算中 " + mate.name;
+            Player current = online.get(member);
+            if (current == null || !current.isOnline() || current.isRemoved()) return "离线 " + mate.name;
+            if (!mate.durable || current.getInstance() != raid.world() || transfers.busy(current)) {
+                return (mate.life.reconnecting() ? "重连中 " : "部署中 ") + mate.name;
+            }
+            return RaidTeamStatus.active(mate.name, match.downed(member), match.health(member));
+        });
+        // Vanilla leaves a large gap between consecutive plain-message blocks. Keep the three
+        // lines together on a short screen, while the resource pack needs one row per tile slot.
         terminal.raid(player, seat.operator, cooldowns.left(id, now), match.downed(id), match.status(player),
-                names, location(seat));
+                packs.rewardPanels(player) ? rows : List.of(String.join("\n", rows)), location(seat));
     }
 
     void useTerminal(Player p, Instance source) {
@@ -1587,7 +1599,8 @@ final class Game {
             var instance = worlds.open(map);
             launching = instance.getUuid().toString();
             var raid = new Raid(++sequence, instance, launch.pool(), now + 20L * worlds.duration(map), exits,
-                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>(), new RaidAlerts());
+                    new RaidBlocks(instance, worlds.doors(map), exits.switches.keySet()), new HashSet<>(), new RaidAlerts(),
+                    new RaidTeamStatus());
             raids.put(raid.world(), raid);
             var access = new Access(raid);
             var match = new Actions(access, worlds.guards(map), cooldowns);
@@ -2135,6 +2148,7 @@ final class Game {
         if (stopping) return;
         // Include offline settlements before release. Never publish a provisional score.
         if (error == null && !cancelled) {
+            seat.raid.teamStatus().committed(id, seat.squad, seat.name, gate != null, seat.missing);
             if (gate == null && (seat.missing || offlineLoss)) {
                 squadNotice(id, seat, seat.contact.lost(seat.name, seat.missing));
             }

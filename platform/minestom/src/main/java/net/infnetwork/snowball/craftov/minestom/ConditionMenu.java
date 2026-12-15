@@ -6,6 +6,7 @@ import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.dialog.Dialog;
 import net.minestom.server.dialog.DialogBody;
@@ -28,7 +29,8 @@ import static net.kyori.adventure.text.format.NamedTextColor.*;
 /** The raid character's live condition and carried supplies. Selecting a stack never activates it. */
 final class ConditionMenu {
     private static final int FIRST = Cargo.KNIFE + 1;
-    private static final int PAGE_SIZE = 9;
+    // Six text lines and two button rows fill the 114 px scroll pane at 320 x 180.
+    private static final int PAGE_SIZE = 3;
     private static final TaskSchedule INTERVAL = TaskSchedule.tick(20);
 
     private ConditionMenu() {}
@@ -88,9 +90,10 @@ final class ConditionMenu {
     record Status(Vitals.Condition state, int stamina, boolean exhausted, boolean overloaded) {
         boolean down() { return state.downSeconds() > 0; }
 
-        String note(boolean empty) {
-            if (empty) return "未携带恢复用品";
-            return down() ? "倒地中 · 暂不可切换用品" : "恢复用品 · 仅选中，不会自动使用";
+        String note(int start, int count) {
+            if (count == 0) return "未携带恢复用品";
+            if (down()) return "倒地中 · 暂不可切换用品";
+            return "恢复用品 " + (start / PAGE_SIZE + 1) + "/" + Math.ceilDiv(count, PAGE_SIZE) + " · 仅选中，不会自动使用";
         }
 
         static Status read(Actions match, Player player) {
@@ -122,7 +125,7 @@ final class ConditionMenu {
                     // Keep the same controls across a clock update. A concurrent Escape or selection
                     // must still reach the page. Explicit navigation always consumes its token.
                     if (!current.equals(previous)) {
-                        player.showDialog(redraw(dialog, current, choices.isEmpty()));
+                        player.showDialog(redraw(dialog, current, start, choices.size()));
                         previous = current;
                     }
                     return INTERVAL;
@@ -138,65 +141,60 @@ final class ConditionMenu {
 
     static TerminalDialog page(Status status, List<Supply> choices, int start, LootCatalog catalog,
                                Runnable refresh, IntConsumer navigate, Consumer<Supply> select) {
-        var page = page(status.state, status.stamina, status.exhausted, status.overloaded, refresh);
+        var page = new TerminalDialog(null, "伤势详情");
+        page.card("condition", "normal", "", body(status, start, choices.size()));
         int end = Math.min(start + PAGE_SIZE, choices.size());
-        page.rows("supplies", List.of(status.note(choices.isEmpty())));
         if (!status.down()) {
             for (Supply choice : choices.subList(start, end)) {
                 page.button(choice.label(catalog), choice.hint(catalog), () -> select.accept(choice));
             }
             if (start > 0) page.button("上一页", "", () -> navigate.accept(start - PAGE_SIZE));
-            if (end < choices.size()) page.button("下一页", "", () -> navigate.accept(end));
         }
+        page.button("刷新状态", "重新读取当前伤势与剩余时间", refresh);
+        if (!status.down() && end < choices.size()) page.button("下一页", "", () -> navigate.accept(end));
         return page;
     }
 
-    static Dialog.MultiAction redraw(Dialog.MultiAction dialog, Status status, boolean empty) {
+    static Dialog.MultiAction redraw(Dialog.MultiAction dialog, Status status, int start, int count) {
         var base = dialog.metadata();
-        var body = new ArrayList<DialogBody>();
-        for (var line : lines(status.state, status.stamina, status.exhausted, status.overloaded)) {
-            body.add(new DialogBody.PlainMessage(line, 288));
-        }
-        body.add(new DialogBody.PlainMessage(Component.text(status.note(empty)), 288));
+        var message = new DialogBody.PlainMessage(body(status, start, count), 288);
         var metadata = new DialogMetadata(base.title(), base.externalTitle(), base.canCloseWithEscape(), base.pause(),
-                base.afterAction(), body, base.inputs());
+                base.afterAction(), List.of(message), base.inputs());
         return new Dialog.MultiAction(metadata, dialog.actions(), dialog.exitAction(), dialog.columns());
     }
 
-    static TerminalDialog page(Vitals.Condition state, int stamina, boolean exhausted, boolean overloaded, Runnable refresh) {
-        var page = new TerminalDialog(null, "伤势详情");
-        page.card("condition", "normal", "", lines(state, stamina, exhausted, overloaded).toArray(Component[]::new));
-        page.button("刷新状态", "重新读取当前伤势与剩余时间", refresh);
-        return page;
-    }
+    // Vanilla adds padding and spacing to each PlainMessage and resets scrolling on a clock update.
+    // Keep a single block, with the same number of lines even when an effect expires.
+    private static Component body(Status status, int start, int count) {
+        var state = status.state;
+        var health = Component.text("生命 " + state.health() + "/100", status.down() ? RED : WHITE)
+                .append(Component.text("  ·  体力 " + status.stamina + "%", status.exhausted ? GOLD : AQUA));
+        if (status.exhausted) health = health.append(Component.text("  力竭", RED));
+        if (status.overloaded) health = health.append(Component.text("  严重超重", RED));
+        var down = Component.text(status.down() ? "倒地 · 剩余 " + state.downSeconds() + " 秒" : "未倒地", status.down() ? RED : GREEN)
+                .append(Component.text("  ·  本局倒地 " + state.downs() + " 次", GRAY));
+        if (state.rescueSeconds() > 0) down = down.append(Component.text("  队友救援中 · 剩余 " + state.rescueSeconds() + " 秒", AQUA));
 
-    private static List<Component> lines(Vitals.Condition state, int stamina, boolean exhausted, boolean overloaded) {
-        var lines = new ArrayList<Component>();
-        boolean down = state.downSeconds() > 0;
-        lines.add(Component.text("生命 " + state.health() + "/100", down ? RED : WHITE)
-                .append(Component.text("  ·  体力 " + stamina + "%", exhausted ? GOLD : AQUA)));
-        lines.add(Component.text(down ? "倒地 · 剩余 " + state.downSeconds() + " 秒" : "未倒地", down ? RED : GREEN)
-                .append(Component.text("  ·  本局倒地 " + state.downs() + " 次", GRAY)));
-        if (state.rescueSeconds() > 0) lines.add(Component.text("队友救援中 · 剩余 " + state.rescueSeconds() + " 秒", AQUA));
-
-        lines.add(Component.text("部位伤势", GOLD));
-        if (state.injuries().isEmpty()) lines.add(Component.text("暂无伤势", GRAY));
+        // A part can have only one bleed severity, but it may also be fractured.
+        var heavy = new ArrayList<String>();
+        var light = new ArrayList<String>();
+        var fractures = new ArrayList<String>();
         for (var injury : state.injuries()) {
-            var row = Component.text(injury.part(), WHITE);
-            if (injury.heavyBleed()) row = row.append(Component.text("  大出血", RED));
-            if (injury.lightBleed()) row = row.append(Component.text("  出血", RED));
-            if (injury.fracture()) row = row.append(Component.text("  骨折", GOLD));
-            lines.add(row);
+            if (injury.heavyBleed()) heavy.add(injury.part());
+            if (injury.lightBleed()) light.add(injury.part());
+            if (injury.fracture()) fractures.add(injury.part());
         }
-
-        lines.add(Component.text("当前效果", GOLD));
-        if (exhausted) lines.add(Component.text("力竭", RED));
-        if (overloaded) lines.add(Component.text("严重超重", RED));
-        if (state.painkillerSeconds() > 0) lines.add(Component.text("止痛 · 剩余 " + state.painkillerSeconds() + " 秒", AQUA));
-        if (state.adrenalineSeconds() > 0) lines.add(Component.text("肾上腺素 · 剩余 " + state.adrenalineSeconds() + " 秒", AQUA));
-        if (!exhausted && !overloaded && state.painkillerSeconds() == 0 && state.adrenalineSeconds() == 0) {
-            lines.add(Component.text("暂无效果", GRAY));
-        }
-        return lines;
+        var wounds = Component.text("部位伤势", GOLD);
+        if (!heavy.isEmpty()) wounds = wounds.append(Component.text("  大出血 " + String.join("、", heavy), RED));
+        if (!light.isEmpty()) wounds = wounds.append(Component.text("  出血 " + String.join("、", light), RED));
+        if (heavy.isEmpty() && light.isEmpty()) wounds = wounds.append(Component.text("  无出血", GRAY));
+        var bones = fractures.isEmpty() ? Component.text("无骨折", GRAY)
+                : Component.text("骨折  " + String.join("、", fractures), GOLD);
+        var effects = Component.text("当前效果", GOLD);
+        if (state.painkillerSeconds() > 0) effects = effects.append(Component.text("  止痛 · 剩余 " + state.painkillerSeconds() + " 秒", AQUA));
+        if (state.adrenalineSeconds() > 0) effects = effects.append(Component.text("  肾上腺素 · 剩余 " + state.adrenalineSeconds() + " 秒", AQUA));
+        if (state.painkillerSeconds() == 0 && state.adrenalineSeconds() == 0) effects = effects.append(Component.text("  无计时效果", GRAY));
+        return Component.join(JoinConfiguration.newlines(), health, down, wounds, bones, effects,
+                Component.text(status.note(start, count), WHITE));
     }
 }

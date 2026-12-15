@@ -107,23 +107,45 @@ final class ConditionActionsTest {
         return new ConditionMenu.Status(state, 95, false, false);
     }
 
-    @Test void ninePerPageFitsAndLaterSlotsAreReachable() {
+    @Test void everySupplyIsReachableWithoutScrollingEvenDuringRefresh() {
         for (int slot : List.of(3, 4, 5, 6, 7, 9, 10, 11, 12, 18, 19)) {
             profile.loadout.put(slot, CATALOG.create("bandage", 1));
         }
         var choices = ConditionMenu.supplies(carried(), 8);
         var next = new AtomicInteger();
-        for (int first : List.of(0, 9)) {
-            var page = ConditionMenu.page(status(0), choices, first, CATALOG, () -> fail(), next::set, item -> fail());
-            var rendered = assertInstanceOf(Dialog.MultiAction.class, page.build("返回", () -> {}));
-            assertEquals(first == 0 ? 11 : 4, rendered.actions().size());
+        var selected = new AtomicInteger();
+        for (int first : List.of(0, 3, 6, 9)) {
+            var page = ConditionMenu.page(status(0), choices, first, CATALOG, () -> fail(), next::set,
+                    choice -> selected.set(choice.slot()));
+            var initial = assertInstanceOf(Dialog.MultiAction.class, page.build("返回", () -> {}));
+            var timed = new Vitals.Condition(95, 1, 0, 0, 120, 20, List.of());
+            var rendered = ConditionMenu.redraw(initial, new ConditionMenu.Status(timed, 90, false, false), first, choices.size());
+            assertEquals(initial.actions(), rendered.actions());
+            assertEquals(initial.exitAction(), rendered.exitAction());
+            assertEquals(first == 0 ? 5 : first == 9 ? 4 : 6, rendered.actions().size());
             assertTrue(rendered.columns() * 92 + (rendered.columns() - 1) * 10 <= 300);
-            assertTrue(rendered.actions().stream().allMatch(a -> a.width() <= 92));
-            var link = rendered.actions().getLast();
-            assertEquals(first == 0 ? "下一页" : "上一页", TEXT.serialize(link.label()));
-            var command = ((DialogAction.RunCommand) link.action()).command();
-            page.action(command.substring("/cv ui ".length())).run();
-            assertEquals(first == 0 ? 9 : 0, next.get());
+            for (var view : List.of(initial, rendered)) {
+                assertEquals(1, view.metadata().body().size());
+                var block = assertInstanceOf(DialogBody.PlainMessage.class, view.metadata().body().getFirst());
+                String text = TEXT.serialize(block.contents());
+                assertTrue(text.contains("恢复用品 " + (first / 3 + 1) + "/4"));
+                long rows = Math.ceilDiv(view.actions().size(), view.columns());
+                assertTrue(text.lines().count() * 9 + 8 + 10 + rows * 20 + (rows - 1) * 2 <= 180 - 66);
+            }
+            int index = first;
+            for (var button : rendered.actions()) {
+                assertTrue(button.width() <= 92);
+                String label = TEXT.serialize(button.label());
+                if (label.equals("刷新状态")) continue;
+                var command = ((DialogAction.RunCommand) button.action()).command();
+                page.action(command.substring("/cv ui ".length())).run();
+                switch (label) {
+                    case "上一页" -> assertEquals(first - 3, next.get());
+                    case "下一页" -> assertEquals(first + 3, next.get());
+                    default -> assertEquals(choices.get(index++).slot(), selected.get());
+                }
+            }
+            assertEquals(Math.min(first + 3, choices.size()), index);
         }
     }
 
@@ -133,7 +155,7 @@ final class ConditionActionsTest {
                 () -> {}, i -> fail(), item -> fail());
         var initial = (Dialog.MultiAction) page.build("返回", () -> {});
         assertEquals(1, initial.actions().size());
-        var later = ConditionMenu.redraw(initial, status(29), false);
+        var later = ConditionMenu.redraw(initial, status(29), 0, 1);
         assertEquals(initial.actions(), later.actions());
         assertEquals(initial.exitAction(), later.exitAction());
         var rows = later.metadata().body().stream().map(row -> {

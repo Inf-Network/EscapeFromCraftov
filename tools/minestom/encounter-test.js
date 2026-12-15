@@ -125,7 +125,7 @@ async function details (bot, down) {
   const terminal = await page(bot, '/cv', '行动终端')
   const snapshot = await page(bot, button(terminal, '生命状态'), '伤势详情')
   assert.equal(snapshot.exit_action.label, '‹ 返回行动终端')
-  assert(snapshot.body.every(row => row.width <= 300))
+  assert([snapshot.body].flat().every(row => row.width <= 300))
   const body = JSON.stringify(snapshot.body)
   assert(body.includes(down ? '生命 1/100' : '生命 100/100'), body)
   assert(body.includes(down ? '倒地 · 剩余' : '未倒地'), body)

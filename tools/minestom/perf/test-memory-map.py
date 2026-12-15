@@ -1,6 +1,7 @@
 """Offline audit of the memory parsers. No process enumeration or diagnostic attachment."""
 import contextlib
 import io
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import memory_report
+from guard_report import summarize
 
 from memory_report import histogram, native
 
@@ -47,6 +49,56 @@ Total 5 272
             native(source.replace('- Code', '- Unrecognized category'))
 
 
+class GuardEvidenceTest(unittest.TestCase):
+    def test_natural_samples_keep_the_night_rejection_and_first_observation(self):
+        folder = Path(__file__).with_name('guards-639')
+        day, night = (json.loads((folder / name).read_text()) for name in ('day.json', 'night.json'))
+        for key in ('jar', 'inputs', 'seed'):
+            self.assertEqual(day[key], night[key])
+        self.assertEqual('96488', night['seed'])
+        for trace in (day, night):
+            self.assertEqual((8, 1, 200), tuple(trace['same'][k] for k in ('online', 'raids', 'ticks')))
+        good, rejected = map(summarize, (day, night))
+        self.assertEqual(good['groups'], rejected['groups'])
+        self.assertEqual(good['viewDistances'], rejected['viewDistances'])
+        self.assertFalse(good['night'])
+        self.assertEqual(8, good['visibleGuards'])
+        self.assertEqual(2, good['ticksFromFirstSpawn']['client'])
+        self.assertEqual(6, good['guardsBeforeMovement'])
+        self.assertTrue(good['sameClientDeliveries'])
+        self.assertTrue(rejected['night'])
+        self.assertEqual('same had no visible guards', night['result'])
+        self.assertIsNone(rejected['ticksFromFirstSpawn']['client'])
+        self.assertTrue(all(d > r for d, r in zip(rejected['minDistance'], rejected['activationRadius'])))
+        for field in ('ticksInRange', 'serverBodies', 'spawnPackets', 'clientEvents', 'visibleGuards'):
+            self.assertEqual(0, rejected[field])
+
+    def trace(self):
+        spawns = [[10, 'spawn', str(i // 2 + 1), '6', '7', '5'] for i in range(8)]
+        sample = [232, 'sample', '220', '219', '18000', '20', '29.71', '37.5', '70.03', '0', '0', '0', '0']
+        return dict(begin=5, moving=42, end=242, server=spawns + [sample], packets=[], events=[], visible=0)
+
+    def test_out_of_range_and_missing_client_events_are_distinct(self):
+        trace = self.trace()
+        night = summarize(trace)
+        self.assertEqual([1, 1, 2, 2, 3, 3, 4, 4], night['groups'])
+        self.assertEqual(0, night['serverBodies'])
+        self.assertEqual(0, night['ticksInRange'])
+        trace['server'].insert(-1, [33, 'body', '25'])
+        trace['server'][-1][-2:] = ['1', '2']
+        self.assertEqual(1, summarize(trace)['bodiesWithoutPacket'])
+        trace['packets'].append([39, 0, 25])
+        self.assertFalse(summarize(trace)['sameClientDeliveries'])
+        trace.update(events=[[39, 0, 25]], visible=1)
+        self.assertTrue(summarize(trace)['sameClientDeliveries'])
+        self.assertEqual(1, summarize(trace)['guardsBeforeMovement'])
+
+    def test_incomplete_trace_cannot_report_zero_visibility(self):
+        for change in (dict(end=300), dict(visible=1), dict(server=self.trace()['server'][1:])):
+            with self.assertRaises(AssertionError):
+                summarize({**self.trace(), **change})
+
+
 class CleanupTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -64,6 +116,11 @@ class CleanupTest(unittest.TestCase):
 
     def result(self, text=None, status=0):
         return subprocess.CompletedProcess(['node'], status, self.output if text is None else text)
+
+    def test_guard_diagnostics_never_enter_the_normal_series(self):
+        (self.folder / 'guards.json').write_text('{}')
+        with self.assertRaisesRegex(AssertionError, 'Guard diagnostics'):
+            memory_report.attempt(self.output, 'baseline')
 
     def test_matching_receipt_removes_only_this_run(self):
         sibling = self.root / 'raid-baseline-Y2'

@@ -16,6 +16,11 @@ const port = 26296
 const prefix = 'ls' + randomBytes(4).toString('hex')
 const clients = new Set()
 const nbt = fromBot('prismarine-nbt')
+const { javaGlyphs } = require('./perf/graphic-title')
+const atlas = require('../../platform/minestom/src/main/resources/hud/atlas.json')
+const parser = fromBot('minecraft-protocol').createDeserializer({ version: '1.21.11', state: 'play', isServer: false })
+const { text } = require('./model-pack')(port)
+const rankHint = '[右键] 使用 排位 · 战绩'
 let cwd, server, interrupted
 
 async function wait (check, what, timeout = 16000) {
@@ -79,12 +84,62 @@ function file (suffix) {
   return path.join(cwd, 'minestom-data/players', nameToMcOfflineUUID(prefix + suffix) + '.json')
 }
 
+// The raid also uses panel_info. Match the hangar's own text and glyphs within
+// one live title, inheriting the font across styled children and ignoring spacers.
+function readTitle (raw) {
+  const title = nbt.simplify(parser.parsePacketBuffer(javaGlyphs(raw)).data.params.title)
+  const frame = { info: false, band: false, body: '', prompt: '' }
+  function visit (part, font) {
+    if (Array.isArray(part)) {
+      for (const child of part) visit(child, font)
+    } else if (typeof part === 'string') {
+      if (font === 'betterhud:hud_craftov_hud_image') {
+        frame.info ||= part.includes(String.fromCodePoint(atlas.images.panel_info[0]))
+        frame.band ||= part.includes(String.fromCodePoint(atlas.images.prompt_band[0]))
+      } else if (font === 'betterhud:hud_craftov_hud_text_1_55_1') frame.prompt += part
+      else if (font?.startsWith('betterhud:hud_craftov_hud_text_')) frame.body += part
+    } else if (part && typeof part === 'object') {
+      visit(part.text ?? part[''], part.font || font)
+      visit(part.extra, part.font || font)
+    }
+  }
+  visit(title)
+  return frame
+}
+
+const isHangar = frame => frame.body.includes('大厅 · 干员') || frame.prompt.includes('[右键] 使用 ')
+const hangar = bot => [...bot.bars.values()].filter(isHangar)
+
+async function expectHangar (bot, prompt = '') {
+  await wait(() => {
+    if (bot.failure) throw bot.failure
+    const frames = hangar(bot)
+    const [frame] = frames
+    return frames.length === 1 && frame.info && frame.body.includes('大厅 · 干员') && frame.body.includes('战备值') &&
+      frame.band === Boolean(prompt) && frame.prompt === prompt
+  }, `${bot.username} hangar panel ${prompt || 'without a station hint'}`, 4500)
+}
+
 async function login (suffix) {
   assert.deepEqual(listener(), [`p${server.child.pid}`, `n127.0.0.1:${port}`])
   const username = prefix + suffix
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', viewDistance: 'tiny', logErrors: false })
   clients.add(bot)
   bot.lines = []
+  bot.bars = new Map()
+  bot.sawHangar = false
+  bot._client.on('packet', (p, meta, raw) => {
+    if (meta.name !== 'boss_bar') return
+    const id = p.entityUUID
+    if (p.action === 1) return bot.bars.delete(id)
+    if (p.action !== 0 && !(p.action === 3 && bot.bars.has(id))) return
+    try {
+      const frame = readTitle(raw)
+      bot.bars.set(id, frame)
+      bot.sawHangar ||= isHangar(frame)
+    } catch (error) { server.error ||= error }
+  })
+  bot._client.on('action_bar', packet => { bot.strip = text(packet.text) })
   bot._client.on('add_resource_pack', packet => {
     bot.pack = packet
     bot.reply = result => bot._client.write('resource_pack_receive', { uuid: packet.uuid, result })
@@ -194,6 +249,7 @@ async function run () {
   fs.accessSync(launcher, fs.constants.X_OK)
   assert(fs.statSync(path.join(root, 'build/world-content/templates/craftov_lobby/region')).isDirectory())
   assert.equal(fs.readFileSync(zip + '.sha1', 'utf8').trim(), sha1)
+  assert.equal(sha1, atlas.sha1, 'the hangar HUD requires the matching exported atlas')
   const archive = spawnSync('unzip', ['-Z1', zip], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
   assert.equal(archive.status, 0, archive.stderr)
   const files = new Set(archive.stdout.split('\n'))
@@ -213,12 +269,15 @@ async function run () {
     assert.equal(bot.pack.url, packURL)
     assert.equal(bot.pack.hash, sha1)
     checkDisplays(bot, false)
+    assert(!bot.sawHangar, 'hangar graphics before pack acknowledgement')
   }
   a.reply(1)
   for (const result of [3, 4, 0]) b.reply(result)
   await wait(() => entities(b, 'item_display').length === 19 && entities(b, 'item_display').every(model), 'loaded variants')
   checkDisplays(a, false)
   checkDisplays(b, true)
+  await expectHangar(b)
+  assert(!a.sawHangar, 'declined client received the packed hangar HUD')
   await wait(() => display(find(a, 'text_display', 7.5, 20.5)).includes(prefix + 'top'), 'offline top score')
   const board = display(find(a, 'text_display', 7.5, 20.5))
   assert(board.includes('排位赛 · 赛季榜') && board.includes('3300'))
@@ -227,18 +286,33 @@ async function run () {
   const rotation = JSON.stringify(spinning.metadata[13])
   await wait(() => JSON.stringify(spinning.metadata[13]) !== rotation, 'interpolated rotation', 6500)
   await walk(b, 5.5, 16.5)
+  const rankTarget = hitFor(b, 'rank').position.offset(0, 1.35, 0)
+  await b.lookAt(rankTarget, true)
+  await expectHangar(b, rankHint)
+  await b.look(Math.PI / 2, 0, true)
+  await expectHangar(b)
+  await b.lookAt(rankTarget, true)
+  await expectHangar(b, rankHint)
+  console.log('PASS personal hangar panel and directional rank prompt')
   const before = b.dialogs.length
   await Promise.all([click(b, 'rank'), click(b, 'rank')])
   await wait(() => b.dialogs.length > before, 'packed rank panel')
   await b.ask('status', '大厅')
   assert.equal(b.dialogs.length, before + 1)
+  await expectHangar(b, rankHint)
   await b.ask('queue proving NORMAL', '已加入匹配')
   await sleep(320)
+  // Queue feedback owns the action bar. Other unrelated bars may remain.
+  const queuedWithoutHint = () => b.strip?.includes('匹配中') && b.strip.includes('/cv cancel') &&
+    hangar(b).length === 0
+  await wait(queuedWithoutHint, 'queue countdown without a station prompt', 3000)
   const queued = b.lines.length
   await click(b, 'rank')
   await b.expect('请先取消匹配', queued)
   assert.equal(b.dialogs.length, before + 1)
+  assert(queuedWithoutHint(), 'blocked interaction restored the station prompt or cleared matchmaking')
   await b.ask('cancel', '已取消匹配')
+  await expectHangar(b, rankHint)
   console.log('PASS interpolation, packed interaction, duplicate click and queue lock')
   await click(a, 'deploy')
   await a.ask('status', '大厅')
@@ -278,20 +352,28 @@ async function run () {
   await a.ask('leave', '原配装已恢复')
   await wait(() => ready(a), 'lobby return')
   checkDisplays(a, false)
+  assert(!a.sawHangar, 'fallback stations must not require graphical titles')
   console.log('PASS range transfer, private instance and lobby return')
+  await b.ask('range', '已进入个人靶场')
+  await wait(() => !find(b, 'interaction', 7.5, 16.5) && !hangar(b).length, 'hangar HUD removed in practice')
+  await b.ask('leave', '原配装已恢复')
+  await expectHangar(b)
+  console.log('PASS only the hangar HUD leaves and returns with the packed player')
   b.quit()
   await wait(() => !clients.has(b), 'loaded client logout')
   const fresh = await login('b')
   await wait(() => fresh.pack && ready(fresh), 'reconnect fallback')
   checkDisplays(fresh, false)
   fresh.reply(1)
+  await fresh.ask('status', '大厅')
+  assert(!fresh.sawHangar, 'reconnect inherited the previous pack acknowledgement')
   console.log('PASS same-account reconnect starts with vanilla display state')
   await stop()
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = Error(signal) })
 run().catch(error => {
   process.exitCode = 1
-  console.error(error, [...clients].map(bot => [bot.entity?.position, bot.lines.slice(-5)]), server?.log.slice(-3500))
+  console.error(error, [...clients].map(bot => [bot.username, bot.entity?.position, bot.strip, [...bot.bars.values()], bot.lines.slice(-5)]), server?.log.slice(-3500))
 }).finally(async () => {
   for (const bot of clients) bot.quit()
   if (server && !server.closed) {

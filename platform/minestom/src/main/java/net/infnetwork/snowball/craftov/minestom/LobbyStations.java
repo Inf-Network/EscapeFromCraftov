@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.hud.HangarOverlay;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.infnetwork.snowball.craftov.minestom.rank.RankRules;
 import net.infnetwork.snowball.craftov.storage.RankIndex;
@@ -183,8 +184,8 @@ final class LobbyStations implements AutoCloseable {
     // Coalesce terminal pack replies on the game thread, after PackService has updated its status.
     void packChanged() { refreshPacks = true; }
 
-    void guide(long now, Function<Player, Guide.@Nullable Step> next) {
-        if (board != null) waypoints.tick(now, next);
+    void guide(long now, Function<Player, Guide.@Nullable Step> next, Function<Player, @Nullable HangarOverlay> panels) {
+        if (board != null) waypoints.tick(now, next, panels);
     }
 
     // The client can unload and re-enter the hangar before the next five-tick refresh.
@@ -227,11 +228,23 @@ final class LobbyStations implements AutoCloseable {
         return text.build();
     }
 
-    @Nullable Station interact(Player player, Entity hit, long now) {
+    String prompt(Player player) {
+        Entity hit = player.getLineOfSightEntity(3, e -> targets.containsKey(e) || e instanceof Player);
+        Station station = hit == null ? null : available(player, hit);
+        return station == null ? "" : "[右键] 使用 " + station.title;
+    }
+
+    private @Nullable Station available(Player player, Entity hit) {
         Station station = targets.get(hit);
         if (station == null || player.getInstance() != lobby || hit.getInstance() != lobby || hit.isRemoved()
                 || !hit.isViewer(player) || player.getPosition().distanceSquared(hit.getPosition()) > 20.25
                 || !player.hasLineOfSight(hit)) return null;
+        return station;
+    }
+
+    @Nullable Station interact(Player player, Entity hit, long now) {
+        Station station = available(player, hit);
+        if (station == null) return null;
         Long last = player.getTag(LAST_USE);
         if (last != null && now - last < 5) return null;
         player.setTag(LAST_USE, now);

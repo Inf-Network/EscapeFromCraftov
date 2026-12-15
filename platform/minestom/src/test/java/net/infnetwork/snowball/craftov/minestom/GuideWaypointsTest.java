@@ -1,6 +1,8 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.profile.Profile;
+import net.infnetwork.snowball.craftov.minestom.hud.HangarOverlay;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.minestom.server.MinecraftServer;
@@ -68,7 +70,7 @@ final class GuideWaypointsTest {
         assertEquals(LobbyStations.Station.DEPLOY, DEPLOY.station());
         assertEquals(DEPLOY.station(), EXTRACT.station());
         try (var empty = new LobbyStations(lobby, p -> true, () -> fail())) {
-            empty.guide(5, p -> fail());
+            empty.guide(5, p -> fail(), p -> fail());
             assertTrue(lobby.getEntities().isEmpty());
         }
     }
@@ -158,6 +160,38 @@ final class GuideWaypointsTest {
             var meta = (ItemDisplayMeta) item.getEntityMeta();
             assertTrue(item.getPosition().y() - meta.getScale().y() / 2 - label.y() >= .45);
         }
+    }
+
+    @Test void panelAndGuideShareOneRowWithoutLosingTheDistanceOrLeakingTheBalance() {
+        var visitor = new Visitor(UUID.randomUUID());
+        var other = new Visitor(UUID.randomUUID());
+        visitor.loaded = true;
+        var manager = MinecraftServer.getBossBarManager();
+        var text = PlainTextComponentSerializer.plainText();
+        var panel = new HangarOverlay("掠影", 123456, 7000, 9, 1200, "");
+        guide.update(visitor, EXTRACT, panel);
+        guide.update(other, EXTRACT);
+        var bars = manager.getPlayerBossBars(visitor);
+        assertEquals(1, bars.size());
+        var bar = bars.iterator().next();
+        var title = text.serialize(bar.name());
+        for (String field : List.of("123,456", "掠影", "战备值 ◈ 7000", "下一站 · 开始行动 · 成功撤离", "前方  27 米")) {
+            assertTrue(title.contains(field), field);
+        }
+        assertFalse(text.serialize(manager.getPlayerBossBars(other).iterator().next().name()).contains("123,456"));
+        var original = bar.name();
+        guide.update(visitor, EXTRACT, panel);
+        assertSame(original, bar.name());
+        visitor.position = DEPLOY.station().base;
+        guide.update(visitor, EXTRACT, panel);
+        assertTrue(text.serialize(bar.name()).contains("附近 · 右键站点"));
+        guide.update(visitor, null, panel);
+        assertFalse(guide.guiding(visitor));
+        assertFalse(text.serialize(bar.name()).contains("下一站"));
+        assertTrue(text.serialize(bar.name()).contains("123,456"));
+        assertEquals(1, manager.getPlayerBossBars(visitor).size());
+        guide.update(visitor, null);
+        assertTrue(manager.getPlayerBossBars(visitor).isEmpty());
     }
 
     @Test void onlyTheApproachingViewerLosesTheArrowAndKeepsTheBearing() {

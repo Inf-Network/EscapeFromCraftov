@@ -44,7 +44,7 @@ record OverlayBoard(String map, long seconds, long value, String target, String 
         return RaidHud.shorten(mate.name(), 6) + " " + state;
     }
 
-    private static String money(long amount) {
+    static String money(long amount) {
         if (amount < 10000) return Long.toString(amount);
         int magnitude = amount < 100_000_000 ? 4 : 8;
         return BigDecimal.valueOf(amount, magnitude).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()

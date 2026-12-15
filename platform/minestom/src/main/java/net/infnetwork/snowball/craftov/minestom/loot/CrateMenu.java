@@ -149,16 +149,19 @@ public final class CrateMenu {
         Page page = player.getOpenInventory() instanceof Page old && old.owner == this
                 && old.snapshot.source == source && old.snapshot.view != null ? old : null;
         var layout = next.layout(player, page == null ? 0 : page.layout.anchor());
-        if (page != null && page.layout.equals(layout)) {
+        if (page != null) {
+            boolean same = page.layout.equals(layout);
             // Only the actor gets a continuation, synchronously after one committed split.
             // Other viewers of the stale crate must get a fresh, unselected window.
-            if (cursor != null && cursor.resume != null && cursor.cursor.valid(cursor.resume)) {
+            if (same && cursor != null && cursor.resume != null && cursor.cursor.valid(cursor.resume)) {
                 page.choice = cursor.resume;
                 page.draw(player, next);
                 page.update(player);
                 return true;
             }
-            if (reveal && !page.snapshot.view.stale()) {
+            boolean appended = view.hidden() == 0 && page.snapshot.view.hidden() > 0 && page.layout.allowsAppend(layout);
+            if (reveal && !page.snapshot.view.stale() && (same || appended)) {
+                page.layout = layout;
                 boolean selected = page.choice != null;
                 page.draw(player, next);
                 // Reveals on another page may leave all visible icons unchanged.
@@ -221,7 +224,7 @@ public final class CrateMenu {
     private final class Page extends PersonalMenu {
         private final CrateMenu owner = CrateMenu.this;
         private Snapshot snapshot;
-        private final CrateLayout layout;
+        private CrateLayout layout;
         private final int readyRevision;
         private volatile int revision;
         private volatile CrateCursor.@Nullable Choice choice;

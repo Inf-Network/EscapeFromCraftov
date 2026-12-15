@@ -255,9 +255,10 @@ public final class Crates {
                 () -> show(p, hit, search, bag, luck, active, refresh, true, null));
         job.emptyHandoff = p.isSneaking() && clock.ready() && search.crate().depleted() && catalog.rolled(search.point().type());
         pending.put(p, job);
-        if (clock.ready() || clock.revealed() > 0) {
-            if (!show(p, hit, search, bag, luck, active, refresh, false, null)) pending.remove(p);
-        } else p.sendActionBar(Component.text(clock.status()));
+        // A zero-item preview contains only search controls. It must be the first frame even
+        // for a single-item roll, so the client can animate the transition into the result.
+        if (!show(p, hit, search, bag, luck, active, refresh, false, null)) pending.remove(p);
+        else if (!clock.ready()) p.sendActionBar(Component.text(clock.status()));
     }
 
     private boolean show(Player p, Entity hit, Search search, Cargo bag, @Nullable PersonalLuck luck,

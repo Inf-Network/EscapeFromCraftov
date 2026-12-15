@@ -32,6 +32,14 @@ record CrateLayout(boolean compact, int count, boolean loot, int anchor) {
     boolean hasNext() { return first() + slots() < count; }
     boolean contains(int index) { return index >= first() && index < Math.min(count, first() + slots()); }
 
+    // One private reward may follow the last reveal. Keep the window only if the
+    // original slot addresses, navigation controls and page title remain valid.
+    boolean allowsAppend(CrateLayout next) {
+        return loot && next.loot && compact == next.compact && next.count == count + 1
+                && type() == next.type() && paged() == next.paged() && first() == next.first()
+                && Math.ceilDiv(count, slots()) == Math.ceilDiv(next.count, next.slots());
+    }
+
     String title(String name) {
         if (!compact || !paged()) return name;
         return name + " · " + (anchor / slots() + 1) + "/" + Math.ceilDiv(count, slots());

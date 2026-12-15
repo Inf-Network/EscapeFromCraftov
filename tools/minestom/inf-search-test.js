@@ -261,9 +261,22 @@ async function exercise (packed, suffixes) {
     assert.equal(bot.caps, bot === a ? 1 : 0)
     if (bot.mode !== 'vanilla') await wait(() => bot.phases.includes(2), 'INF in raid')
   }
-  await Promise.all([search(a), search(b)])
-  // The window opens on the first discovery. Replay a hidden-slot click after it becomes real.
+  const pending = await Promise.all([search(a), search(b)])
+  for (const [index, viewer] of [a, b].entries()) {
+    assert.equal(model(pending[index].slots[0]), icon(viewer, active), 'scan missing before first reveal')
+  }
+  await views(a, b, [active, hidden, hidden, hidden])
+  const waiting = ticket(current(b))
+  click(b, waiting, 0)
   const [tape] = await views(a, b, ['tape', active, hidden, hidden])
+  assert.equal(current(b).id, waiting.id, 'initial scan should become a result in the same window')
+  assert.notEqual(current(b).state, waiting.state)
+  const beforeSync = current(b).syncs
+  click(b, waiting, 0)
+  await wait(() => current(b)?.syncs > beforeSync, 'reject stale initial click')
+  assert(!b.lines.some(line => line.includes(carry)))
+  await views(a, b, ['tape', active, hidden, hidden])
+  console.log('PASS initial scan, no item disclosures, in-place reveal and stale initial click')
   const early = ticket(current(b))
   click(b, early, 2)
   assert(tape >= 1 && tape <= 3)

@@ -57,6 +57,7 @@ import org.slf4j.LoggerFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.ArrayList;
@@ -64,6 +65,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -1168,6 +1170,20 @@ final class Game {
 
     List<String> visibleMaps(Player player) {
         return worlds.maps().stream().filter(map -> mayPlay(player, map)).toList();
+    }
+
+    Map<String, QueueCard> queueCards(Player viewer) {
+        var cards = new TreeMap<String, QueueCard>();
+        for (String map : visibleMaps(viewer)) {
+            var waiting = new EnumMap<TerminalMenu.Tier, Integer>(TerminalMenu.Tier.class);
+            for (var tier : TerminalMenu.Tier.values()) {
+                if (worlds.allows(map, tier.name())) waiting.put(tier, queue.queuedCount(new Pool(map, tier.name())));
+            }
+            if (waiting.isEmpty()) continue; // A custom map may name only unknown tiers.
+            cards.put(map, new QueueCard(worlds.name(map), worlds.duration(map) / 60,
+                    queue.capacity(worlds.groups(map)), waiting));
+        }
+        return cards;
     }
 
     PartyReadiness readiness(UUID viewer, List<UUID> roster, String map, String tier, boolean ranked) {

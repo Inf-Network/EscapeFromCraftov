@@ -153,7 +153,7 @@ final class ChestTerminal {
 
         void put(int slot, Control control, List<Component> lines) {
             var lore = new ArrayList<>(lines);
-            if (!control.hint.isEmpty() && lines.isEmpty()) lore.add(Component.text(control.hint, GRAY));
+            if (lines.isEmpty()) control.hint.lines().forEach(line -> lore.add(Component.text(line, GRAY)));
             boolean selected = control.variant.equals("next");
             boolean cancel = control.variant.equals("cancel") || control.id.equals("cancel");
             boolean dim = control.variant.equals("dim");

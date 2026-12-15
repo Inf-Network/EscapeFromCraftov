@@ -301,63 +301,64 @@ final class TerminalMenu {
     }
 
     void deploy(Player p) {
-        Choice previous = game.queued(p) ? signups.get(p) : choices.get(p);
-        if (previous == null || !game.mayPlay(p, previous.map)) {
-            var maps = game.visibleMaps(p);
-            if (game.queued(p) || maps.isEmpty()) {
-                p.sendMessage(game.queued(p) ? "当前匹配地图不可用，可用 /cv cancel 取消匹配。" : "暂无可报名的地图。");
-                return;
-            }
-            String first = CARDS.stream().filter(maps::contains).findFirst().orElse(maps.getFirst());
-            previous = new Choice(first, allowed(first, Tier.NORMAL), new QueueOptions(true, false, true));
-        }
-        deploy(p, previous);
+        deploy(p, game.queued(p) ? signups.get(p) : choices.get(p), false);
     }
 
     private void deploy(Player p, Choice choice) {
         deploy(p, choice, false);
     }
 
-    private void deploy(Player p, Choice requested, boolean changed) {
-        if (!game.mayPlay(p, requested.map)) {
-            deploy(p);
-            return;
-        }
+    private void deploy(Player p, @Nullable Choice previous, boolean changed) {
+        boolean queued = game.queued(p);
+        var cards = game.queueCards(p);
+        Choice requested;
+        if (previous == null || !cards.containsKey(previous.map)) {
+            if (queued || cards.isEmpty()) {
+                p.sendMessage(queued ? "当前匹配地图不可用，可用 /cv cancel 取消匹配。" : "暂无可报名的地图。");
+                return;
+            }
+            String first = CARDS.stream().filter(cards::containsKey).findFirst().orElseGet(() -> cards.keySet().iterator().next());
+            requested = new Choice(first, allowed(first, Tier.NORMAL), new QueueOptions(true, false, true));
+        } else requested = previous;
+        var current = cards.get(requested.map);
         var party = game.terminalParty(p);
         List<UUID> roster = party.members();
         int members = roster.size();
         // A party can force a trio for display and signup. Unrelated edits keep the personal mode.
         Choice choice = members > 1 && !requested.options.trio() ? requested.mode(true, false) : requested;
         QueueOptions options = choice.options;
-        boolean queued = game.queued(p);
         if (!queued) choices.put(p, requested);
         boolean painted = loaded.test(p);
+        boolean chest = chests.contains(p.getUuid());
         String mode = !options.trio() ? "单人" : options.fill() ? "三人 · 自动补位" : "三人 · 不补位";
         var page = new TerminalDialog(painted ? DEPLOY : null, (queued ? "匹配中" : "部署行动") + " · "
-                + worlds.name(choice.map) + " · " + choice.tier.label + (options.ranked() ? " · 排位" : "")
+                + current.name() + " · " + choice.tier.label + (options.ranked() ? " · 排位" : "")
+                + (queued || chest ? "" : " · " + current.summary(choice.tier))
                 + (queued && !painted ? " · " + mode : ""),
-                chests.contains(p.getUuid()) ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted) : null);
+                chest ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted) : null);
         boolean training = !queued && game.trainingOffered(p);
         page.tile("training", "训练行动", training ? "normal" : "dim", training ? "单人训练，装备原样归还" : "暂不可选",
                 training ? () -> game.command(p, new String[]{"training"}) : null);
-        var visible = game.visibleMaps(p);
         if (painted && page.chest() == null) {
             // A dim tile still paints its baked-in name. Hide every unavailable map glyph.
-            for (String card : CARDS) if (!visible.contains(card)) page.tile(card, "", "hidden", "", null);
+            for (String card : CARDS) if (!cards.containsKey(card)) page.tile(card, "", "hidden", "", null);
         }
-        for (String id : visible.stream().sorted().toList()) {
-            String name = worlds.name(id);
-            Runnable select = () -> deploy(p, new Choice(id, allowed(id, choice.tier), requested.options));
+        for (var entry : cards.entrySet()) {
+            String id = entry.getKey();
+            var card = entry.getValue();
+            Tier target = allowed(id, choice.tier);
+            String hint = card.mapHint(target);
+            Runnable select = () -> deploy(p, new Choice(id, target, requested.options));
             boolean selected = choice.map.equals(id);
-            if (page.chest() != null || CARDS.contains(id)) {
-                page.tile(page.chest() != null ? "map/" + id : id, name, selected ? "next" : queued ? "dim" : "normal", name + " · " + worlds.duration(id) / 60 + " 分钟",
-                        queued ? null : select);
-            } else if (!queued) page.button((selected ? "✔ " : "") + name, "", select);
+            if (chest || CARDS.contains(id)) {
+                page.tile(chest ? "map/" + id : id, card.name(), selected ? "next" : queued ? "dim" : "normal",
+                        hint, queued ? null : select);
+            } else if (!queued) page.button((selected ? "✔ " : "") + card.name(), hint, select);
         }
         for (Tier tier : Tier.values()) {
-            boolean enabled = worlds.allows(choice.map, tier.name());
+            boolean enabled = current.waiting().containsKey(tier);
             String variant = choice.tier == tier ? "next" : !enabled || queued ? "dim" : "normal";
-            page.tile(tier.name(), tier.label, variant, enabled ? tier.label : "这张地图不开放该难度",
+            page.tile(tier.name(), tier.label, variant, current.tierHint(tier),
                     !enabled || queued ? null : () -> deploy(p, new Choice(choice.map, tier, requested.options)));
         }
         if (members > 1 || changed) {

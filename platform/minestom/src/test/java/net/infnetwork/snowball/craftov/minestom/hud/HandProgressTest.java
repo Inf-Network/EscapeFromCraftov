@@ -20,7 +20,7 @@ final class HandProgressTest {
                     assertSame(HandProgress.IDLE, progress);
                     assertTrue(output.isEmpty());
                 } else {
-                    assertTrue(output.contains(draw ? "切换中" : "补充中"));
+                    assertTrue(output.contains(draw ? "拔枪中" : "换弹中"));
                     rendered.add(output);
                 }
             }
@@ -32,11 +32,11 @@ final class HandProgressTest {
 
     @Test void aPendingConfirmationSurvivesAnAnimation() {
         var overlay = new RaidOverlay(-1, 100, false, -1, -1, 0, 0, java.util.List.of(), false,
-                "测试", 10, 20, "库存", Reticle.nearest(8), HandProgress.restore(0, 100, 14), "", null);
+                "测试", 10, 20, "库存", "全自动", 30, false, Reticle.nearest(8), HandProgress.restore(0, 100, 14), "", null);
         var frame = overlay.render(null, HitMarker.DOWN);
         assertTrue(frame.toString().contains("popup_craftov_hit_knock_image"));
         String text = PlainTextComponentSerializer.plainText().serialize(frame);
-        assertTrue(text.contains("补充中"));
+        assertTrue(text.contains("换弹中"));
         assertFalse(text.contains("库存"));
     }
 }

@@ -70,7 +70,10 @@ public final class ItemActions implements AutoCloseable {
         if (hand.busy(now) || nextCast.containsKey(hand.key)) return true;
         int charges = hand.charges();
         if (charges <= 0) {
-            hint(user, "物资已用尽 · 按 Q 补充");
+            if (!access.pointerEnabled(user)) {
+                boolean available = access.canBorrowSupply(user) || countSupplies(hand.item, hand.bag, hand.skill, null) > 0;
+                hint(user, available ? "物资已用尽 · 按 Q 补充" : "没有可用的补充物资");
+            }
             return true;
         }
         nextCast.put(hand.key, now + hand.skill.interval());
@@ -160,29 +163,49 @@ public final class ItemActions implements AutoCloseable {
         hand.refill = new Refill(now, now + ticks, supplies);
         hand.view.show(hand.item, HandView.RESTORE);
         hand.view.animate(ticks);
-        hint(user, "补充中");
+        if (!access.pointerEnabled(user)) hint(user, "补充中");
         return true;
     }
 
     private record Supply(int slot, ItemRecord item) {}
     private record Refill(long start, long end, List<Supply> supplies) {}
 
+    /** The HUD and the action must agree on which single type can be used next. */
+    public record Readout(boolean continuous, int capacity, int reserve) {}
+
+    public static Readout readout(ItemRecord item, Cargo bag) {
+        var skill = RULES.skill(item.id);
+        if (skill == null) return new Readout(false, 0, 0);
+        int reserve = countSupplies(item, bag, skill, null);
+        return new Readout(RULES.continuous(item.id), skill.capacity(), reserve);
+    }
+
     private static List<Supply> supplies(Hand hand) {
-        List<Supply> available = new ArrayList<>();
-        for (int slot = 3; slot < Cargo.PACK; slot++) {
-            ItemRecord item = hand.bag.at(slot);
-            if (item != null && item.amount > 0 && hand.bag.unlocked(slot)
-                    && item.isTest() == hand.item.isTest() && RULES.compatible(hand.skill, item.id)) {
-                available.add(new Supply(slot, item));
-            }
-        }
-        if (available.isEmpty()) return available;
-        // Never overwrite a partially filled record with a different resource type.
-        String previous = hand.item.ammoType;
-        boolean retain = hand.charges() > 0 || available.stream().anyMatch(s -> s.item.id.equals(previous));
-        String type = retain ? previous : available.getFirst().item.id;
-        available.removeIf(s -> !s.item.id.equals(type));
+        var available = new ArrayList<Supply>();
+        countSupplies(hand.item, hand.bag, hand.skill, available);
         return available;
+    }
+
+    private static int countSupplies(ItemRecord hand, Cargo bag, ItemRules.Skill skill, @Nullable List<Supply> out) {
+        String selected = hand.ammoType;
+        boolean locked = hand.ammo != null && hand.ammo > 0;
+        int count = 0;
+        for (int slot = 3; slot < Cargo.PACK; slot++) {
+            ItemRecord item = bag.at(slot);
+            if (item == null || item.amount <= 0 || !bag.unlocked(slot) || item.isTest() != hand.isTest()
+                    || !RULES.compatible(skill, item.id)) continue;
+            if (!locked && item.id.equals(hand.ammoType)) {
+                // The previous type wins even when a compatible alternative came first.
+                locked = true;
+                count = 0;
+                if (out != null) out.clear();
+                selected = item.id;
+            } else if (!locked && count == 0) selected = item.id;
+            if (!item.id.equals(selected)) continue;
+            count += item.amount;
+            if (out != null) out.add(new Supply(slot, item));
+        }
+        return count;
     }
 
     private void finishRefill(Hand hand) {

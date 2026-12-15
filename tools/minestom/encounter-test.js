@@ -586,26 +586,37 @@ async function medicalClocks () {
   console.log('PASS private self-recovery and healing clocks, slot interrupts, retries and cleanup')
 }
 
-// Decode only the centre face. Other HUD fonts reuse the same private-use code points.
+// Decode each face separately. Other HUD fonts reuse the same private-use code points.
 function reticleReader (atlas) {
   const { javaGlyphs } = require('./perf/graphic-title')
   const parser = fromBot('minecraft-protocol').createDeserializer({ version: '1.21.11', state: 'play', isServer: false })
   const frames = new Map(Array.from({ length: 17 }, (_, index) => [atlas.center[`crosshair_${index}`][0], index]))
+  const restoring = new Map(Array.from({ length: 32 }, (_, i) => [atlas.images[`reload_bar_left_32_${i + 1}`][0], i + 1]))
   assert.equal(frames.size, 17)
+  assert.equal(restoring.size, 32)
   return raw => {
     const title = simplify(parser.parsePacketBuffer(javaGlyphs(raw)).data.params.title)
     const center = []
+    const panel = { mode: '', hint: '', count: '', reserve: '', restore: 0 }
     let vitals = false, hand = false
     function visit (node, font) {
       if (Array.isArray(node)) {
         for (const part of node) visit(part, font)
       } else if (typeof node === 'string') {
+        if (font === 'betterhud:hud_craftov_hud_text_5_11_1') panel.mode += node
+        if (font === 'betterhud:hud_craftov_hud_text_6_12_1') panel.hint += node
+        if (font === 'betterhud:hud_craftov_hud_text_2_8_1') panel.count += node
+        if (font === 'betterhud:hud_craftov_hud_text_4_10_1') panel.reserve += node
         for (const char of node) {
           const code = char.codePointAt(0)
           if (font === 'betterhud:hud_craftov_crosshair_image' && frames.has(code)) center.push(frames.get(code))
           if (font === 'betterhud:hud_craftov_hud_image') {
             vitals ||= code === atlas.images.panel_vitals[0]
             hand ||= code === atlas.images.panel_weapon[0]
+            if (restoring.has(code)) {
+              assert.equal(panel.restore, 0, 'overlapping progress glyphs on hand panel')
+              panel.restore = restoring.get(code)
+            }
           }
         }
       } else if (node && typeof node === 'object') {
@@ -615,7 +626,7 @@ function reticleReader (atlas) {
     }
     visit(title)
     assert(center.length <= 1, `Overlapping centre glyphs: ${center}`)
-    return { vitals, hand, icon: center[0] }
+    return { vitals, hand, icon: center[0], ...panel }
   }
 }
 
@@ -651,7 +662,7 @@ async function reticleScenario () {
   })
   const current = () => titles.at(-1)
   const regular = f => f?.vitals && f.hand && f.icon >= 0 && f.icon < 16
-  const dot = f => f?.vitals && !f.hand && f.icon === 16
+  const dot = f => f?.vitals && !f.hand && f.icon === 16 && !f.mode && !f.hint && !f.count && !f.reserve && !f.restore
   async function select (slot, expected) {
     const mark = titles.length
     bot.setQuickBarSlot(slot)
@@ -662,12 +673,21 @@ async function reticleScenario () {
   await wait(() => regular(current()), 'ordinary graphic on the primary slot')
   const id = current().id
   assert(id && active.has(id))
+  const mode = label => wait(() => regular(current()) && current().mode === label, `hand panel mode ${label}`)
+  await mode('全自动')
   await select(8, dot)
   await select(1, regular)
+  await mode('单发')
   await select(3, dot)
   await select(0, regular)
+  await mode('全自动')
   await sleep(800)
   assert(regular(current()))
+  const initial = current()
+  assert.equal(initial.mode, '全自动')
+  assert.match(initial.count, /^[1-9]\d*$/)
+  assert.match(initial.reserve, /^／[1-9]\d*$/)
+  assert(initial.hint && !/弹药不足|弹匣空|换弹中|拔枪中/.test(initial.hint), initial.hint)
   const idle = current().icon
   console.log('PASS vanilla graphic HUD, primary -> dot -> secondary -> dot -> primary, idle frame', idle)
 
@@ -703,7 +723,46 @@ async function reticleScenario () {
   }
   await changedAndRestored(action, 'repeated input')
   assert(titles.slice(later).some(f => f.icon > idle), 'only the first input changed the centre graphic')
+
+  // Read the server's counter, since multiple inputs may belong to the same game tick.
+  for (let i = 0; i < Number(initial.count) * 3 && current().count !== '0'; i++) {
+    if (failure) throw failure
+    bot.swingArm('right')
+    await sleep(150)
+  }
+  const empty = current()
+  assert(regular(empty))
+  assert.equal(empty.count, '0', 'starter counter never reached zero')
+  assert.equal(empty.reserve, initial.reserve)
+  assert.match(empty.hint, /^弹匣空/)
+  const threshold = Math.max(1, Math.floor(Number(initial.count) * 0.3))
+  const atCount = n => titles.slice(action).find(f => regular(f) && f.count === String(n) && f.reserve === initial.reserve)
+  assert.equal(atCount(threshold + 1)?.hint, initial.hint, 'early warning above the low counter boundary')
+  for (const n of [threshold, 1]) assert.match(atCount(n)?.hint ?? '', /^弹药不足/, `missing low hint at ${n}`)
+  await select(3, dot)
+  await select(0, regular)
+  await wait(() => current().count === '0' && current().hint === empty.hint, 'empty hint after switching back')
+
+  const mark = titles.length
+  const { Vec3 } = fromBot('vec3')
+  bot._client.write('block_dig', { status: 4, location: new Vec3(0, 0, 0), face: 1, sequence: 1 })
+  await wait(() => titles.slice(mark).some(f => f.restore), 'hand progress glyph')
+  await wait(() => regular(current()) && !current().restore && current().count === initial.count &&
+    current().mode === initial.mode && current().hint === initial.hint, 'ordinary hand panel after countdown')
+  const progress = titles.slice(mark).filter(f => f.restore)
+  const seconds = progress.map((f, index) => {
+    assert(f.hand && f.count === '0' && f.reserve === initial.reserve, 'counters changed before progress ended')
+    const match = f.hint.match(/^换弹中 (\d+\.\d)秒$/)
+    assert(match, `missing hand countdown: ${f.hint}`)
+    assert(Number(match[1]) > 0 && (!index || f.restore >= progress[index - 1].restore), 'invalid progress frame')
+    return Number(match[1])
+  })
+  assert(seconds.every((s, i) => !i || s <= seconds[i - 1]), 'hand countdown increased')
+  assert(progress.at(-1).restore > progress[0].restore && seconds.at(-1) < seconds[0], 'static hand countdown')
+  assert.equal(current().reserve, '／' + (Number(initial.reserve.slice(1)) - Number(initial.count)))
+  console.log('PASS hand modes, low and empty hints, timed progress and restored counters')
   await select(8, dot)
+  assert(titles.every(f => f.icon !== 16 || dot(f)), 'stale hand panel on interaction dot')
   assert(titles.every(f => f.id === id), 'unexpected replacement HUD')
   const leaving = titles.length
   await bot.ask('/cv leave confirm', /已放弃/)

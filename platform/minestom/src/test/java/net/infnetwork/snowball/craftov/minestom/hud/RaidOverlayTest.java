@@ -14,7 +14,40 @@ final class RaidOverlayTest {
     private static String plain(Component value) { return PlainTextComponentSerializer.plainText().serialize(value); }
 
     private static RaidOverlay frame(int health, boolean focused, List<Vitals.Injury> injuries) {
-        return new RaidOverlay(health, 52, true, 100, 33, 2, 3, injuries, true, "测试", 29, 60, "物资", focused ? Reticle.HIDDEN : Reticle.nearest(8), HandProgress.IDLE, "", null);
+        return new RaidOverlay(health, 52, true, 100, 33, 2, 3, injuries, true, "测试", 29, 60, "物资", "全自动", 30, false, focused ? Reticle.FOCUSED : Reticle.nearest(8), HandProgress.IDLE, "", null);
+    }
+
+    private static String hint(int remaining, int reserve, Reticle reticle, HandProgress progress) {
+        return plain(new RaidOverlay(-1, 100, false, -1, -1, 0, 0, List.of(), false, "测试", remaining,
+                reserve, "物资", "全自动", 30, false, reticle, progress, "", null).render(null));
+    }
+
+    @Test void theVisibleHintFollowsTheActualInteractionState() {
+        assertTrue(hint(10, 1, Reticle.FOCUSED, HandProgress.IDLE).contains("瞄准中"));
+        assertFalse(hint(10, 1, Reticle.HIDDEN, HandProgress.IDLE).contains("瞄准中"));
+        assertTrue(hint(9, 1, Reticle.FOCUSED, HandProgress.IDLE).contains("弹药不足 [Q] 换弹"));
+        assertTrue(hint(0, 1, Reticle.FOCUSED, HandProgress.IDLE).contains("弹匣空 [Q] 换弹"));
+        assertTrue(hint(0, 0, Reticle.FOCUSED, HandProgress.IDLE).contains("无弹药"));
+        assertFalse(hint(1, 0, Reticle.nearest(8), HandProgress.IDLE).contains("[Q]"));
+        var busy = hint(0, 1, Reticle.FOCUSED, HandProgress.restore(5, 63, 62));
+        assertTrue(busy.contains("换弹中 0.1秒"));
+        assertFalse(busy.contains("弹匣空") || busy.contains("瞄准中"));
+    }
+
+    @Test void emptyPracticeLoanStillShowsTheSupportedAction() {
+        var catalog = new net.infnetwork.snowball.craftov.minestom.loot.LootCatalog();
+        var profile = new net.infnetwork.snowball.craftov.profile.Profile();
+        var sample = catalog.create("k47", 1);
+        sample.ammo = 0;
+        sample.test = true;
+        var bag = new net.infnetwork.snowball.craftov.minestom.loot.Cargo(catalog, profile, true);
+        assertTrue(bag.accept(sample, -1));
+        assertNotNull(bag.at(0));
+        var trial = RaidOverlay.handOnly(catalog, bag, 0, Reticle.nearest(8), HandProgress.IDLE, true);
+        assertEquals(0, trial.reserve());
+        assertTrue(plain(trial.render(null)).contains("弹匣空 [Q] 换弹"));
+        var ordinary = RaidOverlay.handOnly(catalog, bag, 0, Reticle.nearest(8), HandProgress.IDLE);
+        assertTrue(plain(ordinary.render(null)).contains("无弹药"));
     }
 
     @Test void changingTheHandDoesNotLeaveTheReticleOrDuplicateEnhancedVitals() {

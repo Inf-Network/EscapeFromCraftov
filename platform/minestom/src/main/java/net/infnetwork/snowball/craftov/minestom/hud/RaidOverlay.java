@@ -3,6 +3,7 @@ package net.infnetwork.snowball.craftov.minestom.hud;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
+import net.infnetwork.snowball.craftov.minestom.encounter.items.ItemActions;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
 import net.kyori.adventure.text.Component;
@@ -13,39 +14,45 @@ import java.util.List;
 /** Restores the Paper vitals and hand panels on connections that loaded the matching atlas. */
 public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, int armor, int headGrade, int bodyGrade,
                           List<Vitals.Injury> injuries, boolean pain, String held, int remaining,
-                          int reserve, String supply, Reticle reticle, HandProgress progress, String prompt, @Nullable ActionClock clock) {
+                          int reserve, String supply, String mode, int capacity, boolean loan, Reticle reticle, HandProgress progress, String prompt, @Nullable ActionClock clock) {
     static final RaidOverlay EMPTY = new RaidOverlay(-1, 100, false, -1, -1, 0, 0,
-            List.of(), false, "", 0, 0, "", Reticle.HIDDEN, HandProgress.IDLE, "", null);
+            List.of(), false, "", 0, 0, "", "", 0, false, Reticle.HIDDEN, HandProgress.IDLE, "", null);
     private static final int PALE = 0xE9E5DA, MUTED = 0xA4AAB3, GOLD = 0xF2B544, RED = 0xE5484D, GREEN = 0x7FD1AE;
     private static final String[] PARTS = {"head", "chest", "stomach", "right_arm", "left_arm", "right_leg", "left_leg"};
     private static final List<String> LABELS = List.of("头部", "胸部", "腹部", "右臂", "左臂", "右腿", "左腿");
 
     public static RaidOverlay countdown(ActionClock clock) {
-        return new RaidOverlay(-1, 100, false, -1, -1, 0, 0, List.of(), false, "", 0, 0, "",
+        return new RaidOverlay(-1, 100, false, -1, -1, 0, 0, List.of(), false, "", 0, 0, "", "", 0, false,
                 Reticle.HIDDEN, HandProgress.IDLE, "", clock);
     }
 
     public static RaidOverlay handOnly(LootCatalog catalog, Cargo bag, int slot, Reticle reticle, HandProgress progress) {
-        return capture(catalog, bag, slot, null, 100, 0, reticle, progress, "", null);
+        return handOnly(catalog, bag, slot, reticle, progress, false);
+    }
+
+    public static RaidOverlay handOnly(LootCatalog catalog, Cargo bag, int slot, Reticle reticle, HandProgress progress, boolean loan) {
+        return capture(catalog, bag, slot, null, 100, 0, reticle, progress, "", null, loan);
     }
 
     public static RaidOverlay capture(LootCatalog catalog, Cargo bag, int slot, Vitals.@Nullable Condition condition,
                                       int stamina, int flags, Reticle reticle, HandProgress progress, String prompt, @Nullable ActionClock clock) {
+        return capture(catalog, bag, slot, condition, stamina, flags, reticle, progress, prompt, clock, false);
+    }
+
+    private static RaidOverlay capture(LootCatalog catalog, Cargo bag, int slot, Vitals.@Nullable Condition condition,
+                                       int stamina, int flags, Reticle reticle, HandProgress progress, String prompt,
+                                       @Nullable ActionClock clock, boolean loan) {
         ItemRecord hand = slot == 0 || slot == 1 ? bag.at(slot) : null;
         boolean visible = hand != null && catalog.category(hand.id) == LootCatalog.Category.WEAPON;
         String supply = visible ? hand.ammoType : null;
-        int reserve = 0;
-        if (supply != null) {
-            for (int i = 3; i < Cargo.PACK; i++) {
-                var item = bag.at(i);
-                if (item != null && supply.equals(item.id) && hand.isTest() == item.isTest() && bag.unlocked(i)) reserve += item.amount;
-            }
-        }
+        var readout = visible ? ItemActions.readout(hand, bag) : null;
         return new RaidOverlay(condition == null ? -1 : condition.health(), stamina, (flags & HudFrame.HEAVY) != 0,
                 percent(catalog, bag.at(Cargo.HEAD)), percent(catalog, bag.at(Cargo.ARMOR)),
                 catalog.grade(bag.at(Cargo.HEAD)), catalog.grade(bag.at(Cargo.ARMOR)),
                 condition == null ? List.of() : condition.injuries(), condition != null && condition.painkillerSeconds() > 0, visible ? catalog.name(hand.id) : "",
-                visible && hand.ammo != null ? hand.ammo : 0, reserve, supply == null ? "" : catalog.name(supply), reticle, visible ? progress : HandProgress.IDLE, prompt, clock);
+                visible && hand.ammo != null ? hand.ammo : 0, readout == null ? 0 : readout.reserve(),
+                supply == null ? "" : catalog.name(supply), readout == null ? "" : readout.continuous() ? "全自动" : "单发",
+                readout == null ? 0 : readout.capacity(), loan && visible && slot == 0, reticle, visible ? progress : HandProgress.IDLE, prompt, clock);
     }
 
     // A progress frame must not re-evaluate injuries, timers, valuation or navigation.
@@ -56,7 +63,7 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
                 && remaining == (item.ammo == null ? 0 : item.ammo)) return this;
         var changed = handOnly(catalog, bag, slot, nextReticle, action);
         return new RaidOverlay(health, stamina, heavy, helmet, armor, headGrade, bodyGrade, injuries, pain,
-                changed.held, changed.remaining, changed.reserve, changed.supply, changed.reticle, changed.progress, prompt, clock);
+                changed.held, changed.remaining, changed.reserve, changed.supply, changed.mode, changed.capacity, changed.loan, changed.reticle, changed.progress, prompt, clock);
     }
 
     private static int percent(LootCatalog catalog, @Nullable ItemRecord item) {
@@ -109,9 +116,14 @@ public record RaidOverlay(int health, int stamina, boolean heavy, int helmet, in
             layer.icon(-120, "panel_weapon");
             layer.text("1_7", -6, -110, PALE, held);
             layer.text("2_8", -80, -38, remaining == 0 ? RED : 0xFFFFFF, Integer.toString(remaining));
-            layer.text("4_10", -78, 60, MUTED, "／" + reserve);
-            if (progress == HandProgress.IDLE) layer.text("6_12", -6, -110, MUTED, supply);
-            else progress.draw(layer);
+            layer.text("4_10", -78, 42, MUTED, "／" + reserve);
+            layer.text("5_11", -6, -30, GOLD, mode);
+            if (progress != HandProgress.IDLE) progress.draw(layer);
+            else if (remaining <= 0) layer.text("6_12", -6, -110, RED, reserve > 0 || loan ? "弹匣空 [Q] 换弹" : "无弹药");
+            else if ((reserve > 0 || loan) && remaining <= Math.max(1, capacity * 3L / 10)) {
+                layer.text("6_12", -6, -110, GOLD, "弹药不足 [Q] 换弹");
+            } else if (reticle == Reticle.FOCUSED) layer.text("6_12", -6, -110, GREEN, "瞄准中");
+            else layer.text("6_12", -6, -110, MUTED, supply);
         }
         if (clock == null) layer.prompt(prompt);
         else clock.draw(layer);

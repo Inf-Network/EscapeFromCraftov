@@ -1622,8 +1622,8 @@ final class Game {
         return practice.get(player.getUuid()) == session && session.active(player) && hud.mark(player, marker);
     }
 
-    void practiceOverlay(Player player, Cargo bag, Reticle reticle, HandProgress progress) {
-        if (hud.compatible(player)) hud.handOnly(player, RaidOverlay.handOnly(catalog, bag, player.getHeldSlot(), reticle, progress));
+    void practiceOverlay(Player player, Cargo bag, Reticle reticle, HandProgress progress, boolean loan) {
+        if (hud.compatible(player)) hud.handOnly(player, RaidOverlay.handOnly(catalog, bag, player.getHeldSlot(), reticle, progress, loan));
         else hud.clear(player);
     }
 

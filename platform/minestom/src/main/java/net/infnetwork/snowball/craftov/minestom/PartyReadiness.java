@@ -31,12 +31,17 @@ record PartyReadiness(boolean leader, int missing, @Nullable String personal) {
 
     static String rankRequirement() { return "排位赛需要账号等级 " + RankRules.INSTANCE.minLevel(); }
 
+    static String rankHint(int viewerLevel) {
+        String meets = viewerLevel >= RankRules.INSTANCE.minLevel() ? "已达到" : "未达到";
+        return rankRequirement() + "\n本人等级 " + viewerLevel + " · " + meets + "\n排位不影响匹配池";
+    }
+
     String status() {
         if (!leader) return ownStatus();
         return missing == 0 ? "全员就绪" : "未就绪 " + missing + " 人";
     }
 
-    private String ownStatus() { return personal == null ? "本人就绪" : "本人未就绪"; }
+    String ownStatus() { return personal == null ? "本人就绪" : "本人未就绪"; }
 
     String details() { return personal == null ? ownStatus() : ownStatus() + " · " + personal; }
 }

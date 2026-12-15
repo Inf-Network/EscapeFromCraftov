@@ -19,6 +19,25 @@ final class PartyReadinessTest {
     private static final Quote CASH = new Quote(73677, 60000, 32000, 2999, 31999, false);
     private static final Quote GEAR = new Quote(15819, 60000, 32000, 1300, 37921, true);
 
+    @Test void soloRankPreviewUsesPrivateStatusAndTheActualAccountGate() {
+        for (int level : List.of(LEVEL - 1, LEVEL, LEVEL + 1)) {
+            boolean eligible = level >= LEVEL;
+            var check = PartyReadiness.check(LEADER, List.of(LEADER), true, id -> true, id -> level, id -> READY);
+            String hint = PartyReadiness.rankHint(level);
+            assertTrue(hint.contains("排位赛需要账号等级 " + LEVEL));
+            assertTrue(hint.contains("本人等级 " + level + " · " + (eligible ? "已达到" : "未达到")));
+            assertTrue(hint.contains("排位不影响匹配池"));
+            var lines = TerminalMenu.summary(1, READY, check);
+            assertEquals(3, lines.size());
+            var last = PlainTextComponentSerializer.plainText().serialize(lines.getLast());
+            assertTrue(last.startsWith(eligible ? "本人就绪" : "本人未就绪"), last);
+            assertEquals(eligible, check.personal() == null);
+        }
+        var gate = PartyReadiness.check(LEADER, List.of(LEADER), true, id -> true, id -> LEVEL, id -> CASH);
+        assertEquals(CASH.rejection(), gate.personal());
+        assertTrue(PartyReadiness.rankHint(LEVEL).contains("已达到"));
+    }
+
     @Test void countsPeopleOnceAndNeverKeepsAnotherMembersReason() {
         var check = PartyReadiness.check(LEADER, TEAM, true, id -> true,
                 id -> id.equals(B) ? LEVEL - 1 : LEVEL, id -> id.equals(LEADER) ? READY : GEAR);

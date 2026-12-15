@@ -4,13 +4,13 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.tag.Tag;
 
 /** Position in the filtered list, independent of the number of rows on the current screen. */
-record StashPage(boolean compact, int anchor, int pages) {
+public record StashPage(boolean compact, int anchor, int pages) {
     private static final Tag<Boolean> COMPACT = Tag.Transient("craftov:compact_stash");
     static final int CATEGORIES = 17;
 
-    static boolean compact(Player player) { return TerminalLayout.compact(player, player.getTag(COMPACT)); }
+    public static boolean compact(Player player) { return TerminalLayout.compact(player, player.getTag(COMPACT)); }
     static void autoRows(Player player) { player.removeTag(COMPACT); }
-    static void compact(Player player, boolean value) { player.setTag(COMPACT, value); }
+    public static void compact(Player player, boolean value) { player.setTag(COMPACT, value); }
     void toggle(Player player) { compact(player, !compact); }
 
     static StashPage of(boolean compact, int count, int requested) {

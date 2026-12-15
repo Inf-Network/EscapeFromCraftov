@@ -1,0 +1,189 @@
+"""Verify all three pages of a 38-item crate on the actual vanilla or INF client."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+from PIL import Image
+
+HERE = Path(__file__).resolve().parents[1]
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE / 'proxy'))
+import mixed
+
+PORT, PACK = 27132, 27133
+mixed.CONTROL = 27134
+
+
+def check_pages(folder):
+    # Each item icon spans 16 logical pixels, separated by two-pixel gutters. Exclude the frame.
+    pages = {}
+    for tag in ('first', 'middle', 'last', 'returned'):
+        with Image.open(folder / (tag + '.png')) as image:
+            rgb = image.convert('RGB')
+            occupied = []
+            for index in range(27):
+                x, y = 320 + index % 9 * 72, 96 + index // 9 * 72
+                tile = rgb.crop((x, y, x+64, y+64))
+                if len(tile.getcolors(4096)) > 1:
+                    occupied.append(index)
+            expected = list(range(2 if tag == 'last' else 18)) + [22]
+            if tag != 'first':
+                expected.append(18)
+            if tag != 'last':
+                expected.append(26)
+            assert occupied == sorted(expected), (tag, occupied)
+            pages[tag] = rgb.crop((320, 96, 961, 232)).tobytes()
+    assert pages['middle'] == pages['returned'] and len(set(pages.values())) == 3
+
+
+def main(plain, cache, inf, height):
+    mixed.GAME = cache.resolve(strict=True)
+    shots = mixed.load_shots()
+    if not shots.MACOS or os.getenv('SHOTS_JOIN') or not (ROOT / '.git').is_file():
+        raise RuntimeError('Use the independent macOS worktree with no server override')
+    for port in (PORT, PACK, mixed.CONTROL):
+        if shots.listener_pid(port) is not None:
+            raise RuntimeError(f'Port {port} is busy')
+    version = '1.21.11'
+    jar = mixed.GAME / 'versions' / version / f'{version}.jar'
+    if hashlib.sha1(jar.read_bytes()).hexdigest() != mixed.VERSIONS[version]:
+        raise RuntimeError('Expected vanilla 1.21.11')
+    mode = ('inf-' if inf else 'vanilla-') + ('plain' if plain else 'packed')
+    run = Path(tempfile.mkdtemp(prefix=f'crate-{height}-{mode}-', dir=ROOT / 'build'))
+    print(run, flush=True)
+    shots.MC_DIR, shots.GAME_DIR = mixed.GAME, run / 'client'
+    shots.AGENT_DIR, shots.OUT = run / 'agent', run / 'shots'
+    name = 'Box' + secrets.token_hex(4)
+    uid = shots.offline_uuid(name)
+    profile = run / 'minestom-data' / 'players' / (uid + '.json')
+    profile.parent.mkdir(parents=True)
+    profile.write_text(json.dumps(dict(uuid=uid, name=name, receivedStarter=True, tutorialDone=True,
+                                      briefed=True, level=8, money=75000, stash=[], mailbox=[],
+                                      secure=[], loadout={})))
+    shots.OPTIONS['forceUnicodeFont'] = 'true'
+    wrapper = run / 'local-java'
+    policy = f'(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:{PORT}") (remote ip "localhost:{PACK}"))'
+    wrapper.write_text(f"#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{policy}' /usr/bin/java \"$@\"\n")
+    wrapper.chmod(0o700)
+    cfg = SimpleNamespace(java=str(wrapper), name=name, size=f'1280x{height}', lang='zh_cn', port=PORT,
+                          gui_scale=0, managed_group=True)
+    log = run / 'server.log'
+    libs = ROOT / 'platform/minestom/build/install/craftov/lib'
+    subprocess.run(['javac', '-J-Djava.awt.headless=true', '-proc:none', '-cp', str(libs / '*'), '-d', run,
+                    Path(__file__).with_name('CrateShots.java')], check=True)
+    launch = ['java', '-Djava.awt.headless=true', '-cp', f'{run}:{libs}/*',
+              'net.infnetwork.snowball.craftov.minestom.loot.CrateShots']
+    pack = {} if plain else dict(CRAFTOV_PACK_FILE=str(ROOT / 'build/minestom/pack/craftov.zip'),
+                                 CRAFTOV_PACK_PORT=str(PACK))
+    with log.open('wb') as out:
+        server = subprocess.Popen(launch, cwd=run, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
+                                  env=dict(PATH=os.environ['PATH'], HOME=str(run), TMPDIR=str(run), LANG='en_US.UTF-8',
+                                           CRAFTOV_PORT=str(PORT), CRAFTOV_AUTH='local',
+                                           CRAFTOV_CONTENT=str(ROOT / 'build/world-content'), CRAFTOV_WAIT_SECONDS='1', **pack))
+    state = {}
+    try:
+        for _ in range(300):
+            if server.poll() is not None:
+                raise RuntimeError(f'Server exited, see {log}')
+            if 'CRATE READY' in log.read_text(errors='replace'):
+                break
+            time.sleep(.1)
+        if shots.listener_pid(PORT) != server.pid or shots.process_cwd(server.pid) != run:
+            raise RuntimeError('Unexpected listener')
+        mixed.launch_glfw(shots, cfg, state, fabric=inf)
+        session = shots.Session(cfg, None, state['agent'])
+        client_log = shots.GAME_DIR / 'client-console.log'
+        session.wait_until(lambda: '独立测试档案' in client_log.read_text(errors='replace'), 60, 'offline lobby')
+        if not plain:
+            session.wait_until(lambda: 'status=SUCCESSFULLY_LOADED' in log.read_text(), 60, 'pack accepted')
+        time.sleep(11)  # Let the first-join chat warning clear the header.
+        session.clear_chat()
+
+        # Auto plus Unicode picks scale four even at 720 px; the usual scale calculator picks three.
+        cfg.gui_scale = 4
+        compact = height == 720
+        if inf:
+            from inf_fixture import verify_trace
+            verify_trace(client_log.read_text(errors='replace'), 'LOBBY')
+        elif compact:
+            session.cmd('cv menu compact')
+            time.sleep(.8)
+            session.key('Escape')
+            time.sleep(.5)
+        session.cmd('fixturecrate')
+        session.wait_until(lambda: 'OPEN ' in log.read_text(), 10, 'crate opened')
+        time.sleep(.8)
+        size = int(re.search(r'^OPEN (\d+)$', log.read_text(), re.M)[1])
+        if size != (27 if compact else 45):
+            session.park_mouse()
+            session.shot('wrong-size')
+            raise AssertionError(f'Unexpected slot count {size}')
+
+        def capture(tag):
+            session.park_mouse()
+            time.sleep(.25)
+            with Image.open(session.shot(tag)) as image:
+                assert image.size == (1280, height)
+                rgb = image.convert('RGB')
+                # The pack replaces the five-row chest frame. The shulker frame stays vanilla.
+                top, bottom = (24, 684) if compact else (72, 880)
+                color = (0, 0, 0) if compact or plain else (7, 9, 12)
+                for y in (top, bottom):
+                    # In the themed chest the first bottom pixel is blended with the hotbar label.
+                    assert all(rgb.getpixel((640, y+i)) == color for i in (1, 2, 3)), (tag, y)
+                print(tag, 'frame', top, bottom+3, flush=True)
+
+        capture('first')
+        if compact:
+            session.click_slot(26, 3)
+            capture('middle')
+            session.click_slot(26, 3)
+            capture('last')
+            session.click_slot(18, 3)
+            capture('returned')
+            check_pages(shots.OUT)
+            session.click_slot(0, 3)
+            session.click_slot(22, 3)
+            expected = ['18 CARRY', '0 ALL']
+        else:
+            session.click_slot(37, 5)
+            session.click_slot(44, 5)
+            expected = ['37 CARRY', '0 ALL']
+        time.sleep(.6)
+        assert re.findall(r'^SELECT (.*)$', log.read_text(), re.M) == expected
+        if plain:
+            assert 'status=SUCCESSFULLY_LOADED' not in log.read_text()
+        session.key('Escape')
+    finally:
+        mixed.stop_child(state.get('child'))
+        if server.poll() is None:
+            try:
+                server.stdin.write(b'stop\n')
+                server.stdin.flush()
+                server.wait(timeout=15)
+            finally:
+                mixed.stop_child(server)
+    assert server.returncode == 0
+    shutil.rmtree(shots.GAME_DIR / 'downloads', ignore_errors=True)
+    print('PASS crate layout', mode, shots.OUT)
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--plain', action='store_true')
+    parser.add_argument('--inf', action='store_true', help='Let INF provide the screen height')
+    parser.add_argument('--mc-dir', type=Path, default=mixed.GAME)
+    parser.add_argument('--height', type=int, choices=(720, 960), default=720)
+    args = parser.parse_args()
+    main(args.plain, args.mc_dir, args.inf, args.height)

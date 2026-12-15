@@ -24,6 +24,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)。输入 `/cv guide 1`、`/cv guide 2` 或 `/cv guide 3` 可直达目标、规则或操作页。每页保留两步进度，短屏上无需滚动即可开始或跳过。可从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 
+[个人靶场](docs/migration/range-visual.md)里，命中后靶面会短暂亮起金色轮廓。固定靶和移动靶各自记录本次命中次数。复位靶显示剩余点数，倒下后显示倒计时，默认 3 秒后重新立起。
+
 开启指引后，机库会在下一站上方显示仅自己能看到的[金色箭头和距离](docs/migration/guide-waypoint.md)。靠近时右键展台即可进入。用 `/cv guide skip` 关闭提示，`/cv guide start` 恢复。
 
 Minecraft Java 1.21.11 测试发行版已接入原地图、组队匹配、固定名单、断线重连和六种撤离条件。运行 `./gradlew :platform:minestom:installDist` 构建。使用 `/party invite 玩家` 组队，`/cv queue rustport NORMAL` 报名锈港，`/cv status` 查看撤离位置。使用 `/cv profile` 查看测试行动次数、撤离记录和邮件数量。测试档案单独保存，关服或中断的对局恢复出发前记录并发一封补偿邮件。默认补偿 5,000 块币，环境变量 `CRAFTOV_VOID_MONEY` 可调整。[存档与回归测试](docs/migration/storage.md)。测试期不结算正式资产。完整玩法仍由下方 Paper 版提供。

@@ -106,6 +106,7 @@ final class Practice implements RaidAccess {
             Target target = new Target(points.get(i), course == null ? i % 3 : -1, i / 3);
             targets.add(target);
             target.setInstance(world, target.start).getNow(null);
+            if (target.visual != null) target.visual.spawn(target.start);
         }
         ready = true;
         owner.setHeldItemSlot((byte) 0);
@@ -152,7 +153,8 @@ final class Practice implements RaidAccess {
         game.practiceOverlay(owner, bag, items.reticle(owner), items.progress(owner));
         if (movement != null) movement.tick(now);
         if (course == null) {
-            for (Target target : targets) target.advance(now);
+            boolean packed = packLoaded(owner);
+            for (Target target : targets) target.advance(now, packed);
         } else if (hits == 3 && refilled && !injured && owner.getPosition().x() >= 51) {
             injured = true;
             hint();
@@ -306,6 +308,7 @@ final class Practice implements RaidAccess {
         try {
             hide();
             if (movement != null) movement.close();
+            for (var target : targets) if (target.visual != null) target.visual.close();
             items.close();
             if (owner.isOnline()) owner.sendActionBar(Component.empty());
         } finally {
@@ -372,6 +375,7 @@ final class Practice implements RaidAccess {
     private final class Target extends Entity {
         final Pos start;
         final int lane, row;
+        final @Nullable RangeVisual visual;
         double hp = Guide.RULES.hp;
         long downUntil;
         boolean lit;
@@ -383,8 +387,15 @@ final class Practice implements RaidAccess {
             this.row = row;
             setHasPhysics(false);
             setNoGravity(true);
-            set(DataComponents.CUSTOM_NAME, Component.text(label()));
-            setCustomNameVisible(true);
+            if (lane < 0) {
+                visual = null;
+                set(DataComponents.CUSTOM_NAME, Component.text(label()));
+                setCustomNameVisible(true);
+            } else {
+                setInvisible(true);
+                setSilent(true);
+                visual = new RangeVisual(owner, lane, row, label(), getBoundingBox().width(), packLoaded(owner));
+            }
         }
 
         String label() {
@@ -401,17 +412,21 @@ final class Practice implements RaidAccess {
                 downUntil = now + Guide.RULES.downTicks;
                 teleport(start.sub(0, 2, 0));
             }
+            if (visual != null) visual.hit(now, hp, downUntil, packLoaded(owner));
         }
 
-        void advance(long tick) {
+        void advance(long tick, boolean packed) {
             if (lane == 1 && downUntil != 0 && tick >= downUntil) {
                 downUntil = 0;
                 hp = Guide.RULES.hp;
                 teleport(start);
             } else if (lane == 2 && tick % 2 == 0) {
                 double x = Math.abs(tick * Guide.RULES.speeds.get(row) / 20 % 12 - 6) - 3;
-                teleport(start.add(x, 0, 0));
+                Pos at = start.add(x, 0, 0);
+                teleport(at);
+                if (visual != null) visual.move(at);
             }
+            if (visual != null) visual.tick(tick, packed);
         }
     }
 }

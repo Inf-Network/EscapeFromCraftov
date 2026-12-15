@@ -153,32 +153,22 @@ def main(plain, direct, total, tall, short_stash, version):
             with Image.open(path) as image:
                 assert image.size == (1280, height)
                 # First and last pixels of the central column of the shulker frame.
-                if tag in ('compact', 'short-stash'):
+                if tag in ('compact', 'short-stash', 'short-price', 'short-back'):
                     rgb = image.convert('RGB')
                     edges = [y for y in range(720) if rgb.getpixel((640, y)) == (0, 0, 0)]
                     print('frame edges', edges[:5], edges[-5:], flush=True)
                     assert edges[:4] == [24, 25, 26, 27] and edges[-4:] == [684, 685, 686, 687]
                     assert (edges[-1] - edges[0] + 1) // 4 == 166
 
-        if short_stash and via:
-            session.cmd('cv menu compact')
-            expect('战术终端 · 三行')
-            capture('compact-terminal')
-            click(0)
-            expect('部署行动')
-            capture('compact-deploy')
-            click(18)
-            expect('战术终端 · 三行')
-            capture('compact-return')
-            click(1)
-            expect('仓库')
-            print('PASS three-row terminal, deployment, return and stash', flush=True)
         if short_stash:
-            if not via:
-                session.cmd('cv stash')
-            time.sleep(1)
-            capture('six-row-switch', 25, 6, '仓库 27/')
-            click(25, 6)
+            session.cmd('cv menu compact')
+            time.sleep(.8)
+            capture('compact-terminal', title='战术终端 · 三行')
+            click(0)
+            capture('compact-deploy', title='部署行动')
+            click(18)
+            capture('compact-return', title='战术终端 · 三行')
+            click(1)
             capture('short-stash', title='仓库 · 全部 1/3')
             capture('short-value', 22)
             click(17)
@@ -190,7 +180,6 @@ def main(plain, direct, total, tall, short_stash, version):
             capture('short-source', 1, title='仓库 · 防具 3/3')
             session.key('f')
             time.sleep(.6)
-            click(43, 6)
             capture('short-price', 8, title='整组定价')
             click(15)
             capture('short-back', 1, title='仓库 · 防具 3/3')

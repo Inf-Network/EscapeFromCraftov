@@ -9,7 +9,8 @@ record StashPage(boolean compact, int anchor, int pages) {
     static final int CATEGORIES = 17;
 
     static boolean compact(Player player) { return Boolean.TRUE.equals(player.getTag(COMPACT)); }
-    void toggle(Player player) { player.setTag(COMPACT, !compact); }
+    static void compact(Player player, boolean value) { player.setTag(COMPACT, value); }
+    void toggle(Player player) { compact(player, !compact); }
 
     static StashPage of(boolean compact, int count, int requested) {
         int size = size(compact);

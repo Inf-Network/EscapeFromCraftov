@@ -30,6 +30,8 @@ public final class Cargo {
     // Protected returns survive a loss, unlike ordinary overflow from the raid's carry cells.
     // Keep them on the detached bag until settlement so voiding needs no compensating write.
     private final List<ItemRecord> secureReturns = new ArrayList<>();
+    // Ownership remains with the same seat across disconnects. These cells are never cargo at extraction.
+    private final Set<GroundPack> privatePacks = new HashSet<>();
     private final int stashLimit;
     private final int secureLimit;
     private final Looks.Display look;
@@ -123,6 +125,57 @@ public final class Cargo {
             if (canMerge(item, other) && ordinary(other)) reserved -= other.amount;
         }
         return reserved <= 0;
+    }
+
+    public @Nullable GroundPack wornPack() {
+        return protectedStock != null && at(PACK) != null ? new GroundPack(this) : null;
+    }
+
+    // Several individually eligible stacks might rely on one another to satisfy the same
+    // departure reserve. Require zero debt for each id in the entire outgoing parcel.
+    boolean publicPackItem(ItemRecord item) {
+        return protectedStock != null && ordinary(item) && !protectedStock.containsKey(item.id);
+    }
+
+    boolean leavePack(GroundPack pack) {
+        if (protectedStock == null || !pack.matches(this) || !validCarriers(PACK, -1, -1)) return false;
+        var ids = new HashSet<String>();
+        secureReturns.forEach(item -> rememberIds(item, ids));
+        privatePacks.forEach(other -> other.forEach(item -> rememberIds(item, ids)));
+        var worn = slots.subMap(18, true, PACK, true);
+        for (var item : worn.values()) {
+            if (!validTree(item, ids) || pack.shared() && !publicPackItem(item)) return false;
+        }
+        if (!pack.shared()) privatePacks.add(pack);
+        worn.clear();
+        return true;
+    }
+
+    boolean ownsPack(GroundPack pack) { return privatePacks.contains(pack); }
+
+    boolean receivePack(GroundPack pack, Map<Integer, CrateKeys.Cell> cells) {
+        if (protectedStock == null || !pack.shared() && !ownsPack(pack)
+                || !slots.subMap(18, true, PACK, true).isEmpty()) return false;
+        var ids = new HashSet<String>();
+        slots.values().forEach(item -> rememberIds(item, ids));
+        secure.forEach(item -> rememberIds(item, ids));
+        mailbox().forEach(item -> rememberIds(item, ids));
+        for (var cell : cells.values()) {
+            var item = cell.record();
+            if (item == null || !cell.matches(item) || !validTree(item, ids)) return false;
+        }
+        // The original legal slot layout was checked at removal. Preserve gaps and identities.
+        cells.forEach((slot, cell) -> slots.put(slot, cell.record()));
+        privatePacks.remove(pack);
+        return true;
+    }
+
+    /** Settlement can insure abandoned gear without also publishing it in the player's remains. */
+    public List<ItemRecord> abandonedGear() {
+        if (privatePacks.isEmpty()) return List.of();
+        var records = new ArrayList<ItemRecord>();
+        privatePacks.forEach(pack -> pack.forEach(item -> records.add(item.copy())));
+        return records;
     }
 
     public List<ItemRecord> stash() { return List.copyOf(stash); }

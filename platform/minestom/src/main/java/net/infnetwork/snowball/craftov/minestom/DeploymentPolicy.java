@@ -124,14 +124,17 @@ final class DeploymentPolicy {
         }
     }
 
-    List<Profile.Claim> leftBehind(Cargo bag, UUID owner, String raid, long now, RandomGenerator rng) {
+    List<Profile.Claim> leftBehind(Cargo bag, UUID owner, String raid, long now, RandomGenerator rng, boolean extracted) {
         List<Profile.Claim> result = new ArrayList<>();
         Set<String> counted = new HashSet<>();
         String mark = owner + ":" + raid;
-        for (int slot = 0; slot <= Cargo.HEAD; slot++) {
-            ItemRecord item = bag.at(slot);
-            if (item != null) claim(item, mark, raid, counted, result, now, rng);
+        if (!extracted) {
+            for (int slot = 0; slot <= Cargo.HEAD; slot++) {
+                ItemRecord item = bag.at(slot);
+                if (item != null) claim(item, mark, raid, counted, result, now, rng);
+            }
         }
+        for (var item : bag.abandonedGear()) claim(item, mark, raid, counted, result, now, rng);
         return result;
     }
 

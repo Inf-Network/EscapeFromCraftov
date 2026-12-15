@@ -118,6 +118,160 @@ final class GroundHandoffTest implements RaidAccess {
         MinecraftServer.getInstanceManager().unregisterInstance(world);
     }
 
+    @Test void aProtectedPackKeepsExactCellsAndOnlyItsOriginalSeatCanRecoverIt() {
+        var profile = new Profile(a.getUuid(), "First");
+        var shell = new ItemRecord("pack_2", 1);
+        shell.uid = "carrier";
+        var inside = new ItemRecord("helmet_2", 1);
+        inside.uid = "child";
+        inside.dura = 13.5;
+        inside.extraJson = "{\"legacy\":1}";
+        profile.loadout.put(Cargo.PACK, shell);
+        profile.loadout.put(23, inside);
+        bags.put(a.getUuid(), new Cargo(CATALOG, profile, true));
+        var original = a.bag().at(23);
+        original.insuredAs = original.copy();
+        original.insured = a.getUuid() + ":raid";
+        var pack = a.bag().wornPack();
+        assertFalse(pack.shared());
+        ground.dropPack(a, pack);
+        ground.dropPack(a, pack);
+        var drop = onlyDrop();
+        assertNull(a.bag().at(Cargo.PACK));
+        assertNull(a.bag().at(23));
+        assertFalse(a.bag().unlocked(18));
+        assertEquals(2, a.bag().abandonedGear().size());
+        ground.tick(6001);
+        b.setSneaking(true);
+        b.touch(drop);
+        a.touch(drop);
+        drain();
+        assertFalse(drop.isRemoved());
+        assertNull(b.bag().at(Cargo.PACK));
+        a.setSneaking(true);
+        a.touch(drop);
+        drain();
+        assertTrue(drop.isRemoved());
+        assertSame(original, a.bag().at(23));
+        assertEquals("carrier", a.bag().at(Cargo.PACK).uid);
+        assertEquals("child", original.insuredAs.uid);
+        assertEquals(a.getUuid() + ":raid", original.insured);
+        assertEquals(13.5, original.dura);
+        assertEquals(inside.extraJson, original.extraJson);
+        assertTrue(a.bag().abandonedGear().isEmpty());
+        ground.dropPack(a, pack);
+        assertTrue(world.getEntities().isEmpty());
+    }
+
+    @Test void onlyOneContenderWithAnEmptyWearSlotGetsTheWholeNewPack() {
+        a.give("pack_1", 1);
+        a.give("screws", 5);
+        assertTrue(a.bag().move(18, 22));
+        var pack = a.bag().wornPack();
+        assertTrue(pack.shared());
+        ground.dropPack(a, pack);
+        var drop = onlyDrop();
+        ground.tick(20);
+        b.give("pack_2", 1);
+        for (var actor : List.of(a, b, c)) actor.setSneaking(true);
+        b.touch(drop);
+        c.touch(drop);
+        a.touch(drop);
+        c.touch(drop);
+        drain();
+        assertEquals("pack_2", b.bag().at(Cargo.PACK).id);
+        assertEquals("pack_1", c.bag().at(Cargo.PACK).id);
+        assertEquals(5, c.bag().at(22).amount);
+        assertNull(a.bag().at(Cargo.PACK));
+        assertTrue(a.bag().abandonedGear().isEmpty());
+        assertTrue(drop.isRemoved());
+    }
+
+    @Test void overlappingReservesOrOneBoundCellMakeTheWholeParcelPrivate() {
+        var profile = new Profile(a.getUuid(), "First");
+        profile.secure.add(new ItemRecord("screws", 1));
+        bags.put(a.getUuid(), new Cargo(CATALOG, profile, true));
+        a.give("pack_1", 1);
+        a.give("screws", 5);
+        a.give("screws", 5);
+        assertTrue(a.bag().shareable(18, a.bag().at(18)));
+        assertTrue(a.bag().shareable(19, a.bag().at(19)));
+        assertFalse(a.bag().wornPack().shared());
+        b.give("pack_1", 1);
+        b.give("screws", 2);
+        b.bag().at(18).kit = true;
+        assertFalse(b.bag().wornPack().shared());
+        b.bag().at(18).kit = null;
+        b.bag().at(18).uid = "private";
+        assertFalse(b.bag().wornPack().shared());
+    }
+
+    @Test void badIdsAndChangesAtSpawnLeaveEveryCellInPlace() {
+        a.give("pack_1", 1);
+        a.give("screws", 1);
+        a.bag().at(Cargo.PACK).uid = "conflict";
+        a.bag().at(18).uid = "conflict";
+        ground.dropPack(a, a.bag().wornPack());
+        assertTrue(world.getEntities().isEmpty());
+        a.bag().at(18).uid = null;
+        var old = a.bag().wornPack();
+        a.bag().at(18).amount++;
+        ground.dropPack(a, old);
+        assertTrue(world.getEntities().isEmpty());
+        world.eventNode().addListener(AddEntityToInstanceEvent.class, event -> a.bag().at(18).amount++);
+        ground.dropPack(a, a.bag().wornPack());
+        assertEquals(3, a.bag().at(18).amount);
+        assertEquals("conflict", a.bag().at(Cargo.PACK).uid);
+        assertTrue(world.getEntities().isEmpty());
+        assertTrue(a.bag().abandonedGear().isEmpty());
+    }
+
+    @Test void anEmptyPackIsNotAnOrdinaryLooseStackAndInvalidChildrenStayEquipped() {
+        a.give("pack_1", 1);
+        var empty = a.bag().wornPack();
+        assertTrue(empty.shared());
+        ground.dropPack(a, empty);
+        var drop = onlyDrop();
+        ground.tick(20);
+        b.setSneaking(true);
+        b.touch(drop);
+        drain();
+        assertEquals("pack_1", b.bag().at(Cargo.PACK).id);
+        assertTrue(drop.isRemoved());
+        b.give("screws", 1);
+        b.bag().at(18).test = true;
+        ground.dropPack(b, b.bag().wornPack());
+        assertTrue(world.getEntities().isEmpty());
+        assertTrue(b.bag().at(18).isTest());
+        assertEquals(6, b.bag().capacity(Cargo.PACK));
+    }
+
+    @Test void protectedPickupRefusesNewUidConflictsAndLosingEligibilityWhileQueued() {
+        a.give("pack_1", 1);
+        a.give("screws", 1);
+        a.bag().at(18).uid = "same";
+        ground.dropPack(a, a.bag().wornPack());
+        var drop = onlyDrop();
+        ground.tick(20);
+        a.give("tape", 1);
+        a.bag().at(3).uid = "same";
+        a.setSneaking(true);
+        a.touch(drop);
+        drain();
+        assertFalse(drop.isRemoved());
+        assertNull(a.bag().at(Cargo.PACK));
+        a.bag().at(3).uid = null;
+        a.touch(drop);
+        down.add(a.getUuid());
+        drain();
+        assertFalse(drop.isRemoved());
+        down.clear();
+        a.touch(drop);
+        drain();
+        assertTrue(drop.isRemoved());
+        assertEquals("same", a.bag().at(18).uid);
+    }
+
     @Test void oneOrAllDebitsExactlyOnceAndPickupUsesTheRecordNotItsIcon() {
         a.give("screws", 5);
         ground.drop(a, 3, false);

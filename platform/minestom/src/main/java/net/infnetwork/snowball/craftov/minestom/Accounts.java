@@ -513,8 +513,8 @@ final class Accounts {
             long now = System.currentTimeMillis();
             if (exit != null) p.money -= exit.fee();
             // Roll once. Only the new returns offset this loss, never previously pending claims.
-            List<Profile.Claim> pending = exit == null && deployment.premium > 0
-                    ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current()) : List.of();
+            List<Profile.Claim> pending = deployment.premium > 0
+                    ? policy.leftBehind(bag, id, raid, now, ThreadLocalRandom.current(), exit != null) : List.of();
             var remains = exit == null ? Salvage.remains(catalog, bag, id, raid, pending) : List.<ItemRecord>of();
             var recovered = Salvage.recovered(bag, id, raid, exit != null);
             boolean returns = !pending.isEmpty();

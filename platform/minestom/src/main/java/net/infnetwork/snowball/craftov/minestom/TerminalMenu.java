@@ -309,6 +309,10 @@ final class TerminalMenu {
     }
 
     private void deploy(Player p, @Nullable Choice previous, boolean changed) {
+        deploy(p, previous, changed, -1);
+    }
+
+    private void deploy(Player p, @Nullable Choice previous, boolean changed, int offset) {
         boolean queued = game.queued(p);
         var cards = game.queueCards(p);
         Choice requested;
@@ -335,7 +339,8 @@ final class TerminalMenu {
                 + current.name() + " · " + choice.tier.label + (options.ranked() ? " · 排位" : "")
                 + (queued || chest ? "" : " · " + current.summary(choice.tier))
                 + (queued && !painted ? " · " + mode : ""),
-                chest ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted) : null);
+                chest ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted, offset,
+                        next -> deploy(p, requested, !party.equals(game.terminalParty(p)), next)) : null);
         boolean training = !queued && game.trainingOffered(p);
         page.tile("training", "训练行动", training ? "normal" : "dim", training ? "单人训练，装备原样归还" : "暂不可选",
                 training ? () -> game.command(p, new String[]{"training"}) : null);

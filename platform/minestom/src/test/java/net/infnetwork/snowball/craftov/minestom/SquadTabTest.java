@@ -59,6 +59,31 @@ final class SquadTabTest {
     }
 
     @Test
+    void delayedTransferRefreshChecksTheLiveAudienceAndDoesNotChangeListedFlags() {
+        var label = net.kyori.adventure.text.Component.text("昵称");
+        var observer = ((Connection) a.getPlayerConnection()).packets;
+        var owner = ((Connection) b.getPlayerConnection()).packets;
+        tab.names(List.of(a, b), (v, t) -> true, p -> p == b ? label : net.kyori.adventure.text.Component.text(p.getUsername()));
+        observer.clear();
+        owner.clear();
+        tab.repeatLabel(b, separate, label);
+        assertTrue(observer.isEmpty());
+        assertEquals(1, owner.size());
+        tab.repeatLabel(b, (v, t) -> true, label);
+        var update = assertInstanceOf(PlayerInfoUpdatePacket.class, observer.getFirst());
+        assertEquals(Set.of(PlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME), update.actions());
+        assertEquals(1, update.entries().size());
+        assertEquals(label, update.entries().getFirst().displayName());
+        assertEquals(b.getUuid(), update.entries().getFirst().uuid());
+        tab.repeatLabel(b, (v, t) -> true, net.kyori.adventure.text.Component.text("新昵称"));
+        assertEquals(1, observer.size());
+        tab.quit(b);
+        tab.repeatLabel(b, (v, t) -> true, label);
+        assertEquals(1, observer.size());
+        assertEquals(2, owner.size());
+    }
+
+    @Test
     void lobbySeesEveryoneAndSquadsSeeOnlyThemselvesUntilTheyReturn() {
         Player enemy = connect("Charlie");
         Player lobby = connect("Delta");

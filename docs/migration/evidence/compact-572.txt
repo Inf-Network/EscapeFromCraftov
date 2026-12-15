@@ -1,0 +1,32 @@
+短屏窗口隔离复测 #572 · 2026-12-15 · macOS arm64 · f2f5f9f2f881
+1280×720、自动缩放、强制 Unicode，逻辑 320×180，中文原版客户端，独立回环实例。
+packed 要求且仅有一次资源包加载成功回执，plain 不提供资源包。26.4 经本机代理。
+下列 SHA-256 对应本次本地截图。每次运行的背景与光照可能不同，复跑请核对窗口和档案。
+
+26.4 packed PASS · 14 帧 · 仓库边框 24..687 · 上架 1 · 余额 74948 · 仓库 26 组
+  short-stash.png  3eccfa2fd97428b0fb388a2360f41060f1ce5bf522c7e282fb8c8756d8c150bc
+  short-back.png  9821fb755a02174bdba029f52cc70d6bfb6855061a33f27bb6dbd25236473d82
+  short-standard.png  190167ee9ea1e5c1f0dc7cdbf67b98de253b2f02d725bed82fbfc0521d921dcc
+  compact-terminal.png  7408188a094fcd6b357bb840b06be5b71e5e6cc6b1d64c03db8a8d0d92235b92
+  compact-deploy.png  8d5ac8fc9c90737ef813d71f18956fd8683bc915471e92c33ff195befe03a09a
+26.4 plain PASS · 14 帧 · 仓库边框 24..687 · 上架 1 · 余额 74948 · 仓库 26 组
+  short-stash.png  e3397c5cb6857add188585c5d75863d3afd81de62439d7442b665263c53e4f21
+  short-back.png  71d4d36362e6174ce480d9e38a0901faeb882478906a79abb628e8616fb43b57
+  short-standard.png  c3afeea9668dccc5a5d9f10935a340f220bfec0c4591af13a033f5b1f2c4e142
+  compact-terminal.png  10d2a86402ce03072809e589285027b33c16f1300497290e7576120624c62499
+  compact-deploy.png  73fb9d60a0228c20b26ed9d426119d1225899dba8f0913fda5b8156145a57b59
+1.21.11 plain PASS · 11 帧 · 仓库边框 24..687 · 上架 1 · 余额 74948 · 仓库 26 组
+  short-stash.png  4b7f3422a3a6aabc0760fb59c999fb567c083dc5fa8e6ba656ae6ba07e420960
+  short-back.png  bc21c1beeda12c0f8e98414ced5a172013639f273c2fbc029615fc3d826b2890
+  short-standard.png  e9cb8067b939237ec7a75ce8ff04a9444bc599e69c5e978849661e962d00fcb9
+1.21.11 packed PASS · 11 帧 · 仓库边框 24..687 · 上架 1 · 余额 74948 · 仓库 26 组
+  short-stash.png  a9d2e342bec38e2b718e24744c760281fb0268f9c628cbaa38d3a312adf8cf15
+  short-back.png  d1a49f91df09ec4f3ebcb1a2fbea6d8ea41d573e933a43594cd0bae9c6c980b0
+  short-standard.png  c0a59ff02c5cc553e0b43aba8f1b7ff6c73b9ae94913bcb8105bee47e93c651e
+26.4 unicode --terminal plain PASS · 9 帧
+26.4 unicode --terminal packed PASS · 26 帧
+
+四轮初始余额 75000，仓库 27 组，定价返回后余额不变。再次进入定价并上架后仅收 52。
+挂单 10.5/30，价格 2614。随后穿戴并存回的是另一件 13.5/30 物品。无真人账户或共享代理参与。
+26.4 另核对终端、部署、返回、仓库、防具 3/3、定价、返回原页、穿戴后 2/2 和标准仓库标题。
+此批次先切换终端，再独立切换仓库和市场。在后续联动版本中操作数可能减少。

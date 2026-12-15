@@ -14,13 +14,15 @@ const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const crash = process.argv.includes('--crash')
-const port = 26431
+const packs = process.argv.includes('--packs')
+const port = packs ? 26547 : 26431
 const modelPack = require('./model-pack')(port)
 const host = '127.0.0.1'
 const tag = 'Floor' + randomBytes(4).toString('hex')
 const clients = new Set()
 const opened = new WeakSet()
 const points = { crate: [104.5, 13.5] }
+if (packs) points.safe = [108.5, 13.5]
 const screws = 'craftov:screws'
 let cwd, server, interrupted
 
@@ -47,7 +49,9 @@ for name in (base['template'], 'craftov_lobby'):
     shutil.copytree(src/'templates'/name, out/'templates'/name)
 exit = next(e for e in base['extracts'] if e['type']=='ALWAYS')
 exit.update(seconds=1, x=106.5, y=65, z=8.5)
-base.update(id='handoff', test=False, ai=[], bosses=[], switches=[], extracts=[exit])
+light=next(e for e in base['extracts'] if e['type']=='NO_BACKPACK')
+light.update(seconds=2,x=106.5,y=65,z=18.5)
+base.update(id='handoff', test=False, ai=[], bosses=[], switches=[], extracts=[exit,light] if 'safe' in json.loads(sys.argv[2]) else [exit])
 base['spawns'] = [dict(group=i, x=106.5, y=65, z=13.5) for i in range(1,5)]
 base['containers'] = [dict(type=t,x=x,y=65,z=z) for t,(x,z) in json.loads(sys.argv[2]).items()]
 (out/'maps/handoff.yml').write_text(yaml.safe_dump(base,allow_unicode=True))
@@ -59,6 +63,9 @@ config['ai']['operator-chance'] = [0,0,0]
 # Make a single accidental luck search visible in the saved raid record.
 config['luck']['qualify'] = {'min-seconds':0, 'min-searches':1}
 loot['jackpots'] = {'master_chip':0.0}
+if 'safe' in json.loads(sys.argv[2]):
+    config['insurance'].update({'loss-chance':0, 'return-minutes':0})
+    loot['containers']['safe'].update(items=[1,1],categories={'BACKPACK':1},rarity={'WHITE':1})
 loot['containers']['crate'].update(items=[5,5],categories={'VALUABLE':1},rarity={'WHITE':1})
 for key,item in items['items'].items():
     if (item.get('category','VALUABLE'),item.get('rarity','WHITE')) == ('VALUABLE','WHITE'):
@@ -83,8 +90,18 @@ print(items['items']['screws']['value'])
       secure.push({ id: 'screws', amount: 4 }, { id: 'tape', amount: 5 }, { id: 'tape', amount: 5 })
     }
     if (suffix === 'E') secure.push({ id: 'pocket_watch', amount: 1 })
+    if (packs) {
+      for (const slot of Object.keys(loadout)) delete loadout[slot]
+      secure.length = 0
+      if (suffix === 'A' || suffix === 'D') {
+        loadout[36] = { id: 'pack_2', amount: 1, uid: suffix + '-shell' }
+        loadout[23] = { id: 'helmet_2', amount: 1, uid: suffix + '-child', dura: 10.5, future: { n: 7 } }
+        loadout[26] = { id: 'tape', amount: 3 }
+        secure.push({ id: 'battery', amount: 1 })
+      }
+    }
     const profile = { name, uuid: nameToMcOfflineUUID(name), receivedStarter: true, tutorialDone: true,
-      briefed: true, level: 8, money: 150000, autoInsure: false, stash: [], loadout, secure, secureTier: 1,
+      briefed: true, level: 8, money: 150000, autoInsure: packs && (suffix === 'A' || suffix === 'D'), stash: [], loadout, secure, secureTier: 1,
       taskDay: Math.floor((Date.now() - 14400000) / 86400000),
       tasks: ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 20, progress: 0 })) }
     fs.writeFileSync(file(suffix), JSON.stringify(profile), { flag: 'wx' })
@@ -112,7 +129,7 @@ async function wait (check, description, timeout = 15000) {
 
 async function start () {
   assert(!server || server.closed)
-  assert.deepEqual(listener(), [], '26431 already in use')
+  assert.deepEqual(listener(), [], `${port} already in use`)
   const cp = path.join(cwd, 'fixture') + path.delimiter + path.join(lib, '*')
   const child = spawn('java', ['-Djava.awt.headless=true', '-Duser.timezone=UTC', '-cp', cp,
     'net.infnetwork.snowball.craftov.minestom.Server'], { cwd, env: {
@@ -222,15 +239,18 @@ async function close (bot) {
 }
 
 // Empty the source completely. Every later transfer is an independent ground interaction.
-async function obtain (bot) {
-  const [x, z] = points.crate
+async function obtain (bot, type = 'crate') {
+  const [x, z] = points[type]
   const hit = await wait(() => Object.values(bot.entities).find(e => e.name === 'interaction' &&
     Math.hypot(e.position.x - x, e.position.y - 65, e.position.z - z) < 0.1), 'source crate')
   await bot.activateEntityAt(hit, hit.position.offset(0, 0.25, 0))
   const page = await wait(() => pageOf(bot) && loot.revealed(bot.currentWindow), 'revealed source')
   const items = top(page)
-  assert.equal(items.length, 5)
-  assert(items.every(([id, n]) => id === screws && n >= 1 && n <= 3))
+  if (type === 'safe') assert.deepEqual(items, [['craftov:pack_1', 1]])
+  else {
+    assert.equal(items.length, 5)
+    assert(items.every(([id, n]) => id === screws && n >= 1 && n <= 3))
+  }
   const slot = page.slots.slice(0, page.inventoryStart).findIndex(item => model(item) === 'craftov:ui/info_take_all')
   assert(slot >= 0)
   bot._client.write('window_click', { windowId: page.id, stateId: 0, slot, mouseButton: 0,
@@ -280,6 +300,106 @@ function throwSlot (bot, slot, all, stateId = bot.revision) {
 
 function throwHeld (bot, all) {
   bot._client.write('block_dig', { status: all ? 3 : 4, location: { x: 0, y: 0, z: 0 }, face: 0, sequence: 0 })
+}
+
+async function packExit (price) {
+  const players = await Promise.all([...'ABCD'].map(login))
+  let [a, b, c, d] = players
+  const original = a.saved()
+  const raids = await Promise.all(players.map(queue))
+  assert.equal(new Set(raids).size, 1)
+  assert(a.saved().deployment.premium > 0 && d.saved().deployment.premium > 0)
+  const unload = '已卸下背包', received = '已拾取并穿戴背包'
+  const old = a.revision
+  throwSlot(a, 8, false, old)
+  throwSlot(a, 8, true, old)
+  await a.expect('仅本人可取回')
+  await wait(() => floor(b).length === 1, 'one protected pack')
+  b.setControlState('sneak', true)
+  await b.expect('仅卸下者可取回')
+  b.clearControlStates()
+  assert.equal(count(a, unload), 1)
+  a.quit()
+  await wait(() => !clients.has(a), 'disconnect with bag on floor')
+  a = await login('A')
+  await a.expect('· handoff · 小队')
+  a.setControlState('sneak', true)
+  await a.expect(received)
+  a.clearControlStates()
+  await wait(() => floor(b).length === 0, 'reconnected owner retrieved the original bag')
+  assert.equal(model(a.carry[23 - 9]), 'craftov:helmet_2')
+  assert.equal(a.carry[26 - 9].count, 3)
+  const current = a.revision
+  throwSlot(a, 8, true, current - 1)
+  await sleep(250)
+  assert.equal(floor(b).length, 0)
+  throwSlot(a, 8, true)
+  await a.expect(unload)
+  await wait(() => floor(b).length === 1, 'second private drop')
+  console.log('PASS one protected pack, rejected rival, reconnect, sparse cells and stale window-zero throw')
+
+  // Reach the actual NO_BACKPACK circle with insured gear, then remove it without leaving the ring.
+  const mark = d.lines.length
+  await d.look(Math.PI, 0, true)
+  d.setControlState('forward', true)
+  try { await wait(() => Math.abs(d.entity.position.z - 18.5) < 1, 'light exit') } finally { d.clearControlStates() }
+  d.chat('/cv exits')
+  await d.expect('无法携带背包', mark)
+  await sleep(2300)
+  assert.equal(d.saved().activeRaid, raids[0])
+  throwSlot(d, 8, false)
+  await d.expect(unload)
+  await d.expect('撤离成功', mark)
+  const light = d.saved()
+  assert(light.reports[0].outcome.includes('禁背包'))
+  assert(!light.loadout[36] && !light.loadout[23] && !light.loadout[26])
+  assert.deepEqual(light.claims.map(x => x.item.uid).sort(), ['D-child', 'D-shell'])
+  assert(light.claims.every(x => x.waitingFor === raids[0] && !x.item.insured && !x.item.contents))
+  assert.equal(light.claims.find(x => x.item.uid === 'D-child').item.dura, 10.5)
+  console.log('PASS blocked while worn, NO_BACKPACK extraction after unload, exact two pending insured UIDs')
+
+  await obtain(a, 'safe')
+  const total = await obtain(a)
+  await wait(() => heldUnits(a) === total, 'pack contents')
+  const before = a.revision
+  b.setControlState('sneak', true)
+  c.setControlState('sneak', true)
+  throwSlot(a, 8, false, before)
+  throwSlot(a, 8, true, before)
+  await a.expect('本局其他玩家也可拾取')
+  await wait(() => heldUnits(b) + heldUnits(c) === total, 'two contenders, one complete pack')
+  for (const bot of [b, c]) bot.clearControlStates()
+  const [winner, other] = heldUnits(b) ? [b, c] : [c, b]
+  assert.equal(heldUnits(winner), total)
+  assert.equal(count(b, received) + count(c, received), 1)
+  assert.equal(heldUnits(a) + heldUnits(other), 0)
+  const result = await extract(winner)
+  assert.equal(result.loadout[36].id, 'pack_1')
+  assert.equal(units(inventory(result)), total)
+  assert.equal(result.reports[0].profit, total * price + 3000)
+  assert(!inventory(result).some(i => i.uid?.startsWith('A-')))
+  console.log('PASS contested public pack delivered once, carried out before donor void', total)
+  await stop(crash)
+  await start()
+  const restored = await login('A')
+  const final = await login(winner.username.slice(-1))
+  const claimed = await login('D')
+  const back = restored.saved()
+  assert(!back.activeRaid && !back.deployment)
+  assert.deepEqual(back.loadout, original.loadout)
+  assert.deepEqual(back.secure, original.secure)
+  assert.equal(back.money, original.money)
+  assert.equal(back.claims.length, 0)
+  assert.equal(back.reports.length, 0)
+  assert.equal(back.mail.length, 1)
+  assert.equal(units(inventory(back)), 0)
+  assert.deepEqual(final.saved().loadout, result.loadout)
+  assert.equal(final.saved().reports.length, 1)
+  await wait(() => claimed.saved().mailbox.length === 2, 'insurance delivery after original raid closed')
+  assert.deepEqual(claimed.saved().mailbox.map(i => i.uid).sort(), ['D-child', 'D-shell'])
+  assert.equal(claimed.saved().claims.length, 0)
+  await stop()
+  console.log('PASS original deployment and fees restored, settled items and insurance delivered once', crash ? 'crash' : 'normal')
 }
 
 async function transfer (price) {
@@ -399,7 +519,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupt
 async function run () {
   const price = fixtures()
   await start()
-  await transfer(price)
+  if (packs) await packExit(price)
+  else await transfer(price)
 }
 run().catch(error => {
   process.exitCode = 1

@@ -1,7 +1,7 @@
 // After :platform:minestom:installDist, use the worktree's own exported terrain and throwaway accounts.
 const lootWindow = require('./loot-window')
 const assert = require('node:assert/strict')
-const { spawn, execFileSync } = require('node:child_process')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -10,7 +10,8 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const root = path.resolve(__dirname, '../..')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('mineflayer')
-const port = 26243
+const packTest = process.argv.includes('--packs')
+const port = packTest ? 26548 : 26243
 const modelPack = require('./model-pack')(port)
 const tag = 'Lost' + randomBytes(4).toString('hex')
 const online = new Set()
@@ -84,7 +85,14 @@ async function wait (check, description, timeout = 18000) {
   }
 }
 
+function listener () {
+  const r = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (r.error || r.stderr || ![0, 1].includes(r.status)) throw r.error || Error(r.stderr)
+  return r.stdout.split('\n').filter(s => /^[pn]/.test(s))
+}
+
 async function start () {
+  if (packTest) assert.deepEqual(listener(), [])
   assert(!run || run.closed)
   const cp = path.join(cwd, 'fast') + path.delimiter + path.join(lib, '*')
   const child = spawn('java', ['-Djava.awt.headless=true', '-cp', cp, 'net.infnetwork.snowball.craftov.minestom.Server'], {
@@ -117,10 +125,16 @@ async function stop (crash = false) {
 }
 
 async function connect (suffix) {
+  if (packTest) assert.deepEqual(listener(), [`p${run.child.pid}`, `n127.0.0.1:${port}`])
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: tag + suffix, auth: 'offline',
     version: '1.21.11', viewDistance: 'tiny', logErrors: false })
   const modelsReady = modelPack.attach(bot)
   online.add(bot)
+  if (packTest) {
+    for (const event of ['window_items', 'set_slot']) bot._client.on(event, packet => {
+      if (packet.windowId === 0) bot.revision = packet.stateId
+    })
+  }
   bot.lines = []
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.on('windowOpen', page => opened.add(page))
@@ -207,6 +221,8 @@ async function openBody (bot, filter = () => true) {
   return { hit, items: lootWindow.stacks(page) }
 }
 
+function botPack (bot) { return bot.inventory.slots[8]?.componentMap.get('item_model')?.data === 'craftov:pack_1' }
+
 async function playerTest (crash) {
   await start()
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
@@ -223,6 +239,23 @@ async function playerTest (crash) {
   await message(b, '已放入行动背包')
   await wait(() => !b.entities[hit.id] && !b.currentWindow, 'empty bag removed')
   assert.equal(profile(a).claims.length, 1)
+  if (packTest) {
+    assert(botPack(b))
+    const old = b.revision
+    const drop = () => b._client.write('window_click', { windowId: 0, stateId: old, slot: 8, mouseButton: 0,
+      mode: 4, changedSlots: [], cursorItem: null })
+    drop()
+    await message(b, '仅本人可取回')
+    b.setControlState('sneak', true)
+    await message(b, '已拾取并穿戴背包')
+    b.clearControlStates()
+    drop()
+    await sleep(250)
+    assert(botPack(b))
+    assert.equal(b.lines.filter(s => s.includes('已卸下背包')).length, 1)
+    assert.equal(profile(a).claims[0].item.uid, 'insured-pack')
+    console.log('PASS foreign insured pack removed and retrieved, old throw rejected, original claim still pending')
+  }
   if (!crash) {
     await extract(b)
     assert.equal(profile(a).claims.length, 0)
@@ -551,6 +584,15 @@ async function exercise () {
   await start()
   const [a, b] = await Promise.all(['A', 'B'].map(connect))
   await stop()
+  if (packTest) {
+    for (const crash of [false, true]) {
+      prepare(a, b)
+      seed(b, p => { p.mail = [] })
+      await playerTest(crash)
+    }
+    assert.deepEqual(listener(), [])
+    return
+  }
   if (consumedTest) {
     await consumedStack(a, b, 1)
     await consumedStack(a, b, 2)

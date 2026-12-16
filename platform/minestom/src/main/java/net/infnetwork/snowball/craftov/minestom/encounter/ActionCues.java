@@ -11,7 +11,7 @@ import net.minestom.server.entity.Player;
 import net.minestom.server.network.packet.server.play.ParticlePacket;
 import net.minestom.server.particle.Particle;
 
-/** Immediate feedback for confirmed game actions. Only the primary sound has a nearby mix. */
+/** Immediate feedback for confirmed game actions. Other listeners use the raid-local PeerAudio mix. */
 public final class ActionCues {
     private static final System.Logger LOG = System.getLogger(ActionCues.class.getName());
     private static final Particle GOLD = Particle.DUST.withProperties(TextColor.color(0xF2B544), .42f);
@@ -38,10 +38,9 @@ public final class ActionCues {
         }
     }
 
-    public static void primary(RaidAccess access, Player player, String audio) {
-        send(access, player, Cue.PRIMARY, "gun." + audio + ".fp");
+    public static void primary(RaidAccess access, Player player, String audio, boolean quiet) {
+        send(access, player, Cue.PRIMARY, "gun." + audio + (quiet ? ".fp_s" : ".fp"));
         if (player instanceof PeerAnimation animation) animation.showPrimaryPose();
-        PeerAudio.primary(access, player, audio);
     }
 
     public static void focus(RaidAccess access, Player player) {

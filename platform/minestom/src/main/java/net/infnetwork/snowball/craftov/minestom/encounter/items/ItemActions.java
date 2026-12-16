@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.minestom.hud.Reticle;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.ActionCues;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.infnetwork.snowball.craftov.minestom.encounter.PeerAudio;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -25,6 +26,7 @@ import java.util.UUID;
 public final class ItemActions implements AutoCloseable {
     private static final ItemRules RULES = new ItemRules();
     private final RaidAccess access;
+    private final PeerAudio peers;
     private final Map<UUID, Hand> hands = new HashMap<>();
     private final Map<ItemKey, Long> nextCast = new HashMap<>();
     private long now;
@@ -36,11 +38,13 @@ public final class ItemActions implements AutoCloseable {
 
     public ItemActions(RaidAccess access) {
         this.access = access;
+        peers = new PeerAudio(access);
     }
 
     public void tick(long now) {
         if (closed) return;
         this.now = now;
+        peers.tick(now);
         nextCast.values().removeIf(deadline -> deadline <= now);
         hands.values().removeIf(hand -> {
             if (valid(hand.player) && hand.matches(hand.player, access.inventory(hand.player.getUuid()))) return false;
@@ -90,7 +94,9 @@ public final class ItemActions implements AutoCloseable {
         Hand hand = hands.get(user.getUuid());
         if (hand != null && hand.matches(user, access.inventory(user.getUuid()))) {
             hand.motion.confirm(now);
-            ActionCues.primary(access, user, hand.skill.audio());
+            boolean quiet = RULES.quietAudio(hand.item);
+            ActionCues.primary(access, user, hand.skill.audio(), quiet);
+            peers.primary(user, hand.skill.audio(), quiet, access.feedbackTick(now));
         }
     }
 
@@ -278,12 +284,14 @@ public final class ItemActions implements AutoCloseable {
     }
 
     public void remove(UUID id) {
+        peers.remove(id);
         clearHand(id);
         nextCast.keySet().removeIf(key -> key.owner.equals(id));
     }
 
     @Override public void close() {
         closed = true;
+        peers.clear();
         for (Hand hand : hands.values()) hand.view.clear();
         hands.clear();
         nextCast.clear();

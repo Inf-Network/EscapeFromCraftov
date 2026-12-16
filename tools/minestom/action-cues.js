@@ -13,7 +13,7 @@ module.exports = function watchCues (bot) {
     // Other channels also use chimes, e.g. the landing announcement.
     if (p.soundCategory !== 'player') return
     const key = p.sound.data?.soundName
-    const cue = key ? (/^craftov:gun\.[a-z0-9_]+\.fp$/.test(key) ? 'primary' : packed[key]) : vanilla.get(p.sound.soundId)
+    const cue = key ? (/^craftov:gun\.[a-z0-9_]+\.fp(?:_s)?$/.test(key) ? 'primary' : packed[key]) : vanilla.get(p.sound.soundId)
     if (!cue) return
     counts[cue]++
     totals[key ? 'custom' : 'vanilla']++

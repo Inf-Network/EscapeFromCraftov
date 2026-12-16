@@ -16,6 +16,7 @@ final class ItemRules {
                  @Nullable String defaultView, double zoom, double points, double range, String audio,
                  double idlePixels, double travelPixels) {}
 
+    private final Set<String> quiet = new HashSet<>();
     private final Set<String> continuous = new HashSet<>();
     private final Map<String, Skill> skills = new HashMap<>();
     private final Map<String, String> resources = new HashMap<>();
@@ -33,6 +34,8 @@ final class ItemRules {
         var items = section(ContentTables.ITEMS, "items");
         for (String id : items.keySet()) {
             var data = section(items, id);
+            if (data.get("attach") instanceof Map<?, ?> audio && "muzzle".equals(audio.get("slot"))
+                    && Boolean.TRUE.equals(audio.get("suppressed"))) quiet.add(id);
             if (data.containsKey("ammo")) resources.put(id, group(section(data, "ammo")));
             if (data.containsKey("optic")) {
                 zooms.put(id, number(section(data, "optic"), "magnification", 1).doubleValue());
@@ -55,6 +58,10 @@ final class ItemRules {
                     pixels * number(action, "move", 2).doubleValue()));
         }
         if (skills.isEmpty() || resources.isEmpty()) throw new IllegalStateException("Missing item action data");
+    }
+
+    boolean quietAudio(ItemRecord item) {
+        return item.attach != null && quiet.contains(item.attach.getOrDefault("muzzle", ""));
     }
 
     boolean continuous(String id) { return continuous.contains(id); }

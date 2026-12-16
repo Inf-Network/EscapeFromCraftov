@@ -179,6 +179,76 @@ final class RaidOverlayTest {
                 new HudFrame.Detail("白鸮", "急救脉冲", 8, 60, List.of()));
     }
 
+    @Test void conditionPanelFitsStandardCompactPortraitAndChatWithoutAlteringLegacyFrames() throws IOException {
+        var condition = new HudFrame.Condition(0, 100, 2, 3, 0x7f, 0x2b, 0x7f, true);
+        for (var screen : List.of(new Viewport(1280, 720, 4), new Viewport(1600, 900, 3),
+                new Viewport(640, 480, 2), new Viewport(448, 608, 2), new Viewport(1920, 1080, 2))) {
+            for (var font : List.of(font(1), font(1.25f))) {
+                for (boolean compact : List.of(true, false)) {
+                    for (int effects : new int[]{0, 1, 8}) {
+                        for (var old : List.of(HOLD, LONG, PAIR, SOLO)) {
+                            var detail = old.detail();
+                            var frame = old.withDetail(new HudFrame.Detail(detail.operator(), detail.skill(),
+                                    detail.cooldown(), detail.duration(), detail.health(), condition));
+                            var motion = new HudMotion();
+                            var phase = old.holdLeft() > 0 ? InfSession.Phase.EXTRACTING : InfSession.Phase.RAID;
+                            motion.phase(phase, 0);
+                            assertTrue(motion.offer(HudFrame.VERSION, 0));
+                            assertEquals(-1, motion.receive(frame.encode(), 0));
+                            for (int rows : new int[]{0, 1, 8, 10}) {
+                                var probe = new Probe(font, screen);
+                                int top = ChatSpace.top(screen.height(), rows, 9, 1);
+                                RaidOverlay.draw(probe, phase, motion, 180_000_000, effects,
+                                        new HudSettings(compact, 84, true), top);
+                                probe.check(effects);
+                                probe.checkCanvas(List.of(new Box(0, top, screen.width(), screen.height())));
+                                if (!frame.has(HudFrame.DOWN) && probe.panels.size() > 1) {
+                                    probe.label("盔2");
+                                    probe.label("甲3");
+                                } else assertTrue(probe.labels.stream().noneMatch(l -> l.value.startsWith("盔")));
+                            }
+                            assertEquals(-1, motion.receive(old.encode(), 190_000_000));
+                            assertNull(motion.current(191_000_000).detail().condition());
+                            motion.reset();
+                            assertNull(motion.current(192_000_000));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void portraitRestoresAllPanelsWhenChatClears() throws IOException {
+        var sample = PAIR.withDetail(new HudFrame.Detail("掠影", "掠步", 0, 8, List.of(95),
+                new HudFrame.Condition(65, 92, 3, 4, 1, 0, 0, false)));
+        for (var screen : List.of(new Viewport(448, 608, 2), new Viewport(480, 600, 2))) {
+            var motion = new HudMotion();
+            motion.phase(InfSession.Phase.RAID, 0);
+            assertTrue(motion.offer(HudFrame.VERSION, 0));
+            motion.receive(sample.encode(), 0);
+            for (int rows : new int[]{0, 1, 10, 0}) {
+                var shown = withChat(font(1), screen, motion, rows, 0);
+                if (rows == 10) {
+                    assertEquals(1, shown.panels.size());
+                    continue;
+                }
+                assertEquals(4, shown.panels.size(), screen.toString());
+                shown.label("盔3");
+                shown.label("甲4");
+                assertTrue(shown.labels.stream().anyMatch(l -> l.value.contains("小队 2")));
+                assertTrue(shown.labels.stream().anyMatch(l -> l.value.startsWith("X ")));
+            }
+        }
+    }
+
+    @Test void emptyProtectionIsDistinctFromEquippedButBroken() throws IOException {
+        var sample = PAIR.withDetail(new HudFrame.Detail("掠影", "掠步", 0, 8, List.of(95),
+                new HudFrame.Condition(-1, 0, 0, 4, 0, 0, 0, false)));
+        var shown = render(font(1), new Viewport(1600, 900, 3), sample, 180_000_000, 0);
+        shown.label("盔–");
+        shown.label("甲4");
+    }
+
     private static HudFrame restricted(String reason) {
         return new HudFrame(1199, 100, 100, HudFrame.BLOCKED, 0, 0, 0, 65, 0, 1,
                 "试验场", "北门撤离点", "", reason, "", List.of());

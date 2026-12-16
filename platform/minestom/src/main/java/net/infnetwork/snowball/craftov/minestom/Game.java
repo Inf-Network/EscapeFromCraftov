@@ -689,6 +689,11 @@ final class Game {
         if (link != null) link.capabilities(version);
     }
 
+    void conditionCapabilities(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null && online.get(player.getUuid()) == player) link.conditionCapabilities(version);
+    }
+
     void hudAck(Player player, int version) {
         ClientLink link = links.get(player);
         if (link != null) link.acknowledge(version, now);
@@ -2115,7 +2120,8 @@ final class Game {
         boolean graphics = hud.compatible(player);
         ActionClock clock = graphics ? ActionClock.capture(target, match.personalProgress(id)) : null;
         boolean down = (flags & HudFrame.DOWN) != 0;
-        boolean enhanced = links.get(player).drawsHud(player, now);
+        ClientLink link = links.get(player);
+        boolean enhanced = link.drawsHud(player, now);
         if (down) {
             if (clock != null) hud.handOnly(player, RaidOverlay.countdown(clock));
             else hud.hide(player);
@@ -2132,13 +2138,14 @@ final class Game {
             return;
         }
         var frame = RaidHud.snapshot(view, match.health(id), match.stamina(id), flags);
-        if (links.get(player).detailed()) {
+        if (link.detailed()) {
             Operator operator = seat.operator;
             var states = view.mates().stream().limit(2).map(mate -> mate.position() == null ? HudFrame.DISCONNECTED
                     : mate.down() ? HudFrame.DOWNED : mate.health()).toList();
             var cooldown = cooldowns.progress(id, now, operator);
             frame = frame.withDetail(new HudFrame.Detail(operator == null ? "" : operator.label,
-                    operator == null ? "" : operator.skill, cooldown.remaining(), cooldown.duration(), states));
+                    operator == null ? "" : operator.skill, cooldown.remaining(), cooldown.duration(), states,
+                    link.conditionEnabled() ? RaidOverlay.condition(catalog, seat.bag, match.condition(id)) : null));
         }
         player.sendPluginMessage("craftov:hud", frame.encode());
         if (down) return;

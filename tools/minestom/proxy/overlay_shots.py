@@ -19,13 +19,13 @@ from practice_trace import enable_trace, trace
 
 PORT, ORIGIN, CONTROL = 27242, 27243, 27244
 CASES = {'normal': (1600, 900, 3), 'short': (1280, 720, 4), 'plain': (1280, 720, 4),
-         'wide': (1920, 1080, 2), 'inf': (1600, 900, 3)}
+         'wide': (1920, 1080, 2), 'inf': (1600, 900, 3), 'inf-short': (1280, 720, 4)}
 
 
 def exercise(shots, run, case, state, *, arrival, fabric):
     width, height, scale = CASES[case]
     packed = case != 'plain'
-    shots.OPTIONS['forceUnicodeFont'] = str(case in ('plain', 'short')).lower()
+    shots.OPTIONS['forceUnicodeFont'] = str(case in ('plain', 'short', 'inf-short')).lower()
     name = 'View' + secrets.token_hex(4)
     cfg = SimpleNamespace(port=PORT, java=str(run / 'local-java'), size=f'{width}x{height}',
                           lang='zh_cn', gui_scale=scale, name=name, managed_group=True)
@@ -73,6 +73,10 @@ def exercise(shots, run, case, state, *, arrival, fabric):
         time.sleep(.7)
         session.shot('range-return')
         return
+    if shots.CONDITION_TEST:
+        session.key('k', gap=.65)
+        session.shot('example')
+        session.key('Escape', gap=.5)
     session.cmd('cv queue proving NORMAL')
     session.wait_until(lambda: '行动 #' in connected(), 20, 'raid')
     time.sleep(3.5)
@@ -80,7 +84,17 @@ def exercise(shots, run, case, state, *, arrival, fabric):
     session.key('1')
     time.sleep(1.4)
     session.shot('raid')
-    if shots.RETICLE_TEST:
+    if shots.CONDITION_TEST:
+        session.key('k', gap=.65)
+        session.shot('live-settings')
+        session.key('Escape', gap=.55)
+        session.cmd('cv help')
+        time.sleep(.7)
+        session.shot('with-chat')
+        session.clear_chat()
+        time.sleep(.8)
+        session.shot('cleared')
+    elif shots.RETICLE_TEST:
         for key, label in [('Shift_L', 'sneak'), ('a', 'moving')]:
             session.xdo('keydown', key)
             try:
@@ -197,12 +211,16 @@ def exercise(shots, run, case, state, *, arrival, fabric):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cases', nargs='+', choices=CASES)
+    parser.add_argument('--condition', action='store_true', help='Check gear, condition preview and chat avoidance')
     parser.add_argument('--baseline', action='store_true')
     parser.add_argument('--reticle', action='store_true', help='Check the center glyph across movement, input and slot changes')
     parser.add_argument('--progress', action='store_true', help='Check hand animation progress and interruption')
     parser.add_argument('--marker', action='store_true', help='Capture a confirmed practice event frame-by-frame')
     parser.add_argument('--hold', action='store_true', help='Check held input and release across menus and slot changes')
     args = parser.parse_args()
+    if args.condition and (any(case not in ('inf', 'inf-short') for case in args.cases)
+                           or args.reticle or args.progress or args.marker or args.hold):
+        parser.error('--condition requires only INF cases and no other scenarios')
     if sys.platform != 'darwin' or os.getenv('SHOTS_JOIN') or not (mixed.ROOT / '.git').is_file():
         raise SystemExit('Use an independent macOS worktree without a server override')
     jar = mixed.GAME / 'versions' / driver.VERSION / f'{driver.VERSION}.jar'
@@ -222,13 +240,14 @@ def main():
                         LAUNCHER=wrapper, exercise=exercise), patch.object(mixed, 'CONTROL', CONTROL):
         for case in args.cases:
             shots = mixed.load_shots()
+            shots.CONDITION_TEST = args.condition
             shots.RETICLE_TEST = args.reticle
             shots.PROGRESS_TEST = args.progress
             shots.BASELINE = args.baseline
             shots.MARKER_TEST = args.marker
             shots.HOLD_TEST = args.hold
             shots.VERSION, shots.MC_DIR = driver.VERSION, mixed.GAME
-            driver.run_case(shots, folder, case, fabric=case == 'inf')
+            driver.run_case(shots, folder, case, fabric=case in ('inf', 'inf-short'))
 
 
 if __name__ == '__main__':

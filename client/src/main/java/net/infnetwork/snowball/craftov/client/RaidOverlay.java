@@ -11,7 +11,7 @@ final class RaidOverlay {
     private static final int GOLD = 0xFFFFC758, GREEN = 0xFF6FE3B7, RED = 0xFFFF786C;
 
     private static final int EDGE = 8, EFFECTS_BOTTOM = 58, HOTBAR_CLEARANCE = 78, VITAL_WIDTH = 112;
-    private static final int RETICLE_RADIUS = 8, SKILL_HEIGHT = 20;
+    private static final int RETICLE_RADIUS = 8, SKILL_HEIGHT = 20, GEAR_HEIGHT = 17;
     // Only the server knows whether a teammate, a carried kit or enough time remains.
     private static final String DOWN_STATUS = "暂时无法撤离";
 
@@ -83,19 +83,28 @@ final class RaidOverlay {
         // Reserve the native hotbar, offhand, item name and action line before scaling the HUD.
         int hotbarLeft = g.guiWidth() / 2 - 120;
         int vitalWidth = style.compact() ? 100 : VITAL_WIDTH;
+        var condition = sample.detail() == null || sample.has(HudFrame.DOWN) ? null : sample.detail().condition();
+        int gear = condition == null ? 0 : GEAR_HEIGHT;
         boolean aboveHotbar = !preview && hotbarLeft < EDGE + vitalWidth + 4;
         int bottom = g.guiHeight() - (aboveHotbar ? HOTBAR_CLEARANCE : EDGE);
         int effectsLeft = g.guiWidth() - effects * 25;
         int squadTop = effects == 0 ? EDGE : EFFECTS_BOTTOM;
         int maxWidth = style.compact() ? 152 : 176;
-        float scale = preview || g.guiHeight() >= 240 ? 1f
-                : liveScale(g.guiHeight(), bottom, effectsLeft, squadTop, maxWidth, style.compact());
+        float scale = preview || gear == 0 && g.guiHeight() >= 240 ? 1f
+                : liveScale(g.guiHeight(), bottom, effectsLeft, squadTop, maxWidth, style.compact(), gear);
+        if (preview && gear > 0) scale = Math.min(1, (bottom - EDGE - 5f) / (101 + gear));
+        // Reserve the reticle column from the beginning of the entrance animation. In a
+        // tall, narrow window the added gear row would otherwise force a permanent summary.
+        if (!preview && gear > 0 && chatTop - 3 >= bottom) {
+            float beside = (g.guiWidth() / 2 - RETICLE_RADIUS - 1f) / (EDGE + vitalWidth);
+            if (beside >= .75f) scale = Math.min(scale, beside);
+        }
         if (!preview && chatTop - 3 < bottom) {
             // Move only the lower stack when it fits. Never change the player's chat size,
             // lifetime, wrapping or scroll position to make room for our panels.
             bottom = chatTop - 3;
             float fit = liveScale(Math.min(g.guiHeight(), bottom + HOTBAR_CLEARANCE), bottom,
-                    effectsLeft, squadTop, maxWidth, style.compact());
+                    effectsLeft, squadTop, maxWidth, style.compact(), gear);
             if (fit < Math.min(scale, .75f) || bottom < EFFECTS_BOTTOM && effects > 0) {
                 summary(g, sample, style, bottom, effectsLeft);
                 return;
@@ -103,7 +112,7 @@ final class RaidOverlay {
             scale = Math.min(scale, fit);
         }
         int panelBottom = (int) (bottom / scale);
-        int vitalsTop = panelBottom - (style.compact() ? 27 : 31);
+        int vitalsTop = panelBottom - (style.compact() ? 27 : 31) - gear;
         boolean skill = sample.detail() != null && !sample.detail().skill().isEmpty() && !sample.has(HudFrame.DOWN);
         int stackTop = skill ? vitalsTop - SKILL_HEIGHT : vitalsTop;
         // Chat can lift either part of the stack over the crosshair on portrait windows.
@@ -180,8 +189,8 @@ final class RaidOverlay {
 
     // Forced Unicode can round GUI scale up to four at 720p. Always budget for extraction and
     // a skill so the layout stays still when the timer starts. Keep five pixels for gap and rounding.
-    private static float liveScale(int height, int bottom, int effectsLeft, int squadTop, int maxWidth, boolean compact) {
-        int stack = (compact ? 44 + 27 : 50 + 31) + SKILL_HEIGHT;
+    private static float liveScale(int height, int bottom, int effectsLeft, int squadTop, int maxWidth, boolean compact, int gear) {
+        int stack = (compact ? 44 + 27 : 50 + 31) + SKILL_HEIGHT + gear;
         // Use the larger fit beside the vanilla icons or below both rows.
         float beside = Math.min((bottom - EDGE - 5f) / stack, (float) effectsLeft / (EDGE + maxWidth + 4));
         float below = (bottom - EFFECTS_BOTTOM - 5f) / stack;
@@ -208,13 +217,19 @@ final class RaidOverlay {
         String clock = digits(seconds / 60) + ":" + digits(seconds % 60);
         int phaseX = right - 7 - font.width(phase);
         int x = left + 7;
+        // Keep the entire clock on a portrait screen even with a wider bitmap font.
+        if (phaseX - x < font.width(clock) + 3 && !down && !extracting) {
+            phase = "";
+            phaseX = right - 4;
+        }
         int space = phaseX - font.width(clock) - x;
         // Very long timers in a portrait window may need the padding for the map ellipsis.
         boolean tight = space < 14 + font.width("…");
         int clockX = x + space - (tight ? 3 : 8);
-        g.text(trim(font, sample.map(), clockX - x - (tight ? 3 : 6)), x, top + 4, INK);
-        g.text(clock, clockX, top + 4, seconds <= 60 ? RED : INK);
-        g.text(phase, phaseX, top + 4, accent);
+        String name = trim(font, sample.map(), clockX - x - (tight ? 3 : 6));
+        if (!name.isEmpty()) g.text(name, x, top + 4, INK);
+        if (clockX >= x) g.text(clock, clockX, top + 4, seconds <= 60 ? RED : INK);
+        if (!phase.isEmpty()) g.text(phase, phaseX, top + 4, accent);
 
         String target = down ? DOWN_STATUS : sample.exit().isEmpty() ? "暂无可用撤离点" : sample.exit();
         String bearing = down ? "" : extracting ? Math.ceilDiv(sample.holdLeft(), 20) + " 秒" : sample.bearing();
@@ -240,11 +255,14 @@ final class RaidOverlay {
         String x = "X " + sample.x(), y = "Y " + sample.y(), z = "Z " + sample.z();
         String xy = x + "  " + y;
         String coordinates = xy + "  " + z;
-        boolean wrap = style.coordinates() && font.width(coordinates) > width;
+        // Never cut digits from a coordinate when even one axis exceeds a portrait panel.
+        boolean showCoordinates = style.coordinates() && font.width(x) <= width && font.width(y) <= width
+                && font.width(z) <= width;
+        boolean wrap = showCoordinates && font.width(coordinates) > width;
         boolean split = wrap && font.width(xy) > width;
         int rowHeight = style.compact() ? 10 : 12;
         int extra = (split ? 2 : wrap ? 1 : 0) * rowHeight;
-        int rows = sample.mates().size() + (style.coordinates() ? 1 : 0);
+        int rows = sample.mates().size() + (showCoordinates ? 1 : 0);
         int header = style.compact() ? 15 : 17;
         g.fill(left, top, right, top + header + rows * rowHeight + extra, style.panel());
         g.fill(right - 2, top, right, top + 14, GOLD);
@@ -273,7 +291,7 @@ final class RaidOverlay {
             if (reserved > 0) g.text(status, right - reserved, row, color);
             row += rowHeight;
         }
-        if (!style.coordinates()) return;
+        if (!showCoordinates) return;
         if (!wrap) g.text(coordinates, left + 6, row, SUB);
         else {
             g.text(split ? x : xy, left + 6, row, SUB);
@@ -301,11 +319,60 @@ final class RaidOverlay {
             meter(g, left + 6, top + 13, inner, ratio, ready ? GREEN : GOLD);
         }
         g.fill(left, vitalsTop, left + width, bottom, style.panel());
-        vital(g, left + 6, vitalsTop + (style.compact() ? 3 : 5), inner, "生命", sample.health(), health,
+        int x = left + 6;
+        if (detail != null && detail.condition() != null && !sample.has(HudFrame.DOWN)) {
+            var status = detail.condition();
+            body(g, x, vitalsTop + (style.compact() ? 4 : 6), status);
+            x += 21;
+            inner -= 21;
+            int first = (inner - 5) / 2;
+            protection(g, x, bottom - GEAR_HEIGHT, first, "盔", status.helmet(), status.headGrade());
+            protection(g, x + first + 5, bottom - GEAR_HEIGHT, inner - first - 5, "甲", status.armor(), status.bodyGrade());
+            bottom -= GEAR_HEIGHT;
+        }
+        vital(g, x, vitalsTop + (style.compact() ? 3 : 5), inner, "生命", sample.health(), health,
                 sample.health() < 35 ? RED : GREEN);
         String label = sample.has(HudFrame.HEAVY) ? "超载" : sample.has(HudFrame.TIRED) ? "力竭" : "体力";
-        vital(g, left + 6, bottom - 13, inner, label, sample.stamina(), stamina,
+        vital(g, x, bottom - 13, inner, label, sample.stamina(), stamina,
                 sample.has(HudFrame.TIRED | HudFrame.HEAVY) ? RED : GOLD);
+    }
+
+    private static void protection(Canvas g, int x, int y, int width, String label, int durability, int grade) {
+        // Empty slots and equipped but broken items must remain distinguishable.
+        int color = durability < 0 ? SUB : durability <= 20 ? RED : 0xFF97C4FF;
+        String name = label + (durability < 0 ? "–" : Integer.toString(grade));
+        g.text(trim(g.font(), name, width), x, y, color);
+        g.fill(x, y + 10, x + width, y + 13, LINE);
+        if (durability > 0) {
+            int occupied = Math.max(1, Math.round(width * (durability / 100f)));
+            g.fill(x, y + 10, x + occupied, y + 13, color);
+        }
+    }
+
+    // Anatomical left is screen right, matching the server resource pack's front view.
+    private static void body(Canvas g, int x, int y, HudFrame.Condition status) {
+        segment(g, status, 0, x + 5, y, 6, 5);
+        segment(g, status, 1, x + 4, y + 6, 8, 6);
+        segment(g, status, 2, x + 4, y + 13, 8, 5);
+        segment(g, status, 3, x + 13, y + 6, 3, 12);
+        segment(g, status, 4, x, y + 6, 3, 12);
+        segment(g, status, 5, x + 9, y + 19, 3, 9);
+        segment(g, status, 6, x + 4, y + 19, 3, 9);
+        if (status.painkiller()) {
+            g.fill(x + 4, y + 32, x + 12, y + 34, GREEN);
+            g.fill(x + 7, y + 29, x + 9, y + 37, GREEN);
+        }
+    }
+
+    private static void segment(Canvas g, HudFrame.Condition status, int part, int x, int y, int w, int h) {
+        int mask = 1 << part;
+        int color = (status.heavyBleeding() & mask) != 0 ? RED
+                : (status.bleeding() & mask) != 0 ? GOLD : 0xFF768792;
+        g.fill(x, y, x + w, y + h, color);
+        if ((status.fractures() & mask) != 0) {
+            int middle = y + (h - 2) / 2;
+            g.fill(x - 1, middle, x + w + 1, middle + 2, INK);
+        }
     }
 
     private static void vital(Canvas g, int x, int y, int width, String label, int value, float shown, int color) {

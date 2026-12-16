@@ -21,8 +21,8 @@ final class ClientLink {
 
     private boolean enhanced;
     private boolean validStateSent;
-    private boolean hudEnabled;
-    private boolean detailed;
+    // The highest confirmed frame format on this connection. Zero means no HUD lease.
+    private int hudVersion;
     private boolean retryOnDeploy;
     private long deadline;
     private Phase phase = Phase.LOBBY;
@@ -53,18 +53,26 @@ final class ClientLink {
 
     void acknowledge(int version, long now) {
         if (!enhanced || retryOnDeploy) return;
-        hudEnabled = version == HudFrame.VERSION;
-        if (!hudEnabled) detailed = false;
-        retryOnDeploy = false;
-        deadline = 0;
-        if (hudEnabled && inRaid()) deadline = now + 60;
+        // A renewal always uses v1, even when the client is displaying v2 or v3.
+        if (version != HudFrame.VERSION) hudVersion = 0;
+        else if (!hudEnabled()) hudVersion = HudFrame.VERSION;
+        deadline = hudEnabled() && inRaid() ? now + 60 : 0;
     }
 
     void capabilities(int version) {
-        if (enhanced && hudEnabled) detailed = version == HudFrame.DETAILED;
+        if (!enhanced || !hudEnabled()) return;
+        if (version != HudFrame.DETAILED) hudVersion = HudFrame.VERSION;
+        else if (!detailed()) hudVersion = HudFrame.DETAILED;
     }
 
-    boolean detailed() { return hudEnabled && detailed; }
+    void conditionCapabilities(int version) {
+        if (!enhanced || !detailed()) return;
+        hudVersion = version == 1 ? HudFrame.CONDITION : HudFrame.DETAILED;
+    }
+
+    private boolean hudEnabled() { return hudVersion != 0; }
+    boolean detailed() { return hudVersion >= HudFrame.DETAILED; }
+    boolean conditionEnabled() { return hudVersion == HudFrame.CONDITION; }
 
     boolean acceptsFocusEnd() {
         return enhanced && validStateSent && (inRaid() || phase == Phase.LOBBY && practice != PracticeBadge.NONE);
@@ -75,16 +83,15 @@ final class ClientLink {
     }
 
     boolean drawsHud(Player player, long now) {
-        if (!hudEnabled || !inRaid()) return false;
+        if (!hudEnabled() || !inRaid()) return false;
         if (deadline == 0) deadline = now + 60;
         if (now >= deadline) stopHud(player);
-        return hudEnabled;
+        return hudEnabled();
     }
 
     void stopHud(Player player) {
-        if (!hudEnabled) return;
-        hudEnabled = false;
-        detailed = false;
+        if (!hudEnabled()) return;
+        hudVersion = 0;
         retryOnDeploy = true;
         // The v1 client clears its last frame on an unsupported offer, without acknowledging it.
         player.sendPluginMessage("craftov:hud_offer", new byte[]{0});
@@ -105,7 +112,7 @@ final class ClientLink {
         practice(player, PracticeBadge.NONE);
         if (phase == next) return;
         boolean entering = !inRaid() && next == Phase.RAID;
-        if (enhanced && next == Phase.ENTRY && !hudEnabled) retryOnDeploy = true;
+        if (enhanced && next == Phase.ENTRY && !hudEnabled()) retryOnDeploy = true;
         phase = next;
         if (!inRaid()) deadline = 0;
         if (enhanced) send(player);

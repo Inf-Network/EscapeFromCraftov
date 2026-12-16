@@ -115,14 +115,10 @@ public final class Server {
             } else if (event.getIdentifier().equals("craftov:layout_hint") && event.getMessage().length == 1) {
                 int value = event.getMessage()[0];
                 if (value == 0 || value == 1) next(() -> game.layoutHint(event.getPlayer(), value));
-            } else if (event.getIdentifier().equals("craftov:hud_caps") && event.getMessage().length == 1) {
-                int version = Byte.toUnsignedInt(event.getMessage()[0]);
-                next(() -> game.hudCapabilities(event.getPlayer(), version));
-            } else if (event.getIdentifier().equals("craftov:hud_ack") && event.getMessage().length == 1) {
-                int version = event.getMessage()[0];
-                next(() -> game.hudAck(event.getPlayer(), version));
             } else if (!roster.isEmpty() && event.getIdentifier().equals("craftov:proof") && event.getMessage().length == 64) {
                 next(() -> competition.prove(event.getPlayer(), event.getMessage()));
+            } else {
+                hudMessage(game, event.getPlayer(), event.getIdentifier(), event.getMessage());
             }
         });
         events.addListener(PlayerChatEvent.class, event -> {
@@ -275,6 +271,16 @@ public final class Server {
     private static void input(Game game, Player player, Game.Input input) {
         var world = player.getInstance();
         game.input(player, world, input);
+    }
+
+    static void hudMessage(Game game, Player player, String channel, byte[] payload) {
+        if (payload.length != 1) return;
+        int version = Byte.toUnsignedInt(payload[0]);
+        switch (channel) {
+            case "craftov:hud_ack" -> next(() -> game.hudAck(player, version));
+            case "craftov:hud_caps" -> next(() -> game.hudCapabilities(player, version));
+            case "craftov:condition_caps" -> next(() -> game.conditionCapabilities(player, version));
+        }
     }
 
     static void next(Runnable task) {

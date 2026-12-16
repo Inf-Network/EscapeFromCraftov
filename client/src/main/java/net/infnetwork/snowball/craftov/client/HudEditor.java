@@ -12,7 +12,8 @@ final class HudEditor {
     static final String TITLE = "INF · 行动 HUD";
     static final HudFrame EXAMPLE = new HudFrame(16840, 86, 62, 0, 0, 0, 126, 64, -38, 2,
             "锈港", "北门检查站", "↗ 右前 128米", "", "← 西侧铁道   ↑ 码头快艇",
-            List.of("雨燕 18m", "海风 42m"), new HudFrame.Detail("白鸮", "急救脉冲", 12, 30, List.of(95, 68)));
+            List.of("雨燕 18m", "海风 42m"), new HudFrame.Detail("白鸮", "急救脉冲", 12, 30, List.of(95, 68),
+                    new HudFrame.Condition(86, 62, 2, 3, 0b0001000, 0, 0b1000000, false)));
 
     enum Control {
         DENSITY("信息密度"), OPACITY("底板不透明度"), COORDINATES("坐标显示"),

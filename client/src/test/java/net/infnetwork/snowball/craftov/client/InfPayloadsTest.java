@@ -12,6 +12,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class InfPayloadsTest {
+    @Test void conditionCapabilityIsASingleByteOnItsOwnChannel() {
+        var bytes = Unpooled.buffer();
+        try {
+            var payload = new InfPayloads.ConditionCaps(1);
+            assertEquals("craftov:condition_caps", payload.type().id().toString());
+            InfPayloads.ConditionCaps.CODEC.encode(bytes, payload);
+            assertEquals(1, bytes.readableBytes());
+            assertEquals(1, bytes.readUnsignedByte());
+        } finally {
+            bytes.release();
+        }
+    }
+
     @Test void focusMessagesUseRawBytesAndRejectBadLengths() {
         assertEquals("craftov:focus_offer", InfPayloads.FocusOffer.TYPE.id().toString());
         assertEquals("craftov:focus_end", InfPayloads.FocusEnd.TYPE.id().toString());

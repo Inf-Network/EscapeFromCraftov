@@ -75,6 +75,10 @@ async function login (suffix) {
   clients.add(bot)
   bot.lines = []
   bot.dialogs = []
+  bot.inspects = []
+  bot._client.on('set_cooldown', ({ cooldownGroup, cooldownTicks }) => {
+    if (cooldownGroup === 'craftov:inspect') bot.inspects.push(cooldownTicks)
+  })
   bot._client.on('show_dialog', packet => bot.dialogs.push(nbt.simplify(packet.dialog.data)))
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.once('end', () => clients.delete(bot))
@@ -125,6 +129,91 @@ async function twice (bot, token, reply) {
 const fixed = bot => bot.inventory.slots[38]?.componentMap.get('item_model')?.data
 const model = (bot, id) => wait(() => fixed(bot) === 'craftov:' + id, `fixed slot ${id}`)
 
+async function inspect (bot, observer, scene) {
+  const original = bot.quickBarSlot
+  const observed = observer.inspects.length
+  const items = () => bot.inventory.slots.map(item => item && [item.type, item.count, item.componentMap.get('item_model')?.data])
+  const pressF = () => bot._client.write('block_dig', { status: 6, location: { x: 0, y: 0, z: 0 }, face: 0, sequence: 0 })
+  const play = async () => {
+    const from = bot.inspects.length
+    pressF()
+    await wait(() => bot.inspects.slice(from).some(ticks => ticks > 0), `${scene} inspect`, 1500)
+    await sleep(150)
+    assert.deepEqual(bot.inspects.slice(from).filter(ticks => ticks > 0), [50], scene)
+    assert.equal(bot.inspects.at(-1), 50, `${scene} inspect cleared early`)
+  }
+  bot.setQuickBarSlot(2)
+  await sleep(150)
+  assert.equal(bot.heldItem?.componentMap.get('use_cooldown')?.data.cooldownGroup, 'craftov:inspect', scene)
+  const before = items()
+  await play()
+  if (scene === 'lobby') {
+    await play()
+    // Use the named 1.21.11 sprint command together with the held keys.
+    const sprint = on => {
+      bot._client.write('entity_action', { entityId: bot.entity.id, actionId: on ? 'start_sprinting' : 'stop_sprinting', jumpBoost: 0 })
+      bot._client.write('player_input', { inputs: { forward: on, sprint: on } })
+    }
+    sprint(true)
+    await play()
+    sprint(false)
+  }
+  const switched = bot.inspects.length
+  bot.setQuickBarSlot(7)
+  await wait(() => bot.inspects.slice(switched).includes(0), `${scene} slot switch clears inspect`, 1500)
+  bot.setQuickBarSlot(2)
+  await sleep(250)
+  assert(!bot.inspects.slice(switched).some(ticks => ticks > 0), `${scene} switching back replayed inspect`)
+  if (scene === 'lobby') {
+    bot.setControlState('sneak', true)
+    await sleep(200)
+    pressF()
+    await sleep(250)
+    bot.setControlState('sneak', false)
+    assert(!bot.inspects.slice(switched).some(ticks => ticks > 0), 'sneak + F started inspect')
+    // Vanilla reports Shift after F, then sends a new hotbar slot in the next input frame.
+    const frame = () => bot._client.write('tick_end', {})
+    const shift = shift => bot._client.write('player_input', { inputs: { shift } })
+    await sleep(200)
+    shift(true)
+    await sleep(100)
+    const released = bot.inspects.length
+    pressF(); shift(false); frame(); frame()
+    await wait(() => bot.inspects.length > released, 'Shift released in swap frame', 1200)
+    pressF(); shift(true); frame(); shift(false); frame()
+    await sleep(250)
+    assert.deepEqual(bot.inspects.slice(released), [50], 'Shift held on the first frame must suppress inspect')
+    const pair = bot.inspects.length
+    pressF(); frame(); pressF(); frame(); frame()
+    await wait(() => bot.inspects.length >= pair + 2, 'two adjacent swap frames', 1200)
+    assert.deepEqual(bot.inspects.slice(pair), [50, 50])
+    for (const delay of [0, 250]) {
+      bot.setQuickBarSlot(7)
+      await wait(() => bot.inspects.at(-1) === 0, 'left slot 3')
+      const from = bot.inspects.length
+      pressF(); frame()
+      if (delay) await sleep(delay)
+      bot.setQuickBarSlot(2); frame()
+      await wait(() => bot.inspects.length !== from, `F before slot 3 by ${delay} ms`, 1200)
+      assert.deepEqual(bot.inspects.slice(from), [50])
+    }
+    bot.swingArm('right')
+    await wait(() => bot.inspects.at(-1) === 0, 'arm animation stops inspect', 1000)
+    pressF()
+    await sleep(70)
+    assert.equal(bot.inspects.at(-1), 0, 'inspect overlapped the arm animation')
+    await wait(() => bot.inspects.at(-1) === 50, 'inspect resumes after arm animation', 1500)
+    bot.setQuickBarSlot(7)
+    await wait(() => bot.inspects.at(-1) === 0, 'slot switch after delayed inspect', 1000)
+    bot.setQuickBarSlot(2)
+    await sleep(100)
+  }
+  assert.equal(observer.inspects.length, observed, `${scene} inspect leaked to another player`)
+  assert.deepEqual(items(), before, `${scene} inspect changed inventory`)
+  bot.setQuickBarSlot(original)
+  console.log(`PASS ${scene} private 50-tick inspect, slot cancellation and unchanged inventory`)
+}
+
 function seed (suffix, fields) {
   fs.writeFileSync(file(suffix), JSON.stringify({ name: prefix + suffix, uuid: nameToMcOfflineUUID(prefix + suffix),
     receivedStarter: true, tutorialDone: true, briefed: true, level: 8, points: 1000, money: 31000000,
@@ -160,6 +249,7 @@ async function run () {
   assert.equal(b.profile().money, 31000000)
   await twice(a, equip, '已装备')
   await model(a, 'knife_skin/starter_rustport')
+  await inspect(a, b, 'lobby')
   assert.equal(a.profile().money, 31000000)
   assert.equal(a.profile().points, 1000)
   const other = await page(a, '/cv skins', '外观')
@@ -219,6 +309,7 @@ async function run () {
   console.log('PASS only the next slot is offered, from an empty list to five saved presets')
   await a.ask('range', '已进入个人靶场')
   await model(a, 'knife_skin/starter_rustport')
+  await inspect(a, b, 'range')
   await a.ask('skins', '练习期间不可用')
   await a.ask('leave', '原配装已恢复')
   await a.ask('queue proving', '已加入匹配')
@@ -226,6 +317,7 @@ async function run () {
   await a.expect('行动 #')
   await a.ask('presets', '大厅未排队')
   await model(a, 'knife_skin/starter_rustport')
+  await inspect(a, b, 'raid')
   await a.ask('leave confirm', '已放弃本次行动')
   await model(a, 'knife_skin/starter_rustport')
   await stop()

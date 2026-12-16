@@ -114,6 +114,8 @@ final class Game {
     private final CosmeticMenu cosmetics;
     private final HideoutMenu hideout;
     private final Map<UUID, Cargo> lobby = new HashMap<>();
+    private final SwapKeys swapKeys = new SwapKeys(this::input);
+    private final LookInspection inspection = new LookInspection(this::canInspect, this::packLoaded);
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final List<Intent> inputFrame = new ArrayList<>();
     private final Map<Player, Instance> explicitUse = new java.util.IdentityHashMap<>();
@@ -470,6 +472,7 @@ final class Game {
         if (Files.isDirectory(settings.content().resolve("templates/craftov_lobby/region"))) stations.install(catalog);
     }
 
+    SwapKeys swapKeys() { return swapKeys; }
     boolean pointerEnabled(Player player) { return hud.compatible(player); }
     boolean packLoaded(Player player) { return packs.loaded(player); }
 
@@ -724,6 +727,8 @@ final class Game {
     }
 
     void quit(Player player) {
+        swapKeys.quit(player);
+        inspection.quit(player);
         arrivals.cancel(player);
         stations.clearGuide(player);
         replay.quit(player);
@@ -1556,6 +1561,7 @@ final class Game {
             if (now % 200 == 0) market.tick();
             // Drain the previous input phase before the clock advances any exit. A valid down
             // or elimination must win over a simultaneous extraction deadline.
+            swapKeys.tick(now);
             drainInputs();
             if (!practice.isEmpty()) tickPractice();
             if (now % 200 == 0) cooldown.values().removeIf(until -> until <= now);
@@ -1575,6 +1581,7 @@ final class Game {
                 var raid = raids.get(entry.getKey());
                 if (raid != null) replay.record(new Access(raid), entry.getValue().guards().bodies(), now);
             }
+            inspection.tick(now);
             replay.tick(now);
             if (now % 5 == 0) {
                 for (Launch launch : queue.poll(now, worlds::groups)) launch(launch);
@@ -1826,7 +1833,20 @@ final class Game {
         }
     }
 
-    enum Input { SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH, SWING, INTERACT, FOCUS_END }
+    private boolean canInspect(Player player) {
+        UUID id = player.getUuid();
+        if (stopping || !player.isOnline() || player.isRemoved() || online.get(id) != player
+                || transfers.busy(player) || replay.watching(player)) return false;
+        if (player.getInstance() == worlds.lobby()) return partyLobby(player);
+        Practice session = practice.get(id);
+        if (session != null) return session.active(player);
+        Seat seat = seats.get(id);
+        if (seat == null || !activeSeat(player, seat)) return false;
+        Actions match = actions.get(seat.raid.world());
+        return match != null && !match.downed(id) && match.personalProgress(id) == null;
+    }
+
+    enum Input { INSPECT, SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH, SWING, INTERACT, FOCUS_END }
 
     // An interaction animation and an explicit use may arrive in either order. Suppress only
     // ambiguous swings on the same connection in the same instance for this one input frame.
@@ -1856,7 +1876,9 @@ final class Game {
     private record Intent(Player player, Instance source, Input action, int slot, ItemStack item) {}
 
     void input(Player player, Instance source, Input input) {
-        if (stopping || source == worlds.lobby()) return;
+        if (stopping) return;
+        if (source == worlds.lobby() && input != Input.SWITCH && input != Input.INSPECT
+                && !(input == Input.SWING && player.getHeldSlot() == Cargo.KNIFE)) return;
         inputs.offer(new Intent(player, source, input, player.getHeldSlot(), player.getItemInMainHand()));
     }
 
@@ -1864,6 +1886,13 @@ final class Game {
         Player player = intent.player();
         Input input = intent.action();
         if (intent.source() != player.getInstance() || online.get(player.getUuid()) != player) return;
+        if (input == Input.SWITCH) inspection.switched(player);
+        if (input == Input.INSPECT) {
+            if (intent.slot() == Cargo.KNIFE) inspection.press(player, now);
+            return;
+        }
+        if (input == Input.SWING && intent.slot() == Cargo.KNIFE) inspection.swing(player, now);
+        if (intent.source() == worlds.lobby()) return;
         if (input == Input.FOCUS_END) {
             // Preserve input order. The optional message can only end the sender's existing
             // view in the same slot and instance, never start an action or change inventory.

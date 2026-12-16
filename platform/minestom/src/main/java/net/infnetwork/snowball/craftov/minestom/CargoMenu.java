@@ -364,7 +364,8 @@ final class CargoMenu {
     private ItemStack cell(Cargo c, int slot) {
         if (slot == Cargo.KNIFE) return ItemStack.of(Material.PAPER)
                 .with(DataComponents.ITEM_MODEL, c.look().model()).withCustomName(text(c.look().title()))
-                .withLore(List.of(text("档案外观 · 固定格位")));
+                .with(DataComponents.USE_COOLDOWN, LookInspection.MARKER)
+                .withLore(List.of(text("档案外观 · 固定格位 · F 检视")));
         if (slot == Cargo.TERMINAL) return button("terminal", "战术终端 · 右键打开");
         if (!c.unlocked(slot)) return slot < 18 ? button("locked_rig", "胸挂未解锁") : button("locked_pack", "背包未解锁");
         ItemRecord item = c.at(slot);

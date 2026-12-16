@@ -141,7 +141,7 @@ def continuous(session, run, mark, packed):
             'Expected multiple consecutive confirmations in a fresh practice session')
 
 
-def exercise(run, case, server, state, native, pack, shots, video):
+def exercise(run, case, server, state, native, pack, shots, mode):
     fabric = case == 'inf'
     packed = case != 'plain'
     name = 'Mix' + secrets.token_hex(4)
@@ -189,15 +189,19 @@ def exercise(run, case, server, state, native, pack, shots, video):
     session.key('Escape')
     time.sleep(.65)
     session.clear_chat()
-    session.cmd('cv range')
-    wait(lambda: '已进入个人靶场' in chat(), 'solo practice', 20)
-    time.sleep(3)
+    if mode != 'peers':
+        session.cmd('cv range')
+        wait(lambda: '已进入个人靶场' in chat(), 'solo practice', 20)
+        time.sleep(3)
     device_lines = re.findall(r'OpenAL initialized on device ([^\r\n]+)', chat())
     require(device_lines and set(device_lines) == {'Wave File Writer'}, 'Client did not select the wave writer')
     checks = audit(log.read_text(errors='replace'), active=True)
     require(len(device_lines) == checks, 'Inconsistent game and mixer device logs')
-    print('PASS game device and practice', case, flush=True)
-    if video:
+    print('PASS game device', case, flush=True)
+    if mode == 'peers':
+        from peer_mix import capture
+        capture(run, server, session, wait, chat)
+    elif mode == 'video':
         from practice_video import capture
         session.clear_chat()
         start = len(chat())
@@ -257,7 +261,7 @@ def audio_controls(run, session, audio, packed, chat, wait):
     print('PASS markers', marks, flush=True)
 
 
-def run_case(parent, case, native, pack, video):
+def run_case(parent, case, native, pack, mode):
     shots = mixed.load_shots()
     mixed.CONTROL = CONTROL
     for port in (SERVER, PACK, CONTROL):
@@ -269,6 +273,9 @@ def run_case(parent, case, native, pack, video):
     env = dict(PATH=os.environ['PATH'], HOME=str(folder), TMPDIR=str(folder), LANG='en_US.UTF-8',
                JAVA_OPTS='-Djava.awt.headless=true -XX:ActiveProcessorCount=4', CRAFTOV_PORT=str(SERVER),
                CRAFTOV_AUTH='local', CRAFTOV_CONTENT=str(ROOT / 'build/world-content'))
+    if mode == 'peers':
+        from peer_mix import prepare
+        env.update(prepare(ROOT, folder))
     env['JAVA_OPTS'] += ' -Djava.util.logging.config.file=' + enable_trace(folder).name
     if case != 'plain':
         env.update(CRAFTOV_PACK_FILE=str(pack), CRAFTOV_PACK_PORT=str(PACK))
@@ -284,7 +291,7 @@ def run_case(parent, case, native, pack, video):
         require(shots.listener_pid(SERVER) == server.pid and shots.process_cwd(server.pid) == folder,
                 'Not the temporary server')
         require(shots.listener_pid(PACK) == (server.pid if case != 'plain' else None), 'Wrong pack owner')
-        exercise(run, case, server, state, native, pack, shots, video)
+        exercise(run, case, server, state, native, pack, shots, mode)
     finally:
         try:
             mixed.stop_child(state.get('child'))
@@ -303,7 +310,12 @@ def run_case(parent, case, native, pack, video):
     if case == 'inf':
         mod, = (run / 'client/mods').glob('inf-client-*.jar')
         report.update(inf=mod.name, inf_sha256=digest(mod))
-    if video:
+    if mode == 'peers':
+        from peer_mix import analyse as analyse_peers
+        report['peers'] = analyse_peers(run, pack)
+        print('PASS', case, 'five peer mixes', report['peers'], flush=True)
+        return report
+    if mode == 'video':
         from practice_video import export
         report['video'] = export(run, CACHE, pack)
         print('PASS', case, report['video'], flush=True)
@@ -320,11 +332,13 @@ def run_case(parent, case, native, pack, video):
 def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--video', action='store_true', help='Record the packed practice scene instead of audio controls')
+    scene = parser.add_mutually_exclusive_group()
+    scene.add_argument('--video', dest='mode', action='store_const', const='video', help='Record practice video')
+    scene.add_argument('--peers', dest='mode', action='store_const', const='peers', help='Check five distance mixes')
     parser.add_argument('--cases', nargs='+', choices=('vanilla', 'inf', 'plain'))
     args = parser.parse_args()
-    args.cases = args.cases or (['vanilla', 'inf'] if args.video else ['vanilla', 'inf', 'plain'])
-    require(not args.video or 'plain' not in args.cases, 'This video scenario needs the server pack')
+    args.cases = args.cases or (['vanilla', 'inf'] if args.mode else ['vanilla', 'inf', 'plain'])
+    require(not args.mode or 'plain' not in args.cases, 'This scenario needs the server pack')
     require(__debug__ and len(set(args.cases)) == len(args.cases), 'Use unique cases and enable assertions')
     require(platform.system() == 'Darwin' and platform.machine() == 'arm64' and (ROOT / '.git').is_file(),
             'Requires an independent Apple Silicon worktree')
@@ -347,7 +361,7 @@ def main():
     results = dict(minecraft=VERSION, server_sha256=digest(jar), zip_sha1=digest(pack, 'sha1'),
                    native_sha256=LIBRARY, cases={})
     for case in args.cases:
-        results['cases'][case] = run_case(parent, case, native, pack, args.video)
+        results['cases'][case] = run_case(parent, case, native, pack, args.mode)
         (parent / 'summary.json').write_text(json.dumps(results, indent=2) + '\n')
 
 

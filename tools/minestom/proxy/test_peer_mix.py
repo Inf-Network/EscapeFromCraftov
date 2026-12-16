@@ -1,8 +1,12 @@
 """Offline controls for independent distance-band contributions."""
 import unittest
+import subprocess
+from unittest.mock import Mock, patch
+from pathlib import Path
+import tempfile
 import numpy as np
 
-from peer_mix import RATE, fit
+from peer_mix import RATE, fit, capture
 
 
 class PeerMixTest(unittest.TestCase):
@@ -35,3 +39,18 @@ class PeerMixTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             fit(pcm, [self.groups[0], self.groups[0]])
         self.assertEqual(fit(pcm, [self.groups[0]])['names'], ('a',))
+
+
+class PeerCleanupTest(unittest.TestCase):
+    def test_unresponsive_sources_are_reaped_after_capture_failure(self):
+        child = Mock()
+        child.poll.return_value = None
+        child.wait.side_effect = [subprocess.TimeoutExpired('node', 5), 1]
+        with tempfile.TemporaryDirectory() as root, patch('peer_mix.subprocess.Popen', return_value=child):
+            run = Path(root)
+            (run / 'mix.wav').touch()
+            with self.assertRaisesRegex(RuntimeError, 'bot login failed'):
+                capture(run, Mock(pid=1), Mock(), Mock(side_effect=RuntimeError('bot login failed')), Mock())
+        child.terminate.assert_called_once()
+        child.kill.assert_called_once()
+        self.assertEqual(child.wait.call_count, 2)

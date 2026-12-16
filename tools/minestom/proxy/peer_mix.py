@@ -6,6 +6,7 @@ import subprocess
 
 import numpy as np
 
+from mixed import stop_child
 from audio_pcm import HEADER, RATE, check_header, match, references, require, write_clip
 
 SPAWNS = ((13.5, 95.5), (15.5, 95.5), (39.5, 95.5), (73.5, 95.5), (103.5, 95.5), (103.5, 15.5))
@@ -53,9 +54,7 @@ def capture(run, server, session, wait, chat):
             session.cmd('cv leave confirm')
             wait(lambda: '已放弃' in chat(), 'listener exit', 12)
         finally:
-            if bots.poll() is None:
-                bots.terminate()
-                bots.wait(timeout=12)
+            stop_child(bots)
 
 
 def fit(mono, groups):

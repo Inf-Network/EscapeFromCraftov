@@ -201,7 +201,8 @@ def main(plain, cache, height):
         click(254, top + 10)
         expect('已选中「肾上腺素」 · 快捷栏第 4 格')
         time.sleep(2.1)
-        capture('selected')
+        # Selection has closed the dialog. Parking the captured mouse would turn the camera.
+        session.shot('selected')
         assert json.loads(profile.read_text())['deployment'] == departure
         # Each spawn on the built-in test map faces the common exit five blocks away.
         session.down('w')
@@ -209,6 +210,7 @@ def main(plain, cache, height):
             time.sleep(1.1)
         finally:
             session.up('w')
+        session.shot('arrival')
         expect('撤离成功')
         expect('行动结算')
         capture('settled')

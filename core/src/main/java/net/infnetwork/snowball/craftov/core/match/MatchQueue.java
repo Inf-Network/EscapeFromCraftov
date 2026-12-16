@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.ToIntFunction;
 
@@ -77,6 +78,11 @@ public final class MatchQueue {
     /** Withdraw only the original solo registration, never another signup or an entire team. */
     public synchronized boolean cancelSolo(UUID member, long ticket) {
         return ticket >= 0 && queue.soloTicket(member) == ticket && queue.cancel(member).isPresent();
+    }
+
+    /** Look up a single live member without exposing the rest of their signup. */
+    public synchronized Optional<Pool> poolOf(UUID member) {
+        return queue.poolOf(member);
     }
 
     public synchronized boolean queued(UUID member) {

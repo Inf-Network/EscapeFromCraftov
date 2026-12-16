@@ -24,8 +24,10 @@ public record PublicCounts(long updated, int lobby, int queued, int playing, int
         }
     }
 
+    boolean live(long now) { return updated > 0 && updated <= now && now - updated < 5000; }
+
     public @Nullable String value(String key, long now) {
-        boolean live = updated > 0 && updated <= now && now - updated < 5000;
+        boolean live = live(now);
         if (key.equalsIgnoreCase("available")) return Boolean.toString(live);
         int count = switch (key.toLowerCase(Locale.ROOT)) {
             case "online" -> lobby + queued + playing + practice;
@@ -54,16 +56,20 @@ public record PublicCounts(long updated, int lobby, int queued, int playing, int
 
     /** Never expose a truncated line to a reader that happens to poll while the writer is updating. */
     public void publish(Path directory) throws IOException {
+        write(directory, FILE, "v1 " + updated + " " + lobby + " " + queued + " " + playing + " " + practice
+                + " " + raids + "\n");
+    }
+
+    static void write(Path directory, String filename, CharSequence data) throws IOException {
         Path temp = Files.createTempFile(directory, "craftov-counts-", ".tmp");
         try {
-            Files.writeString(temp, "v1 " + updated + " " + lobby + " " + queued + " " + playing + " " + practice
-                    + " " + raids + "\n", StandardCharsets.US_ASCII);
+            Files.writeString(temp, data, StandardCharsets.US_ASCII);
             // The shared directory can be setgid for a read-only Paper group. A temp file
             // would otherwise remain 0600 even after it is moved into place.
             if (Files.getFileAttributeView(temp, PosixFileAttributeView.class) != null) {
                 Files.setPosixFilePermissions(temp, PosixFilePermissions.fromString("rw-r-----"));
             }
-            Files.move(temp, directory.resolve(FILE), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(temp, directory.resolve(filename), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(temp);
         }

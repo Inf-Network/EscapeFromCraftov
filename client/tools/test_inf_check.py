@@ -18,14 +18,14 @@ from test_inf_update import archive, digest, mod
 
 TOOLS = Path(__file__).resolve().parent
 MC = '1.21.11'
-CURRENT = '1.9.3'
+CURRENT = '1.9.4'
 LOADER = '0.20.1'
 API = '0.141.7+1.21.11'
 MANUAL = ['--minecraft', MC, '--loader', LOADER, '--java', '21']
 
 
 # The proxy's historical import fixture still calls client() with a 1.5.0 filename.
-def client(version='1.5.0', omit=None, missing_reveal=None, **kwargs):
+def client(version='1.5.0', omit=None, missing_reveal=None, missing_motion=None, **kwargs):
     with zipfile.ZipFile(io.BytesIO(mod(version=version, **kwargs))) as jar:
         files = {n: jar.read(n) for n in jar.namelist()}
     descriptor = (TOOLS.parent / 'src/main/resources/inf-client.mixins.json').read_bytes()
@@ -39,6 +39,9 @@ def client(version='1.5.0', omit=None, missing_reveal=None, **kwargs):
     for suffix in ('', '$Window', '$Mark', '$Fill'):
         if suffix != missing_reveal:
             files[f'net/infnetwork/snowball/craftov/client/CrateReveal{suffix}.class'] = b'\xca\xfe\xba\xbe'
+    for name in ('FocusMotion', 'HandPresentation', 'InfPayloads$FocusOffer', 'InfPayloads$FocusEnd'):
+        if name != missing_motion:
+            files[f'net/infnetwork/snowball/craftov/client/{name}.class'] = b'\xca\xfe\xba\xbe'
     return archive(files)
 
 
@@ -222,9 +225,16 @@ class CheckTest(unittest.TestCase):
         self.active.write_bytes(client(version='1.8.2', missing_reveal='$Window'))
         self.run_check(*MANUAL)
 
+    def test_first_person_support_classes_required_from_194(self):
+        for name in ('FocusMotion', 'HandPresentation', 'InfPayloads$FocusOffer', 'InfPayloads$FocusEnd'):
+            self.active.write_bytes(client(version=CURRENT, missing_motion=name))
+            self.run_check(*MANUAL, code=1)
+            self.active.write_bytes(client(version='1.9.3', missing_motion=name))
+            self.run_check(*MANUAL)
+
     def test_required_mixin_cannot_disappear_with_its_declaration(self):
         for name in ('GameRendererMixin', 'ConnectionMixin', 'ChatComponentAccessor',
-                     'CratePacketsMixin', 'CrateScreenMixin'):
+                     'CratePacketsMixin', 'CrateScreenMixin', 'HandRendererMixin', 'HandLayers', 'HandTransform'):
             with self.subTest(name=name):
                 self.active.write_bytes(client(version=CURRENT, omit=name))
                 self.run_check(*MANUAL, code=1)

@@ -2,6 +2,7 @@
   "required": true,
   "package": "net.infnetwork.snowball.craftov.client.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["GameRendererMixin", "ConnectionMixin", "ChatComponentAccessor", "CratePacketsMixin", "CrateScreenMixin"],
+  "client": ["GameRendererMixin", "ConnectionMixin", "ChatComponentAccessor", "CratePacketsMixin", "CrateScreenMixin",
+             "HandRendererMixin", "HandLayers", "HandTransform"],
   "injectors": { "defaultRequire": 1 }
 }

@@ -19,11 +19,15 @@ final class InfSession {
         }
     }
 
+    final FocusMotion focus = new FocusMotion();
+    final HandPresentation hand = new HandPresentation(focus);
     private boolean negotiated;
     private @Nullable Phase phase;
-    private String lobbyLabel = Phase.LOBBY.label;
+    private int practice;
     private boolean layoutEnabled;
     private boolean iconsReported;
+    private boolean releaseEnabled;
+    private int heldSlot = -1;
     private int lastLayout = -1;
     private @Nullable Object cameraPlayer, cameraLevel;
     private float cameraTarget = Float.NaN;
@@ -34,9 +38,10 @@ final class InfSession {
     void reset() {
         negotiated = false;
         phase = null;
-        lobbyLabel = Phase.LOBBY.label;
+        practice = 0;
         layoutEnabled = false;
         iconsReported = false;
+        releaseEnabled = false;
         lastLayout = -1;
         clearCamera();
     }
@@ -51,7 +56,8 @@ final class InfSession {
 
     void state(int id) {
         if (!negotiated) return;
-        lobbyLabel = Phase.LOBBY.label;
+        boolean priorRaid = inRaid();
+        var prior = phase;
         phase = switch (id) {
             case 0 -> Phase.LOBBY;
             case 1 -> Phase.QUEUE;
@@ -60,24 +66,31 @@ final class InfSession {
             default -> null;
         };
         if (phase == null) clearCamera();
+        else if (prior != phase && !(priorRaid && inRaid())) clearHand();
+        if (phase != Phase.LOBBY) practice = 0;
     }
+
+    private boolean inRaid() { return phase == Phase.RAID || phase == Phase.EXTRACTING; }
 
     @Nullable Phase phase() {
         return phase;
     }
 
-    // Only the badge changes. Camera, menus and the HUD stream keep their v1 phase.
+    // Practice shares the v1 lobby phase while keeping its own presentation lifetime.
     void practice(int mode) {
-        if (phase != Phase.LOBBY) return;
-        switch (mode) {
-            case 0 -> lobbyLabel = Phase.LOBBY.label;
-            case 1 -> lobbyLabel = "靶场";
-            case 2 -> lobbyLabel = "训练";
-        }
+        if (phase != Phase.LOBBY || mode < 0 || mode > 2 || practice == mode) return;
+        clearHand();
+        practice = mode;
     }
 
     String badgeLabel() {
-        return phase == null ? "" : phase == Phase.LOBBY ? lobbyLabel : phase.label;
+        if (phase == null) return "";
+        if (phase != Phase.LOBBY) return phase.label;
+        return switch (practice) {
+            case 1 -> "靶场";
+            case 2 -> "训练";
+            default -> Phase.LOBBY.label;
+        };
     }
 
     static boolean needsCompact(int guiHeight) { return guiHeight > 0 && guiHeight < SIX_ROW_HEIGHT; }
@@ -123,7 +136,35 @@ final class InfSession {
         clearMotion();
     }
 
+    void offerRelease(int version) {
+        releaseEnabled = phase != null && version == 1;
+        if (!releaseEnabled) heldSlot = -1;
+    }
+
+    int releaseEdge(int slot, boolean pressed) {
+        int prior = heldSlot;
+        heldSlot = -1;
+        if (!releaseEnabled || !hasHandView() || slot < 0 || slot > 1) return -1;
+        if (pressed) heldSlot = slot;
+        else if (slot == prior) return slot;
+        return -1;
+    }
+
+    private void clearHand() {
+        heldSlot = -1;
+        hand.clear();
+    }
+
+    boolean hasHandView() {
+        return inRaid() || phase == Phase.LOBBY && practice != 0;
+    }
+
+    float previousView(long now) {
+        return Float.isFinite(cameraTarget) ? focus.projection(cameraTarget, (float) modifier, now) : Float.NaN;
+    }
+
     private void clearMotion() {
+        clearHand();
         cameraTarget = Float.NaN;
         lastFrame = 0;
     }
@@ -142,6 +183,7 @@ final class InfSession {
         } else if (cameraTarget != next) {
             // End the previous interval at the tick boundary. Otherwise a slow frame charges its
             // entire duration to a target that may only have arrived a millisecond ago.
+            focus.retarget(cameraTarget, now);
             smooth(cameraTarget, true, now);
         }
         cameraTarget = next;
@@ -154,7 +196,14 @@ final class InfSession {
             clearCamera();
             return vanilla;
         }
-        return smooth(cameraTarget, true, now);
+        float shown = hand.frame(cameraTarget, now);
+        if (!Float.isFinite(shown)) return smooth(cameraTarget, true, now);
+        // Keep a single visible history. On an early reversal the ordinary filter must
+        // resume from this frame, even if the return took less than one game tick.
+        modifier = shown;
+        lastFrame = now;
+        velocity = 0;
+        return shown;
     }
 
     float smooth(float target, boolean firstPerson, long now) {

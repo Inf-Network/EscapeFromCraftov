@@ -24,6 +24,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.resources.Identifier;
+import net.minecraft.client.renderer.item.ItemModelResolver;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
@@ -58,7 +63,9 @@ public final class InfClient implements ClientModInitializer {
         // Check the previous handler even while Minecraft has no local player.
         if (!connected(BACKEND.owner()) || SESSION.phase() == null) return;
         // Vanilla skips the player FOV sample while a non-player entity owns the camera.
-        localCamera(game);
+        boolean local = localCamera(game);
+        int released = SESSION.releaseEdge(local ? SESSION.hand.selectedSlot(game) : -1, game.options.keyUse.isDown());
+        if (released >= 0) ClientPlayNetworking.send(new InfPayloads.FocusEnd(released));
         int hint = SESSION.layoutHint(game.getWindow().getGuiScaledHeight());
         if (hint >= 0) ClientPlayNetworking.send(new LayoutHint(hint));
     }
@@ -69,6 +76,8 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playC2S().register(Hello.TYPE, Hello.CODEC);
         PayloadTypeRegistry.playS2C().register(State.TYPE, State.CODEC);
         PayloadTypeRegistry.playS2C().register(Practice.TYPE, Practice.CODEC);
+        PayloadTypeRegistry.playS2C().register(InfPayloads.FocusOffer.TYPE, InfPayloads.FocusOffer.CODEC);
+        PayloadTypeRegistry.playC2S().register(InfPayloads.FocusEnd.TYPE, InfPayloads.FocusEnd.CODEC);
         PayloadTypeRegistry.playS2C().register(LayoutOffer.TYPE, LayoutOffer.CODEC);
         PayloadTypeRegistry.playC2S().register(LayoutHint.TYPE, LayoutHint.CODEC);
         PayloadTypeRegistry.playS2C().register(HudOffer.TYPE, HudOffer.CODEC);
@@ -136,6 +145,9 @@ public final class InfClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Practice.TYPE, (practice, context) -> {
             if (current(context)) SESSION.practice(practice.mode());
         });
+        ClientPlayNetworking.registerGlobalReceiver(InfPayloads.FocusOffer.TYPE, (offer, context) -> {
+            if (current(context)) SESSION.offerRelease(offer.version());
+        });
         ClientPlayNetworking.registerGlobalReceiver(LayoutOffer.TYPE, (offer, context) -> {
             if (!current(context)) return;
             SESSION.offerLayout(offer.version());
@@ -166,7 +178,13 @@ public final class InfClient implements ClientModInitializer {
     public static void sampleFovModifier(float target) {
         if (SESSION.phase() == null) return;
         Minecraft game = Minecraft.getInstance();
-        if (connected(game.getConnection())) SESSION.cameraTick(target, localCamera(game), System.nanoTime());
+        if (!connected(game.getConnection())) return;
+        long now = System.nanoTime();
+        boolean local = localCamera(game);
+        float previous = SESSION.previousView(now);
+        SESSION.cameraTick(target, local, now);
+        if (local && SESSION.hasHandView()) SESSION.hand.tick(game, previous, now);
+        else SESSION.hand.clear();
     }
 
     public static float smoothFovModifier(float vanilla) {
@@ -174,6 +192,14 @@ public final class InfClient implements ClientModInitializer {
         Minecraft game = Minecraft.getInstance();
         if (!connected(game.getConnection())) return vanilla;
         return SESSION.cameraFrame(vanilla, localCamera(game), System.nanoTime());
+    }
+
+    public static void applyHand(LivingEntity owner, ItemStack stack, ItemDisplayContext context,
+                                 ItemModelResolver resolver, ItemStackRenderState state) {
+        if (!SESSION.hasHandView()) return;
+        var game = Minecraft.getInstance();
+        if (owner != game.player || game.screen != null || !connected(game.getConnection()) || !localCamera(game)) return;
+        SESSION.hand.apply(game.player, stack, context, resolver, state);
     }
 
     private static void drawPhase(GuiGraphics graphics) {

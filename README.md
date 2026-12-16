@@ -32,6 +32,8 @@ Craftov Enhancement 1.9.3 在支持[练习状态提示](docs/migration/practice-
 
 Craftov Enhancement 1.9.4 在练习和行动中让[第一人称模型与视野同步过渡](docs/migration/focus-motion.md)。加载服务器资源包后，使用支持的普通、红点或全息视角，按住右键聚焦，松开平滑复位。带全屏遮罩的视角仍沿用资源包动画。原版玩家无需安装模组。
 
+Craftov Enhancement 1.9.5 在支持的行动中补充[护具和伤势](docs/migration/inf-ui.md#护具和伤势729)。左下角的蓝条显示头盔和护甲耐久，耐久不高于 20% 时变红。人体图的金色、红色和白色横线分别表示轻出血、重出血和骨折，绿色加号表示止痛状态。按 K 可以预览布局。
+
 [个人靶场](docs/migration/range-visual.md)里，命中后靶面会短暂亮起金色轮廓。固定靶和移动靶各自记录本次命中次数。复位靶显示剩余点数，倒下后显示倒计时，默认 3 秒后重新立起。
 
 开启指引后，机库会在下一站上方显示仅自己能看到的[金色箭头和距离](docs/migration/guide-waypoint.md)。靠近时右键展台即可进入。用 `/cv guide skip` 关闭提示，`/cv guide start` 恢复。

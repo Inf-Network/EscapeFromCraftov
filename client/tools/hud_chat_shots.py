@@ -132,8 +132,11 @@ def stamina(path, scale):
     # Read the last gold meter row in the left column, away from the text and the hotbar.
     with Image.open(path) as image:
         frame = image.convert('RGB')
+    # Body and armor shift the v3 bar right; portrait clients also scale it down.
+    probes = ((62, 68, 74), (52, 57, 62), (48, 52, 56))
     return next((y for y in range(frame.height - 1, 25 * scale, -1)
-                 if all(frame.getpixel((x * scale, y)) == (255, 199, 88) for x in (49, 55, 61))), None)
+                 if any(all(frame.getpixel((x * scale, y)) == (255, 199, 88) for x in row)
+                        for row in probes)), None)
 
 
 def exercise(shots, run, case, state, *, arrival, fabric, check_exits=False):

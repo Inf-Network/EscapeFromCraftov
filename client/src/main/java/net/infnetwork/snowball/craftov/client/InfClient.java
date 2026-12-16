@@ -85,6 +85,7 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playC2S().register(HudAck.TYPE, HudAck.CODEC);
         PayloadTypeRegistry.playC2S().register(HudCaps.TYPE, HudCaps.CODEC);
         PayloadTypeRegistry.playC2S().register(InfPayloads.IconCaps.TYPE, InfPayloads.IconCaps.CODEC);
+        PayloadTypeRegistry.playC2S().register(InfPayloads.ConditionCaps.TYPE, InfPayloads.ConditionCaps.CODEC);
         CompetitionClient.install();
         var file = FabricLoader.getInstance().getConfigDir().resolve("inf-hud.json");
         settings = HudSettings.load(file);
@@ -158,6 +159,8 @@ public final class InfClient implements ClientModInitializer {
                 context.responseSender().sendPacket(new HudAck(HudFrame.VERSION));
                 // V1 servers ignore the additional capability and keep sending their original frames.
                 context.responseSender().sendPacket(new HudCaps(HudFrame.DETAILED));
+                // A separate optional capability preserves the v2 detail on older hosts.
+                context.responseSender().sendPacket(new InfPayloads.ConditionCaps(1));
                 LOG.debug("Enabled INF HUD v{}", HudFrame.VERSION);
             }
         });

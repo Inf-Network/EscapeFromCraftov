@@ -230,8 +230,8 @@ final class TerminalMenu {
         boolean painted = loaded.test(p);
         var layout = layouts.getOrDefault(p.getUuid(), TerminalLayout.automatic(p));
         var page = new TerminalDialog(painted ? MAIN : null, "战术终端 · " + game.terminalName(p.getUuid()),
-                layout == TerminalLayout.DIALOG ? null : new ChestTerminal("main", painted, layout, () -> {
-                    layout(p, layout.toggleRows());
+                layout == TerminalLayout.DIALOG ? null : new ChestTerminal("main", painted, layout, selected -> {
+                    layout(p, selected);
                     main(p);
                 }, -1, null));
         page.tile("deploy", "开始行动", painted && (next == Guide.Step.DEPLOY || next == Guide.Step.EXTRACT) ? "next" : "normal",
@@ -248,6 +248,12 @@ final class TerminalMenu {
         page.shortcut("mail", "邮件", "查看系统邮件和附件", () -> game.command(p, new String[]{"mail"}));
         page.shortcut("report", "个人战报", "查看最近 20 场行动", () -> game.rankPanel().reports(p));
         page.shortcut("mailbox", "暂存箱", "", () -> game.command(p, new String[]{"mailbox"}));
+        if (layout == TerminalLayout.DIALOG) {
+            page.shortcut("compact", "三行模式", "短屏三行菜单，仓库和交易行同步切换\n右键布局按钮返回对话框", () -> {
+                layout(p, TerminalLayout.COMPACT);
+                main(p);
+            });
+        }
         page.tile("trader", "商人", "normal", "军需处", () -> game.command(p, new String[]{"trader"}));
         page.tile("hideout", "藏身处", "normal", "设施、生产、情报与扩容", () -> game.command(p, new String[]{"hideout"}));
         page.tile("escort", "护航大厅", "normal", "发布委托或入队护航", () -> game.command(p, new String[]{"escort"}));
@@ -347,8 +353,8 @@ final class TerminalMenu {
                 + current.name() + " · " + choice.tier.label + (options.ranked() ? " · 排位" : "")
                 + (queued || chest ? "" : " · " + current.summary(choice.tier))
                 + (queued && !painted && !compactQueue ? " · " + mode : ""),
-                chest ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted, layout, () -> {
-                    layout(p, layout.toggleRows());
+                chest ? new ChestTerminal(queued ? "deploy_queued" : "deploy", painted, layout, selected -> {
+                    layout(p, selected);
                     deploy(p, requested, changed || !party.equals(game.terminalParty(p)), offset);
                 }, offset,
                         next -> deploy(p, requested, !party.equals(game.terminalParty(p)), next)) : null);

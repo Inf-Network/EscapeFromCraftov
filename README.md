@@ -60,7 +60,7 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 对局中输入 `/cv`，在行动终端点击「伤势详情」（无包时为「生命状态」），可查看生命、体力、倒地与救援倒计时、部位伤势和当前效果。[恢复用品](docs/migration/condition-actions.md)每页三组，显示页码。原版 [320×180 和 320×240](docs/migration/short-status.md) 下，详情页无需滚动就能点选、翻页和刷新。倒计时更新会保留本页。点击用品只选中或移到快捷栏，使用需另行操作。点击底部返回按钮或按 Esc 回到行动终端。
 
-战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局。加载配套资源包后，即使原版窗口只有 [320×180](docs/migration/terminal-short-screen.md)，大厅终端首屏也能完整看到并点击每日任务、赛季通行证、排位战绩和收藏室。邮件、个人战报和暂存箱在顶部和底部都有入口。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮，仓库和随身物资使用[原版图标](docs/migration/inventory-fallback.md)。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
+战术终端、部署、干员、行动终端、每日任务、通行证和收藏室共用适配窄屏的布局。加载配套资源包后，即使原版窗口只有 [320×180](docs/migration/terminal-short-screen.md)，大厅终端首屏也能完整看到并点击每日任务、赛季通行证、排位战绩和收藏室。邮件、个人战报、暂存箱和三行模式在顶部和底部都有入口。较矮的窗口可滚动查看下方操作。未加载配套资源包时显示原版按钮，仓库和随身物资使用[原版图标](docs/migration/inventory-fallback.md)。外部托管换包请更新[图形菜单兼容声明](tools/minestom/pack.md)。
 
 报名之前，在 `/cv deploy`、`/cv deploy chest` 或 `/cv deploy compact` 里把鼠标移到地图上，可查看[各开放难度的等待人数和每局小队上限](docs/migration/queue-cards.md)。同一地图、同一难度的普通与排位玩家一起计数。切换地图、难度或重新打开部署页可更新人数。
 
@@ -72,7 +72,9 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在仓库或行动背包中，把鼠标移到上半部分底排中间的箱子，可以查看[随身负重和估价](docs/migration/load-summary.md)，包括舒适和超载阈值、对移动速度的影响、战备值与独立计算的安全箱价值。
 
-习惯箱式菜单的玩家可用 `/cv menu chest` 或 `/cv deploy chest` 打开[箱式终端和部署页](docs/migration/chest-terminal.md)。若窗口上下被裁切，点右侧「切换三行模式」，或直接输入 `/cv menu compact`、`/cv deploy compact`。原版 320×180 可完整显示[三行菜单和快捷栏](docs/migration/compact-terminal.md)。选三行后，仓库和交易行也会直接用三行。点第三行右数第二格可恢复普通箱式，同时将仓库和交易行恢复为六行。输入 `/cv menu dialog` 或 `/cv deploy dialog` 可随时切回对话框。选择在重连后保留，服务器重启后恢复默认对话框。
+小屏玩家在大厅打开 `/cv`，点「三行模式」即可切换到[三行终端](docs/migration/compact-terminal.md)。带资源包时入口在顶部金色快捷栏最右侧，无包时在第三行最右侧。部署、仓库和交易行也会使用三行。三行终端第三行右数第二格是布局按钮，左键切回普通箱式，右键返回对话框。返回对话框会保留本次连接里仓库和交易行的行数。用 `/cv menu auto` 可恢复自动布局。
+
+也可输入 `/cv menu chest` 或 `/cv deploy chest` 直接打开[普通箱式终端和部署页](docs/migration/chest-terminal.md)。将末尾的 `chest` 改成 `compact` 可直接打开三行模式，改成 `dialog` 则切回对话框。终端布局选择在重连后保留，服务器重启后恢复自动。
 
 输入 `/cv ` 或 `/party ` 后按 Tab 可查看[当前可用的命令和参数](docs/migration/completion.md)。地图只列出本服开放的难度，邀请和移除只列出当前小队可以操作的人。
 

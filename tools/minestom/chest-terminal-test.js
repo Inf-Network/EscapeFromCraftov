@@ -161,9 +161,10 @@ async function chest (bot, action, text) {
   return window
 }
 const pick = (bot, slot, text) => chest(bot, () => click(bot, bot.currentWindow, slot), text)
-async function dialog (bot, command, text) {
+async function dialog (bot, action, text) {
   const index = bot.dialogs.length
-  bot.chat(command)
+  if (typeof action === 'string') bot.chat(action)
+  else action()
   const page = await wait(() => bot.dialogs[index], `dialog ${text}`)
   assert(page.title.text.includes(text), page.title.text)
   return page
@@ -241,18 +242,21 @@ async function lowerInventory (bot) {
 }
 
 async function shortcuts (a, b) {
-  const labels = ['邮件', '个人战报', '暂存箱']
+  const labels = ['邮件', '个人战报', '暂存箱', '三行模式']
   const plain = await dialog(b, '/cv', '战术终端')
   assert.equal(plain.columns, 4)
   assert(plain.actions.every(button => button.width === 66))
-  assert.deepEqual(plain.actions.slice(8, 11).map(button => button.label), labels)
+  assert.deepEqual(plain.actions.slice(8, 12).map(button => button.label), labels)
   const art = await dialog(a, '/cv', '战术终端')
+  assert.equal(art.columns, 4)
   assert.deepEqual(art.actions.map(button => button.label), labels)
   const tokens = art.actions.map(button => button.action.command)
   for (const token of tokens) assert(JSON.stringify(art.body).includes(token))
   b.chat(tokens[1])
+  b.chat(tokens[3])
   await complete(b, '/cv menu ')
   assert.equal(b.dialogs.at(-1), plain)
+  assert(!b.currentWindow)
   const reports = await dialog(a, tokens[1], '个人战报')
   a.chat(tokens[1])
   a.chat(tokens[0])
@@ -262,6 +266,7 @@ async function shortcuts (a, b) {
   const returned = await dialog(a, reports.exit_action.action.command, '战术终端')
   assert(returned.actions.every(button => !tokens.includes(button.action.command)))
   a.chat(tokens[2])
+  a.chat(tokens[3])
   await complete(a, '/cv menu ')
   assert(!a.currentWindow)
   const mail = await chest(a, returned.actions[0].action.command, '系统邮件')
@@ -421,6 +426,8 @@ async function compact (a, b) {
   assert.equal(model(back, 0), undefined)
   const full = await pick(b, 25, '战术终端')
   assert.equal(full.inventoryStart, 54)
+  await dialog(b, () => click(b, full, 35, 0, 1), '战术终端')
+  await dialog(b, '/cv', '战术终端')
   console.log('PASS packed and plain compact switches, all slots, single insurance toggle, tier and quote')
 
   const old = await chest(a, '/cv deploy', '试验场')
@@ -456,12 +463,25 @@ async function compact (a, b) {
   assert.equal(a.lines.filter(line => line.includes('已取消匹配')).length, 1)
   assert.equal(a.lines.filter(line => line.includes('自动投保已开启')).length, 1)
   assert(!a.lines.some(line => line.includes('自动投保已关闭')))
+  // Both dialog variants must persist the same choice as /cv menu compact.
+  for (const bot of [a, b]) {
+    const page = await dialog(bot, '/cv menu dialog', '战术终端')
+    const token = page.actions.find(button => button.label === '三行模式').action.command
+    assert.match(token, /^\/cv ui /)
+    const menu = await chest(bot, token, '战术终端')
+    assert.equal(menu.inventoryStart, 27)
+    if (bot === b) {
+      await dialog(b, () => click(b, menu, 25, 0, 1), '战术终端')
+      b.chat(token)
+      await dialog(b, '/cv', '战术终端')
+      assert(!b.currentWindow, 'a consumed shortcut must not change the dialog preference')
+    }
+  }
   // Deliberately make this connection disagree with the terminal preference before quitting.
   assert.equal((await chest(a, '/cv stash', '仓库')).inventoryStart, 27)
   assert.equal((await pick(a, 8, '仓库')).inventoryStart, 54)
   assert.equal((await chest(a, '/cv market', '交易行')).inventoryStart, 27)
   assert.equal((await pick(a, 16, '交易行')).inventoryStart, 54)
-  await dialog(b, '/cv menu dialog', '战术终端')
   assert.equal((await chest(b, '/cv stash', '仓库')).inventoryStart, 27)
   assert.equal((await chest(b, '/cv market', '交易行')).inventoryStart, 27)
   a.quit(); b.quit()
@@ -470,6 +490,8 @@ async function compact (a, b) {
   const reset = await login('l')
   assert.equal((await chest(reset, '/cv market', '交易行')).inventoryStart, 54)
   assert.equal((await chest(reset, '/cv stash', '仓库')).inventoryStart, 54)
+  reset.closeWindow(reset.currentWindow)
+  await dialog(reset, '/cv', '战术终端')
   reset.quit()
   const again = await login('k')
   assert.equal((await chest(again, '/cv stash', '仓库')).inventoryStart, 27, 'restore before first terminal visit')

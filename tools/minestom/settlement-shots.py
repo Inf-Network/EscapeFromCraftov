@@ -73,10 +73,10 @@ def extraction_map(run):
     return content
 
 
-def button_tops(frame, offset, unit, *, plain=False):
+def button_tops(frame, offset, unit, *, plain=False, narrow=False):
     # Sample both edges of a 20 px button outside its text. Plain lobby rows
     # share their left edge, which stays visible under the first-join toast.
-    x = frame.width // 2 + (-128 if plain else offset + 37) * unit
+    x = frame.width // 2 + (-128 if plain else offset + (26 if narrow else 37)) * unit
     edge = (0, 0, 0) if plain else (44, 51, 61)
     start = 32 * unit if plain else frame.height // 3
     ys = [y for y in range(start, frame.height - 19 * unit)
@@ -212,11 +212,11 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         if measured_scale(frame, cfg.plain) != unit:
             raise RuntimeError('Unexpected GUI scale')
         if cfg.plain:
-            # The plain lobby has four columns, with these three controls on row three.
+            # The plain lobby has four columns, with these four controls on row three.
             tap(frame, index * 68 - 102, 2, plain=True)
         else:
             # Sample the gold labels above the panel, independent of the vertical centering.
-            x = width // 2 + (index - 1) * 80 * unit
+            x = width // 2 + (-90, -34, 26, 86)[index] * unit
             ys = [y for y in range(33 * unit, 90 * unit) if any(
                 frame.getpixel((xx, y)) == (255, 170, 0) for xx in range(x - 12 * unit, x + 12 * unit, 2))]
             if not ys:
@@ -289,15 +289,36 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         return home
 
     def bottom_shortcut(home, index, tag):
-        # Only the right sample lies outside the permanently visible 150 px footer.
-        if not button_tops(home, 94, unit):
+        # The two outer columns extend beyond the fixed 150 px footer.
+        offsets = (-102, -34, 34, 102)
+        if not button_tops(home, offsets[-1], unit, narrow=True):
             session.mouse_to(width // 2, height // 2)
             session.xdo('click', '--repeat', '10', '5')
             home = capture('terminal-bottom-' + tag, '战术终端')
-        rows = [button_tops(home, dx, unit) for dx in (-94, 0, 94)]
+        rows = [button_tops(home, dx, unit, narrow=True) for dx in offsets]
         if not all(rows) or len({row[0] for row in rows}) != 1:
             raise RuntimeError(f'Missing terminal buttons {rows}')
-        tap(home, (index - 1) * 94, 0)
+        click(width // 2 + offsets[index] * unit, rows[index][0] + 10 * unit)
+
+    def compact_return(home, source):
+        # A three-row chest is 176 x 168. Right-click only the layout slot (25).
+        compact = capture('compact-' + source, '战术终端')
+        left = ((width + unit - 1) // unit - 176) // 2
+        top = ((height + unit - 1) // unit - 168) // 2
+        border = (0, 0, 0) if cfg.plain else (7, 9, 12)
+        for y in (top + 5, top + 160):
+            if not any(compact.getpixel((x, y * unit)) == border for x in range(left * unit - unit, left * unit + unit)):
+                raise RuntimeError(f'Missing compact chest edge at {left}, {y}')
+        session.mouse_to((left + 16 + 7 * 18) * unit, (top + 26 + 2 * 18) * unit)
+        time.sleep(.25)
+        session.xdo('click', '3')
+        restored = capture('dialog-' + source, '战术终端')
+        if not heading(home) or heading(restored) != heading(home):
+            raise RuntimeError('Layout slot did not restore the terminal dialog')
+        if not cfg.plain and terminal_tiles(restored, unit) != terminal_tiles(home, unit):
+            raise RuntimeError('Layout switch moved the task row')
+        print('PASS compact round trip', source, width, height, unit, flush=True)
+        return restored
 
     session.wait_until(loaded, 65, 'pack')
     time.sleep(4)
@@ -359,8 +380,14 @@ exec /usr/bin/sandbox-exec -p '{sandbox(cfg.port, ORIGIN)}' /usr/bin/java "$@"
         if not heading(deploy) or heading(deploy) == heading(home):
             raise RuntimeError('Deployment tile did not open')
         session.key('Escape')
-        if heading(capture('deploy-return', '战术终端')) != heading(home):
+        returned = capture('deploy-return', '战术终端')
+        if heading(returned) != heading(home):
             raise RuntimeError('Escape from deployment did not restore the terminal')
+        shortcut(returned, 3)
+        restored = compact_return(returned, 'shortcut')
+        if cfg.terminal == 'packed':
+            bottom_shortcut(restored, 3, 'compact')
+            compact_return(restored, 'bottom')
         return
     if full:
         if peer.poll() is not None:

@@ -1,7 +1,7 @@
 // Run after :platform:minestom:installDist with build/world-content from export_maps.py.
 // Only the child launched here is contacted. Use PORT=26193 in the HUD worktree.
 const assert = require('node:assert/strict')
-const { spawn, execFileSync } = require('node:child_process')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
@@ -23,9 +23,9 @@ function fixtures () {
   const original = path.join(root, 'build/world-content')
   assert(fs.existsSync(path.join(original, 'maps/proving.yml')), 'Missing build/world-content')
   cwd = fs.mkdtempSync(path.join(root, 'build/exits-'))
-  execFileSync('python3', ['-c', `
+  return JSON.parse(execFileSync('python3', ['-c', `
 from pathlib import Path
-import sys, yaml, shutil, copy
+import sys, yaml, shutil, copy, json
 src = Path(sys.argv[1])
 out = Path('content')
 (out / 'maps').mkdir(parents=True)
@@ -47,7 +47,8 @@ for name, kind in [('home','ALWAYS'),('clock','TIMED'),('paid','PAID'),('broke',
         target['seconds'] = 4
         data['containers'] = [dict(type='test_carry', x=target['x'] + 1, y=target['y'], z=target['z'])]
     (out / 'maps' / (name+'.yml')).write_text(yaml.safe_dump(data, allow_unicode=True))
-`, original], { cwd })
+print(json.dumps({p['type']: p for p in base['extracts']}))
+`, original], { cwd, encoding: 'utf8' }))
 }
 
 async function wait (check, description, timeout = 16000) {
@@ -63,8 +64,15 @@ async function wait (check, description, timeout = 16000) {
   }
 }
 
+function listeners () {
+  const result = spawnSync('lsof', ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn'], { encoding: 'utf8' })
+  if (result.error || result.stderr || ![0, 1].includes(result.status)) throw result.error || Error(result.stderr)
+  return result.stdout.split('\n').filter(line => /^[pn]/.test(line))
+}
+
 async function start () {
   assert(!server || server.closed)
+  assert.deepEqual(listeners(), [], `port ${port} busy`)
   const child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true', LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd,
     ...modelPack.env,
@@ -80,6 +88,9 @@ async function start () {
     stream.setEncoding('utf8').on('data', text => { run.log = (run.log + text).slice(-16000) })
   }
   await wait(() => run.log.split('\n').some(line => line.startsWith('Done (') && line.includes(`127.0.0.1:${port} maps=`)), 'own server', 45000)
+  assert.deepEqual(listeners(), [`p${child.pid}`, `n127.0.0.1:${port}`], 'unexpected listener')
+  const directory = execFileSync('lsof', ['-a', '-p', String(child.pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8' })
+  assert(directory.split('\n').includes('n' + fs.realpathSync(cwd)), 'wrong server directory')
 }
 
 async function stop (crash = false) {
@@ -175,8 +186,26 @@ function waitForWindow (bot) {
   return wait(() => opened, 'inventory contents')
 }
 
+// Every exit is at the same elevation. Match the actual center or ring before checking height.
+function dustAt (bot, exit, height, radius = 0) {
+  return bot.particles.some(p => p.particle.type === 'dust' && Math.abs(p.y - exit.y - height) < .01 &&
+    Math.abs(Math.hypot(p.x - exit.x, p.z - exit.z) - radius) < .01)
+}
+
+function insideView (bot, exit) {
+  assert(dustAt(bot, exit, .15, exit.radius), `${bot.username} missing ${exit.id} ring`)
+  assert(dustAt(bot, exit, 10.5), `${bot.username} missing ${exit.id} beam tip`)
+  assert(!dustAt(bot, exit, 1.5), `${bot.username} received ${exit.id} beam at eye height inside the ring`)
+}
+
+function outsideView (bot, exit) {
+  for (let i = 0; i < 8; i++) {
+    assert(dustAt(bot, exit, i * 1.5), `${bot.username} missing ${exit.id} beam at +${i * 1.5}`)
+  }
+}
+
 async function exercise () {
-  fixtures()
+  const exits = fixtures()
   await start()
   let a = await login('A')
   const b = await login('B'), c = await login('C'), timed = await login('D')
@@ -185,8 +214,9 @@ async function exercise () {
   await hud(b, '限时撤离点')
   await hud(b, '秒后开放')
   await success(a)
-  assert(a.particles.some(packet => Math.abs(packet.y - 65.15) < .01), 'missing ring')
-  assert(a.particles.some(packet => Math.abs(packet.y - 75.5) < .01), 'missing beam')
+  insideView(a, exits.ALWAYS)
+  outsideView(a, exits.PAID)
+  outsideView(a, exits.LIMITED)
   await message(b, '现已开放')
   await success(b)
   await hud(timed, '已关闭')
@@ -234,15 +264,26 @@ async function exercise () {
   assert.notEqual(one, other)
   const position = a.entity.position.floored().offset(-2, 1, 0)
   const lever = await wait(() => a.blockAt(position)?.name === 'lever' && a.blockAt(position), 'real lever')
+  const gate = exits.SWITCH
+  await walk(b, gate.x, gate.z)
   await a.activateBlock(lever)
   await Promise.all([message(a, '已拉下'), message(b, '已拉下')])
   await wait(() => a.blockAt(position).getProperties().powered, 'powered lever')
   assert(!expert.blockAt(position).getProperties().powered)
   await a.activateBlock(lever)
   await message(a, '已经开启')
-  await Promise.all([a, b, expert].map(bot => walk(bot, 106.5, 35.5)))
-  await hud(a, '电闸发车')
   await hud(b, '电闸发车')
+  // The lever stand is seven blocks from the beam. Step sideways until A is beyond
+  // the eight-block approach zone, then compare fresh packets with B in the circle.
+  await walk(a, gate.x - 7, gate.z - 6)
+  const distance = bot => Math.hypot(bot.entity.position.x - gate.x, bot.entity.position.z - gate.z)
+  assert(distance(a) > 8 && distance(b) < gate.radius, 'expected a distant and an inside viewer')
+  a.particles.length = b.particles.length = 0
+  await wait(() => dustAt(a, gate, 10.5) && dustAt(b, gate, 10.5), 'shared exit beam for both viewers', 1800)
+  insideView(b, gate)
+  outsideView(a, gate)
+  await Promise.all([a, expert].map(bot => walk(bot, gate.x, gate.z)))
+  await hud(a, '电闸发车')
   await hud(expert, '需要先开启试验场电闸')
   await command(expert, 'exits', '需要先开启')
   await Promise.all([success(a), success(b)])

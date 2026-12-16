@@ -143,6 +143,23 @@ final class ExitView {
         }
     }
 
+    private static final int BEAM_LAYERS = 8;
+    private static final double BEAM_STEP = 1.5;
+    private static final Vec BEAM_SPREAD = new Vec(.05, .2, .05);
+
+    // Dust lingers after a packet is delivered. Stop sending layers near eye height
+    // on approach, before the viewer reaches the column. Other floors keep their cue.
+    static int hiddenLayers(Pos center, Pos viewer, double eyeHeight) {
+        double dx = viewer.x() - center.x(), dz = viewer.z() - center.z();
+        if (dx * dx + dz * dz > 8 * 8) return 0;
+        double eye = viewer.y() - center.y() + eyeHeight;
+        int mask = 0;
+        for (int i = 0; i < BEAM_LAYERS; i++) {
+            if (Math.abs(eye - i * BEAM_STEP) <= 1.25) mask |= 1 << i;
+        }
+        return mask;
+    }
+
     private static void draw(Instance world, RaidExits exits, RaidExits.Gate gate, long now, int range) {
         var state = exits.state(gate, now);
         Pos c = gate.exit.center();
@@ -161,11 +178,17 @@ final class ExitView {
         }
         if (state != RaidExits.State.SHUT) {
             var dust = Particle.DUST.withProperties(tint, 2f);
-            var beam = new ArrayList<SendablePacket>(8);
-            for (int i = 0; i < 8; i++) {
-                beam.add(new ParticlePacket(dust, true, true, c.add(0, i * 1.5, 0), new Vec(.05, .2, .05), 0, 1));
+            var beam = new ArrayList<SendablePacket>(BEAM_LAYERS);
+            for (int i = 0; i < BEAM_LAYERS; i++) {
+                beam.add(new ParticlePacket(dust, true, true, c.add(0, i * BEAM_STEP, 0), BEAM_SPREAD, 0, 1));
             }
-            for (Player player : world.getPlayers()) player.sendPackets(beam);
+            for (Player player : world.getPlayers()) {
+                int hidden = hiddenLayers(c, player.getPosition(), player.getEyeHeight());
+                if (hidden == 0) player.sendPackets(beam);
+                else for (int i = 0; i < BEAM_LAYERS; i++) {
+                    if ((hidden & (1 << i)) == 0) player.sendPacket(beam.get(i));
+                }
+            }
         }
     }
 }

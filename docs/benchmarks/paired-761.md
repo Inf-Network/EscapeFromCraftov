@@ -39,7 +39,7 @@ Paper 各轮在开始移动前分别记录了 70、69、70 条 `moved too quickl
 
 ## 计时异常与复测
 
-共运行 14 次，以下 8 次未计入上表。所有样本都沿用原校验阈值。
+共运行 14 次，其中 2 次计时超限，按整组或整对排除共 8 次。所有样本都沿用原校验阈值。
 
 1. [首次六轮记录](paired-761-clock-rejected.json)及[逐刻轨迹](paired-761-clock-rejected.zip)中，第 3 次运行的 Minestom 在第 1,935 个采样刻首次超过时钟偏差限制，峰值为 11.535 ms，要求小于 10 ms。其局内窗口时长与 `ps` 采样时长之差为 −7.56 ms，绝对值超过 5 ms。整组六次排除。
 2. 保留相同的空服种子和构建，重新运行完整六次。前两对通过，第三对 Paper 的机库窗口时长之差为 −6.49 ms。按 [#653 的整对复测方式](paired-653.md)排除这一对。[配对记录](paired-761-rejected.json)及[逐刻轨迹](paired-761-rejected.zip)保留了首次尝试，标记为 `status=rejected-pair`、`pair=3`、`attempt=1`。

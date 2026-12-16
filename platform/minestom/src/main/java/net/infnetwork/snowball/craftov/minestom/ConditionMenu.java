@@ -5,6 +5,7 @@ import net.infnetwork.snowball.craftov.minestom.encounter.Actions;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
 import net.minestom.server.MinecraftServer;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.StringJoiner;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -34,6 +36,39 @@ final class ConditionMenu {
     private static final TaskSchedule INTERVAL = TaskSchedule.tick(20);
 
     private ConditionMenu() {}
+
+    // Use the same grouping for the terminal snapshot and the live detail page. A fractured
+    // part can also bleed, so count it in both rows even while a painkiller is active.
+    private static final class Injuries {
+        private final List<String> heavy = new ArrayList<>();
+        private final List<String> light = new ArrayList<>();
+        private final List<String> fractures = new ArrayList<>();
+
+        Injuries(Vitals.Condition state) {
+            for (var injury : state.injuries()) {
+                if (injury.heavyBleed()) heavy.add(injury.part());
+                if (injury.lightBleed()) light.add(injury.part());
+                if (injury.fracture()) fractures.add(injury.part());
+            }
+        }
+
+        String describe(boolean compact) {
+            var lines = new StringJoiner(compact ? "  " : "\n").setEmptyValue("无出血 · 无骨折");
+            if (!heavy.isEmpty()) lines.add("大出血 " + (compact ? heavy.size() : String.join("、", heavy)));
+            if (!light.isEmpty()) lines.add("轻出血 " + (compact ? light.size() : String.join("、", light)));
+            if (!fractures.isEmpty()) lines.add("骨折 " + (compact ? fractures.size() : String.join("、", fractures)));
+            return lines.toString();
+        }
+    }
+
+    static void card(TerminalDialog page, Vitals.Condition state, @Nullable Operator op, String skillState, Runnable open) {
+        var injuries = new Injuries(state);
+        String status = state.downSeconds() > 0 ? "倒地" : state.health() < 100 || !state.injuries().isEmpty() ? "受伤" : "正常";
+        String health = "生命 " + state.health() + "/100 · " + status;
+        String skill = op == null ? "暂无可用干员" : op.label + "·" + op.skill + " " + skillState;
+        page.linkedCard("wounds", List.of(health, injuries.describe(true), skill), "health", "生命状态",
+                health + "\n" + injuries.describe(false) + "\n点击查看伤势详情", open);
+    }
 
     // Keep both the identity and the displayed values. A replacement with the same name is a new choice.
     record Supply(int slot, ItemRecord item, String id, int count, @Nullable Double remaining,
@@ -175,21 +210,13 @@ final class ConditionMenu {
                 .append(Component.text("  ·  本局倒地 " + state.downs() + " 次", GRAY));
         if (state.rescueSeconds() > 0) down = down.append(Component.text("  队友救援中 · 剩余 " + state.rescueSeconds() + " 秒", AQUA));
 
-        // A part can have only one bleed severity, but it may also be fractured.
-        var heavy = new ArrayList<String>();
-        var light = new ArrayList<String>();
-        var fractures = new ArrayList<String>();
-        for (var injury : state.injuries()) {
-            if (injury.heavyBleed()) heavy.add(injury.part());
-            if (injury.lightBleed()) light.add(injury.part());
-            if (injury.fracture()) fractures.add(injury.part());
-        }
+        var injuries = new Injuries(state);
         var wounds = Component.text("部位伤势", GOLD);
-        if (!heavy.isEmpty()) wounds = wounds.append(Component.text("  大出血 " + String.join("、", heavy), RED));
-        if (!light.isEmpty()) wounds = wounds.append(Component.text("  出血 " + String.join("、", light), RED));
-        if (heavy.isEmpty() && light.isEmpty()) wounds = wounds.append(Component.text("  无出血", GRAY));
-        var bones = fractures.isEmpty() ? Component.text("无骨折", GRAY)
-                : Component.text("骨折  " + String.join("、", fractures), GOLD);
+        if (!injuries.heavy.isEmpty()) wounds = wounds.append(Component.text("  大出血 " + String.join("、", injuries.heavy), RED));
+        if (!injuries.light.isEmpty()) wounds = wounds.append(Component.text("  出血 " + String.join("、", injuries.light), RED));
+        if (injuries.heavy.isEmpty() && injuries.light.isEmpty()) wounds = wounds.append(Component.text("  无出血", GRAY));
+        var bones = injuries.fractures.isEmpty() ? Component.text("无骨折", GRAY)
+                : Component.text("骨折  " + String.join("、", injuries.fractures), GOLD);
         var effects = Component.text("当前效果", GOLD);
         if (state.painkillerSeconds() > 0) effects = effects.append(Component.text("  止痛 · 剩余 " + state.painkillerSeconds() + " 秒", AQUA));
         if (state.adrenalineSeconds() > 0) effects = effects.append(Component.text("  肾上腺素 · 剩余 " + state.adrenalineSeconds() + " 秒", AQUA));

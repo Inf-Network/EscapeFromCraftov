@@ -119,8 +119,13 @@ def main(plain, cache, height):
         def title(frame):
             return mask(frame, 9, 25, {(255, 170, 0), (252, 168, 0)})
 
-        def open_status(tag):
-            # Only the static raid terminal needs scrolling. The live page must never need it.
+        def open_status(tag, *, card_y=None):
+            if not plain and card_y is not None:
+                # Click the first viewport before any scrolling, including after an Escape return.
+                capture(tag + '-entry')
+                click(66, card_y)
+                return
+            # Retain the original lower button path for both layouts.
             session.mouse_to(640, height // 2)
             session.xdo('click', '--repeat', '14', '5')
             capture(tag + '-entry')
@@ -169,7 +174,7 @@ def main(plain, cache, height):
         session.cmd('cv')
         terminal = title(capture('terminal'))
         assert terminal
-        open_status('first')
+        open_status('first', card_y=68)  # Injury counts
         first = status('first', 1)
         time.sleep(2.1)
         assert status('first-live', 1) != first
@@ -184,7 +189,7 @@ def main(plain, cache, height):
         session.key('Escape')
         assert title(capture('escape')) == terminal
         # Re-enter from this terminal, without sending another command.
-        open_status('reopened')
+        open_status('reopened', card_y=50)  # Card heading
         status('reopened', 1)
         for number in range(2, 5):
             click(207 if number == 2 else 254, top + 32)

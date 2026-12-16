@@ -59,6 +59,13 @@ final class TerminalDialog {
         tiles.put(id, new PanelLayout.Tile("normal", null, null));
     }
 
+    // The entire painted card shares the button's one-use token. Plain dialogs only need the button.
+    void linkedCard(String id, List<String> lines, String button, String label, String hint, Runnable open) {
+        rows(id, lines);
+        tile(button, label, "normal", hint, open);
+        if (panel != null) tiles.put(id, tiles.get(button));
+    }
+
     void card(String id, String variant, String hint, Component... lines) {
         card(id, variant, hint, null, lines);
     }

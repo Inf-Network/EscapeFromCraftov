@@ -951,7 +951,7 @@ final class Game {
         });
         // Vanilla leaves a large gap between consecutive plain-message blocks. Keep the three
         // lines together on a short screen, while the resource pack needs one row per tile slot.
-        terminal.raid(player, seat.operator, cooldowns.left(id, now), match.downed(id), match.status(player),
+        terminal.raid(player, seat.operator, cooldowns.left(id, now), match.condition(id),
                 packs.rewardPanels(player) ? rows : List.of(String.join("\n", rows)), location(seat));
     }
 

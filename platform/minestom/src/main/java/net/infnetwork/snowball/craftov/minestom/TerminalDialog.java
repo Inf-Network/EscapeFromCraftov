@@ -96,7 +96,7 @@ final class TerminalDialog {
         // Bind both entry points to the same single-use page token.
         String command = bind(action);
         addButton(label, hint, command);
-        Component shortcut = Component.text("【  " + label + "  】", NamedTextColor.GOLD)
+        Component shortcut = Component.text("【" + label + "】", NamedTextColor.GOLD)
                 .clickEvent(ClickEvent.runCommand(command));
         if (!hint.isEmpty()) shortcut = shortcut.hoverEvent(Component.text(hint));
         shortcuts.add(shortcut);
@@ -132,7 +132,7 @@ final class TerminalDialog {
             // The vanilla widget consumes 4 px on each side. Reserve another 4 for fractional
             // advances but keep the whole body inside 320 px, even with a scrollbar.
             // A separate nine-pixel header clips the task row on a 320x180 Unicode screen.
-            var strip = shortcuts.isEmpty() ? null : Component.join(JoinConfiguration.separator(Component.text("     ")), shortcuts);
+            var strip = shortcuts.isEmpty() ? null : Component.join(JoinConfiguration.separator(Component.text("   ")), shortcuts);
             Component art = panel.render(tiles, rows, strip);
             body.add(new DialogBody.PlainMessage(art, panel.width() + 12));
         } else {
@@ -144,7 +144,7 @@ final class TerminalDialog {
         if (roster != null) body.add(new DialogBody.PlainMessage(roster, 288));
         var metadata = new DialogMetadata(title, null, true, false, DialogAfterAction.NONE, body, List.of());
         var back = new DialogActionButton(Component.text(exitLabel), null, 150, new DialogAction.RunCommand(bind(exit)));
-        if (panel == null && (fourColumns || !shortcuts.isEmpty())) {
+        if (fourColumns || !shortcuts.isEmpty()) {
             // Keep four short labels on one row even at a logical width of 320.
             var grid = buttons.stream().map(b -> new DialogActionButton(b.label(), b.tooltip(), 66, b.action())).toList();
             return new Dialog.MultiAction(metadata, grid, back, 4);

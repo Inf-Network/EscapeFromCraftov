@@ -43,11 +43,13 @@ final class DialogViewportTest {
     @Test void shortcutsReplaceOnlyTheBackdropLineAndShareTheBottomButtonTokens() {
         var panel = new PanelLayout("terminal");
         var page = new TerminalDialog(panel, "战术终端");
-        var controls = List.of("邮件", "个人战报", "暂存箱");
+        var controls = List.of("邮件", "个人战报", "暂存箱", "三行模式");
         var hits = new java.util.ArrayList<String>();
         for (var label : controls) page.shortcut(label, label, "查看" + label, () -> hits.add(label));
         var menu = assertInstanceOf(Dialog.MultiAction.class, page.build("关闭", () -> {}));
-        assertEquals(3, menu.columns());
+        assertEquals(4, menu.columns());
+        assertEquals(4, menu.actions().size());
+        assertTrue(menu.actions().stream().allMatch(button -> button.width() == 66));
         assertEquals(1, menu.metadata().body().size());
         var widget = assertInstanceOf(DialogBody.PlainMessage.class, menu.metadata().body().getFirst());
         assertTrue(widget.width() <= AVAILABLE);
@@ -56,7 +58,7 @@ final class DialogViewportTest {
         assertNotEquals(original.getFirst(), parts.getFirst());
         assertEquals(original.subList(1, original.size()), parts.subList(1, parts.size()));
         var links = parts.getFirst().children().stream().filter(c -> c.clickEvent() != null).toList();
-        assertEquals(3, links.size());
+        assertEquals(4, links.size());
         for (int i = 0; i < controls.size(); i++) {
             var link = links.get(i);
             assertNotNull(link.hoverEvent());
@@ -69,7 +71,7 @@ final class DialogViewportTest {
 
     @Test void allFourTaskTilesFitTheFirstUnicodeViewportIncludingTheirBottomHitRows() {
         var page = new TerminalDialog(new PanelLayout("terminal"), "战术终端");
-        for (String label : List.of("邮件", "个人战报", "暂存箱")) page.shortcut(label, label, "", () -> {});
+        for (String label : List.of("邮件", "个人战报", "暂存箱", "三行模式")) page.shortcut(label, label, "", () -> {});
         var ids = List.of("tasks", "season", "rank", "collection");
         var clicks = new java.util.ArrayList<String>();
         for (String id : ids) page.tile(id, id, "normal", id, () -> clicks.add(id));

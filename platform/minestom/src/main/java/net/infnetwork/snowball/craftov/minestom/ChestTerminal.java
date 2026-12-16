@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 import static net.kyori.adventure.text.format.NamedTextColor.*;
@@ -52,18 +53,21 @@ final class ChestTerminal {
     private final List<Control> maps = new ArrayList<>();
     private final String screen;
     private final boolean painted;
-    private final boolean compact;
-    private final Runnable toggle;
+    private final TerminalLayout layout;
+    private final Consumer<TerminalLayout> switchLayout;
+    private final int layoutSlot;
 
     private final int offset;
     private final @Nullable IntConsumer navigate;
 
-    ChestTerminal(String screen, boolean painted, TerminalLayout layout, Runnable toggle,
+    ChestTerminal(String screen, boolean painted, TerminalLayout layout, Consumer<TerminalLayout> switchLayout,
                   int offset, @Nullable IntConsumer navigate) {
         this.screen = screen;
         this.painted = painted;
-        this.compact = layout == TerminalLayout.COMPACT;
-        this.toggle = toggle;
+        this.layout = layout;
+        this.switchLayout = switchLayout;
+        boolean main = screen.equals("main");
+        this.layoutSlot = layout == TerminalLayout.COMPACT ? CompactChest.slot(main, "layout") : main ? 35 : 26;
         this.offset = offset;
         this.navigate = navigate;
     }
@@ -90,7 +94,8 @@ final class ChestTerminal {
             if (event.getInventory() != page || !(event.getClick() instanceof Click.Left || event.getClick() instanceof Click.Right)
                     || !player.getInventory().getCursorItem().isAir()) return;
             int slot = event.getClick().slot();
-            Server.next(() -> page.select(player, slot));
+            boolean right = event.getClick() instanceof Click.Right;
+            Server.next(() -> page.select(player, slot, right));
         });
     }
 
@@ -103,7 +108,7 @@ final class ChestTerminal {
         if (id.equals("training")) {
             if (action != null) maps.add(control);
         } else if (id.startsWith("map/")) maps.add(control);
-        else if (compact) controls.put(CompactChest.slot(screen.equals("main"), id), control);
+        else if (layout == TerminalLayout.COMPACT) controls.put(CompactChest.slot(screen.equals("main"), id), control);
         else if (id.equals("deploy")) {
             for (int slot : new int[]{9, 10, 18, 19, 27, 28}) controls.put(slot, control);
         } else if (id.equals("start")) {
@@ -125,16 +130,18 @@ final class ChestTerminal {
 
     private void open(Player player, TerminalDialog page, String exit, Runnable back, BooleanSupplier valid, int first) {
         boolean main = screen.equals("main");
+        boolean compact = layout == TerminalLayout.COMPACT;
         // The packed title glyphs contain a fixed five- or six-row background.
         var type = compact ? InventoryType.CHEST_3_ROW : main ? InventoryType.CHEST_6_ROW : InventoryType.CHEST_5_ROW;
         var heading = compact ? (main ? Component.text("战术终端 · 三行") : page.title()).color(painted ? GOLD : DARK_BLUE)
                 : painted ? title(screen, page.title()) : page.title();
         var window = new Window(player, type, heading, valid);
         controls.forEach((slot, control) -> window.put(slot, control, control.id.equals("info") ? page.quote() : List.of()));
-        window.put(compact ? CompactChest.slot(main, "layout") : main ? 35 : 26,
+        window.put(layoutSlot,
                 new Control("layout", compact ? "切换普通箱式" : "切换三行模式", "normal",
                         (compact ? "恢复六行终端与五行部署" : "适合短屏，终端与部署均为三行")
-                                + "\n对话框 /cv " + (main ? "menu" : "deploy") + " dialog", toggle), List.of());
+                                + (main ? "\n右键返回对话框" : "\n对话框 /cv deploy dialog"),
+                        () -> switchLayout.accept(layout.toggleRows())), List.of());
         if (main) {
             window.put(compact ? CompactChest.slot(true, "profile") : 49, new Control("profile", "个人档案", "normal", "", null),
                     page.roster() == null ? List.of(page.title()) : List.of(page.title(), page.roster()));
@@ -179,6 +186,7 @@ final class ChestTerminal {
         }
 
         void put(int slot, Control control, List<Component> lines) {
+            boolean compact = layout == TerminalLayout.COMPACT;
             var lore = new ArrayList<>(lines);
             if (lines.isEmpty()) control.hint.lines().forEach(line -> lore.add(Component.text(line, GRAY)));
             boolean selected = control.variant.equals("next");
@@ -201,14 +209,16 @@ final class ChestTerminal {
             if (control.action != null) actions.put(slot, control.action);
         }
 
-        void select(Player player, int slot) {
+        void select(Player player, int slot, boolean right) {
             if (used || player != owner || !player.isOnline() || player.getOpenInventory() != this
                     || !player.getInventory().getCursorItem().isAir()) return;
             Runnable action = actions.get(slot);
             if (action == null) return;
             used = true;
             player.closeInventory();
-            if (player.getInstance() == source && valid.getAsBoolean()) action.run();
+            if (player.getInstance() != source || !valid.getAsBoolean()) return;
+            if (right && slot == layoutSlot && screen.equals("main")) switchLayout.accept(TerminalLayout.DIALOG);
+            else action.run();
         }
 
         @Override public void update(Player player) { CargoMenu.syncWindow(this, player, revision); }

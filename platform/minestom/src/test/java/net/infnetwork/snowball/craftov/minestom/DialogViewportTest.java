@@ -96,6 +96,42 @@ final class DialogViewportTest {
         for (int i = 0; i < 3; i++) assertEquals(ids, clicks.subList(i * 4, i * 4 + 4));
     }
 
+    @Test void deploymentShortcutsUseTheSameCommandsAsTheCardsOrVanillaButtons() {
+        for (boolean packed : List.of(true, false)) {
+            for (boolean queued : List.of(true, false)) {
+                var page = new TerminalDialog(packed ? new PanelLayout("deploy") : null, "部署行动");
+                Runnable quote = () -> {};
+                Runnable start = () -> {};
+                page.roster("小队已变化，请队长重新确认 · 甲、乙", true);
+                page.deployment(List.of(Component.text("战备"), Component.text("入场"), Component.text("余额")),
+                        "报价详情", queued ? null : quote, "匹配条件", start, true);
+                var dialog = page.build("返回", () -> {});
+                var body = dialog.metadata().body();
+                assertEquals(packed ? 2 : 4, body.size());
+                var parts = assertInstanceOf(DialogBody.PlainMessage.class, body.getFirst()).contents().children();
+                // A painted header replaces one glyph. A plain header precedes the first line of the quote.
+                var header = packed ? parts.getFirst().children() : parts;
+                var links = header.stream().filter(c -> c.clickEvent() != null).toList();
+                assertEquals(queued ? 1 : 2, links.size());
+                if (!queued) assertNotNull(header.getFirst().hoverEvent());
+                for (int i = 0; i < links.size(); i++) {
+                    var link = links.get(i);
+                    assertNotNull(link.hoverEvent());
+                    var command = assertInstanceOf(ClickEvent.Payload.Text.class, link.clickEvent().payload()).value();
+                    assertSame(!queued && i == 0 ? quote : start, page.action(command.substring("/cv ui ".length())));
+                    if (packed) {
+                        assertTrue(parts.stream().anyMatch(c -> link.clickEvent().equals(c.clickEvent())
+                                && link.hoverEvent().equals(c.hoverEvent())));
+                    } else {
+                        var buttons = assertInstanceOf(Dialog.MultiAction.class, dialog).actions();
+                        assertEquals(links.size(), buttons.size());
+                        assertEquals(command, assertInstanceOf(DialogAction.RunCommand.class, buttons.get(i).action()).command());
+                    }
+                }
+            }
+        }
+    }
+
     @Test void plainButtonsAndBodyStillFitAtMaximumScale() {
         var page = new TerminalDialog(null, "部署行动");
         page.rows("info", List.of("报价"));

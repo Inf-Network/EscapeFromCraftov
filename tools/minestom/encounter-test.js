@@ -455,6 +455,8 @@ async function rescue (mate, target) {
     await Promise.all([idleNavigation(mate), action(target, 'extract', '撤离中', true)])
     assert(![...mate.clock.strips, ...target.clock.strips].some(line => /救援|倒地 · 剩余/.test(line)),
       'duplicate text clock on a matched connection')
+    assert.equal(target.clock.strips.filter(line => line === '队友已救起你 · 生命 35/100').length, 1)
+    assert(!target.lines.some(line => /次倒地|已被救起/.test(line)))
     console.log('PASS rescue interruption, retry and transition back to extraction')
   } else {
     assert(target.clock.strips.some(line => line.includes('队友正在救援你')))
@@ -683,13 +685,18 @@ async function downHelpScenario (prefixKey, packed, rescue = false) {
     await mate.ask('/cv leave confirm', /已放弃/)
     await advice('downed', '倒地 · 自救 /cv revive', '秒 · 自救 /cv revive')
     assert((await vitals(patient)).down)
-    await patient.ask('/cv revive', /已使用自救注射器/)
+    if (packed) {
+      patient.chat('/cv revive')
+      await wait(() => clock.strips.includes('自救成功 · 生命 35/100'), 'packed confirmation')
+    } else await patient.ask('/cv revive', /已使用自救注射器/)
   }
   await wait(() => patient.downFlag === false && !clock.current?.kind, 'INF recovered and countdown cleared')
   if (packed) {
     assert(clock.titles.some(f => f.kind === 'med' && f.label.startsWith('自救 · ')))
-    assert(!clock.strips.some(line => /救援|自救|倒地 · 剩余/.test(line)))
+    assert.deepEqual(clock.strips.filter(line => /救援|自救|倒地 · 剩余/.test(line)), ['自救成功 · 生命 35/100'])
+    assert(!patient.lines.some(line => /次倒地|已使用自救注射器|已被救起/.test(line)))
   } else {
+    assert.equal(patient.lines.filter(line => /已被救起|已使用自救注射器/.test(line)).length, 1)
     assert.equal(clock.strips.some(line => line.includes('使用自救注射器')), !rescue)
     assert.equal(clock.strips.at(-1), '', 'old recovery timer survived revival')
     assert(!clock.titles.some(f => f.kind))
@@ -755,7 +762,8 @@ async function medicalClocks () {
   const start = patient.lines.length
   patient.chat('/cv revive')
   await action(patient, 'med', '自救', false)
-  await message(patient, /已使用自救注射器/, start)
+  await wait(() => patient.clock.strips.includes('自救成功 · 生命 35/100'), 'solo recovery notice')
+  assert(!patient.lines.some(line => /次倒地|已使用自救注射器|已被救起/.test(line)))
   await idleNavigation(patient)
   const revived = await vitals(patient)
   assert(!revived.down && revived.hp > 0)

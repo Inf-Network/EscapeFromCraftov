@@ -65,7 +65,7 @@ public final class Vitals {
         @Nullable State helping;
         double speed;
         long nextHint;
-        boolean recoveryStrip;
+        long recoveryStripUntil;
 
         State(UUID id, long now) {
             this.id = id;
@@ -330,6 +330,7 @@ public final class Vitals {
         }
         interrupt(s.id);
         s.use = null;
+        clearRecoveryStrip(s);
         s.hp = 1;
         s.downTicks = downDuration(++s.downs);
         s.updated = now;
@@ -337,7 +338,9 @@ public final class Vitals {
         s.cause = cause;
         record(s, cause, before, Result.DOWNED);
         if (player.getOpenInventory() != null) player.closeInventory();
-        player.sendMessage("第" + s.downs + "次倒地 · " + downAdvice(s));
+        // The matched pack already shows live advice. Even a single chat line remains over
+        // the vanilla health panel when a quick recovery brings the panel back.
+        if (!access.vitalsPack(player)) player.sendMessage("第" + s.downs + "次倒地 · " + downAdvice(s));
         for (Player mate : access.players()) {
             if (ally(s.id, mate)) mate.sendMessage("队友 " + access.name(player) + " 倒地"
                     + (downed(mate.getUuid()) ? "。" : "，靠近并右键救援。"));
@@ -468,7 +471,8 @@ public final class Vitals {
         double before = s.hp;
         s.downTicks = 0;
         s.hp = s.downs == 1 ? 35 : 20;
-        record(s, s.rescue == null ? "自救" : "队友救援", before, Result.REVIVED);
+        boolean assisted = s.rescue != null;
+        record(s, assisted ? "队友救援" : "自救", before, Result.REVIVED);
         s.getUpUntil = now + RULES.getUpTicks();
         s.nextBleed = now + BLEED_TICKS;
         s.source = null;
@@ -477,7 +481,13 @@ public final class Vitals {
         clearRecoveryStrip(s);
         if (s.player != null) {
             if (RULES.getUpTicks() <= 0) s.player.setPose(EntityPose.STANDING);
-            s.player.sendMessage("已被救起，" + status(s.player));
+            if (access.vitalsPack(s.player)) {
+                String label = assisted ? "队友已救起你" : "自救成功";
+                s.player.sendActionBar(Component.text(label + " · 生命 " + (int) s.hp + "/100"));
+                s.recoveryStripUntil = now + 60;
+            } else if (assisted) {
+                s.player.sendMessage("已被救起，" + status(s.player));
+            }
         }
     }
 
@@ -567,7 +577,9 @@ public final class Vitals {
             case NONE -> { }
         }
         access.sync(user);
-        user.sendMessage("已使用" + access.catalog().name(use.item().id) + " · " + status(user));
+        if (med.effect() != Effect.SELF_REVIVE || !access.vitalsPack(user)) {
+            user.sendMessage("已使用" + access.catalog().name(use.item().id) + " · " + status(user));
+        }
     }
 
     private void bar(State s, String line) {
@@ -576,15 +588,16 @@ public final class Vitals {
         // Resolve the advice only on frames that need it, never over an active action.
         if (s.downTicks > 0 && s.use == null && s.rescue == null) line += " · " + downAdvice(s);
         s.player.sendActionBar(Component.text(line));
-        s.recoveryStrip = s.downTicks > 0 || s.helping != null;
+        s.recoveryStripUntil = s.downTicks > 0 || s.helping != null ? Long.MAX_VALUE : 0;
     }
 
-    // INF without the pack has no navigation strip to replace a finished clock. Clear only
-    // a timer we actually sent, synchronously before another rescue can take its place.
+    // Continuously refreshed clocks have an explicit end. The one-shot result expires
+    // with the vanilla action bar so a later transition cannot blank a different notice.
     private void clearRecoveryStrip(State s) {
         s.nextHint = now;
-        if (!s.recoveryStrip) return;
-        s.recoveryStrip = false;
+        boolean visible = s.recoveryStripUntil > now;
+        s.recoveryStripUntil = 0;
+        if (!visible) return;
         if (s.player != null && s.player.getInstance() == access.world() && !s.player.isRemoved()) {
             s.player.sendActionBar(Component.empty());
         }
@@ -622,9 +635,9 @@ public final class Vitals {
         interrupt(id);
         State s = states.get(id);
         if (s == null) return;
+        clearRecoveryStrip(s);
         Player old = s.player;
         s.player = null;
-        s.recoveryStrip = false;
         s.use = null;
         s.speed = 0;
         if (old == null) return;

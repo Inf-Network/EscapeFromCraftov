@@ -2,8 +2,12 @@ package net.infnetwork.snowball.craftov.minestom.encounter.items;
 
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.RaidAccess;
+import net.kyori.adventure.key.Key;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Player;
+import net.minestom.server.entity.attribute.Attribute;
+import net.minestom.server.entity.attribute.AttributeModifier;
+import net.minestom.server.entity.attribute.AttributeOperation;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.component.CustomModelData;
 import net.minestom.server.item.component.SwingAnimation;
@@ -21,6 +25,10 @@ final class HandView {
     // The generated model reads the raw damage mark, then the cooldown fraction.
     static final int IDLE = 0, DRAW = 1, RESTORE = 2, FOCUS = 3, FOCUSED = 4;
     private static final String GROUP = "craftov:reload";
+    // Vanilla lowers the entire first-person model while its own interaction indicator
+    // resets. The resource pack already supplies the animation for this slot.
+    private static final Key STEADY = Key.key("craftov:hand_view");
+    private @Nullable AttributeModifier steady;
     private final Player player;
     private final int slot;
     private final String model;
@@ -43,7 +51,19 @@ final class HandView {
 
     void show(ItemRecord item, int state) {
         ItemStack current = player.getInventory().getItemStack(slot);
-        if (!model.equals(current.get(DataComponents.ITEM_MODEL))) return;
+        if (player.getHeldSlot() != slot || !model.equals(current.get(DataComponents.ITEM_MODEL))) {
+            releaseMotion();
+            return;
+        }
+        // Item stacks are rebuilt for each counter update. Hold the modifier for this view
+        // instead of removing and adding it on every stack change for every viewer.
+        if (steady == null) {
+            var speed = player.getAttribute(Attribute.ATTACK_SPEED);
+            if (speed.modifiers().stream().noneMatch(mod -> mod.id().equals(STEADY))) {
+                steady = new AttributeModifier(STEADY, 100, AttributeOperation.ADD_VALUE);
+                speed.addModifier(steady);
+            }
+        }
         // Cargo sync may rebuild the slot during an animation. Keep the new name and lore.
         boolean available = pointer != null && pointer.enabled();
         if (!current.equals(shown)) base = current;
@@ -84,7 +104,16 @@ final class HandView {
         focusedView = 0;
     }
 
+    private void releaseMotion() {
+        if (steady == null) return;
+        var speed = player.getAttribute(Attribute.ATTACK_SPEED);
+        // The current connection may have received a replacement since this view opened.
+        if (speed.modifiers().stream().anyMatch(mod -> mod == steady)) speed.removeModifier(steady);
+        steady = null;
+    }
+
     void clear() {
+        releaseMotion();
         if (pointer != null) pointer.clear();
         release();
         animate(0);

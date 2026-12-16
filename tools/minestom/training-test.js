@@ -82,6 +82,15 @@ async function login (suffix, packed = false) {
   b.hudFrames = 0
   b.hudOffers = 0
   b.bars = []
+  b.handUpdates = []
+  if (counterPack) b._client.on('entity_update_attributes', packet => {
+    if (packet.entityId !== b.entity?.id) return
+    for (const property of packet.properties) {
+      if (property.key !== 'generic.attack_speed') continue
+      const own = property.modifiers.filter(mod => mod.uuid === 'craftov:hand_view')
+      if (own.length || b.handUpdates.at(-1)) b.handUpdates.push(own.length)
+    }
+  })
   b.views = []
   b._client.on('abilities', packet => b.views.push(packet.walkingSpeed))
   b._client.on('action_bar', packet => {
@@ -248,6 +257,9 @@ async function counterChecks () {
     await bot.ask('/cv leave', '原配装已恢复')
   }
   await count(0)
+  assert.deepEqual(packed.handUpdates, [1, 0], 'repeated view update in one packed session')
+  assert.deepEqual(plain.handUpdates, [1, 0, 1, 0], 'view survived exit or was resent on counters')
+  console.log('PASS one hand view activation and removal per visit, no updates on six confirmations')
   console.log('PASS matching and declined pack, live guide, early exit, clean re-entry and six exact JUL FINE messages')
 }
 async function rangeTargets (a) {

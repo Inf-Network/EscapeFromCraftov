@@ -11,12 +11,17 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.component.DataComponents;
 import net.minestom.server.entity.Entity;
+import net.minestom.server.entity.EquipmentSlotGroup;
 import net.minestom.server.entity.Player;
+import net.minestom.server.entity.attribute.Attribute;
+import net.minestom.server.entity.attribute.AttributeModifier;
+import net.minestom.server.entity.attribute.AttributeOperation;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.inventory.Inventory;
 import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
+import net.minestom.server.item.component.AttributeList;
 import net.minestom.server.item.component.SwingAnimation;
 import net.minestom.server.network.packet.server.SendablePacket;
 import net.minestom.server.network.packet.server.play.SetCooldownPacket;
@@ -218,6 +223,70 @@ final class ItemActionsTest {
         actions.primary(player);
         assertEquals(2, access.casts);
         assertEquals(0, item.ammo);
+    }
+
+    @Test void vanillaHandMotionIsSuppressedOnlyWhileTheOverlayOwnsTheSlot() {
+        player.getInventory().addViewer(player);
+        var existing = new AttributeList.Modifier(Attribute.ATTACK_SPEED,
+                new AttributeModifier("test:existing", 2, AttributeOperation.ADD_VALUE), EquipmentSlotGroup.MAIN_HAND);
+        var original = held().with(DataComponents.ATTRIBUTE_MODIFIERS, new AttributeList(existing));
+        player.getInventory().setItemStack(0, original);
+        double baseline = player.getAttributeValue(Attribute.ATTACK_SPEED);
+        var view = new HandView(player, 0, CATALOG.model(item.id), access, true);
+        for (int state : List.of(HandView.IDLE, HandView.FOCUS, HandView.FOCUSED, HandView.RESTORE, HandView.IDLE)) {
+            view.show(item, state);
+            var fields = held().get(DataComponents.ATTRIBUTE_MODIFIERS).modifiers();
+            assertEquals(List.of(existing), fields);
+            assertEquals(baseline + 100, player.getAttributeValue(Attribute.ATTACK_SPEED));
+        }
+        view.clear();
+        assertEquals(original, held());
+        assertEquals(baseline, player.getAttributeValue(Attribute.ATTACK_SPEED));
+    }
+
+    @Test void rebuildingAndReplacingTheSlotReleasesTheTemporaryView() {
+        player.getInventory().addViewer(player);
+        double baseline = player.getAttributeValue(Attribute.ATTACK_SPEED);
+        ready();
+        assertEquals(baseline + 100, player.getAttributeValue(Attribute.ATTACK_SPEED));
+        access.sync(player);
+        actions.tick(101);
+        assertEquals(baseline + 100, player.getAttributeValue(Attribute.ATTACK_SPEED));
+        var replacement = ItemStack.of(Material.COMPASS);
+        player.getInventory().setItemStack(0, replacement);
+        actions.switched(player);
+        assertEquals(replacement, held());
+        assertEquals(baseline, player.getAttributeValue(Attribute.ATTACK_SPEED));
+    }
+
+    @Test void switchingBothHandsAndAnOrdinarySlotReleasesTheView() {
+        player.getInventory().addViewer(player);
+        double baseline = player.getAttributeValue(Attribute.ATTACK_SPEED);
+        ready();
+        long tick = 101;
+        for (int slot : List.of(1, 4, 0)) {
+            player.setHeldItemSlot((byte) slot);
+            actions.switched(player);
+            assertEquals(baseline, player.getAttributeValue(Attribute.ATTACK_SPEED));
+            actions.tick(tick++);
+            assertEquals(baseline + (slot == 4 ? 0 : 100), player.getAttributeValue(Attribute.ATTACK_SPEED));
+        }
+        actions.close();
+        assertEquals(baseline, player.getAttributeValue(Attribute.ATTACK_SPEED));
+    }
+
+    @Test void handViewDoesNotOverwriteOrRemoveAnUnrelatedModifier() {
+        var speed = player.getAttribute(Attribute.ATTACK_SPEED);
+        var existing = new AttributeModifier("craftov:hand_view", 2, AttributeOperation.ADD_VALUE);
+        speed.addModifier(existing);
+        ready();
+        actions.remove(id);
+        assertTrue(speed.modifiers().contains(existing));
+        speed.removeModifier(existing);
+        actions.tick(101);
+        speed.addModifier(existing);
+        actions.close();
+        assertTrue(speed.modifiers().contains(existing));
     }
 
     @Test void appliesModelFieldsAndRestoresTheExactOriginalView() {

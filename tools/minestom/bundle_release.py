@@ -21,7 +21,7 @@ import release_chunks
 
 ROOT = Path(__file__).resolve().parents[2]
 MC = '1.21.11'
-INF = '1.9.7'
+INF = '1.9.8'
 CLIENT = f'inf-client-{MC}-{INF}'
 BRIDGE = 'craftov-velocity.jar'
 PAPER = 'craftov-paper-bridge.jar'
@@ -105,11 +105,14 @@ def clients(build):
         meta = json.loads(z.read('fabric.mod.json'))
         require(meta['id'] == 'inf_client' and meta['version'] == INF and meta['depends']['minecraft'] == MC
                 and 'net/infnetwork/snowball/craftov/client/InfClient.class' in files, 'INF 模组版本或入口不匹配')
-        icons = ('ui/search_active', 'ui/search_hidden', 'ui/info_take_all', 'screws', 'tape', 'quantum_cpu')
+        items = yaml.safe_load(read(build / 'src/main/resources/items.yml'))['items']
+        loot = [key for key, item in items.items() if item['category'] in ('VALUABLE', 'COLLECTIBLE')]
+        require(len(loot) == 43, '请核对物资清单和本地模型协议版本')
+        icons = ['ui/search_active', 'ui/search_hidden', 'ui/info_take_all', *loot]
         assets = {f'assets/craftov_enhancement/{directory}/{key}.{ext}' for key in icons
                   for directory, ext in (('items', 'json'), ('models/item', 'json'), ('textures/item', 'png'))}
         assets.update(f'assets/craftov_enhancement/{directory}/gui/{key}.{ext}'
-                      for key in ('screws', 'tape', 'quantum_cpu')
+                      for key in loot
                       for directory, ext in (('models/item', 'json'), ('textures/item', 'png')))
         assets.add('assets/craftov_enhancement/textures/item/ui/search_active.png.mcmeta')
         for path in assets:

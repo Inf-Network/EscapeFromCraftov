@@ -124,15 +124,17 @@ final class InfPayloadsTest {
             session.reset();
             assertFalse(session.reportIcons());
         }
-        var packet = new InfPayloads.IconCaps(1);
-        assertEquals("craftov:icons_caps", packet.type().id().toString());
-        ByteBuf buffer = Unpooled.buffer();
-        try {
-            InfPayloads.IconCaps.CODEC.encode(buffer, packet);
-            assertEquals(1, buffer.readableBytes());
-            assertEquals(packet, InfPayloads.IconCaps.CODEC.decode(buffer));
-        } finally {
-            buffer.release();
+        for (int version : new int[]{2, 1}) {
+            var packet = new InfPayloads.IconCaps(version);
+            assertEquals("craftov:icons_caps", packet.type().id().toString());
+            ByteBuf buffer = Unpooled.buffer();
+            try {
+                InfPayloads.IconCaps.CODEC.encode(buffer, packet);
+                assertEquals(1, buffer.readableBytes());
+                assertEquals(packet, InfPayloads.IconCaps.CODEC.decode(buffer));
+            } finally {
+                buffer.release();
+            }
         }
     }
 

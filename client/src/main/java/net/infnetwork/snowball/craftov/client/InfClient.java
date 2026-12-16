@@ -150,8 +150,10 @@ public final class InfClient implements ClientModInitializer {
             if (!current(context)) return;
             SESSION.state(state.phase());
             if (SESSION.reportIcons()) {
+                // Older servers ignore v2. A new server keeps the highest advertised version.
+                context.responseSender().sendPacket(new InfPayloads.IconCaps(2));
                 context.responseSender().sendPacket(new InfPayloads.IconCaps(1));
-                LOG.debug("Enabled local Craftov search models v1");
+                LOG.debug("Enabled local Craftov search models v2 (v1 fallback)");
             }
             HUD.phase(SESSION.phase(), System.nanoTime());
             LOG.debug("Received craftov:state {} -> {}", state.phase(), SESSION.phase());

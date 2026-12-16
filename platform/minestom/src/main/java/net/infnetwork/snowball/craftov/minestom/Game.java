@@ -739,9 +739,9 @@ final class Game {
         if (link != null && online.get(player.getUuid()) == player) link.layoutHint(player, value);
     }
 
-    void enableIcons(Player player) {
+    void enableIcons(Player player, int version) {
         ClientLink link = links.get(player);
-        if (link != null && online.get(player.getUuid()) == player) link.enableIcons(player);
+        if (link != null && online.get(player.getUuid()) == player) link.enableIcons(player, version);
     }
 
     void hudCapabilities(Player player, int version) {

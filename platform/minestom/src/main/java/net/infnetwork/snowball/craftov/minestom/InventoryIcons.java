@@ -20,6 +20,16 @@ final class InventoryIcons {
     private static final Map<String, String> INF_MODELS = Stream.of(
             "ui/search_active", "ui/search_hidden", "ui/info_take_all", "tape", "screws", "quantum_cpu")
             .collect(Collectors.toUnmodifiableMap(path -> "craftov:" + path, path -> "craftov_enhancement:" + path));
+    // Freeze each capability's paths. A future catalog entry must not be projected onto an older JAR.
+    private static final Map<String, String> INF_LOOT = Stream.of(
+            "battery", "lighter", "canned_food", "copper_coil", "water_tabs", "circuit", "toolset",
+            "cigarettes", "coffee", "energy_drink", "multimeter", "ration", "ssd", "radio", "reagent",
+            "battery_pack", "nv_module", "terminal", "laptop", "sat_phone", "sample_case", "gpu", "drone",
+            "optics", "gold_bar", "server_drive", "dossier", "reactor_cell", "pocket_watch", "gilded_teaset",
+            "star_crystal", "gold_crown", "meteor_knife", "lion_statue", "gramophone", "pearl_necklace",
+            "master_chip", "seawater_filter", "urine_purifier", "eel_generator")
+            .collect(Collectors.toUnmodifiableMap(path -> "craftov:" + path, path -> "craftov_enhancement:" + path));
+
     private final Map<String, String> icons;
 
     InventoryIcons(LootCatalog catalog) {
@@ -66,15 +76,16 @@ final class InventoryIcons {
 
     // Ground displays build a shared vanilla fallback before they have a specific viewer.
     ItemStack project(ItemStack item) {
-        return project(item, false, false);
+        return project(item, false, 0);
     }
 
-    private ItemStack project(ItemStack item, boolean packed, boolean inf) {
+    private ItemStack project(ItemStack item, boolean packed, int inf) {
         if (item.isAir()) return item;
         var model = item.get(DataComponents.ITEM_MODEL);
         if (model == null || !model.startsWith("craftov:")) return item;
-        if (inf) {
+        if (inf > 0) {
             var bundled = INF_MODELS.get(model);
+            if (bundled == null && inf == 2) bundled = INF_LOOT.get(model);
             if (bundled != null) return item.with(DataComponents.ITEM_MODEL, bundled);
         }
         if (packed) return item;
@@ -82,8 +93,8 @@ final class InventoryIcons {
         return item.with(DataComponents.ITEM_MODEL, "minecraft:" + fallback(model));
     }
 
-    SendablePacket project(SendablePacket packet, boolean packed, boolean inf) {
-        if (packed && !inf) return packet;
+    SendablePacket project(SendablePacket packet, boolean packed, int inf) {
+        if (packed && inf == 0) return packet;
         if (packet instanceof WindowItemsPacket window) {
             var source = window.items();
             ArrayList<ItemStack> items = null;

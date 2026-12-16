@@ -50,7 +50,7 @@ final class SquadPlayer extends Player implements ActionCues.PeerAnimation, Vita
     private volatile ClientSettings applied = bounded(ClientSettings.DEFAULT, ServerFlag.CHUNK_VIEW_DISTANCE);
     private final InventoryIcons icons;
     private volatile boolean packed;
-    private volatile boolean infIcons;
+    private volatile int infIcons;
 
     SquadPlayer(PlayerConnection connection, GameProfile profile, InventoryIcons icons) {
         super(connection, profile);
@@ -91,9 +91,10 @@ final class SquadPlayer extends Player implements ActionCues.PeerAnimation, Vita
         return true;
     }
 
-    void enableInfIcons() {
-        if (infIcons || !isOnline() || isRemoved()) return;
-        infIcons = true;
+    void enableInfIcons(int version) {
+        // Current clients send v2 first and v1 for older servers. Refresh at most once per upgrade.
+        if (version <= infIcons || version > 2 || !isOnline() || isRemoved()) return;
+        infIcons = version;
         refreshIcons();
     }
 

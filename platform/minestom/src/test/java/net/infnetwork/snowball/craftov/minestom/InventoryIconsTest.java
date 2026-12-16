@@ -80,14 +80,14 @@ final class InventoryIconsTest {
         var link = viewer.link;
         var item = stack("craftov:tape");
         link.offer(player);
-        link.enableIcons(player);
+        link.enableIcons(player, 1);
         assertEquals("minecraft:string", viewer.cursor(item).get(ITEM_MODEL));
         link.update(player, ENTRY);
         link.accept(player);
-        link.enableIcons(player);
+        link.enableIcons(player, 1);
         link.update(player, RAID);
         assertEquals("minecraft:string", viewer.cursor(item).get(ITEM_MODEL), "never queue an early capability");
-        link.enableIcons(player);
+        link.enableIcons(player, 1);
         assertEquals("craftov_enhancement:tape", viewer.cursor(item).get(ITEM_MODEL));
         assertFalse(link.drawsHud(player, 1));
         link.acknowledge(1, 1);
@@ -103,6 +103,64 @@ final class InventoryIconsTest {
         assertSame(item, next.cursor(item), "a new connection needs its own icons capability");
     }
 
+    @Test void onlyRecognizedIconVersionsUpgradeAndAnOlderFallbackCannotDowngrade() {
+        for (byte[] invalid : List.of(new byte[0], new byte[]{0}, new byte[]{3}, new byte[]{-1}, new byte[]{2, 1})) {
+            assertEquals(0, ClientLink.iconVersion(invalid));
+        }
+        assertEquals(1, ClientLink.iconVersion(new byte[]{1}));
+        assertEquals(2, ClientLink.iconVersion(new byte[]{2}));
+        assertFalse(ClientLink.supported(new byte[]{2}), "hello stays on v1");
+        var viewer = new Viewer(UUID.randomUUID());
+        var player = viewer.player;
+        var gold = stack("craftov:gold_bar");
+        viewer.link.enableIcons(player, 2);
+        viewer.link.accept(player);
+        assertEquals("minecraft:gold_ingot", viewer.cursor(gold).get(ITEM_MODEL));
+        viewer.link.enableIcons(player, 1);
+        assertEquals("minecraft:gold_ingot", viewer.cursor(gold).get(ITEM_MODEL));
+        viewer.sent.clear();
+        viewer.link.enableIcons(player, 2);
+        assertEquals(1, viewer.sent.size());
+        viewer.sent.clear();
+        viewer.link.enableIcons(player, 1);
+        viewer.link.enableIcons(player, 2);
+        viewer.link.enableIcons(player, 3);
+        assertTrue(viewer.sent.isEmpty());
+        assertEquals(gold.with(ITEM_MODEL, "craftov_enhancement:gold_bar"), viewer.cursor(gold));
+        var next = new Viewer(player.getUuid());
+        next.link.accept(next.player);
+        assertEquals("minecraft:gold_ingot", next.cursor(gold).get(ITEM_MODEL));
+    }
+
+    @Test void expandedIconsCoverOnlyTheShippedLootAndControls() {
+        var viewer = new Viewer(UUID.randomUUID());
+        var player = viewer.player;
+        viewer.link.accept(player);
+        viewer.link.enableIcons(player, 2);
+        viewer.sent.clear();
+        viewer.link.enableIcons(player, 1);
+        assertTrue(viewer.sent.isEmpty());
+        var loot = new ArrayList<String>();
+        CATALOG.forEachModel((model, category) -> {
+            if (category == LootCatalog.Category.VALUABLE || category == LootCatalog.Category.COLLECTIBLE) loot.add(model);
+        });
+        assertEquals(43, loot.size());
+        for (boolean packed : List.of(false, true, false)) {
+            player.packLoaded(packed);
+            for (String id : loot) {
+                var item = stack(id);
+                assertEquals(item.with(ITEM_MODEL, id.replace("craftov:", "craftov_enhancement:")), viewer.cursor(item));
+            }
+            for (var key : FALLBACK.keySet()) {
+                assertEquals("craftov_enhancement:" + key, viewer.cursor(stack("craftov:" + key)).get(ITEM_MODEL));
+            }
+            for (String id : List.of("craftov:ui/terminal", "craftov:bandage", "craftov:future", "other:gold_bar")) {
+                var item = stack(id);
+                assertEquals(packed ? item : ICONS.project(item), viewer.cursor(item));
+            }
+        }
+    }
+
     @Test void onlySixPathsChangeAcrossPackTransitionsAndViewers() {
         var inf = new Viewer(UUID.randomUUID());
         var ordinary = new Viewer(UUID.randomUUID());
@@ -114,7 +172,7 @@ final class InventoryIconsTest {
         items.add(ItemStack.AIR);
         var shared = new WindowItemsPacket(13, 109, items, items.getFirst());
         inf.link.accept(inf.player);
-        inf.link.enableIcons(inf.player);
+        inf.link.enableIcons(inf.player, 1);
         for (boolean packed : List.of(false, true, false)) {
             ordinary.player.packLoaded(packed);
             inf.player.packLoaded(packed);
@@ -144,7 +202,7 @@ final class InventoryIconsTest {
         var viewer = new Viewer(UUID.randomUUID());
         viewer.player.packLoaded(true);
         viewer.link.accept(viewer.player);
-        viewer.link.enableIcons(viewer.player);
+        viewer.link.enableIcons(viewer.player, 1);
         var source = stack("craftov:screws");
         var expected = source.with(ITEM_MODEL, "craftov_enhancement:screws");
         viewer.player.sendPacket(new SetSlotPacket(5, 912, (short) 11, source));
@@ -176,7 +234,7 @@ final class InventoryIconsTest {
         var before = viewer.window();
         assertEquals("craftov:quantum_cpu", before.items().getFirst().get(ITEM_MODEL));
         viewer.sent.clear();
-        viewer.link.enableIcons(player);
+        viewer.link.enableIcons(player, 1);
         var after = viewer.window();
         assertEquals(2, viewer.sent.size());
         var carry = assertInstanceOf(WindowItemsPacket.class, viewer.sent.getFirst());
@@ -192,8 +250,8 @@ final class InventoryIconsTest {
         assertEquals(1, record.amount);
         viewer.sent.clear();
         viewer.link.accept(player);
-        viewer.link.enableIcons(player);
-        viewer.link.enableIcons(player);
+        viewer.link.enableIcons(player, 1);
+        viewer.link.enableIcons(player, 1);
         assertTrue(viewer.sent.isEmpty());
         player.closeInventory();
     }

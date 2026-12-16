@@ -21,7 +21,9 @@ class LocalPlates(unittest.TestCase):
         items = yaml.safe_load((resources / 'items.yml').read_text(encoding='utf-8'))['items']
         assets = art.ROOT
         with TemporaryDirectory() as tmp, patch.object(art, 'ROOT', Path(tmp)):
-            for name in ('screws', 'tape', 'quantum_cpu'):
+            loot = [name for name, row in items.items() if row['category'] in ('VALUABLE', 'COLLECTIBLE')]
+            self.assertEqual(43, len(loot))
+            for name in loot:
                 with self.subTest(name=name):
                     art.generate(name, items)
                     asset = json.loads((assets / f'items/{name}.json').read_text())
@@ -39,6 +41,10 @@ class LocalPlates(unittest.TestCase):
                         self.assertEqual((32, 32), held.size)
                         self.assertEqual(0, held.getpixel((0, 0))[3])
                         self.assertEqual((36, 36), local.size)
+                        if name not in art.LOCAL_ART:
+                            self.assertEqual(original.tobytes(), local.tobytes())
+                            self.assertEqual((server.parent / f'{name}.png').read_bytes(),
+                                             (assets / f'textures/item/{name}.png').read_bytes())
                         for box in ((0, 0, 36, 2), (0, 34, 36, 36), (0, 2, 2, 34), (34, 2, 36, 34)):
                             self.assertEqual(original.convert('RGBA').crop(box).tobytes(), local.crop(box).tobytes())
             for path in Path(tmp).rglob('*'):

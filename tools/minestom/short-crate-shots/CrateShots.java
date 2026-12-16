@@ -11,6 +11,7 @@ import net.minestom.server.timer.TaskSchedule;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.IntStream;
@@ -70,6 +71,25 @@ public final class CrateShots {
             });
         });
         MinecraftServer.getCommandManager().register(reveal);
+        // All pages use a real crate view. No special icon packets or client-side item overrides.
+        var names = new ArrayList<String>();
+        catalog.forEachModel((model, category) -> {
+            if (category == LootCatalog.Category.VALUABLE || category == LootCatalog.Category.COLLECTIBLE) {
+                names.add(model.substring("craftov:".length()));
+            }
+        });
+        var loot = names.stream().sorted().map(id -> new ItemRecord(id, 1)).toList();
+        var inventory = new Command("fixturecatalog");
+        inventory.setDefaultExecutor((sender, ctx) -> {
+            if (!(sender instanceof Player player)) return;
+            MinecraftServer.getSchedulerManager().scheduleNextTick(() -> {
+                var box = new Crate(() -> loot);
+                menu.loot(player, "物资箱", box.view(null, "crate", 0, new Random(1), 0),
+                        new Entity(EntityType.INTERACTION), () -> true, (index, mode) -> {}, false, null);
+                System.out.println("CATALOG " + loot.size() + " " + player.getOpenInventory().getSize());
+            });
+        });
+        MinecraftServer.getCommandManager().register(inventory);
         var command = new Command("fixturecrate");
         command.setDefaultExecutor((sender, ctx) -> {
             if (!(sender instanceof Player p)) return;

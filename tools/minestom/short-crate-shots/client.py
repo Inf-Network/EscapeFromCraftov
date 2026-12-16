@@ -55,6 +55,39 @@ def check_pages(folder):
     assert pages['middle'] == pages['returned'] and len(set(pages.values())) == 3
 
 
+def check_catalog(session, log):
+    import yaml
+    items = yaml.safe_load((ROOT / 'src/main/resources/items.yml').read_bytes())['items']
+    names = sorted(k for k, row in items.items() if row['category'] in ('VALUABLE', 'COLLECTIBLE'))
+    assert len(names) == 43
+    assets = ROOT / 'client/src/main/resources/assets/craftov_enhancement/textures/item/gui'
+    session.cmd('fixturecatalog')
+    session.wait_until(lambda: 'CATALOG 43 27' in log.read_text(), 10, 'catalog window')
+    checks = []
+    for page in range(3):
+        if page:
+            session.click_slot(26, 3)
+        session.park_mouse()
+        time.sleep(.8)
+        with Image.open(session.shot(f'catalog-{page}')) as shot:
+            assert shot.size == (1280, 720)
+            frame = shot.convert('RGB')
+        for index, name in enumerate(names[page*18:page*18+18]):
+            # Four screen pixels per GUI pixel, two per source texel. Skip translucent plate fills.
+            left, top = 316 + 72*(index % 9), 92 + 72*(index // 9)
+            with Image.open(assets / (name + '.png')) as source:
+                icon = source.convert('RGBA')
+            colors = [(icon.getpixel((x, y)), frame.getpixel((left+2*x+1, top+2*y+1)))
+                      for x in range(36) for y in range(36) if icon.getpixel((x, y))[3] == 255]
+            matched = sum(max(abs(a-b) for a, b in zip(pixel, rgb)) <= 6 for pixel, rgb in colors)
+            checks.append((name, matched, len(colors)))
+    print('Catalog samples', checks, flush=True)
+    assert all(total > 0 and hit >= .95 * total for _, hit, total in checks), checks
+    print('PASS all 43 loot icons across three pages', flush=True)
+    session.key('Escape')
+    time.sleep(.5)
+
+
 def check_reveal(session, run, log, height, scale, compact, inf):
     # The fixture only replaces slot 2 with a revealed stack and moves the clock to slot 3.
     rows = 3 if compact else 5
@@ -201,7 +234,7 @@ def main(plain, cache, inf, height, reveal_scale):
                 with Image.open(session.shot(f'scan-{n}')) as shot:
                     frames.append(shot.convert('RGB').crop((320, 96, 960, 160)))
             if inf:
-                assert 'Enabled local Craftov search models v1' in client_log.read_text(errors='replace')
+                assert 'Enabled local Craftov search models v2 (v1 fallback)' in client_log.read_text(errors='replace')
                 # Only the active cell may animate. The first three are revealed and the fifth is hidden.
                 for index in range(5):
                     samples = {frame.crop((index*72, 0, index*72+64, 64)).tobytes() for frame in frames}
@@ -210,6 +243,8 @@ def main(plain, cache, inf, height, reveal_scale):
                     check_icons(frame)
             session.key('Escape')
             time.sleep(.5)
+        if inf and compact and height == 720 and cfg.gui_scale == 4:
+            check_catalog(session, log)
         session.cmd('fixturecrate')
         session.wait_until(lambda: 'OPEN ' in log.read_text(), 10, 'crate opened')
         time.sleep(.8)

@@ -1853,8 +1853,8 @@ final class Game {
         if (held && player.getHeldSlot() != intent.slot()) return;
         var session = practice.get(player.getUuid());
         if (session != null && session.world == intent.source()) {
-            // A release earlier in this tick can replace the display stack. The course's
-            // trial slot is fixed, and ItemActions checks the authoritative cargo again.
+            // The course's trial slot is fixed, and ItemActions checks the authoritative
+            // cargo again when a refill follows an earlier display update.
             if (input == Input.DROP || !held || player.getItemInMainHand() == intent.item()) session.input(input);
             return;
         }

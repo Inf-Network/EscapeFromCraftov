@@ -301,6 +301,20 @@ final class ItemActionsTest {
         assertTrue(speed.modifiers().contains(existing));
     }
 
+    @Test void releaseKeepsQueuedInputIdentityUntilTheSameTicksDisplayPass() {
+        ready();
+        actions.secondary(player);
+        ItemStack queued = player.getItemInMainHand();
+        actions.release(player);
+        assertFalse(actions.focusing(player));
+        // Game.process still has this exact pre-release reference for subsequent inputs.
+        assertSame(queued, player.getItemInMainHand());
+        assertTrue(actions.secondary(player));
+        assertTrue(actions.focusing(player));
+        actions.tick(101);
+        assertEquals(HandView.FOCUS, held().get(DataComponents.DAMAGE));
+    }
+
     @Test void appliesModelFieldsAndRestoresTheExactOriginalView() {
         item.optic = "blue";
         item.attach = Map.of("grip", "tile");
@@ -325,6 +339,7 @@ final class ItemActionsTest {
         assertEquals(focused, player.getFieldViewModifier());
         actions.release(player);
         assertEquals(0.12f, player.getFieldViewModifier());
+        actions.tick(101 + skill.focusTicks());
         assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
         actions.secondary(player);
         actions.tick(200);

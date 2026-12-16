@@ -146,7 +146,8 @@ public final class ItemActions implements AutoCloseable {
         hand.focused = false;
         hand.view.release();
         hand.view.animate(0);
-        hand.view.show(hand.item, hand.mark(now));
+        // Keep the display stack stable through the input queue. Game checks the exact
+        // stack identity for later inputs. The regular display pass follows in this tick.
     }
 
     /** Reserve references only. Leaving the match, opening a menu or switching items costs nothing. */

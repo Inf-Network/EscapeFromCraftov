@@ -6,6 +6,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.ShadowColor;
+import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.TextColor;
 
 import java.io.IOException;
@@ -23,10 +24,26 @@ final class OverlayAtlas {
     private static final Key CENTER = Key.key("betterhud:hud_craftov_crosshair_image");
     private static final Map<String, Glyph> ICONS = new HashMap<>();
     private static final int[] WIDTH = new int[65536];
+    // Fixed art only. Never retain labels, player names or complete titles between frames.
+    private static final int LIMIT = 256;
+    private static final Component[] SPACES = new Component[2 * LIMIT + 1];
+    private static final int[] PALETTE = {0xE9E5DA, 0xA4AAB3, 0xF2B544, 0x7FD1AE, 0x8AB4F8,
+            0xFFFFFF, 0xE5484D, 0xFF6565, 0x7FC8D1, 0xF2C94C};
+    private static final Map<String, Style[]> STYLES = new HashMap<>();
     static final String SHA1;
     private record Glyph(Component glyph, int advance) {}
 
     static {
+        for (int shift = -LIMIT; shift <= LIMIT; shift++) {
+            if (shift != 0) SPACES[shift + LIMIT] = spacing(shift);
+        }
+        for (String face : new String[]{"1_2", "4_5", "1_7", "2_8", "4_10", "5_11", "6_12", "1_14", "2_15",
+                "5_18", "6_19", "1_20", "1_21", "1_22", "1_25", "1_26", "1_27", "1_55", "1_56", "2_57", "1_58", "1_67"}) {
+            var styles = new Style[PALETTE.length];
+            Key font = font(face);
+            for (int i = 0; i < styles.length; i++) styles[i] = style(font, PALETTE[i]);
+            STYLES.put(face, styles);
+        }
         try (var stream = OverlayAtlas.class.getResourceAsStream("/hud/atlas.json")) {
             var data = JsonParser.parseReader(new InputStreamReader(Objects.requireNonNull(stream), StandardCharsets.UTF_8)).getAsJsonObject();
             SHA1 = data.get("sha1").getAsString();
@@ -50,8 +67,30 @@ final class OverlayAtlas {
     private final TextComponent.Builder line = Component.text().shadowColor(ShadowColor.none());
     private int pen;
 
+    private static Component spacing(int shift) {
+        return Component.text(Character.toString(0xd0000 + shift)).font(SPACE);
+    }
+
+    private static Key font(String face) {
+        return Key.key("betterhud:hud_craftov_hud_text_" + face + "_1");
+    }
+
+    private static Style style(Key font, int color) {
+        return Style.style().font(font).color(TextColor.color(color)).build();
+    }
+
+    private static Style style(String face, int color) {
+        Style[] styles = STYLES.get(face);
+        if (styles != null) {
+            for (int i = 0; i < PALETTE.length; i++) if (color == PALETTE[i]) return styles[i];
+        }
+        // Rare badge gradients and new layouts keep their exact values.
+        return style(font(face), color);
+    }
+
     private void move(int x) {
-        if (x != pen) line.append(Component.text(Character.toString(0xd0000 + x - pen)).font(SPACE));
+        int shift = x - pen;
+        if (shift != 0) line.append(shift >= -LIMIT && shift <= LIMIT ? SPACES[shift + LIMIT] : spacing(shift));
         pen = x;
     }
 
@@ -94,19 +133,22 @@ final class OverlayAtlas {
     private void text(String face, int x, int maxWidth, int color, String value, boolean center) {
         // The bitmap provider rounds each advance before applying the one-pixel gap.
         int divisor = face.startsWith("2_") ? 2 : 4;
-        int width = 0;
-        var text = new StringBuilder();
-        for (int i = 0; i < value.length();) {
-            int c = value.codePointAt(i);
-            i += Character.charCount(c);
-            if (c != ' ' && (c >= WIDTH.length || WIDTH[c] == 0)) c = '?';
+        int width = 0, end = 0, limit = Math.abs(maxWidth);
+        // Most labels fit without substitution. Pass those through without copying the string.
+        StringBuilder substituted = null;
+        while (end < value.length()) {
+            int original = value.codePointAt(end);
+            int c = original != ' ' && (original >= WIDTH.length || WIDTH[original] == 0) ? '?' : original;
             int step = c == ' ' ? 4 : (WIDTH[c] + divisor / 2) / divisor + 1;
-            if (width + step > Math.abs(maxWidth)) break;
+            if (width + step > limit) break;
+            if (original != c && substituted == null) substituted = new StringBuilder().append(value, 0, end);
+            if (substituted != null) substituted.appendCodePoint(c);
             width += step;
-            text.appendCodePoint(c);
+            end += Character.charCount(original);
         }
         move(center ? x - width / 2 : maxWidth < 0 ? x - width : x);
-        line.append(Component.text(text.toString(), TextColor.color(color)).font(Key.key("betterhud:hud_craftov_hud_text_" + face + "_1")));
+        String label = substituted == null ? value.substring(0, end) : substituted.toString();
+        line.append(Component.text(label, style(face, color)));
         pen += width;
     }
 

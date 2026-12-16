@@ -8,7 +8,7 @@ import zipfile
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy.signal import correlate
+from scipy.signal import correlate, find_peaks
 import soundfile as sf
 
 RATE = 44100
@@ -134,30 +134,91 @@ def unexpected(residual, choices, floor=.00025, *, frames=FRAMES):
     return best
 
 
+def onset_peaks(mono, choices, start, stop, gap):
+    # Compare positive matched-filter amplitudes in common units across variants.
+    # Keep the actual PCM positions. Normalized acceptance is checked separately.
+    strength = np.zeros(stop - start)
+    for ref in choices.values():
+        ref = ref - ref.mean()
+        norm = np.linalg.norm(ref)
+        require(norm > 0 and np.isfinite(norm), 'Invalid onset reference')
+        dots = correlate(mono[start:stop + len(ref) - 1], ref, mode='valid', method='fft')
+        np.maximum(strength, dots / norm, out=strength)
+    peaks, _ = find_peaks(np.pad(strength, 1), distance=gap)
+    return [(start + int(i), float(strength[i])) for i in peaks - 1]
+
+
+def assign_onsets(mono, heads, windows, gap):
+    # Overlapping server windows may both prefer a louder neighbour. Find the
+    # strongest complete ordered path of pairs before subtracting any waveform.
+    peaks = []
+    for group, threshold in zip(heads, (.25, .40)):
+        found = onset_peaks(mono, group, windows[0][0], windows[-1][1], gap)
+        # Subtraction can make a tail appear stronger. Require the onset to be
+        # present at the original threshold in the unmodified mix as well.
+        peaks.append([(pos, weight) for pos, weight in found
+                      if any(left <= pos < right for left, right in windows)
+                      and match(mono, group, pos, pos + 1)['correlation'] >= threshold])
+    paths = [(-gap, 0., [])]
+    for left, right in windows:
+        candidates = [[(pos, weight) for pos, weight in group if left <= pos < right] for group in peaks]
+        following = []
+        for primary, p in candidates[0]:
+            for confirm, c in candidates[1]:
+                if abs(primary - confirm) > .10 * RATE:
+                    continue
+                first, last = sorted((primary, confirm))
+                prior = max((path for path in paths if path[0] + gap <= first),
+                            key=lambda path: path[1], default=None)
+                if prior is not None:
+                    following.append((last, prior[1] + p + c, prior[2] + [(primary, confirm)]))
+        require(following, 'Missing distinct practice onsets')
+        paths = following
+    return max(paths, key=lambda path: path[1])[2]
+
+
 def series_matches(mono, refs, anchors, *, frames=FRAMES, server=False):
     require(len(anchors) >= 2 and all(0 <= a < frames for a in anchors)
             and all(a < b for a, b in zip(anchors, anchors[1:])), 'Missing or ambiguous receipt anchors')
-    # Bound each search by the midpoints between receipts. Short leading portions avoid
-    # folding the following event into the comparison of long, overlapping game assets.
     boundaries = [0] + [(a + b) // 2 for a, b in zip(anchors, anchors[1:])] + [frames]
     heads = [{k: v[:HEAD_FRAMES] for k, v in choices.items()} for choices in refs]
-    events = []
-    residual = mono.copy()
+    margin = RATE // 50 if server else 0
+    windows = []
     for i, anchor in enumerate(anchors):
-        # A server receipt can cross one 20 ms mixer update at the midpoint. Allow
-        # that overlap, but never reuse an onset or search outside the original limits.
-        margin = RATE // 50 if server else 0
         left = max(0, boundaries[i] - margin, anchor - round(.06 * RATE))
-        if server and events:
-            left = max(left, max(events[-1][key]['offset_frames'] for key in ('primary', 'confirm')) + margin)
         right = min(frames, boundaries[i + 1] + margin, anchor + round(.08 * RATE))
         require(right > left and right + max(len(v) for group in heads for v in group.values()) <= len(mono),
                 'Bad receipt window')
-        primary = match(mono, heads[0], left, right)
+        windows.append((left, right))
+    pairs = assign_onsets(mono, heads, windows, margin) if server else []
+    events = []
+    residual = mono.copy()
+    for i, (left, right) in enumerate(windows):
+        if pairs:
+            # Keep the selected primary. Subtracting an earlier cue can shift the
+            # confirmation peak slightly. Refine inside its own half-period, never
+            # taking the previous or next pair's reserved onset.
+            pos, center = pairs[i]
+            primary = match(mono, heads[0], pos, pos + 1)
+            left = max(left, center - margin // 2, pos - RATE // 10)
+            right = min(right, center + margin // 2 + 1, pos + RATE // 10 + 1)
+            if events:
+                left = max(left, max(events[-1][key]['offset_frames'] for key in ('primary', 'confirm')) + margin)
+            if i + 1 < len(pairs):
+                right = min(right, min(pairs[i + 1]) - margin + 1)
+            require(left <= center < right, 'Conflicting practice onsets')
+        else:
+            primary = match(mono, heads[0], left, right)
         cue = match(residual, heads[1], left, right)
         subtract(residual, refs[1], cue)
-        events.append(dict(number=i + 1, receipt_frame=anchor, primary=primary, confirm=cue))
-    return events, unexpected(residual, refs[1], floor=.005, frames=frames)
+        events.append(dict(number=i + 1, receipt_frame=anchors[i], primary=primary, confirm=cue))
+    extra = unexpected(residual, refs[1], floor=.005, frames=frames)
+    if server:
+        # A following loud sound can mask an extra cue in a full-length window.
+        # Keep that scan and also test every onset using the same leading 70 ms.
+        head = unexpected(residual, heads[1], floor=.005, frames=frames)
+        extra = max(extra, head, key=lambda item: item['correlation'])
+    return events, extra
 
 
 def measure(spans, refs, anchors=()):

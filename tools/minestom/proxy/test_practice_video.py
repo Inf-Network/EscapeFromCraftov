@@ -99,6 +99,67 @@ class PracticeAudio(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(self.pcm, receipts=receipts)
 
+    def overlap(self, starts, gains):
+        # Receipts 3 and 4 can both see the 2090 ms event. Move the peaks of the two
+        # cues apart slightly to check that each is measured from its own waveform.
+        receipts = []
+        mix = self.pcm.copy()
+        mix[:LATE] = 0
+        for cue in (0, 1):
+            self.refs[cue]['sound'][2048:] = 0
+        for number, (anchor, start, amplitudes) in enumerate(zip((800, 1900, 2025, 2125), starts, gains), 1):
+            frame = round(anchor * RATE / 1000) - RATE // 20
+            receipts.append(dict(number=number, source='server', time=frame / RATE, byte=len(HEADER) + 4 * frame))
+            for cue, amplitude in enumerate(amplitudes):
+                self.add(mix, cue, round((start + cue * 2) * RATE / 1000), amplitude)
+        return mix, receipts
+
+    def test_louder_neighbour_cannot_steal_either_onset(self):
+        for starts, loud in [([800, 1900, 2000, 2090], 3), ([800, 1900, 2070, 2150], 2)]:
+            for gain in ((5000, 3000), (3000, 5000), (5000, 5000)):
+                with self.subTest(starts=starts, gain=gain):
+                    gains = [(3000, 3000)] * 4
+                    gains[loud] = gain
+                    mix, receipts = self.overlap(starts, gains)
+                    original = mix.copy()
+                    result = self.check(mix, receipts=receipts)
+                    self.assertEqual(result['primary_ms'], starts)
+                    self.assertEqual(result['confirmation_ms'], [t + 2 for t in starts])
+                    np.testing.assert_array_equal(mix, original)
+
+    def test_shared_peak_cannot_replace_missing_or_quiet_event(self):
+        for missing in (2, 3):
+            for gain in ((0, 0), (0, 3000), (3000, 0), (1, 1)):
+                with self.subTest(missing=missing, gain=gain):
+                    gains = [(3000, 3000)] * 4
+                    gains[missing] = gain
+                    starts = [800, 1900, 2000, 2090] if missing == 2 else [800, 1900, 2070, 2150]
+                    mix, receipts = self.overlap(starts, gains)
+                    with self.assertRaises(ValueError):
+                        self.check(mix, receipts=receipts)
+
+    def test_server_pairing_keeps_window_limits_and_full_residual_check(self):
+        gains = [(3000, 3000)] * 4
+        for outside in (730, 890):
+            mix, receipts = self.overlap([outside, 1900, 2000, 2090], gains)
+            with self.subTest(outside=outside), self.assertRaises(ValueError):
+                self.check(mix, receipts=receipts)
+        mix, receipts = self.overlap([800, 1900, 2000, 2090], gains)
+        for frame in (0, round(2.045 * RATE), SAMPLES - 1):
+            bad = mix.copy()
+            self.add(bad, 1, frame)
+            with self.subTest(frame=frame), self.assertRaises(ValueError):
+                self.check(bad, receipts=receipts)
+
+    def test_extra_confirmation_masked_by_a_loud_following_sound(self):
+        mix, receipts = self.overlap([800, 1900, 2000, 2090], [(3000, 3000)] * 4)
+        start = 6 * RATE
+        self.add(mix, 1, start, 1500)
+        noise = np.random.default_rng(720).standard_normal((1800, 1))
+        mix[start + 3200:start + 5000] += noise * 7000
+        with self.assertRaisesRegex(ValueError, 'Additional confirmation'):
+            self.check(mix, receipts=receipts)
+
     def test_extra_confirmations_anywhere_including_last_possible_onset(self):
         for start in (0, RATE, LATE, 5 * RATE, SAMPLES - 1):
             bad = self.pcm.copy()

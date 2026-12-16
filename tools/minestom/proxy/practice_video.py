@@ -129,7 +129,8 @@ def check_events(timeline, pcm, first, refs):
 
     # Use the observed input times. Local energy is necessary because normalized
     # correlation alone can accept a nearly silent copy of the correct cue.
-    report = dict(confirmation_ms=[round(e['confirm']['offset_frames'] * 1000 / RATE, 1) for e in events],
+    report = dict(primary_ms=[round(e['primary']['offset_frames'] * 1000 / RATE, 1) for e in events],
+                  confirmation_ms=[round(e['confirm']['offset_frames'] * 1000 / RATE, 1) for e in events],
                   stereo_rms=overall, late_rms=late, extra_confirmation=extra)
     for label, choices, start, stop in (
             ('focus', refs[2], actions[3]['begin'], actions[3]['end'] + .50),

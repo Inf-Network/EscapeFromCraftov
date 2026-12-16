@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.client;
 
 import io.netty.buffer.ByteBuf;
+import net.infnetwork.snowball.craftov.core.hud.HandFrame;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -93,18 +94,34 @@ final class InfPayloads {
         @Override public Type<ConditionCaps> type() { return TYPE; }
     }
 
+    record HandCaps(int version) implements CustomPacketPayload {
+        static final Type<HandCaps> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hand_caps"));
+        static final StreamCodec<ByteBuf, HandCaps> CODEC = singleByte(HandCaps::new, HandCaps::version);
+        @Override public Type<HandCaps> type() { return TYPE; }
+    }
+
+    record HandDisplay(byte[] bytes) implements CustomPacketPayload {
+        static final Type<HandDisplay> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hand"));
+        static final StreamCodec<ByteBuf, HandDisplay> CODEC = bounded(HandFrame.MAX_BYTES, HandDisplay::new, HandDisplay::bytes);
+        @Override public Type<HandDisplay> type() { return TYPE; }
+    }
+
     record Display(byte[] bytes) implements CustomPacketPayload {
         static final Type<Display> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "hud"));
-        static final StreamCodec<ByteBuf, Display> CODEC = StreamCodec.of((buf, value) -> buf.writeBytes(value.bytes), buf -> {
-            if (buf.readableBytes() > HudFrame.MAX_BYTES) {
+        static final StreamCodec<ByteBuf, Display> CODEC = bounded(HudFrame.MAX_BYTES, Display::new, Display::bytes);
+        @Override public Type<Display> type() { return TYPE; }
+    }
+
+    private static <T> StreamCodec<ByteBuf, T> bounded(int limit, Function<byte[], T> decode, Function<T, byte[]> encode) {
+        return StreamCodec.of((buf, value) -> buf.writeBytes(encode.apply(value)), buf -> {
+            if (buf.readableBytes() > limit) {
                 buf.skipBytes(buf.readableBytes());
-                return new Display(new byte[0]);
+                return decode.apply(new byte[0]);
             }
             byte[] data = new byte[buf.readableBytes()];
             buf.readBytes(data);
-            return new Display(data);
+            return decode.apply(data);
         });
-        @Override public Type<Display> type() { return TYPE; }
     }
 
     record Account(byte[] bytes) implements CustomPacketPayload {

@@ -1,8 +1,8 @@
-# INF 1.9.5 菜单与对局 HUD
+# INF 1.9.6 菜单与对局 HUD
 
 ## 安装与显示
 
-在支持 Modrinth 格式的启动器中导入 [INF Network 整合包](https://github.com/Inf-Network/InfModsPack/releases/latest) 的默认 `.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.9.5.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
+在支持 Modrinth 格式的启动器中导入 [INF Network 整合包](https://github.com/Inf-Network/InfModsPack/releases/latest) 的默认 `.mrpack`，或在 Minecraft Java 1.21.11、Fabric Loader 0.20.1、Fabric API 0.141.7+1.21.11 的实例中使用 `inf-client-1.21.11-1.9.6.jar`。手动升级时先移除旧版本模组。同一实例保留已有的比赛登记。新实例的登记流程见 [比赛设备登记](client-event.md)。普通服不要求安装模组或登记。
 
 标题页可直接打开[INF 客户端首页](inf-home.md)，进服前查看按键和编辑 HUD。
 
@@ -13,6 +13,22 @@
 - 左下角显示生命、体力和干员技能冷却。力竭、超载和倒地由服务端判定。较窄的窗口内，数值条会上移以避开快捷栏。
 
 打开聊天、背包、菜单或 F3 调试界面时暂停绘制，F1 服从原版 HUD 开关。返回大厅清除对局数据。大厅和排队沿用紧凑状态标签。
+
+## 手持读数（#730）
+
+在支持的行动中加载匹配资源包，右下角显示名称、模式、当前数量、储备和提示。读数只来自当前连接的服务端状态。左侧聊天和右下角有足够间隔时，读数留在原位。窄屏上多行消息遮住下半屏时，数量移到顶部摘要。空间有限时优先保留撤离限制、读秒和生命。小队有两名队友且状态图标占用右上角时，可暂时收起坐标，给操作提示留出空间。
+
+服务端仅在当前玩家处于行动中、资源包已加载、HUD 租约有效且确认支持手持读数时移除原有右下角图层。准星、命中、方向和操作提示仍由服务端绘制。切槽、倒地、退场或停止协商时清理旧值。旧服务端、旧客户端、原版和练习场保留原有显示。仅第三版个人状态快照本身不会启用接管。
+
+另一个独立消息 `craftov:hand` 只在状态变化时发送。首字节版本 `01` 后是两个大端非负 i32 数量、一个 u8 色调和一个 u8 进度（0 至 32），然后是名称、模式、提示，依次限制为 32、8、32 个码点。每段文本以一个字节记录 UTF-8 字节数。空名称、其余文本全空且数字全零表示清除。畸形消息会停用本次手持扩展，不中断导航。服务端不会接收客户端上报的任何物品数值。
+
+在有客户端、资源包及地图缓存的独立工作树运行以下验证。新旧服对照可另用旧的 `build/baseline/bin/craftov` 加 `--baseline` 运行第一项。
+
+```sh
+node tools/minestom/hand-hud-test.js
+python3 -B client/tools/hud_chat_shots.py wide225 wide240 unicode standard portrait240
+python3 -B tools/minestom/proxy/overlay_shots.py --progress inf-short inf
+```
 
 ## 护具和伤势（#729）
 
@@ -186,6 +202,8 @@ JAVA_TOOL_OPTIONS=-Djava.awt.headless=true ./gradlew --offline -p client clean b
 | `craftov:hud_ack` | 客户端到服务端 | 收到受支持版本且已有有效阶段才回复 `01`。局内处理有效快照时约每秒续期一次。`00` 表示停止 |
 | `craftov:hud_caps` | 客户端到服务端 | INF 1.3 在原确认后额外声明支持 `02`。旧版未声明时只收 `01` 快照。 |
 | `craftov:condition_caps` | 客户端到服务端 | 1.9.5 在 v1 确认、v2 详情声明之后发送单字节 `01`，收到三项声明后服务端才启用 v3。 |
+| `craftov:hand_caps` | 客户端到服务端 | 确认第三版后，`01` 允许分开发送手持读数，`00` 撤回。 |
+| `craftov:hand` | 服务端到客户端 | 个人手持读数变化或清除，最多 384 字节。 |
 | `craftov:hud` | 服务端到客户端 | 每 5 tick 发送一次当前玩家的完整快照 |
 
 - 原版、INF 1.1.0 和未确认新协议的连接继续使用原有 BossBar、动作栏及体力经验条。INF 1.2.0 仍收第一版快照。1.4.1 连接旧服时按旧服能力回退。

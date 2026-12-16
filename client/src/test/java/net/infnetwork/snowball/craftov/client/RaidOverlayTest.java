@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.client;
 
 import com.google.gson.JsonParser;
+import net.infnetwork.snowball.craftov.core.hud.HandFrame;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GlyphSource;
@@ -59,6 +60,8 @@ final class RaidOverlayTest {
     private record Label(String value, Box box) {}
 
     private static final class Probe implements RaidOverlay.Canvas {
+        int chatWidth = Integer.MAX_VALUE;
+        @Override public int chatWidth() { return chatWidth; }
         final Matrix3x2fStack pose = new Matrix3x2fStack(4);
         float scale = 1;
         final Font font;
@@ -78,7 +81,7 @@ final class RaidOverlayTest {
         @Override public Font font() { return font; }
         @Override public Matrix3x2fStack pose() { return pose; }
         @Override public void fill(int left, int top, int right, int bottom, int color) {
-            if (panels.isEmpty()) scale = pose.m00();
+            if (panels.isEmpty() || chatWidth < guiWidth()) scale = pose.m00();
             assertEquals(scale, pose.m00());
             assertEquals(scale, pose.m11());
             var box = new Box(left, top, right, bottom);
@@ -86,6 +89,9 @@ final class RaidOverlayTest {
                 panels.add(box);
                 panelColors.add(color);
             } else marks.add(box);
+        }
+        @Override public void large(String value, int x, int y, int color) {
+            labels.add(new Label(value, new Box(x, y, x + font.width(value) * 2, y + font.lineHeight * 2)));
         }
         @Override public void text(String value, int x, int y, int color) {
             assertEquals(scale, pose.m00());
@@ -177,6 +183,108 @@ final class RaidOverlayTest {
         return new HudFrame(1199, 34, 10, flags, left, left == 0 ? 0 : 140, 0, 65, 0, 1,
                 "试验场", "北门撤离点".repeat(5), "", hint, "", List.of(),
                 new HudFrame.Detail("白鸮", "急救脉冲", 8, 60, List.of()));
+    }
+
+    private static final HandFrame ITEM = new HandFrame("试用物品", 29, 60, "全自动", "换弹中 1.2秒", HandFrame.GOLD, 12);
+
+    private static HudFrame withCondition(HudFrame sample) {
+        var d = sample.detail();
+        return sample.withDetail(new HudFrame.Detail(d.operator(), d.skill(), d.cooldown(), d.duration(), d.health(),
+                new HudFrame.Condition(41, 88, 3, 4, 2, 0, 4, false)));
+    }
+
+    @Test void rightPanelAvoidsChatAndMovesCountsIntoTheShortSummary() throws IOException {
+        for (var screen : List.of(new Viewport(1280, 720, 4), new Viewport(1366, 768, 4), new Viewport(1600, 900, 3),
+                new Viewport(640, 480, 2), new Viewport(448, 608, 2), new Viewport(480, 600, 2),
+                new Viewport(1920, 1080, 2), new Viewport(488, 240, 1))) {
+            for (var font : List.of(font(1), font(1.25f))) {
+                for (boolean compact : List.of(true, false)) {
+                    for (int effects : new int[]{0, 1, 8}) {
+                        for (var old : List.of(HOLD, LONG, PAIR)) {
+                            var motion = new HudMotion();
+                            var phase = old.holdLeft() > 0 ? InfSession.Phase.EXTRACTING : InfSession.Phase.RAID;
+                            motion.phase(phase, 0);
+                            assertTrue(motion.offer(HudFrame.VERSION, 0));
+                            assertEquals(-1, motion.receive(withCondition(old).encode(), 0));
+                            assertTrue(motion.receiveHand(ITEM.encode()));
+                            for (int rows : new int[]{0, 1, 5, 10, 0}) {
+                                var probe = new Probe(font, screen);
+                                int top = ChatSpace.top(screen.height(), rows, 9, 1);
+                                RaidOverlay.draw(probe, phase, motion, 180_000_000, effects,
+                                        new HudSettings(compact, 84, true), top);
+                                probe.check(effects);
+                                probe.checkCanvas(List.of(new Box(0, top, screen.width(), screen.height())));
+                                if (rows == 0 || effects == 0 && rows == 10) {
+                                    if (probe.labels.stream().anyMatch(l -> l.value().equals("29"))) {
+                                        probe.label(" / 60");
+                                    } else probe.label("29 / 60");
+                                    if (rows == 0) probe.label("换弹中 1.2秒");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void shortWideChatLeavesTheUnobstructedRightPanelAtItsNormalPosition() throws IOException {
+        for (int height : new int[]{225, 240}) {
+            var motion = new HudMotion();
+            motion.phase(InfSession.Phase.RAID, 0);
+            motion.offer(HudFrame.VERSION, 0);
+            motion.receive(withCondition(PAIR).encode(), 1);
+            motion.receiveHand(ITEM.encode());
+            var view = new Viewport(480, height, 1);
+            for (int effects : new int[]{0, 1, 8}) for (int rows : new int[]{0, 10, 0}) {
+                var probe = new Probe(font(1), view);
+                probe.chatWidth = 332;
+                int top = ChatSpace.top(view.height(), rows, 9, 1);
+                RaidOverlay.draw(probe, InfSession.Phase.RAID, motion, 180_000_000, effects, HudSettings.DEFAULT, top);
+                var expected = new Box(352, height - 122, 472, height - 78);
+                assertTrue(probe.panels.contains(expected), probe.panels.toString());
+                assertTrue(expected.contains(probe.label("29")));
+                assertTrue(expected.contains(probe.label("换弹中 1.2秒")));
+                assertFalse(expected.intersects(new Box(0, top, 332, height)));
+            }
+        }
+    }
+
+    @Test void handRequiresAnActiveHudAndExpiresOrClearsWithIt() {
+        var motion = new HudMotion();
+        motion.phase(InfSession.Phase.RAID, 0);
+        motion.receiveHand(ITEM.encode());
+        motion.offer(HudFrame.VERSION, 0);
+        motion.receive(withCondition(PAIR).encode(), 1);
+        assertEquals(HandFrame.EMPTY, motion.hand(2));
+        motion.receiveHand(ITEM.encode());
+        assertEquals(ITEM, motion.hand(3));
+        motion.phase(InfSession.Phase.EXTRACTING, 4);
+        assertEquals(HandFrame.EMPTY, motion.hand(5));
+        motion.receive(withCondition(HOLD).encode(), 6);
+        assertEquals(ITEM, motion.hand(7));
+        assertEquals(HandFrame.EMPTY, motion.hand(2_000_000_006L));
+        motion.phase(InfSession.Phase.LOBBY, 8);
+        motion.receiveHand(ITEM.encode());
+        motion.phase(InfSession.Phase.RAID, 9);
+        motion.receive(withCondition(PAIR).encode(), 10);
+        assertEquals(HandFrame.EMPTY, motion.hand(11));
+        motion.receiveHand(ITEM.encode());
+        motion.receiveHand(HandFrame.EMPTY.encode());
+        assertEquals(HandFrame.EMPTY, motion.hand(12));
+        motion.receiveHand(ITEM.encode());
+        motion.receive(withCondition(SOLO).encode(), 13);
+        assertEquals(HandFrame.EMPTY, motion.hand(14));
+        motion.receive(withCondition(PAIR).encode(), 15);
+        assertEquals(HandFrame.EMPTY, motion.hand(16));
+        motion.receiveHand(ITEM.encode());
+        assertFalse(motion.receiveHand(new byte[]{99}));
+        assertTrue(motion.receiveHand(new byte[]{99}));
+        motion.receiveHand(ITEM.encode());
+        assertEquals(HandFrame.EMPTY, motion.hand(17));
+        assertTrue(motion.enabled());
+        motion.reset();
+        assertEquals(HandFrame.EMPTY, motion.hand(18));
     }
 
     @Test void conditionPanelFitsStandardCompactPortraitAndChatWithoutAlteringLegacyFrames() throws IOException {

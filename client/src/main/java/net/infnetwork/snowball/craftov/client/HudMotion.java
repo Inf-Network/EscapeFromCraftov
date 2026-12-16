@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.client;
 
+import net.infnetwork.snowball.craftov.core.hud.HandFrame;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import org.jspecify.annotations.Nullable;
 
@@ -9,7 +10,8 @@ import java.io.IOException;
 final class HudMotion {
     private static final long EXPIRES = 2_000_000_000L;
     private static final long RENEW = 1_000_000_000L;
-    private boolean enabled;
+    private boolean enabled, handEnabled;
+    private HandFrame hand = HandFrame.EMPTY;
     private @Nullable HudFrame frame;
     private long received, phaseChanged, renewed;
     private InfSession.@Nullable Phase phase;
@@ -18,7 +20,8 @@ final class HudMotion {
     boolean enabled() { return enabled; }
 
     void reset() {
-        enabled = false;
+        enabled = handEnabled = false;
+        hand = HandFrame.EMPTY;
         frame = null;
         phase = null;
     }
@@ -26,6 +29,7 @@ final class HudMotion {
     void phase(InfSession.@Nullable Phase next, long now) {
         if (phase == next) return;
         phase = next;
+        if (!inRaid()) hand = HandFrame.EMPTY;
         frame = null;
         phaseChanged = now;
     }
@@ -33,6 +37,8 @@ final class HudMotion {
     boolean offer(int version, long now) {
         enabled = phase != null && version == HudFrame.VERSION;
         renewed = now;
+        handEnabled = enabled;
+        hand = HandFrame.EMPTY;
         frame = null;
         return enabled;
     }
@@ -45,7 +51,8 @@ final class HudMotion {
             next = HudFrame.decode(bytes);
         } catch (IOException malformed) {
             frame = null;
-            enabled = false;
+            hand = HandFrame.EMPTY;
+            enabled = handEnabled = false;
             return 0;
         }
         if ((next.holdLeft() > 0) != (phase == InfSession.Phase.EXTRACTING)) return -1;
@@ -56,9 +63,34 @@ final class HudMotion {
                 ? progressOf(next) : progress(now);
         received = now;
         frame = next;
+        if (next.has(HudFrame.DOWN) || next.detail() == null || next.detail().condition() == null) hand = HandFrame.EMPTY;
         if (now - renewed < RENEW) return -1;
         renewed = now;
         return HudFrame.VERSION;
+    }
+
+    private boolean inRaid() {
+        return phase == InfSession.Phase.RAID || phase == InfSession.Phase.EXTRACTING;
+    }
+
+    // The hand stream sends only changes. Its lifetime is bounded by the main HUD lease.
+    // A malformed extension should release only this panel, keeping navigation intact.
+    boolean receiveHand(byte[] bytes) {
+        if (!enabled || !handEnabled || !inRaid()) return true;
+        try {
+            hand = HandFrame.decode(bytes);
+            return true;
+        } catch (IOException malformed) {
+            hand = HandFrame.EMPTY;
+            handEnabled = false;
+            return false;
+        }
+    }
+
+    HandFrame hand(long now) {
+        var sample = current(now);
+        return sample != null && sample.detail() != null && sample.detail().condition() != null
+                && !sample.has(HudFrame.DOWN) ? hand : HandFrame.EMPTY;
     }
 
     @Nullable HudFrame current(long now) {

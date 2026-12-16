@@ -12,6 +12,26 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class InfPayloadsTest {
+    @Test void handCapabilitiesAndSnapshotsNeverConsumeAnOversizedFrame() {
+        var bytes = Unpooled.buffer();
+        try {
+            var caps = new InfPayloads.HandCaps(1);
+            assertEquals("craftov:hand_caps", caps.type().id().toString());
+            InfPayloads.HandCaps.CODEC.encode(bytes, caps);
+            assertEquals(1, bytes.readableBytes());
+            assertEquals(caps, InfPayloads.HandCaps.CODEC.decode(bytes));
+            var packet = new InfPayloads.HandDisplay(new byte[]{1, 2, 3});
+            assertEquals("craftov:hand", packet.type().id().toString());
+            InfPayloads.HandDisplay.CODEC.encode(bytes, packet);
+            assertArrayEquals(packet.bytes(), InfPayloads.HandDisplay.CODEC.decode(bytes).bytes());
+            int limit = net.infnetwork.snowball.craftov.core.hud.HandFrame.MAX_BYTES;
+            assertEquals(0, InfPayloads.HandDisplay.CODEC.decode(bytes.writeZero(limit + 1)).bytes().length);
+            assertFalse(bytes.isReadable());
+        } finally {
+            bytes.release();
+        }
+    }
+
     @Test void conditionCapabilityIsASingleByteOnItsOwnChannel() {
         var bytes = Unpooled.buffer();
         try {

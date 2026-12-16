@@ -13,6 +13,7 @@ final class HandProgressTest {
             var rendered = new HashSet<String>();
             for (long tick = -1; tick <= 32; tick++) {
                 var progress = draw ? HandProgress.draw(0, 32, tick) : HandProgress.restore(0, 32, tick);
+                assertEquals(tick < 0 || tick >= 32 ? 0 : tick + 1, progress.frame());
                 var layer = new OverlayAtlas();
                 progress.draw(layer);
                 String output = PlainTextComponentSerializer.plainText().serialize(layer.build());

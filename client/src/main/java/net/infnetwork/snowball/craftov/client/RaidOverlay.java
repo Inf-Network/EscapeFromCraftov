@@ -1,7 +1,10 @@
 package net.infnetwork.snowball.craftov.client;
 
+import net.infnetwork.snowball.craftov.core.hud.HandFrame;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.GuiGraphics;
 import org.joml.Matrix3x2fStack;
 
@@ -25,11 +28,26 @@ final class RaidOverlay {
         Matrix3x2fStack pose();
         void fill(int left, int top, int right, int bottom, int color);
         void text(String value, int x, int y, int color);
+        void large(String value, int x, int y, int color);
+        default int chatWidth() { return guiWidth(); }
     }
 
     record Screen(GuiGraphics gui, Font font, int guiWidth, int guiHeight) implements Canvas {
         Screen(GuiGraphics gui, Font font) { this(gui, font, gui.guiWidth(), gui.guiHeight()); }
         @Override public Matrix3x2fStack pose() { return gui.pose(); }
+        @Override public int chatWidth() {
+            return ChatComponent.getWidth(Minecraft.getInstance().options.chatWidth().get()) + 12;
+        }
+        @Override public void large(String value, int x, int y, int color) {
+            var matrix = pose();
+            matrix.pushMatrix();
+            try {
+                matrix.translate(x, y).scale(2f);
+                text(value, 0, 0, color);
+            } finally {
+                matrix.popMatrix();
+            }
+        }
         @Override public void fill(int left, int top, int right, int bottom, int color) {
             gui.fill(left, top, right, bottom, color);
         }
@@ -69,17 +87,17 @@ final class RaidOverlay {
             return;
         }
         panels(g, sample, style, EDGE - Math.round(6 * (1 - motion.entrance(now))), effects,
-                motion.progress(now), motion.health(now), motion.stamina(now), false, chatTop);
+                motion.progress(now), motion.health(now), motion.stamina(now), false, chatTop, motion.hand(now));
     }
 
     // The preview has its own bounds and no vanilla hotbar. It never feeds data into HudMotion.
     static void preview(Canvas g, HudFrame sample, HudSettings style) {
         float progress = sample.holdTotal() == 0 ? 0 : 1f - (float) sample.holdLeft() / sample.holdTotal();
-        panels(g, sample, style, EDGE, 0, progress, sample.health(), sample.stamina(), true, g.guiHeight());
+        panels(g, sample, style, EDGE, 0, progress, sample.health(), sample.stamina(), true, g.guiHeight(), HandFrame.EMPTY);
     }
 
     private static void panels(Canvas g, HudFrame sample, HudSettings style, int left, int effects,
-                               float progress, float health, float stamina, boolean preview, int chatTop) {
+                               float progress, float health, float stamina, boolean preview, int chatTop, HandFrame hand) {
         // Reserve the native hotbar, offhand, item name and action line before scaling the HUD.
         int hotbarLeft = g.guiWidth() / 2 - 120;
         int vitalWidth = style.compact() ? 100 : VITAL_WIDTH;
@@ -99,6 +117,17 @@ final class RaidOverlay {
             float beside = (g.guiWidth() / 2 - RETICLE_RADIUS - 1f) / (EDGE + vitalWidth);
             if (beside >= .75f) scale = Math.min(scale, beside);
         }
+        // A wide, low window may need a summary on the left while the entire right
+        // column is clear. Reserve the natural hand position before scaling either side.
+        int available = aboveHotbar ? 120 : Math.min(120, hotbarLeft - EDGE - 2);
+        int teamHeight = (style.compact() ? 15 : 17) + sample.mates().size() * (style.compact() ? 10 : 12);
+        int pinnedLimit = Integer.MAX_VALUE;
+        if (!hand.name().isEmpty() && scale == 1 && chatTop - 3 < bottom
+                && g.guiWidth() - EDGE - available > g.chatWidth() && bottom >= squadTop + teamHeight + 47) {
+            held(g, hand, g.guiWidth() - EDGE, available, squadTop + teamHeight + 3, bottom, style);
+            pinnedLimit = bottom - 47;
+            hand = HandFrame.EMPTY;
+        }
         if (!preview && chatTop - 3 < bottom) {
             // Move only the lower stack when it fits. Never change the player's chat size,
             // lifetime, wrapping or scroll position to make room for our panels.
@@ -106,7 +135,7 @@ final class RaidOverlay {
             float fit = liveScale(Math.min(g.guiHeight(), bottom + HOTBAR_CLEARANCE), bottom,
                     effectsLeft, squadTop, maxWidth, style.compact(), gear);
             if (fit < Math.min(scale, .75f) || bottom < EFFECTS_BOTTOM && effects > 0) {
-                summary(g, sample, style, bottom, effectsLeft);
+                summary(g, sample, style, bottom, effectsLeft, hand);
                 return;
             }
             scale = Math.min(scale, fit);
@@ -120,7 +149,7 @@ final class RaidOverlay {
         if (!preview && (left + vitalWidth) * scale > g.guiWidth() / 2 - RETICLE_RADIUS
                 && stackTop * scale < g.guiHeight() / 2 + RETICLE_RADIUS
                 && panelBottom * scale > g.guiHeight() / 2 - RETICLE_RADIUS) {
-            summary(g, sample, style, bottom, effectsLeft);
+            summary(g, sample, style, bottom, effectsLeft, hand);
             return;
         }
         int canvasWidth = (int) (g.guiWidth() / scale);
@@ -129,7 +158,19 @@ final class RaidOverlay {
         if (scale < 1) g.pose().pushMatrix().scale(scale, scale);
         try {
             navigation(g, sample, left, (int) Math.ceil(top / scale), width, progress, style);
-            squad(g, sample, (int) Math.ceil(squadTop / scale), canvasWidth, width, style);
+            int rosterBottom = squad(g, sample, (int) Math.ceil(squadTop / scale), canvasWidth, width, style,
+                    hand.name().isEmpty() ? pinnedLimit : panelBottom - 47);
+            if (!hand.name().isEmpty()) {
+                // The native hotbar and item title span 120 GUI pixels on either side.
+                int panelWidth = Math.min(120, canvasWidth / 2 - EDGE - 16);
+                if (!aboveHotbar) panelWidth = Math.min(panelWidth, hotbarLeft - EDGE - 2);
+                // A left-only message in a wide window should not move the opposite panel.
+                int handBottom = panelBottom;
+                if (chatTop < g.guiHeight() && (canvasWidth - EDGE - panelWidth) * scale > g.chatWidth()) {
+                    handBottom = (int) ((g.guiHeight() - (aboveHotbar ? HOTBAR_CLEARANCE : EDGE)) / scale);
+                }
+                held(g, hand, canvasWidth - EDGE, panelWidth, rosterBottom + 3, handBottom, style);
+            }
             vitals(g, sample, left, stackTop, vitalsTop, panelBottom, vitalWidth, health, stamina, style);
         } finally {
             if (scale < 1) g.pose().popMatrix();
@@ -138,7 +179,7 @@ final class RaidOverlay {
 
     // A full page of messages can leave only 50 GUI pixels at 320x180. Keep the
     // essential live values together instead of shrinking the font below legibility.
-    private static void summary(Canvas g, HudFrame sample, HudSettings style, int bottom, int effectsLeft) {
+    private static void summary(Canvas g, HudFrame sample, HudSettings style, int bottom, int effectsLeft, HandFrame hand) {
         int right = Math.min(effectsLeft, g.guiWidth() - EDGE);
         int top = EDGE;
         if (right - EDGE < 156) {
@@ -171,7 +212,17 @@ final class RaidOverlay {
             }
             status += "  " + exitHint(font, urgent, width - font.width(status + "  "));
         }
-        g.text(trim(font, status, width), EDGE + 6, top + 3, INK);
+        // Do not displace an urgent restriction or a countdown in a one-line summary.
+        int statusWidth = width;
+        if (!hand.name().isEmpty() && (lines > 1 || urgent.isEmpty())) {
+            String count = count(font, hand, width - font.width(vitals) - 6);
+            if (!count.isEmpty()) {
+                int countWidth = font.width(count);
+                statusWidth -= countWidth + 6;
+                g.text(count, right - 6 - countWidth, top + 3, hand.remaining() == 0 ? RED : GOLD);
+            }
+        }
+        g.text(trim(font, status, statusWidth), EDGE + 6, top + 3, INK);
         if (lines == 1) return;
 
         int seconds = Math.ceilDiv(sample.ticks(), 20);
@@ -195,7 +246,10 @@ final class RaidOverlay {
         float beside = Math.min((bottom - EDGE - 5f) / stack, (float) effectsLeft / (EDGE + maxWidth + 4));
         float below = (bottom - EFFECTS_BOTTOM - 5f) / stack;
         // The squad can have two teammates and three wrapped coordinate rows.
-        float team = (height - HOTBAR_CLEARANCE - squadTop - 1f) / (compact ? 65 : 77);
+        // A compact two-person roster and the two-line readout need 35 + 3 + 28
+        // pixels. Reserve two more because their two edges round in opposite directions.
+        int roster = compact ? (gear > 0 ? 68 : 65) : 77;
+        float team = (height - HOTBAR_CLEARANCE - squadTop - 1f) / roster;
         return Math.clamp(Math.min(team, Math.max(beside, below)), 0.25f, 1f);
     }
 
@@ -246,7 +300,8 @@ final class RaidOverlay {
         if (extracting) meter(g, left + 2, top + height, width - 2, progress, GREEN);
     }
 
-    private static void squad(Canvas g, HudFrame sample, int top, int canvasWidth, int navigationWidth, HudSettings style) {
+    private static int squad(Canvas g, HudFrame sample, int top, int canvasWidth, int navigationWidth, HudSettings style,
+                             int limit) {
         Font font = g.font();
         int right = canvasWidth - EDGE;
         // Keep the squad away from the reticle even with effect icons and wrapped coordinates.
@@ -264,6 +319,12 @@ final class RaidOverlay {
         int extra = (split ? 2 : wrap ? 1 : 0) * rowHeight;
         int rows = sample.mates().size() + (showCoordinates ? 1 : 0);
         int header = style.compact() ? 15 : 17;
+        // Coordinates can take three rows. Keep both teammates and the action hint first.
+        if (showCoordinates && top + header + rows * rowHeight + extra > limit) {
+            showCoordinates = false;
+            extra = 0;
+            rows--;
+        }
         g.fill(left, top, right, top + header + rows * rowHeight + extra, style.panel());
         g.fill(right - 2, top, right, top + 14, GOLD);
         String team = "小队 " + sample.squad() + (sample.mates().isEmpty() ? " · 单人" : "");
@@ -291,12 +352,68 @@ final class RaidOverlay {
             if (reserved > 0) g.text(status, right - reserved, row, color);
             row += rowHeight;
         }
-        if (!showCoordinates) return;
+        int bottom = top + header + rows * rowHeight + extra;
+        if (!showCoordinates) return bottom;
         if (!wrap) g.text(coordinates, left + 6, row, SUB);
         else {
             g.text(split ? x : xy, left + 6, row, SUB);
             if (split) g.text(y, left + 6, row + rowHeight, SUB);
             g.text(z, left + 6, row + extra, SUB);
+        }
+        return bottom;
+    }
+
+    // Always preserve the actual remaining count. A truncated number would change its meaning.
+    private static String count(Font font, HandFrame hand, int limit) {
+        String remaining = Integer.toString(hand.remaining());
+        String full = remaining + " / " + hand.reserve();
+        return font.width(full) <= limit ? full : font.width(remaining) <= limit ? remaining : "";
+    }
+
+    private static void held(Canvas g, HandFrame hand, int right, int width, int availableTop, int bottom, HudSettings style) {
+        int space = bottom - availableTop;
+        if (space < 16 || width < 50) return;
+        int height = space >= 44 ? 44 : space >= 28 ? 28 : 16;
+        int left = right - width, top = bottom - height;
+        int start = left + 6, end = right - 6, inner = end - start;
+        int tone = switch (hand.tone()) {
+            case HandFrame.RED -> RED;
+            case HandFrame.GREEN -> GREEN;
+            case HandFrame.GOLD -> GOLD;
+            default -> SUB;
+        };
+        Font font = g.font();
+        g.fill(left, top, right, bottom, style.panel());
+        g.fill(right - 2, top, right, bottom, GOLD);
+        if (height == 44) {
+            String name = trim(font, hand.name(), inner);
+            if (!name.isEmpty()) g.text(name, end - font.width(name), top + 4, INK);
+            top += 14;
+        }
+        int countColor = hand.remaining() == 0 ? RED : INK;
+        String current = Integer.toString(hand.remaining());
+        String reserve = " / " + hand.reserve();
+        int big = font.width(current) * 2;
+        int modeWidth = font.width(hand.mode());
+        int countWidth = big + font.width(reserve);
+        if (height == 44 && countWidth + 5 + modeWidth <= inner) {
+            g.large(current, start, top - 1, countColor);
+            g.text(reserve, start + big, top + 5, SUB);
+        } else {
+            String number = count(font, hand, inner);
+            countWidth = font.width(number);
+            if (!number.isEmpty()) g.text(number, start, top + 3, countColor);
+        }
+        if (!hand.mode().isEmpty() && modeWidth + countWidth + 5 <= inner) {
+            g.text(hand.mode(), end - modeWidth, top + 3, GOLD);
+        }
+        if (height >= 28 && !hand.hint().isEmpty()) {
+            String hint = withSuffix(font, hand.hint(), inner);
+            if (!hint.isEmpty()) g.text(hint, end - font.width(hint), top + (height == 44 ? 17 : 15), tone);
+        }
+        if (hand.progress() > 0) {
+            g.fill(left, bottom - 2, right - 2, bottom, LINE);
+            g.fill(left, bottom - 2, left + (width - 2) * hand.progress() / 32, bottom, tone);
         }
     }
 

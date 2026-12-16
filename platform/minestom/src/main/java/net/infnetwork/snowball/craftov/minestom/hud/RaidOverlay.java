@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.hud;
 
+import net.infnetwork.snowball.craftov.core.hud.HandFrame;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.item.ItemRecord;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
@@ -118,6 +119,48 @@ public record RaidOverlay(int health, int stamina, boolean heavy, HudFrame.@Null
         }
     }
 
+    private enum Hint {
+        EMPTY("弹匣空 [Q] 换弹", RED, HandFrame.RED), EXHAUSTED("无弹药", RED, HandFrame.RED),
+        LOW("弹药不足 [Q] 换弹", GOLD, HandFrame.GOLD), FOCUS("瞄准中", GREEN, HandFrame.GREEN),
+        SUPPLY("", MUTED, HandFrame.MUTED), ACTION("", GOLD, HandFrame.GOLD);
+
+        private final String text;
+        private final int color, tone;
+
+        Hint(String text, int color, int tone) {
+            this.text = text;
+            this.color = color;
+            this.tone = tone;
+        }
+    }
+
+    private Hint hint() {
+        if (progress != HandProgress.IDLE) return Hint.ACTION;
+        boolean available = reserve > 0 || loan;
+        if (remaining <= 0) return available ? Hint.EMPTY : Hint.EXHAUSTED;
+        if (available && remaining <= Math.max(1, capacity * 3L / 10)) return Hint.LOW;
+        return reticle == Reticle.FOCUSED ? Hint.FOCUS : Hint.SUPPLY;
+    }
+
+    private String text(Hint hint) {
+        return switch (hint) {
+            case ACTION -> progress.text();
+            case SUPPLY -> supply;
+            default -> hint.text;
+        };
+    }
+
+    // Markers, navigation and most reticle changes leave the panel identical.
+    HandFrame handFrame(HandFrame last) {
+        if (held.isEmpty()) return HandFrame.EMPTY;
+        Hint hint = hint();
+        String text = text(hint);
+        if (last.remaining() == remaining && last.reserve() == reserve && last.progress() == progress.frame()
+                && last.tone() == hint.tone && last.name().equals(held) && last.mode().equals(mode)
+                && last.hint().equals(text)) return last;
+        return new HandFrame(held, remaining, reserve, mode, text, hint.tone, progress.frame());
+    }
+
     Component render(@Nullable OverlayBoard board) { return render(board, null); }
 
     Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker) { return render(board, marker, 0); }
@@ -127,21 +170,23 @@ public record RaidOverlay(int health, int stamina, boolean heavy, HudFrame.@Null
     }
 
     Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker, int directions, @Nullable DefeatBadge badge) {
+        return render(board, marker, directions, badge, false);
+    }
+
+    Component render(@Nullable OverlayBoard board, @Nullable HitMarker marker, int directions, @Nullable DefeatBadge badge,
+                     boolean nativeHand) {
         OverlayAtlas layer = new OverlayAtlas();
         if (board != null) board.draw(layer);
         if (condition != null) vitals(layer, condition);
-        if (!held.isEmpty()) {
+        if (!nativeHand && !held.isEmpty()) {
             layer.icon(-120, "panel_weapon");
             layer.text("1_7", -6, -110, PALE, held);
             layer.text("2_8", -80, -38, remaining == 0 ? RED : 0xFFFFFF, Integer.toString(remaining));
             layer.text("4_10", -78, 42, MUTED, "／" + reserve);
             layer.text("5_11", -6, -30, GOLD, mode);
-            if (progress != HandProgress.IDLE) progress.draw(layer);
-            else if (remaining <= 0) layer.text("6_12", -6, -110, RED, reserve > 0 || loan ? "弹匣空 [Q] 换弹" : "无弹药");
-            else if ((reserve > 0 || loan) && remaining <= Math.max(1, capacity * 3L / 10)) {
-                layer.text("6_12", -6, -110, GOLD, "弹药不足 [Q] 换弹");
-            } else if (reticle == Reticle.FOCUSED) layer.text("6_12", -6, -110, GREEN, "瞄准中");
-            else layer.text("6_12", -6, -110, MUTED, supply);
+            Hint hint = hint();
+            if (hint == Hint.ACTION) progress.draw(layer);
+            else layer.text("6_12", -6, -110, hint.color, text(hint));
         }
         if (clock == null) layer.prompt(prompt);
         else clock.draw(layer);

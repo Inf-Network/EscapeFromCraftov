@@ -34,6 +34,8 @@ Craftov Enhancement 1.9.4 在练习和行动中让[第一人称模型与视野�
 
 Craftov Enhancement 1.9.5 在支持的行动中补充[护具和伤势](docs/migration/inf-ui.md#护具和伤势729)。左下角的蓝条显示头盔和护甲耐久，耐久不高于 20% 时变红。人体图的金色、红色和白色横线分别表示轻出血、重出血和骨折，绿色加号表示止痛状态。按 K 可以预览布局。
 
+Craftov Enhancement 1.9.6 进入支持的行动并加载资源包后，右下角的[手持读数](docs/migration/inf-ui.md#手持读数730)会避开临时聊天。短屏空间紧张时，数量移到顶部摘要。换到空手会清除读数。
+
 [个人靶场](docs/migration/range-visual.md)里，命中后靶面会短暂亮起金色轮廓。固定靶和移动靶各自记录本次命中次数。复位靶显示剩余点数，倒下后显示倒计时，默认 3 秒后重新立起。
 
 开启指引后，机库会在下一站上方显示仅自己能看到的[金色箭头和距离](docs/migration/guide-waypoint.md)。靠近时右键展台即可进入。用 `/cv guide skip` 关闭提示，`/cv guide start` 恢复。

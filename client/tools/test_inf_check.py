@@ -18,14 +18,14 @@ from test_inf_update import archive, digest, mod
 
 TOOLS = Path(__file__).resolve().parent
 MC = '1.21.11'
-CURRENT = '1.9.5'
+CURRENT = '1.9.6'
 LOADER = '0.20.1'
 API = '0.141.7+1.21.11'
 MANUAL = ['--minecraft', MC, '--loader', LOADER, '--java', '21']
 
 
 # The proxy's historical import fixture still calls client() with a 1.5.0 filename.
-def client(version='1.5.0', omit=None, missing_reveal=None, missing_motion=None, missing_condition=None, **kwargs):
+def client(version='1.5.0', omit=None, missing_reveal=None, missing_motion=None, missing_condition=None, missing_hand=None, **kwargs):
     with zipfile.ZipFile(io.BytesIO(mod(version=version, **kwargs))) as jar:
         files = {n: jar.read(n) for n in jar.namelist()}
     descriptor = (TOOLS.parent / 'src/main/resources/inf-client.mixins.json').read_bytes()
@@ -44,6 +44,9 @@ def client(version='1.5.0', omit=None, missing_reveal=None, missing_motion=None,
             files[f'net/infnetwork/snowball/craftov/client/{name}.class'] = b'\xca\xfe\xba\xbe'
     for name in ('client/InfPayloads$ConditionCaps', 'core/hud/HudFrame$Condition'):
         if name != missing_condition:
+            files[f'net/infnetwork/snowball/craftov/{name}.class'] = b'\xca\xfe\xba\xbe'
+    for name in ('client/InfPayloads$HandCaps', 'client/InfPayloads$HandDisplay', 'core/hud/HandFrame'):
+        if name != missing_hand:
             files[f'net/infnetwork/snowball/craftov/{name}.class'] = b'\xca\xfe\xba\xbe'
     return archive(files)
 
@@ -227,6 +230,13 @@ class CheckTest(unittest.TestCase):
                 self.assertIn('INF 包损坏', self.run_check(*MANUAL, code=1))
         self.active.write_bytes(client(version='1.8.2', missing_reveal='$Window'))
         self.run_check(*MANUAL)
+
+    def test_hand_classes_required_from_196(self):
+        for name in ('client/InfPayloads$HandCaps', 'client/InfPayloads$HandDisplay', 'core/hud/HandFrame'):
+            self.active.write_bytes(client(version=CURRENT, missing_hand=name))
+            self.run_check(*MANUAL, code=1)
+            self.active.write_bytes(client(version='1.9.5', missing_hand=name))
+            self.run_check(*MANUAL)
 
     def test_condition_classes_required_from_195(self):
         for name in ('client/InfPayloads$ConditionCaps', 'core/hud/HudFrame$Condition'):

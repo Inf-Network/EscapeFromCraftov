@@ -25,8 +25,9 @@ from inf_fixture import verify_trace
 PORT, PACK, CONTROL = 26666, 26667, 26668
 CASES = {'standard': (1600, 900, 3), 'scale2': (1600, 900, 2), 'hd4': (1920, 1080, 4),
          'narrow': (1280, 960, 4), 'unicode': (1280, 720, 0),
-         'portrait224': (448, 608, 2), 'portrait240': (480, 600, 2)}
-SUMMARY = {'unicode', 'portrait224', 'portrait240'}
+         'portrait224': (448, 608, 2), 'portrait240': (480, 600, 2),
+         'wide225': (1920, 900, 4), 'wide240': (1920, 960, 4)}
+SUMMARY = {'unicode', 'portrait224', 'portrait240', 'wide225'}
 
 
 def help_received(log):

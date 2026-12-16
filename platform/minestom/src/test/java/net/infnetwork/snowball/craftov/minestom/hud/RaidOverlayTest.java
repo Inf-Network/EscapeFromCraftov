@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.hud;
 
+import net.infnetwork.snowball.craftov.core.hud.HandFrame;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
@@ -73,6 +74,35 @@ final class RaidOverlayTest {
         var busy = hint(0, 1, Reticle.FOCUSED, HandProgress.restore(5, 63, 62));
         assertTrue(busy.contains("换弹中 0.1秒"));
         assertFalse(busy.contains("弹匣空") || busy.contains("瞄准中"));
+    }
+
+    @Test void nativePanelUsesTheSamePrioritiesAndLeavesAllOtherLayersInPlace() {
+        assertSame(HandFrame.EMPTY, RaidOverlay.EMPTY.handFrame(HandFrame.EMPTY));
+        var progress = HandProgress.restore(5, 63, 62);
+        var state = new RaidOverlay(-1, 100, false, null, "测试", 0, 20, "物资", "全自动", 30, false,
+                Reticle.nearest(8), progress, "操作提示", null);
+        var frame = state.handFrame(HandFrame.EMPTY);
+        assertEquals(new HandFrame("测试", 0, 20, "全自动", "换弹中 0.1秒", HandFrame.GOLD, 32), frame);
+        assertSame(frame, state.handFrame(frame));
+        var title = state.render(null, HitMarker.DOWN, 0, null, true);
+        assertTrue(plain(title).contains("操作提示"));
+        assertTrue(title.toString().contains("hud_craftov_crosshair_image"));
+        assertTrue(title.toString().contains("popup_craftov_hit_knock_image"));
+        assertFalse(plain(title).contains("测试") || plain(title).contains("换弹中") || plain(title).contains("全自动"));
+        assertTrue(plain(state.render(null)).contains(frame.hint()));
+        for (int remaining : List.of(0, 9, 10)) {
+            for (int reserve : List.of(0, 5)) {
+                for (Reticle reticle : List.of(Reticle.FOCUSED, Reticle.DOT)) {
+                    var idle = new RaidOverlay(-1, 100, false, null, "测试", remaining, reserve, "物资", "全自动",
+                            30, false, reticle, HandProgress.IDLE, "", null);
+                    var panel = idle.handFrame(frame);
+                    assertTrue(plain(idle.render(null)).contains(panel.hint()));
+                    assertEquals(0, panel.progress());
+                    assertEquals(remaining == 0 ? HandFrame.RED : remaining <= 9 && reserve > 0 ? HandFrame.GOLD
+                            : reticle == Reticle.FOCUSED ? HandFrame.GREEN : HandFrame.MUTED, panel.tone());
+                }
+            }
+        }
     }
 
     @Test void emptyPracticeLoanStillShowsTheSupportedAction() {

@@ -110,17 +110,19 @@ class CompatiblePackTest(unittest.TestCase):
             self.assertIn(b'id == 6', archive.read(target))
             self.assertIn(b'id == 7 && pos.y < -15.0', archive.read(target))
             self.assertEqual(1, archive.read(target).count(b'pos.y -= 24.0'))
-        # Re-exporting a ZIP from before the badge must not shift the lower panels twice.
-        earlier = io.BytesIO()
-        with zipfile.ZipFile(io.BytesIO(converted)) as archive, zipfile.ZipFile(earlier, 'w') as old:
-            for name in archive.namelist():
-                value = archive.read(name)
-                if name == target:
-                    value = value[:value.index(b'if (id == 7')] + shader
-                old.writestr(name, value)
-        with zipfile.ZipFile(io.BytesIO(pack.responsive_hud(earlier.getvalue()))) as upgraded:
-            self.assertEqual(1, upgraded.read(target).count(b'pos.y -= 24.0'))
-            self.assertEqual(1, upgraded.read(target).count(b'id == 7 && pos.y < -15.0'))
+        # Upgrade both the original lower-panel fix and the later right-shifted badge.
+        shifted = (b'if (id == 7 && pos.y < -15.0 && ui.y < 220.0) {'
+                   b'pos.y += min(20.0, (220.0 - ui.y) * 0.5);pos.x += 58.0;}')
+        for previous in (b'', shifted):
+            earlier = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(converted)) as archive, zipfile.ZipFile(earlier, 'w') as old:
+                expected = archive.read(target)
+                old.writestr(target, expected[:expected.index(b'if (id == 7')] + previous + shader)
+            with zipfile.ZipFile(io.BytesIO(pack.responsive_hud(earlier.getvalue()))) as upgraded:
+                self.assertEqual(expected, upgraded.read(target))
+                self.assertEqual(1, expected.count(b'id == 7 && pos.y < -15.0'))
+                self.assertNotIn(b'pos.x += 58.0;', expected)
+                self.assertIn(b'min(5.0, (220.0 - ui.y) * 0.125)', expected)
 
     def test_clock_export_only_aligns_the_medical_bar_and_is_repeatable(self):
         data = io.BytesIO()

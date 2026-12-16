@@ -99,20 +99,26 @@ def responsive_hud(data):
               b'if (id == 6 && ui.x < 384.0) {pos.x += (384.0 - ui.x) * 0.5;}')
     # Only the streak face has a negative Y on anchor 7. Keep it between the top
     # panels and the reticle, without moving any of the progress faces below it.
-    badge = (b'if (id == 7 && pos.y < -15.0 && ui.y < 220.0) {'
-             b'pos.y += min(20.0, (220.0 - ui.y) * 0.5);pos.x += 58.0;}')
+    badge_start = b'if (id == 7 && pos.y < -15.0 && ui.y < 220.0) {'
+    old_badge = badge_start + b'pos.y += min(20.0, (220.0 - ui.y) * 0.5);pos.x += 58.0;}'
+    # The right column now owns the entire edge on short INF screens. Leave the
+    # badge above the reticle, including when the streak label grows to six or more.
+    badge = badge_start + b'pos.y += min(5.0, (220.0 - ui.y) * 0.125);}'
     result = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(data)) as source:
         edits = {}
         for name in source.namelist():
             if not name.startswith('betterhud_') or not name.endswith(('/core/rendertype_text.vsh', '/core/text.vsh')):
                 continue
-            shader = source.read(name)
-            if offset in shader and badge in shader:
+            # An already exported pack may still contain the old horizontal offset.
+            original = source.read(name)
+            shader = original.replace(old_badge, b'')
+            if offset in shader and badge in shader and shader == original:
                 continue
             if shader.count(marker) != 1 or b'pos.y += yGui;' not in shader:
                 raise ValueError('无法识别 HUD 锚点 ' + name)
-            edits[name] = shader.replace(marker, (b'' if offset in shader else offset) + badge + marker)
+            edits[name] = shader.replace(marker, (b'' if offset in shader else offset)
+                                         + (b'' if badge in shader else badge) + marker)
         if not edits:
             return data
         with zipfile.ZipFile(result, 'w') as out:

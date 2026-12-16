@@ -14,9 +14,12 @@ const mineflayer = createRequire(path.join(root, 'tools/bot/package.json'))('min
 const dist = path.join(root, 'platform/minestom/build/install/craftov')
 const currentAI = process.argv[2] === '--current-ai'
 const night = process.argv[2] === '--night'
-assert.equal(process.argv.length, currentAI || night ? 3 : 2, 'Usage: node tools/minestom/guards-test.js [--current-ai|--night]')
+const graphic = process.argv[2] === '--graphic'
+assert.equal(process.argv.length, currentAI || night || graphic ? 3 : 2, 'Usage: node tools/minestom/guards-test.js [--current-ai|--night|--graphic]')
 const host = '127.0.0.1'
 const port = 26189
+const atlas = require('../../platform/minestom/src/main/resources/hud/atlas.json')
+const modelPack = require('./model-pack')(port, atlas.sha1)
 const tag = 'Guard' + randomBytes(4).toString('hex')
 const bots = []
 const x = 109.5, spawnZ = night ? 58.5 : 78.5, postZ = 34.5, exitZ = 30.5
@@ -83,6 +86,7 @@ data.update(id='guardcheck', spawns=[dict(group=1, x=x, y=65, z=start, yaw=180)]
   child = spawn(launcher, args, { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
     LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
+    ...(graphic ? modelPack.env : {}),
     CRAFTOV_CONTENT: path.join(cwd, 'content'), CRAFTOV_WAIT_SECONDS: '1', CRAFTOV_GAME_CONFIG: 'game.yml'
   } })
   child.once('error', error => { failure = error })
@@ -101,6 +105,18 @@ async function login (suffix) {
   const bot = mineflayer.createBot({ host, port, username, version: '1.21.11', auth: 'offline', viewDistance: 8, logErrors: false })
   bots.push(bot)
   bot.lines = []
+  const ready = graphic ? modelPack.attach(bot) : null
+  bot.scores = 0
+  if (graphic) {
+    let active = false
+    bot._client.on('boss_bar', packet => {
+      if (packet.action === 1) active = false
+      if (!packet.title) return
+      const visible = modelPack.text(packet.title).includes('已击败 敌方守卫')
+      if (visible && !active) bot.scores++
+      active = visible
+    })
+  }
   bot.seen = new Set()
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.on('entitySpawn', entity => { if (entity.name === 'husk') bot.seen.add(entity.id) })
@@ -113,6 +129,7 @@ async function login (suffix) {
     return wait(() => bot.lines.slice(start).find(line => pattern.test(line)), `${username} ${pattern}`)
   }
   await bot.ask('', /独立测试档案/)
+  if (ready) await wait(ready, 'compatible atlas loaded')
   assert.match(bot._client.uuid, /^[a-f0-9-]{36}$/i)
   bot.profile = () => {
     const profile = JSON.parse(fs.readFileSync(path.join(cwd, 'minestom-data/players', bot._client.uuid + '.json'), 'utf8'))
@@ -186,8 +203,9 @@ async function fight (bot, npc) {
     bot.attack(npc)
     await sleep(480)
   }
-  await wait(() => !bot.entities[npc.id] && bot.lines.includes('已击败敌方守卫。'), 'NPC defeat')
-  assert.equal(bot.lines.filter(s => s === '已击败敌方守卫。').length, 1)
+  await wait(() => !bot.entities[npc.id] && (graphic ? bot.scores > 0 : bot.lines.includes('已击败敌方守卫。')), 'NPC defeat')
+  assert.equal(bot.lines.filter(s => s === '已击败敌方守卫。').length, graphic ? 0 : 1)
+  assert.equal(bot.scores, graphic ? 1 : 0)
   console.log('PASS virtual health and guard defeat', { hp, npc: npc.id })
 }
 
@@ -226,6 +244,8 @@ async function exercise () {
   await wait(() => log.includes(`Closed raid ${b.raid}`) && !b.entities[other.id], 'live guard removed at close')
   await counts(0)
   assert.equal(b.profile().stats.ai_kills ?? 0, 0)
+  assert.equal(b.scores, 0, 'score leaked to a separate raid')
+  assert.equal(a.scores, graphic ? 1 : 0, 'extra guard receipt')
   assert.equal(b.profile().activeRaid ?? null, null)
   assert.deepEqual(a.profile(), saved)
   assert.equal((log.match(/Closed raid \d+/g) || []).length, 2)

@@ -198,7 +198,10 @@ final class ExitSettlementTest {
         assertTrue(life.waiting());
         assertTrue(settling.contains(id));
         assertFalse(settling.startRaid(id, life, null, () -> fail(), error -> fail()));
-        life.confirm(true, () -> log.add("credit"));
+        life.confirm(true, () -> {
+            assertTrue(life.waiting(), "a confirmed credit must still see the deferred departure");
+            log.add("credit");
+        });
         assertEquals(List.of("credit"), log);
         assertTrue(settling.contains(id));
         life.confirm(false, () -> fail());

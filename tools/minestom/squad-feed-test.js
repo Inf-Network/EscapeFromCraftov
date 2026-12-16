@@ -1,4 +1,5 @@
 // Run after installDist and tools/bot npm ci. Only the temporary game and profiles are writable.
+// --graphic runs just the vanilla atlas feed. The default and --relay keep the chat fallback.
 const assert = require('node:assert/strict')
 const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -12,11 +13,17 @@ const root = path.resolve(__dirname, '../..')
 const lib = path.join(root, 'platform/minestom/build/install/craftov/lib')
 const fromBot = createRequire(path.join(root, 'tools/bot/package.json'))
 const mineflayer = fromBot('mineflayer')
+const { simplify } = fromBot('prismarine-nbt')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const port = Number(process.env.PORT || 26405)
 assert([26405, 26956].includes(port))
-const modelPack = require('./model-pack')(port)
+const graphic = process.argv.includes('--graphic')
+const atlas = require('../../platform/minestom/src/main/resources/hud/atlas.json')
+const modelPack = require('./model-pack')(port, graphic ? atlas.sha1 : undefined)
+assert.equal(modelPack.env.CRAFTOV_PACK_SHA1 === atlas.sha1, graphic, 'wrong atlas negotiation for this scenario')
 const tag = 'Feed' + randomBytes(4).toString('hex')
+// Keep the distinguishing letter visible even when a HUD row shortens the player name.
+const playerName = suffix => graphic ? suffix + tag.slice(-6) : tag + suffix
 const online = new Set()
 const opened = new WeakSet()
 const points = { vault: [104.5, 13.5], safe: [108.5, 13.5], crate: [106.5, 11.5] }
@@ -72,7 +79,7 @@ print(json.dumps({k:v['name'] for k,v in items.items()}))
 `, root, JSON.stringify(points), relay ? 'relay' : 'original'], { cwd, encoding: 'utf8' }))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
   for (const suffix of relay ? ['X', 'Y', 'Z'] : ['A', 'B', 'C', 'E', 'D', 'L']) {
-    const name = tag + suffix
+    const name = playerName(suffix)
     if (suffix === 'Z') {
       // Only the observer uses the NPC test kit. The recipient has no other costs or assets.
       require('./eligible')(cwd, name)
@@ -134,10 +141,50 @@ async function stop () {
   assert(!server.log.includes(' ERROR '), server.log)
 }
 
+function watchFeed (bot) {
+  const faces = ['1_28', '1_29', '1_30']
+  bot.frames = []
+  bot.outside = []
+  bot._client.on('action_bar', packet => bot.outside.push(modelPack.text(packet.text)))
+  bot._client.on('boss_bar', packet => {
+    const id = packet.entityUUID
+    if (packet.action === 1) {
+      if (bot.board?.id === id) bot.board = null
+      return
+    }
+    if (!packet.title) return
+    // A single row can contain several coloured spans with an inherited font.
+    const text = {}
+    function visit (node, font) {
+      if (Array.isArray(node)) return node.forEach(child => visit(child, font))
+      if (typeof node === 'string') {
+        const face = /^betterhud:hud_craftov_hud_text_(\d+_\d+)_1$/.exec(font)?.[1] || 'other'
+        text[face] = (text[face] || '') + node
+      } else if (node && typeof node === 'object') {
+        visit(node.text ?? node[''], node.font || font)
+        visit(node.extra, node.font || font)
+      }
+    }
+    visit(simplify(packet.title))
+    const rows = faces.map(face => text[face]).filter(Boolean)
+    for (const [face, line] of Object.entries(text)) {
+      // The ordinary teammate health rows also show a disconnected member's status.
+      if ((face === '1_21' || face === '1_22') && line.endsWith(' 断线')) continue
+      if (!faces.includes(face) && /找到|断线|重连/.test(line)) bot.outside.push(line)
+    }
+    const raid = !!(text['1_14'] && text['2_15'])
+    const frame = { id, at: Date.now(), rows, raid }
+    if (raid || rows.length) bot.frames.push(frame)
+    if (raid) bot.board = frame
+    else if (bot.board?.id === id) bot.board = null
+  })
+}
+
 async function login (suffix) {
-  const username = tag + suffix
+  const username = playerName(suffix)
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, auth: 'offline', version: '1.21.11', viewDistance: 'tiny', logErrors: false })
   const ready = modelPack.attach(bot)
+  if (graphic) watchFeed(bot)
   online.add(bot)
   bot.lines = []
   bot.on('windowOpen', page => opened.add(page))
@@ -215,6 +262,63 @@ async function team (a, b, c) {
   await ask(a, 'queue feed NORMAL', '已加入匹配')
 }
 
+async function graphicFeed (a, b, c, excluded, raid, item) {
+  const viewers = [b, c]
+  const [enemy, later] = excluded
+  const players = [a, ...viewers, enemy, later]
+  await wait(() => players.every(bot => bot.board), 'ordinary graphical raid HUD before any notices')
+  const bars = viewers.map(bot => bot.board.id)
+  const actor = a.username.slice(0, 4)
+  const events = [
+    row => row.includes(actor) && row.includes('找到') && row.includes(item.slice(0, 3)),
+    row => row.includes(actor) && row.includes('断线'),
+    // The departure itself can say 等待重连.
+    row => row.includes(actor) && row.includes('重连') && !row.includes('断线')
+  ]
+  const visible = count => viewers.every((bot, i) => bot.board?.id === bars[i] &&
+    bot.board.rows.length === count && events.slice(0, count).every(matches => bot.board.rows.some(matches)))
+  assert(visible(0))
+  await search(a, 'vault')
+  assert.deepEqual(cells(a)[1], [chip, 1])
+  assert(visible(0), 'revealing the award announced a pickup')
+  await take(a, 1, 1, '已放入安全箱')
+  await wait(() => visible(1), 'both teammates see the private award on their existing HUD', 2000)
+  await close(a)
+  await quit(a)
+  await wait(() => visible(2), 'pickup and disconnect on distinct rows', 2000)
+  await sleep(250)
+  const back = await login('A')
+  await back.expect('· feed · 小队')
+  assert.equal(back.saved().activeRaid, raid)
+  await wait(() => visible(3), 'pickup, disconnect and reconnect together on rows 28–30', 3000)
+  await wait(() => visible(0), 'notices expire while both raid HUDs remain live', 6500)
+
+  for (const [i, bot] of viewers.entries()) {
+    for (const frame of bot.frames.filter(f => f.rows.length)) {
+      assert(frame.raid && frame.id === bars[i], 'feed outside the original raid BossBar')
+      assert.equal(events.filter(matches => frame.rows.some(matches)).length, frame.rows.length, JSON.stringify(frame.rows))
+    }
+    for (const matches of events) {
+      const first = bot.frames.findIndex(f => f.rows.some(matches))
+      const cleared = bot.frames.find((f, j) => j > first && f.id === bars[i] && !f.rows.some(matches))
+      assert(first >= 0 && cleared, `${bot.username} missing notice or expiry frame`)
+      const duration = cleared.at - bot.frames[first].at
+      assert(duration >= 4400 && duration <= 6100, `${bot.username} notice lasted ${duration} ms`)
+    }
+  }
+  for (const bot of [a, back, ...excluded]) {
+    assert(!bot.frames.some(f => f.rows.length), `${bot.username} got a self echo, replay or unrelated notice`)
+  }
+  for (const bot of [a, back, ...viewers, ...excluded]) {
+    if (bot !== a) assert(online.has(bot), `${bot.username} disconnected`)
+    assert.deepEqual(feed(bot), [], `${bot.username} got squad chat in atlas mode`)
+    assert(!bot.lines.some(line => events.some(matches => matches(line))), `${bot.username} got a duplicate in chat`)
+    assert(!bot.outside.some(line => events.some(matches => matches(line))), `${bot.username} got a notice outside rows 28–30`)
+  }
+  console.log('PASS vanilla atlas rows 28–30, private pickup and reconnect notices, five-second expiry and chat isolation')
+  await stop()
+}
+
 async function exercise () {
   const names = fixtures()
   const label = id => names[id.replace(/^craftov:/, '')]
@@ -228,6 +332,7 @@ async function exercise () {
   await ask(later, 'queue feed NORMAL', '· feed · 小队')
   assert.notEqual(later.saved().activeRaid, raid)
   const excluded = [enemy, later, lobby]
+  if (graphic) return graphicFeed(a, b, c, excluded, raid, label(chip))
   const quiet = () => {
     for (const bot of excluded) {
       assert(online.has(bot))
@@ -420,6 +525,7 @@ async function relay () {
 }
 
 async function run () {
+  if (graphic) return exercise()
   if (process.argv.includes('--relay')) return relay()
   await exercise()
   fs.rmSync(cwd, { recursive: true, force: true })

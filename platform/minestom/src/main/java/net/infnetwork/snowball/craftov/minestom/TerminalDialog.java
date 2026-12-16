@@ -32,6 +32,7 @@ final class TerminalDialog {
     private final List<Component> shortcuts = new ArrayList<>();
     private final Map<String, Runnable> actions = new HashMap<>();
     private final Map<String, List<Component>> rows = new java.util.LinkedHashMap<>();
+    private @Nullable Component deploymentHeader;
     private @Nullable Component roster;
     private boolean fourColumns;
 
@@ -52,6 +53,42 @@ final class TerminalDialog {
     void info(List<Component> lines, String hint, @Nullable Runnable details) {
         rows.put("info", lines);
         tile("info", "查看报价", "normal", hint, details);
+    }
+
+    // Mirror both controls without creating another signup or quote token. The header replaces
+    // the backdrop line in the painted dialog so even the last row of mode switches stays put.
+    void deployment(List<Component> lines, String quoteHint, @Nullable Runnable details,
+                    String startHint, Runnable start, boolean changed) {
+        boolean queued = details == null;
+        String label = queued ? "取消匹配" : "开始匹配";
+        String variant = queued ? "cancel" : "normal";
+        if (chest != null) {
+            info(lines, quoteHint, details);
+            tile("start", label, variant, startHint, start);
+            return;
+        }
+        rows.put("info", lines);
+        var header = Component.text();
+        if (changed && !queued) {
+            var warning = Component.text("小队已变化，请确认  ", NamedTextColor.YELLOW);
+            header.append(roster == null ? warning : warning.hoverEvent(roster));
+        }
+        if (details != null) {
+            header.append(deployLink("info", "查看报价", "normal", quoteHint, details));
+            header.append(Component.text("    "));
+        } else {
+            tile("info", "查看报价", "normal", quoteHint, null);
+        }
+        header.append(deployLink("start", label, variant, startHint, start));
+        deploymentHeader = header.build();
+    }
+
+    private Component deployLink(String id, String label, String variant, String hint, Runnable action) {
+        if (panel == null) return linkButton(label, hint, action);
+        var click = ClickEvent.runCommand(bind(action));
+        var hover = Component.text(hint);
+        tiles.put(id, new PanelLayout.Tile(variant, click, hover));
+        return Component.text("【" + label + "】", NamedTextColor.GOLD).clickEvent(click).hoverEvent(hover);
     }
 
     void rows(String id, List<String> lines) {
@@ -148,11 +185,16 @@ final class TerminalDialog {
             // advances but keep the whole body inside 320 px, even with a scrollbar.
             // A separate nine-pixel header clips the task row on a 320x180 Unicode screen.
             var strip = shortcuts.isEmpty() ? null : Component.join(JoinConfiguration.separator(Component.text("   ")), shortcuts);
-            Component art = panel.render(tiles, rows, strip);
+            Component art = panel.render(tiles, rows, deploymentHeader != null ? deploymentHeader : strip);
             body.add(new DialogBody.PlainMessage(art, panel.width() + 12));
         } else {
             for (var lines : rows.values()) {
-                for (Component line : lines) body.add(new DialogBody.PlainMessage(line, 288));
+                for (Component line : lines) {
+                    if (body.isEmpty() && deploymentHeader != null) {
+                        line = deploymentHeader.appendNewline().append(line);
+                    }
+                    body.add(new DialogBody.PlainMessage(line, 288));
+                }
             }
         }
         body.addAll(previews);

@@ -76,6 +76,8 @@ Minestom 测试服使用原 `items.yml`、`loot.yml` 和 `config.yml` 的新手�
 
 在仓库或行动背包中，把鼠标移到上半部分底排中间的箱子，可以查看[随身负重和估价](docs/migration/load-summary.md)，包括舒适和超载阈值、对移动速度的影响、战备值与独立计算的安全箱价值。
 
+在 `/cv deploy dialog` 打开的[部署页](docs/migration/queue-cards.md#部署页首屏操作763)上，点顶部「查看报价」核对自己的费用，点「开始匹配」按当前地图和难度报名。排队时重新打开部署页可直接点「取消匹配」。遇到「小队已变化，请确认」时，悬停查看队员名单，确认后再点一次开始匹配。
+
 小屏玩家在大厅打开 `/cv`，点「三行模式」即可切换到[三行终端](docs/migration/compact-terminal.md)。带资源包时入口在顶部金色快捷栏最右侧，无包时在第三行最右侧。部署、仓库和交易行也会使用三行。三行终端第三行右数第二格是布局按钮，左键切回普通箱式，右键返回对话框。返回对话框会保留本次连接里仓库和交易行的行数。用 `/cv menu auto` 可恢复自动布局。
 
 也可输入 `/cv menu chest` 或 `/cv deploy chest` 直接打开[普通箱式终端和部署页](docs/migration/chest-terminal.md)。将末尾的 `chest` 改成 `compact` 可直接打开三行模式，改成 `dialog` 则切回对话框。终端布局选择在重连后保留，服务器重启后恢复自动。

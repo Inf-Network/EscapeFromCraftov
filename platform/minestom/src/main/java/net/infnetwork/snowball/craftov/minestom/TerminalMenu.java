@@ -416,20 +416,20 @@ final class TerminalMenu {
         var check = queued || members == 1 && !options.ranked() ? null
                 : game.readiness(p.getUuid(), roster, choice.map, choice.tier.name(), options.ranked());
         String hint = check == null ? quote.summary() : check.details() + "\n" + quote.summary();
-        page.info(summary(members, quote, check), hint, queued ? null : () -> {
+        Runnable details = queued ? null : () -> {
             game.command(p, new String[]{"quote", choice.tier.name()});
             if (check != null && !game.queued(p)) {
                 var own = game.readiness(p.getUuid(), List.of(p.getUuid()), choice.map, choice.tier.name(), options.ranked());
                 p.sendMessage(choice.tier.label + (options.ranked() ? " · 排位" : " · 普通") + " · " + own.details());
             }
-        });
+        };
         String start = queued ? "退出当前匹配" : "按当前配装和难度出发";
         if (compactQueue) start += "\n" + mode;
         if (check != null) {
             String status = members == 1 ? check.details() : check.leader() ? check.status() : "由队长报名";
             start = status + " · 点击报价查看本人条件";
         }
-        page.tile("start", queued ? "取消匹配" : "开始匹配", queued ? "cancel" : "normal", start, () -> {
+        page.deployment(summary(members, quote, check), hint, details, start, () -> {
             if (queued) {
                 game.command(p, new String[]{"cancel"});
             } else if (!party.equals(game.terminalParty(p))) {
@@ -439,7 +439,7 @@ final class TerminalMenu {
                 game.command(p, new String[]{"queue", choice.map, choice.tier.name(), options.trio() ? "trio" : "solo",
                         options.ranked() ? "ranked" : "casual", options.fill() ? "fill" : "nofill"});
             }
-        });
+        }, changed);
         if (queued) show(p, page, "关闭", () -> {});
         else show(p, page, "‹ 返回终端", () -> main(p));
     }

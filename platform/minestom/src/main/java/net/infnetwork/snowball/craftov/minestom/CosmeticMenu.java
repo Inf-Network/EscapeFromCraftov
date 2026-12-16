@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /** Lobby-only profile actions. The confirmation belongs to one rendered page and expires with it. */
@@ -22,12 +23,15 @@ final class CosmeticMenu {
     private final Presets plans;
     private final Function<Player, @Nullable Profile> current;
     private final TradeMenu.Submit submit;
+    private final LookPreview preview;
 
-    CosmeticMenu(TerminalMenu terminal, LootCatalog catalog, Function<Player, @Nullable Profile> current, TradeMenu.Submit submit) {
+    CosmeticMenu(TerminalMenu terminal, LootCatalog catalog, Function<Player, @Nullable Profile> current,
+                 TradeMenu.Submit submit, LookPreview preview) {
         this.terminal = terminal;
         this.catalog = catalog;
         this.current = current;
         this.submit = submit;
+        this.preview = preview;
         plans = new Presets(catalog, new Trader(catalog));
     }
 
@@ -78,6 +82,9 @@ final class CosmeticMenu {
         boolean owned = looks.owns(p, form);
         var worn = looks.worn(p, form);
         String access = looks.ownAll() ? "全部外观已拥有，可自由切换" : looks.open() ? "点券商店已开放" : "点券商店暂未开放";
+        if (preview.available(player)) {
+            page.headerButton("预览检视", "仅本人可见，不购买或装备", () -> previews(player, p, form, redraw));
+        }
         page.rows("balance", List.of("点券 " + p.points, "当前使用 · " + looks.display(p, catalog).title(), access));
         for (String id : looks.forms()) {
             String state = looks.owns(p, id) ? "已解锁" : looks.price(id);
@@ -105,6 +112,17 @@ final class CosmeticMenu {
             });
         }
         show(player, p, page, () -> terminal.main(player));
+    }
+
+    private void previews(Player player, Profile p, String form, Runnable back) {
+        var page = new TerminalDialog(null, "预览检视 · " + catalog.name(form));
+        page.rows("help", List.of("播放一次后返回，不扣点券。切换格位可结束预览。"));
+        BooleanSupplier valid = () -> current.apply(player) == p && !terminal.showing(player);
+        page.button("默认外观", catalog.name(form), () -> preview.start(player, catalog.model(form), catalog.name(form), valid, back));
+        for (var skin : looks.cards(form)) {
+            page.button(skin.title(), skin.lore(), () -> preview.start(player, skin.model(), skin.title(), valid, back));
+        }
+        show(player, p, page, back);
     }
 
     private void presets(Player player, Profile p) {

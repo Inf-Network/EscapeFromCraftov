@@ -128,12 +128,111 @@ async function twice (bot, token, reply) {
 
 const fixed = bot => bot.inventory.slots[38]?.componentMap.get('item_model')?.data
 const model = (bot, id) => wait(() => fixed(bot) === 'craftov:' + id, `fixed slot ${id}`)
+const swap = bot => bot._client.write('block_dig', { status: 6, location: { x: 0, y: 0, z: 0 }, face: 0, sequence: 0 })
+
+async function startPreview (bot, label, id, other) {
+  bot.setQuickBarSlot(5)
+  const looks = await page(bot, '/cv skins', '外观 · 新手战术刀')
+  const entry = button(looks, '预览检视')
+  assert(JSON.stringify(looks.body).includes(entry), 'missing first-screen preview link')
+  const choices = await page(bot, entry, '预览检视 · 新手战术刀')
+  assert.deepEqual(choices.actions.map(a => a.label), ['默认外观', '锈港', '雪线', '警戒'])
+  const token = button(choices, label)
+  const dialogs = bot.dialogs.length
+  const from = bot.inspects.length
+  if (other) {
+    const slot = other.quickBarSlot
+    const look = fixed(other)
+    other.chat(token)
+    await other.ask('status', '大厅')
+    assert.equal(other.quickBarSlot, slot, 'another player used a preview token')
+    assert.equal(fixed(other), look)
+    assert.equal(bot.quickBarSlot, 5)
+  }
+  bot.chat(token)
+  await wait(() => fixed(bot) === 'craftov:' + id && bot.quickBarSlot === 2, `selected preview ${label}`, 1500)
+  assert.equal(bot.heldItem.componentMap.get('use_cooldown')?.data.cooldownGroup, 'craftov:inspect')
+  await wait(() => bot.inspects.slice(from).some(ticks => ticks > 0), `preview animation ${label}`, 1500)
+  assert.deepEqual(bot.inspects.slice(from).filter(ticks => ticks > 0), [50])
+  assert.equal(bot.dialogs.length, dialogs)
+  return { token, dialogs }
+}
+
+async function freePreview (a, b) {
+  const observed = b.inspects.length
+  const leaked = []
+  const watch = ({ entityId, equipments }) => {
+    if (entityId !== a.entity.id) return
+    for (const { item } of equipments) {
+      if (item?.components?.some(c => c.type === 'item_model' && c.data === 'craftov:knife_starter')) leaked.push(item)
+    }
+  }
+  b._client.on('entity_equipment', watch)
+  const { token, dialogs } = await startPreview(a, '默认外观', 'knife_starter', b)
+  await wait(() => a.dialogs.length > dialogs && a.quickBarSlot === 5 && fixed(a) === 'craftov:knife_skin/starter_rustport',
+    'preview restores the slot and returns to the same form', 4000)
+  assert.equal(a.dialogs.at(-1).title.text, '外观 · 新手战术刀')
+  b._client.off('entity_equipment', watch)
+  assert.deepEqual(leaked, [])
+  assert.equal(b.inspects.length, observed)
+  const from = a.inspects.length
+  a.chat(token)
+  await a.ask('status', '大厅')
+  await sleep(350)
+  assert.equal(a.inspects.length, from, 'consumed preview token replayed')
+  assert.equal(a.quickBarSlot, 5)
+  assert.equal(fixed(a), 'craftov:knife_skin/starter_rustport')
+}
+
+async function lockedPreview (bot) {
+  const before = bot.profile()
+  assert.equal(before.points, 1000)
+  assert(!before.skins.includes('starter_rustport'))
+  const preview = () => startPreview(bot, '锈港', 'knife_skin/starter_rustport')
+  const original = () => fixed(bot) === 'craftov:knife_starter'
+  const cut = await preview()
+  assert.deepEqual(bot.profile(), before, 'unpaid preview wrote to the profile')
+  bot.setQuickBarSlot(7)
+  await wait(() => original() && bot.inspects.at(-1) === 0, 'slot change cancels the preview', 1000)
+  await sleep(2800)
+  assert.equal(bot.quickBarSlot, 7)
+  assert.equal(bot.dialogs.length, cut.dialogs, 'slot change reopened cosmetics')
+
+  const roundTrip = await preview()
+  bot.setQuickBarSlot(7)
+  bot.setQuickBarSlot(2)
+  await wait(() => original() && bot.inspects.at(-1) === 0, 'rapid change and return must cancel', 1000)
+  await sleep(2800)
+  assert.equal(bot.quickBarSlot, 2, 'rapid change replaced the final selection')
+  assert.equal(bot.dialogs.length, roundTrip.dialogs, 'rapid change reopened cosmetics')
+
+  await preview()
+  const plans = await page(bot, '/cv presets', '配装方案')
+  await wait(original, 'opening another menu cancels the preview', 1000)
+  await sleep(3100)
+  assert.equal(bot.dialogs.at(-1), plans, 'preview replaced a newer menu')
+  assert(original())
+
+  const replay = await preview()
+  const started = Date.now()
+  await sleep(1500)
+  assert.equal(fixed(bot), 'craftov:knife_skin/starter_rustport')
+  const from = bot.inspects.length
+  swap(bot)
+  await wait(() => bot.inspects.slice(from).includes(50), 'F replays preview animation', 900)
+  // A new 50-tick lifetime here would keep the unpaid look until about 4000 ms.
+  await wait(() => original() && bot.quickBarSlot === 5 && bot.dialogs.length > replay.dialogs,
+    'F extended the unpaid preview', 3300 - (Date.now() - started))
+  assert.equal(bot.dialogs.at(-1).title.text, '外观 · 新手战术刀')
+  assert.deepEqual(bot.profile(), before, 'preview changed points, ownership or saved selections')
+  console.log('PASS private preview, token isolation, slot and menu interruption, fixed lifetime and unchanged profile')
+}
 
 async function inspect (bot, observer, scene) {
   const original = bot.quickBarSlot
   const observed = observer.inspects.length
   const items = () => bot.inventory.slots.map(item => item && [item.type, item.count, item.componentMap.get('item_model')?.data])
-  const pressF = () => bot._client.write('block_dig', { status: 6, location: { x: 0, y: 0, z: 0 }, face: 0, sequence: 0 })
+  const pressF = () => swap(bot)
   const play = async () => {
     const from = bot.inspects.length
     pressF()
@@ -226,6 +325,7 @@ async function run () {
   cwd = fs.mkdtempSync(path.join(root, 'build/cosmetic-'))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
   seed('f', {})
+  seed('v', {})
   seed('q', { stash: [{ id: 'screws', amount: 1, future: 'kept' }], presets: [{ name: '缺额测试',
     slots: { 3: 'screws', 4: 'screws', 5: 'bandage' }, amounts: { 3: 4, 4: 1, 5: 2 } }] })
   seed('a', { loadout: { 3: { id: 'bandage', amount: 2, future: 'kept' } },
@@ -250,6 +350,7 @@ async function run () {
   await twice(a, equip, '已装备')
   await model(a, 'knife_skin/starter_rustport')
   await inspect(a, b, 'lobby')
+  await freePreview(a, b)
   assert.equal(a.profile().money, 31000000)
   assert.equal(a.profile().points, 1000)
   const other = await page(a, '/cv skins', '外观')
@@ -312,12 +413,31 @@ async function run () {
   await inspect(a, b, 'range')
   await a.ask('skins', '练习期间不可用')
   await a.ask('leave', '原配装已恢复')
+  b.chat(`/party invite ${a.username}`)
+  await b.expect('已发出邀请')
+  a.chat('/party accept')
+  await a.expect('已加入小队')
+  const partyPreview = await startPreview(a, '默认外观', 'knife_starter')
+  const offset = a.lines.length
+  b.chat('/cv queue proving')
+  b.chat('/cv cancel')
+  await a.expect('已加入匹配', offset)
+  await a.expect('已取消匹配', offset)
+  await wait(() => fixed(a) === 'craftov:knife_skin/starter_rustport' && a.quickBarSlot === 5,
+    'leader signup interrupted a member preview', 1000)
+  await sleep(2900)
+  assert(!a.dialogs.slice(partyPreview.dialogs).some(d => d.title.text.startsWith('外观 · ')))
+  a.chat('/party leave')
+  await a.expect('已离开小队')
+  console.log('PASS immediate party signup and cancellation abandon the member preview')
+  const queuedPreview = await startPreview(a, '默认外观', 'knife_starter')
   await a.ask('queue proving', '已加入匹配')
   await a.ask('skins', '大厅未排队')
   await a.expect('行动 #')
   await a.ask('presets', '大厅未排队')
   await model(a, 'knife_skin/starter_rustport')
   await inspect(a, b, 'raid')
+  assert(!a.dialogs.slice(queuedPreview.dialogs).some(d => d.title.text.startsWith('外观 · ')), 'queue reopened cosmetics')
   await a.ask('leave confirm', '已放弃本次行动')
   await model(a, 'knife_skin/starter_rustport')
   await stop()
@@ -336,6 +456,21 @@ config['knives']['coin-unlock'] = True
   const form = await page(x, button(await page(x, '/cv skins', '外观'), '战术匕首'), '外观')
   assert(JSON.stringify(form.body).includes('暂未定价'))
   assert(!form.actions.some(action => action.label === '解锁外观'))
+  await lockedPreview(x)
+  const visitor = await login('v')
+  await model(visitor, 'knife_starter')
+  await startPreview(visitor, '雪线', 'knife_skin/starter_snowline')
+  visitor.quit()
+  await wait(() => !clients.has(visitor), 'preview logout')
+  await sleep(500)
+  const fresh = await login('v')
+  await model(fresh, 'knife_starter')
+  await sleep(3000)
+  assert.equal(fixed(fresh), 'craftov:knife_starter')
+  assert(!fresh.dialogs.some(dialog => dialog.title.text.startsWith('外观 · ')))
+  assert.deepEqual(fresh.inspects, [])
+  assert(!fresh.profile().skins.includes('starter_snowline'))
+  console.log('PASS disconnect during preview cannot repaint or reopen on a fresh connection')
   const expired = await page(x, button(await page(x, '/cv skins', '外观'), '锈港'), '购买')
   assert(JSON.stringify(expired.body).includes('600 点券'))
   await sleep(5200)

@@ -16,7 +16,7 @@ import java.util.function.Predicate;
 final class LookInspection {
     private static final String GROUP = "craftov:inspect";
     static final UseCooldown MARKER = new UseCooldown(0.05f, GROUP);
-    private static final int LENGTH = duration("inspect-ticks", 50);
+    static final int LENGTH = duration("inspect-ticks", 50);
     private static final int WAIT = duration("inspect-swing-wait-ticks", 12);
     private static final int ARM_TICKS = 6; // The fixed display stack uses the vanilla arm animation.
 

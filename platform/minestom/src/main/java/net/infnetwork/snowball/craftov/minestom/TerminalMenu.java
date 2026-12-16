@@ -181,6 +181,8 @@ final class TerminalMenu {
         }, interval);
     }
 
+    boolean showing(Player player) { return visible.containsKey(player) || player.getOpenInventory() != null; }
+
     boolean showing(Player p, TerminalDialog expected) {
         var page = visible.get(p);
         if (page == null || page.dialog() != expected) return false;

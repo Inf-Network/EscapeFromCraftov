@@ -135,6 +135,18 @@ final class ItemActionsTest {
         assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
     }
 
+    @Test void audioVariantFollowsOnlyTheCurrentItemTableEntry() {
+        assertFalse(RULES.quietAudio(item));
+        item.attach = Map.of("grip", "att_suppressor");
+        assertFalse(RULES.quietAudio(item));
+        item.attach = Map.of("muzzle", "unknown");
+        assertFalse(RULES.quietAudio(item));
+        item.attach = Map.of("muzzle", "att_suppressor");
+        assertTrue(RULES.quietAudio(item));
+        item.attach = Map.of();
+        assertFalse(RULES.quietAudio(item));
+    }
+
     @Test void latePackAcknowledgementCanAddAndRevokeTheTemporaryHint() {
         var view = new HandView(player, 0, CATALOG.model(item.id), access, true);
         ItemStack before = held();

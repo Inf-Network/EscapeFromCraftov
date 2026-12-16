@@ -47,7 +47,8 @@ def check(source):
             try:
                 inspect(record, data)
             except ValueError as error:
-                require(str(error) in ('Wall clock vs ps', 'Input timing drift'), 'Unexpected tick failure')
+                require(str(error) in ('Wall clock vs ps', 'Input timing drift', 'JVM clock discontinuity'),
+                        'Unexpected tick failure')
                 times = dict(record['phases'], launch=record['launch'])
                 deltas = {k: round(end - start - times[k][-1][0] + times[k][0][0], 3)
                           for k, (start, end) in record['windows'].items()}
@@ -55,7 +56,15 @@ def check(source):
                 origin = record['windows']['raid'][0]
                 offsets = [ms - origin - i * 500 for i, (ms, _) in enumerate(record['inputs'])]
                 worst = max(range(len(offsets)), key=lambda i: abs(offsets[i]))
-                if trial['status'] == 'rejected-pair' and str(error) == 'Input timing drift':
+                if str(error) == 'JVM clock discontinuity':
+                    # Reconstruct the failed threshold from the two original clocks. Never adjust
+                    # timestamps or reuse a shifted window for an accepted performance estimate.
+                    ticks = list(ROW.iter_unpack(data))
+                    wall, monotonic = ticks[0][:2]
+                    skew = [abs((t[1] - monotonic) / 1e6 - (t[0] - wall)) for t in ticks]
+                    errors[-1].update(maxClockSkewMs=round(max(skew), 3),
+                                      firstInvalidTick=next(i for i, value in enumerate(skew, 1) if value >= 10))
+                elif trial['status'] == 'rejected-pair' and str(error) == 'Input timing drift':
                     # inspect stops at the first problem. Independently check the clock
                     # windows, player counts, saved seats and positions on the rejected leg.
                     ticks = list(ROW.iter_unpack(data))

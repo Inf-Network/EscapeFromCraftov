@@ -31,7 +31,7 @@ final class HandProgressTest {
     }
 
     @Test void aPendingConfirmationSurvivesAnAnimation() {
-        var overlay = new RaidOverlay(-1, 100, false, -1, -1, 0, 0, java.util.List.of(), false,
+        var overlay = new RaidOverlay(-1, 100, false, null,
                 "测试", 10, 20, "库存", "全自动", 30, false, Reticle.nearest(8), HandProgress.restore(0, 100, 14), "", null);
         var frame = overlay.render(null, HitMarker.DOWN);
         assertTrue(frame.toString().contains("popup_craftov_hit_knock_image"));

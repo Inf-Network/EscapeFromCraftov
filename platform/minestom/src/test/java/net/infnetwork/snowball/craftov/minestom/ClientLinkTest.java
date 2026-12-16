@@ -153,6 +153,69 @@ final class ClientLinkTest {
         assertFalse(link.detailed());
     }
 
+    @Test void conditionRequiresOrderedConsentAndSurvivesLeaseRenewal() {
+        var link = new ClientLink();
+        link.acknowledge(1, 0);
+        link.capabilities(2);
+        link.conditionCapabilities(1);
+        assertFalse(link.conditionEnabled());
+        link.accept(player);
+        link.conditionCapabilities(1);
+        link.acknowledge(1, 1);
+        link.conditionCapabilities(1);
+        link.capabilities(2);
+        assertFalse(link.conditionEnabled());
+        link.conditionCapabilities(3);
+        assertFalse(link.conditionEnabled());
+        link.conditionCapabilities(1);
+        assertTrue(link.conditionEnabled());
+        assertFalse(link.drawsHud(player, 400));
+        link.update(player, RAID);
+        assertTrue(link.drawsHud(player, 401));
+        link.acknowledge(1, 450);
+        link.capabilities(2);
+        link.update(player, EXTRACTING);
+        assertTrue(link.drawsHud(player, 509));
+        assertTrue(link.conditionEnabled());
+        assertFalse(link.drawsHud(player, 510));
+        assertFalse(link.conditionEnabled());
+        assertEquals(List.of("craftov:state=0", "craftov:layout_offer=1", "craftov:focus_offer=1",
+                "craftov:hud_offer=1", "craftov:state=2", "craftov:state=3", "craftov:hud_offer=0"), messages);
+        link.update(player, LOBBY);
+        link.update(player, RAID);
+        link.acknowledge(1, 520);
+        link.capabilities(2);
+        assertFalse(link.conditionEnabled());
+    }
+
+    @Test void downgradeAndReconnectRequireFreshConditionConsent() {
+        var link = new ClientLink();
+        link.accept(player);
+        link.acknowledge(1, 0);
+        link.capabilities(2);
+        link.conditionCapabilities(1);
+        link.conditionCapabilities(0);
+        assertTrue(link.detailed());
+        assertFalse(link.conditionEnabled());
+        link.conditionCapabilities(1);
+        link.capabilities(1);
+        assertFalse(link.detailed());
+        link.capabilities(2);
+        assertFalse(link.conditionEnabled());
+        link.conditionCapabilities(1);
+        link.acknowledge(0, 5);
+        link.acknowledge(1, 6);
+        link.capabilities(2);
+        assertFalse(link.conditionEnabled());
+        link.conditionCapabilities(1);
+        assertTrue(link.conditionEnabled());
+        var fresh = new ClientLink();
+        fresh.accept(player);
+        fresh.acknowledge(1, 7);
+        fresh.capabilities(2);
+        assertFalse(fresh.conditionEnabled());
+    }
+
     @Test void lobbyAndQueueDoNotConsumeTheRaidLease() {
         var link = new ClientLink();
         link.accept(player);

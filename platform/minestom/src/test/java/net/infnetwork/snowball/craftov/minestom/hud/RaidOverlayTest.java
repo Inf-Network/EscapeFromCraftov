@@ -1,6 +1,10 @@
 package net.infnetwork.snowball.craftov.minestom.hud;
 
+import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
+import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
+import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
+import net.infnetwork.snowball.craftov.profile.Profile;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minestom.server.coordinate.Pos;
@@ -11,6 +15,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class RaidOverlayTest {
+    private static final LootCatalog CATALOG = new LootCatalog();
+
     private static String plain(Component value) { return PlainTextComponentSerializer.plainText().serialize(value); }
 
     @Test void downAdviceLeavesRoomForTheTimerInTheActualAtlas() {
@@ -22,13 +28,39 @@ final class RaidOverlayTest {
         }
     }
 
+    private static Cargo equipped() {
+        var profile = new Profile();
+        profile.loadout.put(Cargo.HEAD, CATALOG.create("helmet_2", 1));
+        profile.loadout.put(Cargo.ARMOR, CATALOG.create("armor_3", 1));
+        var bag = new Cargo(CATALOG, profile, true);
+        bag.at(Cargo.ARMOR).dura = 26.0;
+        return bag;
+    }
+
     private static RaidOverlay frame(int health, boolean focused, List<Vitals.Injury> injuries) {
-        return new RaidOverlay(health, 52, true, 100, 33, 2, 3, injuries, true, "测试", 29, 60, "物资", "全自动", 30, false, focused ? Reticle.FOCUSED : Reticle.nearest(8), HandProgress.IDLE, "", null);
+        var vitals = new Vitals.Condition(health, 0, 0, 0, 1, 0, injuries);
+        return new RaidOverlay(health, 52, true, health < 0 ? null : RaidOverlay.condition(CATALOG, equipped(), vitals),
+                "测试", 29, 60, "物资", "全自动", 30, false, focused ? Reticle.FOCUSED : Reticle.nearest(8), HandProgress.IDLE, "", null);
     }
 
     private static String hint(int remaining, int reserve, Reticle reticle, HandProgress progress) {
-        return plain(new RaidOverlay(-1, 100, false, -1, -1, 0, 0, List.of(), false, "测试", remaining,
+        return plain(new RaidOverlay(-1, 100, false, null, "测试", remaining,
                 reserve, "物资", "全自动", 30, false, reticle, progress, "", null).render(null));
+    }
+
+    @Test void conditionReadsTheCurrentSlotsAndOnlyTheActivePainkiller() {
+        var clear = new Vitals.Condition(100, 0, 0, 0, 0, 30, List.of());
+        var empty = new Cargo(CATALOG, new Profile(), true);
+        assertEquals(new HudFrame.Condition(-1, -1, 0, 0, 0, 0, 0, false), RaidOverlay.condition(CATALOG, empty, clear));
+        var bag = equipped();
+        var before = RaidOverlay.capture(CATALOG, bag, 0, clear, 100, 0, Reticle.HIDDEN, HandProgress.IDLE, "", null);
+        assertEquals(new HudFrame.Condition(100, 33, 2, 3, 0, 0, 0, false), before.condition());
+        bag.at(Cargo.HEAD).dura = 0.0;
+        bag.at(Cargo.ARMOR).dura = 999.0;
+        var treated = new Vitals.Condition(50, 1, 15, 0, 1, 0, List.of(new Vitals.Injury("左臂", true, false, true),
+                new Vitals.Injury("右腿", false, true, true), new Vitals.Injury("未知", true, true, true)));
+        assertEquals(new HudFrame.Condition(0, 100, 2, 3, 8, 64, 72, true), RaidOverlay.condition(CATALOG, bag, treated));
+        assertNull(RaidOverlay.handOnly(CATALOG, bag, 0, Reticle.HIDDEN, HandProgress.IDLE).condition());
     }
 
     @Test void theVisibleHintFollowsTheActualInteractionState() {
@@ -44,18 +76,17 @@ final class RaidOverlayTest {
     }
 
     @Test void emptyPracticeLoanStillShowsTheSupportedAction() {
-        var catalog = new net.infnetwork.snowball.craftov.minestom.loot.LootCatalog();
-        var profile = new net.infnetwork.snowball.craftov.profile.Profile();
-        var sample = catalog.create("k47", 1);
+        var profile = new Profile();
+        var sample = CATALOG.create("k47", 1);
         sample.ammo = 0;
         sample.test = true;
-        var bag = new net.infnetwork.snowball.craftov.minestom.loot.Cargo(catalog, profile, true);
+        var bag = new Cargo(CATALOG, profile, true);
         assertTrue(bag.accept(sample, -1));
         assertNotNull(bag.at(0));
-        var trial = RaidOverlay.handOnly(catalog, bag, 0, Reticle.nearest(8), HandProgress.IDLE, true);
+        var trial = RaidOverlay.handOnly(CATALOG, bag, 0, Reticle.nearest(8), HandProgress.IDLE, true);
         assertEquals(0, trial.reserve());
         assertTrue(plain(trial.render(null)).contains("弹匣空 [Q] 换弹"));
-        var ordinary = RaidOverlay.handOnly(catalog, bag, 0, Reticle.nearest(8), HandProgress.IDLE);
+        var ordinary = RaidOverlay.handOnly(CATALOG, bag, 0, Reticle.nearest(8), HandProgress.IDLE);
         assertTrue(plain(ordinary.render(null)).contains("无弹药"));
     }
 
@@ -71,11 +102,17 @@ final class RaidOverlayTest {
 
     @Test void originalInjuryStatesAndEveryBarFrameResolve() {
         var clean = frame(100, false, List.of()).render(null);
-        for (var part : List.of("头部", "胸部", "腹部", "右臂", "左臂", "右腿", "左腿")) {
+        int bit = 1;
+        for (var part : List.of("头部", "胸部", "腹部", "左臂", "右臂", "左腿", "右腿")) {
             for (int i = 1; i <= 4; i++) {
                 var wound = new Vitals.Injury(part, i == 1, i == 2 || i == 4, i >= 3);
-                assertNotEquals(clean, frame(100, false, List.of(wound)).render(null));
+                var sample = frame(100, false, List.of(wound));
+                assertNotEquals(clean, sample.render(null));
+                assertEquals(wound.lightBleed() ? bit : 0, sample.condition().bleeding());
+                assertEquals(wound.heavyBleed() ? bit : 0, sample.condition().heavyBleeding());
+                assertEquals(wound.fracture() ? bit : 0, sample.condition().fractures());
             }
+            bit <<= 1;
         }
         var atlas = new OverlayAtlas();
         for (var bar : List.of("hp_bar", "helmet_bar", "armor_bar", "stamina_bar", "stamina_bar_heavy")) {

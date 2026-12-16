@@ -205,7 +205,7 @@ final class TerminalMenu {
         page.tile("extracts", "撤离点情报", "normal", "查看本局状态、方位与撤离条件", () -> game.raidInfo(p));
         page.tile("tasks", "每日任务", down ? "dim" : "normal", down ? "倒地时无法更换任务" : "查看进度和更换任务",
                 down ? null : () -> game.command(p, new String[]{"tasks"}));
-        page.tile("surrender", "放弃行动", down ? "dim" : "normal", down ? "倒地时请等待救援" : "查看放弃后果，不会立即退出",
+        page.tile("surrender", "放弃行动", down ? "dim" : "normal", down ? "倒地时无法放弃行动" : "查看放弃后果，不会立即退出",
                 down ? null : () -> confirmSurrender(p));
         page.button("行动背包", "", () -> game.command(p, new String[]{"bag"}));
         show(p, page, "关闭", () -> {}, () -> game.canUseRaidTerminal(p));

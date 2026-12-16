@@ -13,6 +13,15 @@ import static org.junit.jupiter.api.Assertions.*;
 final class RaidOverlayTest {
     private static String plain(Component value) { return PlainTextComponentSerializer.plainText().serialize(value); }
 
+    @Test void downAdviceLeavesRoomForTheTimerInTheActualAtlas() {
+        for (String label : List.of("倒地 · 等待队友救援", "倒地 · 求援或自救 /cv revive", "倒地 · 自救 /cv revive",
+                "倒地 · 自救时间不足，请呼救", "倒地 · 自救时间不足", "倒地 · 暂无救援")) {
+            var clock = ActionClock.capture(null, new Vitals.Progress(label, 1200, 1200, true));
+            var title = RaidOverlay.countdown(clock).render(null);
+            assertTrue(plain(title).contains(label + " · 60.0秒"), label);
+        }
+    }
+
     private static RaidOverlay frame(int health, boolean focused, List<Vitals.Injury> injuries) {
         return new RaidOverlay(health, 52, true, 100, 33, 2, 3, injuries, true, "测试", 29, 60, "物资", "全自动", 30, false, focused ? Reticle.FOCUSED : Reticle.nearest(8), HandProgress.IDLE, "", null);
     }

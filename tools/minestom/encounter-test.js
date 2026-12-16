@@ -2,6 +2,7 @@
 // Two parties and an isolated solo raid on the same map. Read only the profiles this run creates.
 // --markers uses the exported atlas, then checks medical clocks and a declined-pack score.
 // --reticle runs just the vanilla graphic HUD checks on 127.0.0.1:27281 (simulated pack receipts).
+// --down-help checks the INF protocol with both pack replies on a private loopback host.
 const assert = require('node:assert/strict')
 const { spawn, spawnSync } = require('node:child_process')
 const { createHash, randomBytes } = require('node:crypto')
@@ -17,14 +18,15 @@ const mineflayer = fromBot('mineflayer')
 const { simplify } = fromBot('prismarine-nbt')
 const { watchClocks } = require('./hud-test')
 const launcher = path.join(root, 'platform/minestom/build/install/craftov/bin/craftov')
-assert(process.argv.length === 2 || (process.argv.length === 3 && ['--condition', '--markers', '--reticle'].includes(process.argv[2])), 'Use encounter-test.js [--condition|--markers|--reticle]')
+assert(process.argv.length === 2 || (process.argv.length === 3 && ['--condition', '--markers', '--reticle', '--down-help'].includes(process.argv[2])), 'Use encounter-test.js [--condition|--markers|--reticle|--down-help]')
 const markers = process.argv.includes('--markers')
 const reticle = process.argv.includes('--reticle')
-const port = process.argv.includes('--condition') && process.env.PORT !== '27729'
-  ? 26299 : Number(process.env.PORT || (reticle ? 27281 : 26188))
-const hash = markers || reticle ? createHash('sha1').update(fs.readFileSync(path.join(root, 'build/minestom/pack/craftov.zip'))).digest('hex') : undefined
+const downHelp = process.argv.includes('--down-help')
+const port = process.argv.includes('--condition') && !['27729', '27713'].includes(process.env.PORT)
+  ? 26299 : Number(process.env.PORT || (reticle ? 27281 : downHelp ? 27713 : 26188))
+const hash = markers || reticle || downHelp ? createHash('sha1').update(fs.readFileSync(path.join(root, 'build/minestom/pack/craftov.zip'))).digest('hex') : undefined
 const modelPack = require('./model-pack')(port, hash)
-assert(reticle ? port === 27281 : [26188, 26273, 26299, 27729].includes(port))
+assert(reticle ? port === 27281 : downHelp ? port === 27713 : [26188, 26273, 26299, 27729, 27713].includes(port))
 const condition = port === 26299 || process.argv.includes('--condition')
 const prefix = 'enc' + randomBytes(4).toString('hex')
 const clients = []
@@ -46,10 +48,10 @@ async function wait (check, what, timeout = 12000) {
 
 async function start () {
   fs.accessSync(launcher, fs.constants.X_OK)
-  cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'craftov-encounter-'))
+  cwd = fs.mkdtempSync(path.join(port === 27713 ? path.join(root, 'build') : os.tmpdir(), 'craftov-encounter-'))
   child = spawn(launcher, [], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
-    ...modelPack.env,
+    ...modelPack.env, ...(downHelp ? { CRAFTOV_PACK_COMPACT_V1_SHA1: hash } : {}),
     LANG: 'en_US.UTF-8', HOME: cwd, TMPDIR: cwd, ...require('./spawn-fixture'), CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port),
     CRAFTOV_MAX_SQUADS: '2', CRAFTOV_WAIT_SECONDS: '5', CRAFTOV_CONTENT: path.join(cwd, 'content')
   } })
@@ -127,7 +129,7 @@ function checkStreaks (owner, fallback) {
   }
 }
 
-async function login (suffix, packed = true) {
+async function login (suffix, packed = true, enhanced = false) {
   const username = prefix + suffix
   const bot = mineflayer.createBot({ host: '127.0.0.1', port, version: '1.21.11', auth: 'offline', username, viewDistance: 'tiny' })
   const modelsReady = packed ? modelPack.attach(bot) : () => bot.declined
@@ -137,6 +139,20 @@ async function login (suffix, packed = true) {
   })
   bot.cues = require('./action-cues')(bot)
   bot.clock = watchClocks(bot, error => { failure ??= error })
+  if (enhanced) {
+    const reply = (channel, value) => bot._client.write('custom_payload', { channel, data: Buffer.from([value]) })
+    bot._client.on('custom_payload', ({ channel, data }) => {
+      if (channel === 'craftov:hello' && data[0] === 1) reply(channel, 1)
+      if (channel === 'craftov:hud_offer' && data[0] === 1) {
+        reply('craftov:hud_ack', 1)
+        reply('craftov:hud_caps', 2)
+      }
+      if (channel === 'craftov:hud' && data[0] === 2) {
+        bot.downFlag = Boolean(data[7] & 1)
+        reply('craftov:hud_ack', 1)
+      }
+    })
+  }
   if (markers) bot.streak = watchStreak(bot)
   bot.flashes = []
   bot.incoming = 0
@@ -152,7 +168,7 @@ async function login (suffix, packed = true) {
   clients.push(bot)
   bot.lines = []
   bot.dialogs = []
-  if (condition) bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
+  if (condition || downHelp) bot._client.on('show_dialog', packet => bot.dialogs.push(simplify(packet.dialog.data)))
   bot.on('messagestr', (line, type) => { if (type !== 'game_info') bot.lines.push(line) })
   bot.on('windowOpen', window => opened.add(window))
   bot.on('error', error => { if (!stopping) failure ??= error })
@@ -414,7 +430,7 @@ async function rescue (mate, target) {
     const helping = () => Promise.all([action(target, 'med', '被救援', false), action(mate, 'med', '救援队友', true)])
     await helping()
     await walk(mate, 11.8, 10.8)
-    await Promise.all([action(target, 'downed', '倒地', false), idleNavigation(mate)])
+    await Promise.all([action(target, 'downed', '倒地 · 等待队友救援', false), idleNavigation(mate)])
     assert((await vitals(target)).down, 'interrupted rescue revived the patient')
     await walk(mate, 10.65, 10.4)
     const again = await nearby(mate, target, 2.2)
@@ -505,12 +521,13 @@ async function exercise () {
   assert.deepEqual([a, b, d].map(bot => bot.cues()), observers, 'private feedback leaked to another player')
   console.log('PASS private packed action cues and server-confirmed hit markers', feedback)
   if (markers) {
-    await action(a, 'downed', '倒地', false)
+    await action(a, 'downed', '倒地 · 等待队友救援', false)
     checkStreaks()
   } else {
     await wait(() => a.clock.live.size === 0, 'native progress bar cleared after downing')
-    await wait(() => a.clock.strips.some(line => line.includes('倒地 · 剩余')), 'text down countdown')
+    await wait(() => a.clock.strips.some(line => /倒地 · 剩余 \d+ 秒 · 等待队友救援/.test(line)), 'text down countdown')
   }
+  assert(!a.lines.some(line => line.includes('次倒地') && line.includes('自救')), 'suggested an absent kit')
   assert.deepEqual(await vitals(d), friendly)
   console.log('PASS same raid, two distinct squads, friendly protection and opposing player downed')
 
@@ -604,6 +621,93 @@ async function soloPair (first, second) {
   assert(first.start.activeRaid && first.start.activeRaid === second.start.activeRaid)
 }
 
+// Keep the patient's only kit in a rig. The third run also checks an INF helper without
+// the pack: there is no vanilla navigation strip to hide a stale rescue countdown.
+async function downHelpScenario (prefixKey, packed, rescue = false) {
+  const name = prefix + prefixKey + '1'
+  const uuid = fromBot('minecraft-protocol/src/datatypes/uuid').nameToMcOfflineUUID(name)
+  const loadout = { 37: { id: 'rig_1', amount: 1 }, 9: { id: 'revive_kit', amount: 1 } }
+  fs.writeFileSync(path.join(cwd, 'minestom-data/players', uuid + '.json'), JSON.stringify({
+    uuid, name, loadout, receivedStarter: true, briefed: true, tutorialDone: true, money: 100000, level: 9
+  }), { flag: 'wx' })
+  const [patient, mate, other] = await Promise.all([
+    login(prefixKey + '1', packed, true), login(prefixKey + '2', !rescue, rescue), login(prefixKey + '3')
+  ])
+  await patient.ask(`/party invite ${mate.username}`, /已发出邀请/)
+  await mate.ask('/party accept', /已加入小队/)
+  await patient.ask('/cv queue proving NORMAL', /已加入匹配/)
+  await other.ask('/cv queue proving NORMAL solo', /已加入匹配/)
+  const group = [patient, mate, other]
+  for (const bot of group) await message(bot, /行动 #\d+ · proving · 小队/)
+  await wait(() => patient.downFlag === false && (!rescue || mate.downFlag === false), 'live INF HUD frames')
+  const raid = profile(patient).activeRaid
+  assert(raid && group.every(b => profile(b).activeRaid === raid))
+  await Promise.all([patient, other].map(async (bot, i) => {
+    await walk(bot, 11.55, i ? 3.5 : 13.5)
+    await walk(bot, 11.55, i ? 7.5 : 9.5)
+  }))
+  for (let i = 0; i < 8 && !(await vitals(patient)).down; i++) await primary(other, patient)
+  await wait(() => patient.downFlag === true, 'INF down flag')
+  const clock = patient.clock
+  const advice = (kind, graphic, plain) => packed ? action(patient, kind, graphic, false)
+    : wait(() => clock.strips.at(-1)?.includes(plain), plain, 3000)
+  await advice('downed', '倒地 · 求援或自救 /cv revive', '求援或自救 /cv revive')
+  if (packed) {
+    const terminal = await page(patient, '/cv', '行动终端')
+    const dim = require('../../src/main/resources/ui/compact_raid.json').tiles.surrender.dim
+    const tile = terminal.body.contents.extra.find(part => part.text === dim)
+    assert(tile, 'missing disabled surrender tile')
+    assert.equal(tile.hover_event.value, '倒地时无法放弃行动')
+    assert(!tile.click_event)
+    patient.chat(terminal.exit_action.action.command)
+  }
+  async function assist () {
+    await walk(mate, 11.55, 11.35)
+    const body = await nearby(mate, patient, 2.2)
+    await mate.activateEntityAt(body, body.position.offset(0, 0.3, 0))
+    await advice('med', '被救援', '队友正在救援你')
+    if (rescue) await wait(() => mate.clock.strips.at(-1)?.startsWith('正在救援 · '), 'INF helper countdown', 2000)
+  }
+  await assist()
+  await patient.ask('/cv revive', /当前无法自救/)
+  if (rescue) {
+    await walk(mate, 11.55, 12.85)
+    await wait(() => mate.clock.strips.at(-1) === '', 'cancelled helper clock cleared', 1500)
+    await advice('downed', '倒地 · 求援或自救 /cv revive', '求援或自救 /cv revive')
+    await assist()
+    await message(mate, /救援成功/)
+    assert.equal(mate.clock.strips.at(-1), '', 'completed helper clock survived rescue')
+    assert(!mate.clock.titles.some(f => f.kind))
+    await mate.ask('/cv leave confirm', /已放弃/)
+  } else {
+    await mate.ask('/cv leave confirm', /已放弃/)
+    await advice('downed', '倒地 · 自救 /cv revive', '秒 · 自救 /cv revive')
+    assert((await vitals(patient)).down)
+    await patient.ask('/cv revive', /已使用自救注射器/)
+  }
+  await wait(() => patient.downFlag === false && !clock.current?.kind, 'INF recovered and countdown cleared')
+  if (packed) {
+    assert(clock.titles.some(f => f.kind === 'med' && f.label.startsWith('自救 · ')))
+    assert(!clock.strips.some(line => /救援|自救|倒地 · 剩余/.test(line)))
+  } else {
+    assert.equal(clock.strips.some(line => line.includes('使用自救注射器')), !rescue)
+    assert.equal(clock.strips.at(-1), '', 'old recovery timer survived revival')
+    assert(!clock.titles.some(f => f.kind))
+  }
+  for (const bot of [mate, other]) {
+    assert(!bot.clock.titles.some(f => f.label.includes('/cv revive')))
+    assert(!bot.clock.strips.some(line => line.includes('/cv revive')))
+  }
+  for (const bot of [patient, other]) await bot.ask('/cv leave confirm', /已放弃/)
+  for (const bot of group) {
+    await bot.ask('/cv status', /^大厅$/)
+    bot.result = profile(bot)
+    assert(!bot.result.activeRaid && !bot.result.deployment && !bot.clock.live.size)
+  }
+  if (rescue) console.log('PASS declined INF helper and patient clocks clear on cancellation, retry and success')
+  else console.log('PASS private INF down advice, teammate departure, rig self-recovery and cleanup', packed ? 'packed' : 'declined')
+}
+
 async function fallbackStreak (owner) {
   const [target, viewer] = await Promise.all([login('H'), login('I', false)])
   await soloPair(target, viewer)
@@ -633,7 +737,7 @@ async function medicalClocks () {
   await soloPair(patient, other)
   for (let attempt = 0; attempt < 8 && !(await vitals(patient)).down; attempt++) await primary(other, patient)
   assert((await vitals(patient)).down)
-  await action(patient, 'downed', '倒地', false)
+  await action(patient, 'downed', '倒地 · 自救 /cv revive', false)
 
   // Switching interrupts a held item. The command retry independently uses the stored injector.
   async function interrupt (slot, label, standing) {
@@ -644,7 +748,7 @@ async function medicalClocks () {
     patient.setQuickBarSlot(3)
     patient.deactivateItem()
     if (standing) await idleNavigation(patient)
-    else await action(patient, 'downed', '倒地', false)
+    else await action(patient, 'downed', '倒地 · 自救 /cv revive', false)
     assert.equal(patient.lines.filter(line => line.includes('已使用' + (standing ? '急救包' : '自救注射器'))).length, 0)
   }
   await interrupt(5, '自救', false)
@@ -872,14 +976,19 @@ async function reticleScenario () {
 }
 
 async function run () {
-  if (markers) assert.equal(hash, require('../../platform/minestom/src/main/resources/hud/atlas.json').sha1)
-  if (reticle) {
+  if (markers || downHelp) assert.equal(hash, require('../../platform/minestom/src/main/resources/hud/atlas.json').sha1)
+  if (reticle || port === 27713) {
     assert(fs.statSync(path.join(root, '.git')).isFile(), 'Use a linked worktree')
     checkListener()
   }
   await start()
+  if (port === 27713) checkListener(child.pid)
   let owner, fallback
-  if (reticle) await reticleScenario()
+  if (downHelp) {
+    await downHelpScenario('P', true)
+    await downHelpScenario('U', false)
+    await downHelpScenario('R', false, true)
+  } else if (reticle) await reticleScenario()
   else owner = await exercise()
   if (markers) {
     await medicalClocks()
@@ -892,7 +1001,7 @@ async function run () {
   await wait(() => closed, 'clean shutdown', 30000)
   assert.equal(child.exitCode, 0)
   if (markers) checkStreaks(owner, fallback)
-  if (reticle) checkListener()
+  if (reticle || port === 27713) checkListener()
   for (const bot of clients) assert.deepEqual(profile(bot), bot.result, 'shutdown changed a settled profile')
 }
 

@@ -65,6 +65,7 @@ public final class Vitals {
         @Nullable State helping;
         double speed;
         long nextHint;
+        boolean recoveryStrip;
 
         State(UUID id, long now) {
             this.id = id;
@@ -134,7 +135,7 @@ public final class Vitals {
             }
         }
         if (s.downTicks <= 0) return null;
-        return new Progress("倒地", (int) Math.ceil(s.downTicks), downDuration(s.downs), true);
+        return new Progress("倒地 · " + downAdvice(s), (int) Math.ceil(s.downTicks), downDuration(s.downs), true);
     }
 
     private static int downDuration(int downs) {
@@ -336,9 +337,10 @@ public final class Vitals {
         s.cause = cause;
         record(s, cause, before, Result.DOWNED);
         if (player.getOpenInventory() != null) player.closeInventory();
-        player.sendMessage("第" + s.downs + "次倒地，等待队友救援或使用自救注射器。");
+        player.sendMessage("第" + s.downs + "次倒地 · " + downAdvice(s));
         for (Player mate : access.players()) {
-            if (ally(s.id, mate)) mate.sendMessage("队友 " + access.name(player) + " 倒地，靠近并右键救援。");
+            if (ally(s.id, mate)) mate.sendMessage("队友 " + access.name(player) + " 倒地"
+                    + (downed(mate.getUuid()) ? "。" : "，靠近并右键救援。"));
         }
     }
 
@@ -349,6 +351,19 @@ public final class Vitals {
     private boolean standingMate(UUID id) {
         for (Player mate : access.players()) if (ally(id, mate) && !downed(mate.getUuid())) return true;
         return false;
+    }
+
+    // Advice is personal and live. The command uses the first eligible carry cell, and a
+    // self-revival must finish strictly before expiry. A teammate's rescue pauses expiry.
+    private String downAdvice(State s) {
+        boolean hasMate = standingMate(s.id);
+        Cargo bag = access.inventory(s.id);
+        int slot = injectorSlot(bag);
+        if (slot < 0) return hasMate ? "等待队友救援" : "暂无救援";
+        if (s.downTicks <= RULES.meds().get(bag.at(slot).id).ticks()) {
+            return hasMate ? "自救时间不足，请呼救" : "自救时间不足";
+        }
+        return hasMate ? "求援或自救 /cv revive" : "自救 /cv revive";
     }
 
     // Both knockdown eligibility and /cv revive use the same unlocked carry cells. Never
@@ -434,8 +449,12 @@ public final class Vitals {
     private void endRescue(State patient) {
         if (patient.rescue == null) return;
         State helper = states.get(patient.rescue.helper());
-        if (helper != null && helper.helping == patient) helper.helping = null;
         patient.rescue = null;
+        patient.nextHint = now;
+        if (helper != null && helper.helping == patient) {
+            helper.helping = null;
+            clearRecoveryStrip(helper);
+        }
     }
 
     private void interrupt(UUID id) {
@@ -455,6 +474,7 @@ public final class Vitals {
         s.source = null;
         endRescue(s);
         s.use = null;
+        clearRecoveryStrip(s);
         if (s.player != null) {
             if (RULES.getUpTicks() <= 0) s.player.setPose(EntityPose.STANDING);
             s.player.sendMessage("已被救起，" + status(s.player));
@@ -553,7 +573,21 @@ public final class Vitals {
     private void bar(State s, String line) {
         if (s.player == null || now < s.nextHint || access.vitalsPack(s.player)) return;
         s.nextHint = now + 5;
+        // Resolve the advice only on frames that need it, never over an active action.
+        if (s.downTicks > 0 && s.use == null && s.rescue == null) line += " · " + downAdvice(s);
         s.player.sendActionBar(Component.text(line));
+        s.recoveryStrip = s.downTicks > 0 || s.helping != null;
+    }
+
+    // INF without the pack has no navigation strip to replace a finished clock. Clear only
+    // a timer we actually sent, synchronously before another rescue can take its place.
+    private void clearRecoveryStrip(State s) {
+        s.nextHint = now;
+        if (!s.recoveryStrip) return;
+        s.recoveryStrip = false;
+        if (s.player != null && s.player.getInstance() == access.world() && !s.player.isRemoved()) {
+            s.player.sendActionBar(Component.empty());
+        }
     }
 
     private void display(State s) {
@@ -590,6 +624,7 @@ public final class Vitals {
         if (s == null) return;
         Player old = s.player;
         s.player = null;
+        s.recoveryStrip = false;
         s.use = null;
         s.speed = 0;
         if (old == null) return;

@@ -69,6 +69,10 @@ final class VitalsTest implements RaidAccess {
             if (packet instanceof WorldBorderWarningReachPacket warning) warnings.add(warning.warningBlocks());
             super.sendPacket(packet);
         }
+        final List<String> strips = new ArrayList<>();
+        @Override public void sendActionBar(Component message) {
+            strips.add(PlainTextComponentSerializer.plainText().serialize(message));
+        }
         final List<String> messages = new ArrayList<>();
         @Override public void sendMessage(Component message) {
             messages.add(PlainTextComponentSerializer.plainText().serialize(message));
@@ -386,6 +390,81 @@ final class VitalsTest implements RaidAccess {
         assertEquals(1, syncs);
     }
 
+    @Test void downHelpFollowsTheLiveSquadAndCarriedKitWithoutSpendingIt() {
+        var helper = join(UUID.randomUUID());
+        var outsider = join(UUID.randomUUID());
+        team.remove(outsider.getUuid());
+        var kit = give("revive_kit", 1);
+        assertTrue(inventory(id).accept(new ItemRecord("rig_1", 1), -1));
+        assertTrue(inventory(id).move(3, 9));
+        vitals.tick(10);
+        hit(runner, SOURCE, 100, "交战");
+        assertEquals("倒地 · 求援或自救 /cv revive", vitals.progress(id).label());
+        assertTrue(runner.messages.getLast().contains("求援或自救 /cv revive"));
+        assertTrue(vitals.assist(helper, runner));
+        vitals.tick(20);
+        assertEquals("被救援", vitals.progress(id).label());
+        assertFalse(vitals.selfRevive(runner));
+        detach(helper.getUuid());
+        vitals.tick(25);
+        assertEquals(new Vitals.Progress("倒地 · 自救 /cv revive", 1195, 1200, true), vitals.progress(id));
+        assertNull(vitals.progress(outsider.getUuid()));
+        assertTrue(outsider.messages.isEmpty());
+        var back = join(helper.getUuid());
+        vitals.tick(30);
+        assertEquals("倒地 · 求援或自救 /cv revive", vitals.progress(id).label());
+        assertTrue(inventory(back.getUuid()).accept(new ItemRecord("revive_kit", 1), -1));
+        hit(back, SOURCE, 100, "交战");
+        assertEquals("倒地 · 自救 /cv revive", vitals.progress(id).label());
+        assertFalse(runner.messages.getLast().contains("右键救援"));
+        assertTrue(runner.strips.isEmpty());
+        assertSame(kit, inventory(id).at(9));
+        assertEquals(0, syncs);
+    }
+
+    @Test void noKitAndNoHelperNeverAdvertiseAnUnavailableOption() {
+        var helper = join(UUID.randomUUID());
+        give("revive_kit", 1);
+        assertTrue(inventory(id).protect(3));
+        hit(runner, SOURCE, 100, "交战");
+        assertEquals("倒地 · 等待队友救援", vitals.progress(id).label());
+        assertFalse(runner.messages.getLast().contains("自救"));
+        detach(helper.getUuid());
+        assertEquals("倒地 · 暂无救援", vitals.progress(id).label());
+        vitals.tick(1);
+        assertNull(vitals.progress(id));
+        assertEquals(List.of(id), lost);
+        assertEquals("revive_kit", inventory(id).secure().getFirst().id);
+    }
+
+    @Test void textAndGraphicAdviceStopOfferingTheCommandAtTheExactDeadline() {
+        packed = false;
+        var kit = give("revive_kit", 1);
+        hit(runner, SOURCE, 100, "交战");
+        vitals.tick(1119);
+        assertEquals("倒地 · 自救 /cv revive", vitals.progress(id).label());
+        assertTrue(runner.strips.getLast().contains("自救 /cv revive"));
+        vitals.tick(1120);
+        assertEquals("倒地 · 自救时间不足", vitals.progress(id).label());
+        vitals.tick(1125);
+        assertTrue(runner.strips.getLast().contains("自救时间不足"));
+        assertFalse(runner.strips.getLast().contains("/cv revive"));
+        var helper = join(UUID.randomUUID());
+        vitals.tick(1130);
+        assertEquals("倒地 · 自救时间不足，请呼救", vitals.progress(id).label());
+        assertTrue(runner.strips.getLast().contains("自救时间不足，请呼救"));
+        assertTrue(vitals.assist(helper, runner));
+        vitals.tick(1135);
+        assertEquals("被救援", vitals.progress(id).label());
+        assertTrue(runner.strips.getLast().contains("队友正在救援你"));
+        assertSame(kit, inventory(id).at(3));
+        vitals.tick(1230);
+        assertNull(vitals.progress(id));
+        assertEquals("", runner.strips.getLast());
+        assertEquals(List.of("正在救援 · 5 秒", ""), helper.strips);
+        assertTrue(lost.isEmpty());
+    }
+
     @Test void tiedDeadlinesExpireBeforeSelfRecoveryCanConsumeTheKit() {
         var kit = give("revive_kit", 1);
         vitals.tick(10);
@@ -421,12 +500,12 @@ final class VitalsTest implements RaidAccess {
         var kit = give("revive_kit", 1);
         vitals.tick(10);
         hit(runner, SOURCE, 100, "交战");
-        assertEquals(new Vitals.Progress("倒地", 1200, 1200, true), vitals.progress(id));
+        assertEquals(new Vitals.Progress("倒地 · 自救 /cv revive", 1200, 1200, true), vitals.progress(id));
         assertTrue(vitals.use(runner));
         vitals.tick(49);
         assertEquals(new Vitals.Progress("自救", 41, 80, false), vitals.progress(id));
         vitals.switched(runner);
-        assertEquals(new Vitals.Progress("倒地", 1161, 1200, true), vitals.progress(id));
+        assertEquals(new Vitals.Progress("倒地 · 自救 /cv revive", 1161, 1200, true), vitals.progress(id));
         assertSame(kit, inventory(id).at(3));
         assertTrue(vitals.selfRevive(runner));
         vitals.tick(128);
@@ -457,15 +536,56 @@ final class VitalsTest implements RaidAccess {
         assertNull(vitals.progress(who));
         assertFalse(vitals.blocksSlide(who));
         hit(runner, SOURCE, 35, "交战");
-        assertEquals(new Vitals.Progress("倒地", 600, 600, true), vitals.progress(id));
+        assertEquals(new Vitals.Progress("倒地 · 等待队友救援", 600, 600, true), vitals.progress(id));
         hit(runner, SOURCE, .125, "交战");
-        assertEquals(new Vitals.Progress("倒地", 599, 600, true), vitals.progress(id));
+        assertEquals(new Vitals.Progress("倒地 · 等待队友救援", 599, 600, true), vitals.progress(id));
         assertTrue(vitals.assist(helper, runner));
         vitals.tick(150);
         assertEquals(new Vitals.Progress("救援队友", 87, 100, false), vitals.progress(who));
         hit(helper, SOURCE, 1, "交战");
         assertNull(vitals.progress(who));
-        assertEquals(new Vitals.Progress("倒地", 599, 600, true), vitals.progress(id));
+        assertEquals(new Vitals.Progress("倒地 · 等待队友救援", 599, 600, true), vitals.progress(id));
+    }
+
+    @Test void textRescueClearsOnCancellationAndCannotEraseTheReplacement() {
+        packed = false;
+        var first = join(UUID.randomUUID());
+        var second = join(UUID.randomUUID());
+        hit(first, SOURCE, 100, "交战");
+        hit(second, SOURCE, 100, "交战");
+        assertTrue(vitals.assist(runner, first));
+        vitals.tick(21);
+        assertEquals("正在救援 · 4 秒", runner.strips.getLast());
+        assertTrue(vitals.assist(runner, second));
+        vitals.tick(22);
+        assertEquals("正在救援 · 5 秒", runner.strips.getLast());
+        int sent = runner.strips.size();
+        detach(first.getUuid());
+        assertEquals(sent, runner.strips.size());
+        runner.feet = runner.feet.add(.6, 0, 0);
+        vitals.tick(23);
+        assertEquals("", runner.strips.getLast());
+        assertEquals(sent + 1, runner.strips.size());
+        assertTrue(second.strips.getLast().contains("等待队友救援"));
+        assertTrue(vitals.assist(runner, second));
+        vitals.tick(24);
+        assertEquals("正在救援 · 5 秒", runner.strips.getLast());
+        detach(second.getUuid());
+        assertEquals("", runner.strips.getLast());
+    }
+
+    @Test void noRescueStripMeansNoBlankingOtherActions() {
+        var patient = join(UUID.randomUUID());
+        hit(patient, SOURCE, 100, "交战");
+        assertTrue(vitals.assist(runner, patient));
+        vitals.tick(3);
+        hit(runner, SOURCE, 1, "交战");
+        assertTrue(runner.strips.isEmpty());
+        packed = false;
+        runner.sendActionBar(Component.text("其他提示"));
+        assertTrue(vitals.assist(runner, patient));
+        detach(patient.getUuid());
+        assertEquals(List.of("其他提示"), runner.strips);
     }
 
     @Test void retargetingMovementAndEitherDisconnectClearOnlyTheAffectedRescue() {
@@ -476,13 +596,13 @@ final class VitalsTest implements RaidAccess {
         assertTrue(vitals.assist(runner, first));
         vitals.tick(20);
         assertTrue(vitals.assist(runner, second));
-        assertEquals(new Vitals.Progress("倒地", 1200, 1200, true), vitals.progress(first.getUuid()));
+        assertEquals(new Vitals.Progress("倒地 · 等待队友救援", 1200, 1200, true), vitals.progress(first.getUuid()));
         assertEquals(new Vitals.Progress("被救援", 100, 100, false), vitals.progress(second.getUuid()));
         assertEquals(new Vitals.Progress("救援队友", 100, 100, false), vitals.progress(id));
         runner.feet = runner.feet.add(.6, 0, 0);
         vitals.tick(21);
         assertNull(vitals.progress(id));
-        assertEquals(new Vitals.Progress("倒地", 1179, 1200, true), vitals.progress(second.getUuid()));
+        assertEquals(new Vitals.Progress("倒地 · 等待队友救援", 1179, 1200, true), vitals.progress(second.getUuid()));
         assertTrue(vitals.assist(runner, second));
         detach(second.getUuid());
         assertNull(vitals.progress(second.getUuid()));
@@ -490,12 +610,12 @@ final class VitalsTest implements RaidAccess {
         assertTrue(vitals.assist(runner, first));
         detach(id);
         assertNull(vitals.progress(id));
-        assertEquals(new Vitals.Progress("倒地", 1199, 1200, true), vitals.progress(first.getUuid()));
+        assertEquals(new Vitals.Progress("倒地 · 暂无救援", 1199, 1200, true), vitals.progress(first.getUuid()));
         join(id);
         var rejoined = join(second.getUuid());
         vitals.tick(40);
         assertNull(vitals.progress(id));
-        assertEquals(new Vitals.Progress("倒地", 1160, 1200, true), vitals.progress(rejoined.getUuid()));
+        assertEquals(new Vitals.Progress("倒地 · 等待队友救援", 1160, 1200, true), vitals.progress(rejoined.getUuid()));
         vitals.remove(rejoined.getUuid());
         assertNull(vitals.progress(rejoined.getUuid()));
         vitals.close();

@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 import secrets
 import shlex
+import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -22,11 +24,95 @@ CASES = {'normal': (1600, 900, 3), 'short': (1280, 720, 4), 'plain': (1280, 720,
          'wide': (1920, 1080, 2), 'inf': (1600, 900, 3), 'inf-short': (1280, 720, 4)}
 
 
+def score_map(folder):
+    # A single post on the flat east strip. The client still needs to join, play and settle normally.
+    import yaml
+    content = folder / 'content'
+    shutil.copytree(driver.BUILD / 'world-content', content)
+    path = content / 'maps/proving.yml'
+    data = yaml.safe_load(path.read_text())
+    data.update(spawns=[dict(group=1, x=109.5, y=65, z=56.5, yaw=180)],
+                ai=[dict(x=109.5, y=65, z=54, count=1, radius=3, kind='patrol')],
+                bosses=[], containers=[], switches=[],
+                extracts=[dict(id='exit', name='常驻撤离点', type='ALWAYS', x=109.5, y=65, z=30.5, radius=2, seconds=3)])
+    path.write_text(yaml.safe_dump(data, allow_unicode=True))
+    return content
+
+
+def has_score_row(image, size):
+    # The 3x GUI and the scaled 4x Unicode HUD both render a 6 by 39 accent.
+    # Count the glyphs separately so an empty panel or duplicate row cannot pass.
+    from PIL import Image
+    with Image.open(image) as frame:
+        if frame.size != size:
+            raise RuntimeError(f'Unexpected framebuffer {frame.size}')
+        width, height = size
+        def gold(left, right):
+            crop = frame.crop((width - left, 100, width - right, min(height // 2, 265))).convert('RGB')
+            return sum(pixel == (242, 201, 76) for pixel in crop.getdata())
+        bar, text = gold(36, 16), gold(180, 36)
+        if bar < 5 and text < 5:
+            return False
+        if not (210 <= bar <= 260 and 440 <= text <= 600):
+            raise RuntimeError(f'Unexpected score row in {image.name}: bar={bar}, text={text}')
+        return True
+
+
+def score_case(session, connected, profile, run, size):
+    from inf_fixture import verify_trace
+    verify_trace(connected(), 'RAID')
+    start = len(connected())
+    if has_score_row(run / 'shots/raid.png', size):
+        raise RuntimeError('Score before event')
+    for index in range(7):
+        session.xdo('click', '1')
+        time.sleep(.23)
+        frame = session.shot(f'score-{index}', quick=True)
+        first = time.monotonic()
+        session.develop()
+        if has_score_row(frame, size):
+            break
+    else:
+        raise RuntimeError('No score appeared')
+    # Measure from the first rendered receipt. Sample while it is active, then
+    # check clearance on either side of the five-second lifetime, including a late echo.
+    for delay in (1, 2, 3, 4, 5.5, 6):
+        time.sleep(max(0, first + delay - time.monotonic()))
+        frame = session.shot(f'after-{delay}', quick=True)
+        elapsed = time.monotonic() - first
+        session.develop()
+        visible = has_score_row(frame, size)
+        print(f'Score at {elapsed:.3f}s: {visible}', flush=True)
+        if abs(elapsed - delay) > .2 or visible != (delay < 5):
+            raise RuntimeError('Unexpected score timing')
+    verify_trace(connected(), 'RAID')
+    session.cmd('cv leave confirm')
+    session.wait_until(lambda: '行动结算' in connected()[start:], 12, 'settlement')
+    session.wait_until(lambda: json.loads(profile.read_text()).get('reports'), 5, 'saved report')
+    time.sleep(.6)  # Include the delayed local chat fallback after the lobby transition.
+    text = connected()
+    verify_trace(text, 'LOBBY')
+    if any('[CHAT]' in line and '已击败' in line for line in text[start:].splitlines()):
+        raise RuntimeError('Unexpected score chat')
+    data = json.loads(profile.read_text())
+    if data.get('activeRaid') or data.get('deployment') or len(data['reports']) != 1:
+        raise RuntimeError('Expected one settled raid')
+    report = data['reports'][0]
+    if (report['map'] != '试验场' or report['tier'] != '机密' or '放弃' not in report['outcome']
+            or report['aiKills'] != 1 or report['kills'] != 0):
+        raise RuntimeError('Wrong score or raid in settlement report')
+    print('PASS one settled score without duplicate chat', run, flush=True)
+
+
 def exercise(shots, run, case, state, *, arrival, fabric):
     width, height, scale = CASES[case]
     packed = case != 'plain'
     shots.OPTIONS['forceUnicodeFont'] = str(case in ('plain', 'short', 'inf-short')).lower()
     name = 'View' + secrets.token_hex(4)
+    if shots.SCORE_TEST:
+        # Match guards-test.js. This tier guarantees exactly one resident per configured post.
+        subprocess.run(['node', '-e', 'require("./eligible")(...process.argv.slice(1))', run / 'server', name],
+                       cwd=Path(__file__).resolve().parents[1], check=True)
     cfg = SimpleNamespace(port=PORT, java=str(run / 'local-java'), size=f'{width}x{height}',
                           lang='zh_cn', gui_scale=scale, name=name, managed_group=True)
     shots.GAME_DIR, shots.AGENT_DIR, shots.OUT = run / 'client', run / 'agent', run / 'shots'
@@ -77,13 +163,16 @@ def exercise(shots, run, case, state, *, arrival, fabric):
         session.key('k', gap=.65)
         session.shot('example')
         session.key('Escape', gap=.5)
-    session.cmd('cv queue proving NORMAL')
+    session.cmd('cv queue proving CONFIDENTIAL' if shots.SCORE_TEST else 'cv queue proving NORMAL')
     session.wait_until(lambda: '行动 #' in connected(), 20, 'raid')
     time.sleep(3.5)
     session.clear_chat()
     session.key('1')
     time.sleep(1.4)
     session.shot('raid')
+    if shots.SCORE_TEST:
+        score_case(session, connected, profile, run, (width, height))
+        return
     if shots.CONDITION_TEST:
         session.key('k', gap=.65)
         session.shot('live-settings')
@@ -217,7 +306,11 @@ def main():
     parser.add_argument('--progress', action='store_true', help='Check hand animation progress and interruption')
     parser.add_argument('--marker', action='store_true', help='Capture a confirmed practice event frame-by-frame')
     parser.add_argument('--hold', action='store_true', help='Check held input and release across menus and slot changes')
+    parser.add_argument('--score', action='store_true', help='Check one real guard score on the INF HUD')
     args = parser.parse_args()
+    if args.score and (set(args.cases) - {'inf', 'inf-short'} or args.baseline or args.reticle or args.condition
+                       or args.progress or args.marker or args.hold):
+        parser.error('--score requires only INF cases and no other scenarios')
     if args.condition and (any(case not in ('inf', 'inf-short') for case in args.cases)
                            or args.reticle or args.progress or args.marker or args.hold):
         parser.error('--condition requires only INF cases and no other scenarios')
@@ -232,6 +325,7 @@ def main():
     wrapper = folder / 'local-server'
     config = enable_trace(folder) if args.marker else None
     wrapper.write_text('#!/bin/sh\nexport CRAFTOV_STATUS_PANEL=false\n'
+                       + ('export CRAFTOV_CONTENT=' + shlex.quote(str(score_map(folder))) + '\n' if args.score else '')
                        + ('export JAVA_OPTS="$JAVA_OPTS -Djava.util.logging.config.file="'
                           + shlex.quote(str(config)) + '\n' if config else '')
                        + 'exec ' + shlex.quote(str(launcher)) + '\n')
@@ -246,6 +340,7 @@ def main():
             shots.BASELINE = args.baseline
             shots.MARKER_TEST = args.marker
             shots.HOLD_TEST = args.hold
+            shots.SCORE_TEST = args.score
             shots.VERSION, shots.MC_DIR = driver.VERSION, mixed.GAME
             driver.run_case(shots, folder, case, fabric=case in ('inf', 'inf-short'))
 

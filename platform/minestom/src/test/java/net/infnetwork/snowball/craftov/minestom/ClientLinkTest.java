@@ -216,6 +216,48 @@ final class ClientLinkTest {
         assertFalse(fresh.conditionEnabled());
     }
 
+    @Test void nativeHandNeedsTheCurrentV3LeaseAndSurvivesExtractionChanges() {
+        var link = new ClientLink();
+        link.handCapabilities(1);
+        link.accept(player);
+        link.acknowledge(1, 0);
+        link.capabilities(2);
+        link.handCapabilities(1);
+        link.conditionCapabilities(1);
+        link.update(player, RAID);
+        assertFalse(link.drawsHand());
+        link.handCapabilities(1);
+        assertTrue(link.drawsHand());
+        link.acknowledge(1, 40);
+        link.update(player, EXTRACTING);
+        assertTrue(link.drawsHand());
+        link.update(player, RAID);
+        assertTrue(link.drawsHand());
+        link.acknowledge(1, 100);
+        assertFalse(link.drawsHand());
+        link.handCapabilities(1);
+        assertTrue(link.drawsHand());
+        link.conditionCapabilities(0);
+        link.conditionCapabilities(1);
+        assertFalse(link.drawsHand());
+        link.handCapabilities(1);
+        link.capabilities(1);
+        link.capabilities(2);
+        link.conditionCapabilities(1);
+        assertFalse(link.drawsHand());
+        link.handCapabilities(1);
+        assertFalse(link.drawsHud(player, 160));
+        assertFalse(link.drawsHand());
+        link.update(player, LOBBY);
+        link.practice(player, RANGE);
+        assertFalse(link.drawsHand());
+        link.update(player, RAID);
+        link.acknowledge(1, 170);
+        link.capabilities(2);
+        link.conditionCapabilities(1);
+        assertFalse(link.drawsHand());
+    }
+
     @Test void lobbyAndQueueDoNotConsumeTheRaidLease() {
         var link = new ClientLink();
         link.accept(player);

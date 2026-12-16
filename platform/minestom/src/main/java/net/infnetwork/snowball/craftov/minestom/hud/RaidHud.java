@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom.hud;
 
+import net.infnetwork.snowball.craftov.core.hud.HandFrame;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.infnetwork.snowball.craftov.minestom.loot.Cargo;
 import net.infnetwork.snowball.craftov.minestom.loot.LootCatalog;
@@ -17,6 +18,8 @@ import org.jspecify.annotations.Nullable;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 
 /** A private navigation bar above the playfield and a position and squad strip above the hotbar. */
 public final class RaidHud {
@@ -66,9 +69,20 @@ public final class RaidHud {
 
     private final PackService packs;
     private final boolean statusPanel;
+    public enum HandMode { ATLAS, NATIVE, HIDDEN }
+    private final Function<Player, HandMode> handMode;
     private record Layers(RaidOverlay state, @Nullable OverlayBoard board, @Nullable HitMarker marker, int directions,
-                          @Nullable DefeatBadge badge) {
-        Component render() { return state.render(board, marker, directions, badge); }
+                          @Nullable DefeatBadge badge, HandMode mode, HandFrame hand) {
+        Component render() { return state.render(board, marker, directions, badge, mode != HandMode.ATLAS); }
+
+        boolean sameTitle(@Nullable Layers before) {
+            if (before == null || mode != before.mode) return false;
+            if (mode == HandMode.ATLAS) return equals(before);
+            // Only hand-only paints can delegate the panel. Their remaining atlas layers are independent.
+            return state.reticle() == before.state.reticle() && state.prompt().equals(before.state.prompt())
+                    && Objects.equals(state.clock(), before.state.clock()) && marker == before.marker
+                    && directions == before.directions && Objects.equals(badge, before.badge);
+        }
     }
     private record Paint(RaidOverlay state, @Nullable OverlayBoard board, float progress) {}
     private final Map<Player, Paint> queued = new IdentityHashMap<>();
@@ -140,6 +154,11 @@ public final class RaidHud {
 
     /** A marker, a new hand and updated navigation can all arrive in one input frame. */
     public void flush() {
+        // An idle hand may have no queued repaint when a pack, lease or active seat is lost.
+        previous.forEach((viewer, layers) -> {
+            if (layers.hand == HandFrame.EMPTY || queued.containsKey(viewer)) return;
+            if (!viewer.isOnline() || !compatible(viewer) || handMode.apply(viewer) != HandMode.NATIVE) repaint(viewer);
+        });
         if (queued.isEmpty()) return;
         try {
             queued.forEach((viewer, paint) -> {
@@ -156,10 +175,15 @@ public final class RaidHud {
                         // A crate may already have written search progress to the action bar this tick.
                         removeLayers(viewer, false);
                     } else {
-                        overlay(viewer, new Layers(paint.state, paint.board, marker, directions, badge), paint.progress);
+                        HandMode mode = paint.board == null && !paint.state.held().isEmpty()
+                                ? handMode.apply(viewer) : HandMode.ATLAS;
+                        Layers before = previous.get(viewer);
+                        HandFrame last = before == null ? HandFrame.EMPTY : before.hand;
+                        HandFrame hand = mode == HandMode.NATIVE ? paint.state.handFrame(last) : HandFrame.EMPTY;
+                        overlay(viewer, before, new Layers(paint.state, paint.board, marker, directions, badge, mode, hand), paint.progress);
                     }
                 } catch (RuntimeException error) {
-                    previous.remove(viewer);
+                    forget(viewer);
                     LOG.log(System.Logger.Level.WARNING, "Could not update hand layer", error);
                 }
             });
@@ -200,8 +224,13 @@ public final class RaidHud {
     private final Map<Player, BossBar> bars = new IdentityHashMap<>();
 
     public RaidHud(PackService packs, boolean statusPanel) {
+        this(packs, statusPanel, viewer -> HandMode.ATLAS);
+    }
+
+    public RaidHud(PackService packs, boolean statusPanel, Function<Player, HandMode> handMode) {
         this.statusPanel = statusPanel;
         this.packs = packs;
+        this.handMode = handMode;
     }
 
     public boolean compatible(Player player) { return packs.loaded(player, OverlayAtlas.SHA1); }
@@ -212,22 +241,36 @@ public final class RaidHud {
         else queued.put(viewer, new Paint(state, null, 0));
     }
 
-    private void overlay(Player viewer, Layers layers, float progress) {
+    private void overlay(Player viewer, @Nullable Layers before, Layers layers, float progress) {
         // Preserve the existing bar's position on late pack loading. The shader reads row one.
         StatusPanel panel = panels.remove(viewer);
         if (panel != null) panel.close(viewer::sendPacket);
         BossBar bar = bars.get(viewer);
-        Layers before = previous.get(viewer);
         if (bar == null) {
             bar = BossBar.bossBar(layers.render(), progress, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
             bars.put(viewer, bar);
             viewer.showBossBar(bar);
         } else {
             if (before == null) viewer.sendActionBar(Component.empty());
-            if (!layers.equals(before)) replaceTitle(bar, layers.render(), () -> previous.remove(viewer));
+            if (!layers.sameTitle(before)) replaceTitle(bar, layers.render(), () -> forget(viewer));
             bar.color(BossBar.Color.YELLOW).progress(progress);
         }
+        if (layers.hand != (before == null ? HandFrame.EMPTY : before.hand)) {
+            viewer.sendPluginMessage("craftov:hand", layers.hand.encode());
+        }
         previous.put(viewer, layers);
+    }
+
+    private void forget(Player viewer) {
+        Layers before = previous.remove(viewer);
+        if (before != null && before.hand != HandFrame.EMPTY && viewer.isOnline()) {
+            try {
+                viewer.sendPluginMessage("craftov:hand", HandFrame.EMPTY.encode());
+            } catch (RuntimeException error) {
+                // A closing connection must not interrupt the rest of the seat teardown.
+                LOG.log(System.Logger.Level.WARNING, "Could not clear hand layer", error);
+            }
+        }
     }
 
     /** Call on the game tick while the viewer is in the raid instance. */
@@ -247,7 +290,7 @@ public final class RaidHud {
         queued.remove(viewer);
         pending.remove(viewer);
         incoming.remove(viewer);
-        previous.remove(viewer);
+        forget(viewer);
         if (statusPanel && status != null) {
             panels.computeIfAbsent(viewer, ignored -> new StatusPanel())
                     .update(viewer::sendPacket, status, view.mates(), packs.loaded(viewer));
@@ -279,7 +322,7 @@ public final class RaidHud {
     private void removeLayers(Player viewer, boolean clearStrip) {
         pending.remove(viewer);
         incoming.remove(viewer);
-        previous.remove(viewer);
+        forget(viewer);
         StatusPanel panel = panels.remove(viewer);
         if (panel != null && viewer.isOnline()) panel.close(viewer::sendPacket);
         BossBar bar = bars.remove(viewer);

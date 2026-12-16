@@ -175,9 +175,7 @@ final class Game {
         @Override public Collection<Player> players() { return world().getPlayers(); }
         @Override public boolean active(Player p) {
             Seat seat = seats.get(p.getUuid());
-            return !stopping && seat != null && seat.raid == raid && seat.durable && !seat.life.waiting() && !settling.contains(p.getUuid())
-                    && !seat.life.expired(now) && raid.end() > now && p.getInstance() == world() && !p.isRemoved()
-                    && p.isOnline() && online.get(p.getUuid()) == p && !transfers.busy(p);
+            return seat != null && seat.raid == raid && activeSeat(p, seat);
         }
         @Override public boolean rejoinProtected(UUID id) { return rejoinProtectedAt(id, now); }
         @Override public boolean rejoinProtectedAt(UUID id, long tick) {
@@ -441,7 +439,23 @@ final class Game {
         rewards = new RewardsMenu(accounts, catalog, terminal, packs::rewardPanels, this::editable, this::submitTrade);
         // A proxy may already own the sidebar. Only a standalone local trial can assume it is free.
         hud = new RaidHud(packs, Boolean.parseBoolean(environment.getOrDefault("CRAFTOV_STATUS_PANEL",
-                Boolean.toString(settings.auth() instanceof net.minestom.server.Auth.Offline))));
+                Boolean.toString(settings.auth() instanceof net.minestom.server.Auth.Offline))), this::handMode);
+    }
+
+    private boolean activeSeat(Player player, Seat seat) {
+        return !stopping && seat.durable && !seat.life.waiting() && !settling.contains(player.getUuid())
+                && !seat.life.expired(now) && seat.raid.end() > now && player.getInstance() == seat.raid.world()
+                && !player.isRemoved() && player.isOnline() && online.get(player.getUuid()) == player && !transfers.busy(player);
+    }
+
+    private RaidHud.HandMode handMode(Player player) {
+        ClientLink link = links.get(player);
+        if (link == null || !link.drawsHand() || !link.drawsHud(player, now)) return RaidHud.HandMode.ATLAS;
+        UUID id = player.getUuid();
+        Seat seat = seats.get(id);
+        if (seat == null || !activeSeat(player, seat)) return RaidHud.HandMode.HIDDEN;
+        Actions match = actions.get(seat.raid.world());
+        return match == null || match.downed(id) ? RaidHud.HandMode.HIDDEN : RaidHud.HandMode.NATIVE;
     }
 
     // Constructors are also used by offline simulations. Install listeners only on the live host.
@@ -692,6 +706,11 @@ final class Game {
     void conditionCapabilities(Player player, int version) {
         ClientLink link = links.get(player);
         if (link != null && online.get(player.getUuid()) == player) link.conditionCapabilities(version);
+    }
+
+    void handCapabilities(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null && online.get(player.getUuid()) == player) link.handCapabilities(version);
     }
 
     void hudAck(Player player, int version) {

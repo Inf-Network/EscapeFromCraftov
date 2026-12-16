@@ -11,7 +11,7 @@ final class NoticeRows {
     private static final int WIDTH = 138;
     private static final String[] BANDS = {"feed_band_3", "feed_band_4", "feed_band_5"};
     private static final String[] FACES = {"1_28", "1_29", "1_30"};
-    private static final long DURATION = ContentTables.CONFIG.get("hud") instanceof Map<?, ?> hud
+    static final long DURATION = ContentTables.CONFIG.get("hud") instanceof Map<?, ?> hud
             && hud.get("feed") instanceof Map<?, ?> feed && feed.get("seconds") instanceof Number n
             ? 20L * Math.max(1, n.intValue()) : 100L;
     record Line(String text, int color, long expires) {}

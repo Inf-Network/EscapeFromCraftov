@@ -3,13 +3,14 @@ plugins {
 }
 
 group = 'net.infnetwork.snowball.craftov'
-version = '1.9.6'
+version = '1.9.7'
 
 // Keep the client standalone and compile only the dependency-free HUD wire format from core.
 sourceSets.main.java {
     srcDir '../core/src/main/java'
     include 'net/infnetwork/snowball/craftov/client/**', 'net/infnetwork/snowball/craftov/core/hud/HudFrame.java',
-            'net/infnetwork/snowball/craftov/core/hud/HandFrame.java'
+            'net/infnetwork/snowball/craftov/core/hud/HandFrame.java',
+            'net/infnetwork/snowball/craftov/core/hud/NoticeFrame.java'
 }
 
 repositories {

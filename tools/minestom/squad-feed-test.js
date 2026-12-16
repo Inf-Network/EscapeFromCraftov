@@ -1,5 +1,6 @@
 // Run after installDist and tools/bot npm ci. Only the temporary game and profiles are writable.
 // --graphic runs just the vanilla atlas feed. The default and --relay keep the chat fallback.
+// --inf runs a mixed v3 squad with a private notice subscriber and a chat-only teammate.
 const assert = require('node:assert/strict')
 const { spawn, execFileSync } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
@@ -18,6 +19,8 @@ const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const port = Number(process.env.PORT || 26405)
 assert([26405, 26956].includes(port))
 const graphic = process.argv.includes('--graphic')
+const inf = process.argv.includes('--inf')
+if (inf) assert.deepEqual(process.argv.slice(2), ['--inf'], 'Run --inf separately from --graphic and --relay')
 const atlas = require('../../platform/minestom/src/main/resources/hud/atlas.json')
 const modelPack = require('./model-pack')(port, graphic ? atlas.sha1 : undefined)
 assert.equal(modelPack.env.CRAFTOV_PACK_SHA1 === atlas.sha1, graphic, 'wrong atlas negotiation for this scenario')
@@ -58,6 +61,10 @@ loot['jackpots'] = {'master_chip':0.0}
 for key,count,rarity in [('vault',1,'RED'),('safe',3,'GOLD'),('crate',1,'GOLD')]:
     loot['containers'][key].update(items=[count,count],categories={'COLLECTIBLE':1},rarity={rarity:1})
 items = yaml.safe_load((resources/'items.yml').read_text())['items']
+if sys.argv[3]=='inf':
+    # A stays with the vault. B and the other squad use the isolated team-status test positions.
+    base['spawns'] = [base['spawns'][0],dict(group=1,x=13.5,y=65,z=95.5),
+                      dict(group=1,x=15.5,y=65,z=96.5),dict(group=2,x=13.5,y=65,z=93.0)]
 if sys.argv[3]=='relay':
     # The first three positions are player landings. Keep the last one for the roaming squad.
     base['spawns'] = [dict(group=1,x=x,y=65,z=84.5) for x in (109.5,108.5,110.5)]
@@ -76,18 +83,18 @@ if sys.argv[3]=='relay':
 for key,data in [('config',config),('loot',loot)]:
     (overlay/(key+'.yml')).write_text(yaml.safe_dump(data,allow_unicode=True))
 print(json.dumps({k:v['name'] for k,v in items.items()}))
-`, root, JSON.stringify(points), relay ? 'relay' : 'original'], { cwd, encoding: 'utf8' }))
+`, root, JSON.stringify(points), relay ? 'relay' : inf ? 'inf' : 'original'], { cwd, encoding: 'utf8' }))
   fs.mkdirSync(path.join(cwd, 'minestom-data/players'), { recursive: true })
   for (const suffix of relay ? ['X', 'Y', 'Z'] : ['A', 'B', 'C', 'E', 'D', 'L']) {
     const name = playerName(suffix)
-    if (suffix === 'Z') {
-      // Only the observer uses the NPC test kit. The recipient has no other costs or assets.
+    if (suffix === 'Z' || (inf && suffix === 'E')) {
+      // Use the existing test kit only for the relay observer or the INF scenario's rival.
       require('./eligible')(cwd, name)
       continue
     }
     const uuid = nameToMcOfflineUUID(name)
     const loadout = {}
-    if (suffix === 'A') for (let i = 3; i <= 7; i++) loadout[i] = { id: 'tape', amount: 5 }
+    if (suffix === 'A' && !inf) for (let i = 3; i <= 7; i++) loadout[i] = { id: 'tape', amount: 5 }
     const record = { name, uuid, level: 8, money: 150000, receivedStarter: true, tutorialDone: true, briefed: true,
       loadout, stash: [], secure: [], secureTier: 4, taskDay: Math.floor((Date.now() - 14400000) / 86400000),
       tasks: ['SEARCH', 'AI_KILL', 'PLAYER_KILL'].map(kind => ({ kind, target: 20, progress: 0 })),
@@ -116,6 +123,7 @@ async function start () {
     'net.infnetwork.snowball.craftov.minestom.Server'], { cwd, env: {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', TZ: 'UTC',
     ...modelPack.env,
+    ...(inf ? require('./spawn-fixture') : {}),
     CRAFTOV_CONTENT: 'content', CRAFTOV_AUTH: 'local', CRAFTOV_PORT: String(port), CRAFTOV_WAIT_SECONDS: '2',
     CRAFTOV_MAX_SQUADS: '2', CRAFTOV_RECONNECT_SECONDS: '5'
   } })
@@ -180,11 +188,53 @@ function watchFeed (bot) {
   })
 }
 
+function watchInf (bot, subscribe) {
+  const send = (channel, value) => bot._client.write('custom_payload', {
+    channel: 'craftov:' + channel, data: Buffer.from([value])
+  })
+  bot.noticeCaps = enabled => {
+    bot.subscribed = enabled
+    send('notice_caps', Number(enabled))
+  }
+  bot.notices = []
+  bot.hudFrames = 0
+  bot.renew = true
+  bot.stops = 0
+  bot._client.on('custom_payload', ({ channel, data }) => {
+    try {
+      if (channel === 'craftov:hello') {
+        assert.deepEqual([...data], [1])
+        send('hello', 1)
+      } else if (channel === 'craftov:state') {
+        bot.phase = data[0]
+      } else if (channel === 'craftov:hud_offer') {
+        assert.equal(data.length, 1)
+        if (data[0] === 0) { bot.stops++; return }
+        assert.equal(data[0], 1)
+        send('hud_ack', 1)
+        send('hud_caps', 2)
+        send('condition_caps', 1)
+        if (subscribe) bot.noticeCaps(true)
+      } else if (channel === 'craftov:hud') {
+        assert([2, 3].includes(bot.phase) && !bot.stops, 'HUD outside live raid lease')
+        assert(data.length >= 8 && data[0] === 3, 'expected HUD v3')
+        bot.down = (data[7] & 1) !== 0
+        if (++bot.hudFrames % 4 === 0 && bot.renew) send('hud_ack', 1)
+      } else if (channel === 'craftov:notice') {
+        assert(bot.subscribed && bot.hudFrames && !bot.down && !bot.stops && [2, 3].includes(bot.phase),
+          `${bot.username} unexpected notice`)
+        bot.notices.push(Buffer.from(data))
+      }
+    } catch (error) { server.error ||= error }
+  })
+}
+
 async function login (suffix) {
   const username = playerName(suffix)
   const bot = mineflayer.createBot({ username, host: '127.0.0.1', port, auth: 'offline', version: '1.21.11', viewDistance: 'tiny', logErrors: false })
   const ready = modelPack.attach(bot)
-  if (graphic) watchFeed(bot)
+  if (graphic || inf) watchFeed(bot)
+  if (inf) watchInf(bot, suffix !== 'C')
   online.add(bot)
   bot.lines = []
   bot.on('windowOpen', page => opened.add(page))
@@ -319,6 +369,129 @@ async function graphicFeed (a, b, c, excluded, raid, item) {
   await stop()
 }
 
+// Compare the entire payload, including UTF-8 byte lengths, the unclipped sender and no trailing bytes.
+function noticeBytes (sender, message, color) {
+  const header = Buffer.alloc(6)
+  header[0] = 1
+  header.writeUIntBE(color, 1, 3)
+  header.writeUInt16BE(100, 4)
+  const field = text => {
+    const bytes = Buffer.from(text, 'utf8')
+    assert(bytes.length > 0 && bytes.length <= 255)
+    return Buffer.concat([Buffer.from([bytes.length]), bytes])
+  }
+  return Buffer.concat([header, field(sender), field(message)])
+}
+
+async function infFeed (a, b, c, excluded, raid, label) {
+  const [enemy, later] = excluded
+  // Keep the old connections in the comparison, including senders and non-members.
+  const clients = [a, b, c, ...excluded]
+  const expectedChat = new Map(), expectedWire = new Map()
+  // Also catch a compact HUD summary accidentally copied into ordinary chat.
+  const squadChat = bot => bot.lines.filter(line => /找到|已断线|已重连|失去联络|断线后阵亡/.test(line))
+  function check () {
+    for (const bot of clients) {
+      if (bot.failure) throw bot.failure
+      assert.deepEqual(bot.notices, expectedWire.get(bot) || [], `${bot.username} notice packets`)
+      assert.deepEqual(squadChat(bot), expectedChat.get(bot) || [], `${bot.username} squad chat`)
+      assert(!bot.frames.some(frame => frame.rows.length), `${bot.username} duplicate atlas notice`)
+      assert(!bot.outside.some(line => /找到|已断线|已重连/.test(line)), `${bot.username} unrelated HUD layer`)
+    }
+  }
+  const frames = async (bot, n = 2) => {
+    const target = bot.hudFrames + n
+    await wait(() => bot.hudFrames >= target, `${bot.username} live v3 HUD`)
+  }
+  async function event (actor, [message, color, chat], subscriber, fallback) {
+    const line = `队友 ${actor.username} ${chat}`
+    if (subscriber) {
+      const bytes = noticeBytes(actor.username, message, color)
+      expectedWire.set(subscriber, [...(expectedWire.get(subscriber) || []), bytes])
+    }
+    for (const viewer of fallback) expectedChat.set(viewer, [...(expectedChat.get(viewer) || []), line])
+    await wait(() => (!subscriber || subscriber.notices.length >= expectedWire.get(subscriber).length) &&
+      fallback.every(viewer => squadChat(viewer).length >= expectedChat.get(viewer).length), line, 2500)
+    check()
+  }
+  async function reconnect (suffix) {
+    const bot = await login(suffix)
+    clients.push(bot)
+    await bot.expect('· feed · 小队')
+    assert.equal(bot.saved().activeRaid, raid)
+    await frames(bot)
+    return bot
+  }
+  const away = ['已断线', 0xf2c94c, '已断线，等待重连']
+  const home = ['已重连', 0x7fd1ae, '已重连，返回行动']
+  const found = (id, color) => [`找到${label(id)}`, color, `找到了 ${label(id)}`]
+
+  await Promise.all([a, b, c, enemy, later].map(bot => frames(bot, 4)))
+  await search(a, 'vault')
+  const [shared, personal] = cells(a)
+  assert.deepEqual(personal, [chip, 1])
+  await frames(b, 1)
+  check()
+  await take(a, 1, 1, '已放入安全箱')
+  await event(a, found(chip, 0xff4d4d), b, [c])
+  await close(a)
+  await quit(a)
+  await event(a, away, b, [c])
+  a = await reconnect('A')
+  await event(a, home, b, [c])
+  console.log('PASS private find, disconnect and return exactly once on notice v1 and old v3 chat')
+
+  b.noticeCaps(false)
+  await frames(b)
+  await quit(a)
+  await event(a, away, null, [b, c])
+  b.noticeCaps(true)
+  await frames(b)
+  a = await reconnect('A')
+  await event(a, home, b, [c])
+  console.log('PASS notice opt-out and re-enable without interrupting v3')
+
+  // Expire only A's lease. B disconnects while subscribed and misses a real pickup.
+  a.renew = false
+  await wait(() => a.stops === 1, 'A HUD lease expiry')
+  await quit(b)
+  await event(b, away, null, [a, c])
+  await search(a, 'crate')
+  const gold = cells(a)[0][0]
+  await take(a, 0, 0, '已放入行动背包')
+  await event(a, found(gold, 0xffc23d), null, [c])
+  await close(a)
+  b = await reconnect('B')
+  await event(b, home, null, [a, c])
+  assert.deepEqual(b.notices, [])
+  console.log('PASS expired lease falls back to chat, no missed notices replayed to the returning subscriber')
+
+  await search(a, 'vault')
+  assert.deepEqual(cells(a), [shared])
+  await take(a, 0, 0, '已放入行动背包')
+  await event(a, found(shared[0], 0xff4d4d), b, [c])
+  await close(a)
+
+  // As in raid-team-status-test, exercise a real down and stop at the first confirmed HUD flag.
+  await wait(() => b.hudFrames >= 10 && enemy.entities[b.entity.id], 'B back in play after rejoin protection')
+  for (let i = 0; i < 10 && !b.down; i++) {
+    const target = enemy.entities[b.entity.id]
+    await enemy.lookAt(target.position.offset(0, 1.3, 0), true)
+    await sleep(110)
+    if (!b.down) enemy.attack(target)
+    await frames(b, 2)
+  }
+  assert(b.down, 'expected DOWN on the subscribed v3 connection')
+  await quit(a)
+  await event(a, away, null, [b, c])
+  await Promise.all([b, c, enemy, later].map(bot => frames(bot)))
+  assert(b.down && [b, c, enemy, later].every(bot => !bot.stops))
+  assert([b, c, ...excluded].every(bot => online.has(bot)))
+  check()
+  console.log('PASS downed subscriber receives chat, no echoes or leaks to opponents, another raid or lobby')
+  await stop()
+}
+
 async function exercise () {
   const names = fixtures()
   const label = id => names[id.replace(/^craftov:/, '')]
@@ -332,6 +505,7 @@ async function exercise () {
   await ask(later, 'queue feed NORMAL', '· feed · 小队')
   assert.notEqual(later.saved().activeRaid, raid)
   const excluded = [enemy, later, lobby]
+  if (inf) return infFeed(a, b, c, excluded, raid, label)
   if (graphic) return graphicFeed(a, b, c, excluded, raid, label(chip))
   const quiet = () => {
     for (const bot of excluded) {
@@ -525,7 +699,7 @@ async function relay () {
 }
 
 async function run () {
-  if (graphic) return exercise()
+  if (graphic || inf) return exercise()
   if (process.argv.includes('--relay')) return relay()
   await exercise()
   fs.rmSync(cwd, { recursive: true, force: true })

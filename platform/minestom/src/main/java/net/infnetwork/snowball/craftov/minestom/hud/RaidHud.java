@@ -92,6 +92,8 @@ public final class RaidHud {
     private final Map<Player, NoticeRows> notices = new IdentityHashMap<>();
     private long tick;
 
+    public static int noticeTicks() { return Math.clamp(NoticeRows.DURATION, 1, 1200); }
+
     /** Only a full atlas board can own a squad notice. All other displays retain the chat fallback. */
     public boolean squadNotice(Player viewer, String sender, String message, int color) {
         var next = queued.get(viewer);

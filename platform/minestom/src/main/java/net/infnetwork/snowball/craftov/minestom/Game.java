@@ -304,9 +304,18 @@ final class Game {
             scoreNotice(user, "敌方守卫", "已击败敌方守卫。");
         }
 
+        private boolean showNotice(Player viewer, String sender, String message, int color) {
+            if (downed(viewer.getUuid())) return false;
+            var link = links.get(viewer);
+            if (link != null && link.drawsHud(viewer, now)) {
+                return link.notice(viewer, sender, message, color, RaidHud.noticeTicks(), now);
+            }
+            return hud.squadNotice(viewer, sender, message, color);
+        }
+
         private void scoreNotice(Player viewer, String label, String fallback) {
             // Keep the receipt ahead of the chime and badge, and private to this connection.
-            if (drawsHud(viewer) || downed(viewer.getUuid()) || !hud.squadNotice(viewer, "已击败", label, 0xF2C94C)) {
+            if (!showNotice(viewer, "已击败", label, 0xF2C94C)) {
                 viewer.sendMessage(fallback);
             }
             hud.confirmed(viewer);
@@ -716,6 +725,11 @@ final class Game {
     void conditionCapabilities(Player player, int version) {
         ClientLink link = links.get(player);
         if (link != null && online.get(player.getUuid()) == player) link.conditionCapabilities(version);
+    }
+
+    void noticeCapabilities(Player player, int version) {
+        ClientLink link = links.get(player);
+        if (link != null && online.get(player.getUuid()) == player) link.noticeCapabilities(version);
     }
 
     void handCapabilities(Player player, int version) {
@@ -2006,8 +2020,7 @@ final class Game {
             if (viewer == null || mate == null || mate.raid != source.raid || mate.squad != source.squad
                     || !access.active(viewer)) continue;
             try {
-                if (access.drawsHud(viewer) || access.downed(id)
-                        || !hud.squadNotice(viewer, source.name, line.summary(), line.color())) {
+                if (!access.showNotice(viewer, source.name, line.summary(), line.color())) {
                     viewer.sendMessage(line.chat());
                 }
             } catch (RuntimeException error) {
@@ -2216,6 +2229,7 @@ final class Game {
                     link.conditionEnabled() ? RaidOverlay.condition(catalog, seat.bag, match.condition(id)) : null));
         }
         player.sendPluginMessage("craftov:hud", frame.encode());
+        link.sentHud(down);
         if (down) return;
         if (graphics) {
             hud.handOnly(player, RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(), null, 100, 0,

@@ -283,6 +283,7 @@ public final class Server {
             case "craftov:hud_ack" -> next(() -> game.hudAck(player, version));
             case "craftov:hud_caps" -> next(() -> game.hudCapabilities(player, version));
             case "craftov:condition_caps" -> next(() -> game.conditionCapabilities(player, version));
+            case "craftov:notice_caps" -> next(() -> game.noticeCapabilities(player, version));
             case "craftov:hand_caps" -> next(() -> game.handCapabilities(player, version));
         }
     }

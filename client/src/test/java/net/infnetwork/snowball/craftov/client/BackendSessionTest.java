@@ -62,6 +62,24 @@ final class BackendSessionTest {
         assertNull(keys.poll(session.phase(), true, false, false, new MenuKeys.EditorInput(true, false), true, false));
     }
 
+    @Test void sameHandlerBackendSwitchCannotReplayPendingPrivateNotices() {
+        backend.join(handler);
+        var commands = tree("cv", "craftov");
+        enable(commands);
+        var notice = new net.infnetwork.snowball.craftov.core.hud.NoticeFrame("甲", "已断线", 0xF2C94C, 100);
+        hud.receive(HudNoticesTest.snapshot(0, 0), 4);
+        assertTrue(hud.receiveNotice(notice.encode(), 5, row -> fail()));
+        assertEquals(1, hud.notices(6).size());
+        backend.observe(tree("hub"));
+        assertFalse(hud.enabled());
+        hud.flushNotices(500_000_000L, row -> fail());
+        assertTrue(hud.receiveNotice(notice.encode(), 500_000_001L, row -> fail()));
+        backend.observe(commands);
+        enable(commands);
+        hud.receive(HudNoticesTest.snapshot(0, 0), 600_000_000L);
+        assertTrue(hud.notices(600_000_001L).isEmpty());
+    }
+
     @Test void practiceLabelsExpireOnBackendChangeAndDisconnectWithoutChangingRaidAccess() {
         backend.join(handler);
         var commands = tree("craftov");

@@ -2,6 +2,7 @@ package net.infnetwork.snowball.craftov.client;
 
 import io.netty.buffer.ByteBuf;
 import net.infnetwork.snowball.craftov.core.hud.HandFrame;
+import net.infnetwork.snowball.craftov.core.hud.NoticeFrame;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -92,6 +93,18 @@ final class InfPayloads {
         static final Type<ConditionCaps> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "condition_caps"));
         static final StreamCodec<ByteBuf, ConditionCaps> CODEC = singleByte(ConditionCaps::new, ConditionCaps::version);
         @Override public Type<ConditionCaps> type() { return TYPE; }
+    }
+
+    record NoticeCaps(int version) implements CustomPacketPayload {
+        static final Type<NoticeCaps> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "notice_caps"));
+        static final StreamCodec<ByteBuf, NoticeCaps> CODEC = singleByte(NoticeCaps::new, NoticeCaps::version);
+        @Override public Type<NoticeCaps> type() { return TYPE; }
+    }
+
+    record NoticeDisplay(byte[] bytes) implements CustomPacketPayload {
+        static final Type<NoticeDisplay> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "notice"));
+        static final StreamCodec<ByteBuf, NoticeDisplay> CODEC = bounded(NoticeFrame.MAX_BYTES, NoticeDisplay::new, NoticeDisplay::bytes);
+        @Override public Type<NoticeDisplay> type() { return TYPE; }
     }
 
     record HandCaps(int version) implements CustomPacketPayload {

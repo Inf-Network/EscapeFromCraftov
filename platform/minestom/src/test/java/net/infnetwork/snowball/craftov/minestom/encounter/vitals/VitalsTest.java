@@ -535,7 +535,21 @@ final class VitalsTest implements RaidAccess {
         packed = true;
         vitals.tick(170);
         assertEquals("自救成功 · 生命 20/100", runner.strips.getLast());
+        vitals.remove(id);
+        assertEquals("", runner.strips.getLast());
         assertEquals(1, runner.messages.stream().filter(line -> line.startsWith("已使用自救注射器")).count());
+    }
+
+    @Test void expiredRecoveryDoesNotClearALaterMessage() {
+        give("revive_kit", 1);
+        vitals.tick(10);
+        hit(runner, SOURCE, 100, "交战");
+        assertTrue(vitals.selfRevive(runner));
+        vitals.tick(90);
+        vitals.tick(150);
+        runner.sendActionBar(Component.text("新消息"));
+        vitals.remove(id);
+        assertEquals("新消息", runner.strips.getLast());
     }
 
     @Test void bothRescueViewsKeepTheOriginalMedicDurationAndReleaseTogether() {
@@ -560,6 +574,7 @@ final class VitalsTest implements RaidAccess {
         assertEquals(List.of("队友已救起你 · 生命 35/100"), runner.strips);
         assertTrue(runner.messages.stream().noneMatch(line -> line.contains("已被救起")));
         hit(runner, SOURCE, 35, "交战");
+        assertEquals(List.of("队友已救起你 · 生命 35/100", ""), runner.strips);
         assertEquals(new Vitals.Progress("倒地 · 等待队友救援", 600, 600, true), vitals.progress(id));
         hit(runner, SOURCE, .125, "交战");
         assertEquals(new Vitals.Progress("倒地 · 等待队友救援", 599, 600, true), vitals.progress(id));

@@ -62,6 +62,10 @@ public final class PartyQueue<T> {
         return true;
     }
 
+    Optional<Pool> poolOf(UUID member) {
+        return Optional.ofNullable(byMember.get(member)).map(Entry::pool);
+    }
+
     public Optional<T> queued(UUID member) {
         return Optional.ofNullable(byMember.get(member)).map(Entry::party);
     }

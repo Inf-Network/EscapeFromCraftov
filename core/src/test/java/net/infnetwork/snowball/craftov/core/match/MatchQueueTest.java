@@ -32,6 +32,20 @@ final class MatchQueueTest {
         return new Launch(pool, entries.stream().map(s -> new Team(List.of(s))).toList());
     }
 
+    @Test void aPoolLookupFollowsEachPartyMemberUntilCancellationOrLaunch() {
+        var queue = new MatchQueue(4, 10);
+        assertTrue(queue.enqueue(OTHER, new Squad(List.of(A, B), true), 0));
+        assertTrue(queue.enqueue(HARD, solo(C), 0));
+        assertEquals(OTHER, queue.poolOf(B).orElseThrow());
+        assertEquals(HARD, queue.poolOf(C).orElseThrow());
+        assertTrue(queue.poolOf(D).isEmpty());
+        assertTrue(queue.cancel(B));
+        assertTrue(queue.poolOf(A).isEmpty());
+        assertTrue(queue.poolOf(B).isEmpty());
+        assertEquals(1, queue.poll(200, ignored -> 4).size());
+        assertTrue(queue.poolOf(C).isEmpty());
+    }
+
     @Test void onlyTheExactWaitingSoloCanWithdrawBeforePoll() {
         var queue = new MatchQueue(4, 10);
         var solo = solo(A);

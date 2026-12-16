@@ -21,5 +21,8 @@ tasks.jar {
     archiveFileName.set("craftov-paper-bridge.jar")
     val runtime = configurations.runtimeClasspath.get()
     dependsOn(runtime)
-    from({ runtime.map { zipTree(it) } }) { include("net/infnetwork/snowball/craftov/core/network/PublicCounts.class") }
+    from({ runtime.map { zipTree(it) } }) {
+        include("net/infnetwork/snowball/craftov/core/network/PublicCounts.class")
+        include("net/infnetwork/snowball/craftov/core/network/PublicQueues.class")
+    }
 }

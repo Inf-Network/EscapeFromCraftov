@@ -12,8 +12,9 @@ const mineflayer = fromBot('mineflayer')
 const { simplify } = fromBot('prismarine-nbt')
 const { nameToMcOfflineUUID } = fromBot('minecraft-protocol/src/datatypes/uuid')
 const cards = process.argv[2] === '--queue-cards'
-assert(process.argv.length === (cards ? 3 : 2), 'Use map-access-test.js [--queue-cards]')
-const host = '127.0.0.1', port = cards ? 26670 : 26974
+const header = process.argv[2] === '--queue-header'
+assert(process.argv.length === (cards || header ? 3 : 2), 'Use map-access-test.js [--queue-cards|--queue-header]')
+const host = '127.0.0.1', port = header ? 27663 : cards ? 26670 : 26974
 const pack = require('./model-pack')(port)
 const prefix = 'ma' + randomBytes(5).toString('hex')
 const clients = new Set()
@@ -44,7 +45,7 @@ async function start (flag, exported) {
   const env = {
     PATH: process.env.PATH, JAVA_HOME: process.env.JAVA_HOME, JAVA_OPTS: '-Djava.awt.headless=true',
     HOME: cwd, TMPDIR: cwd, LANG: 'en_US.UTF-8', CRAFTOV_PORT: String(port), CRAFTOV_AUTH: 'local',
-    CRAFTOV_WAIT_SECONDS: cards ? '180' : '2', CRAFTOV_CONTENT: exported ? 'maps-copy' : 'empty',
+    CRAFTOV_WAIT_SECONDS: cards || header ? '180' : '2', CRAFTOV_CONTENT: exported ? 'maps-copy' : 'empty',
     ...(cards ? { CRAFTOV_MAX_SQUADS: '5' } : {}),
     ...pack.env, CRAFTOV_PACK_COMPACT_V1_SHA1: pack.env.CRAFTOV_PACK_SHA1
   }
@@ -55,6 +56,9 @@ async function start (flag, exported) {
   child.stdin.on('error', e => { error = e })
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { log += text })
   await wait(() => log.split('\n').some(s => s.startsWith('Done (') && s.includes(`${host}:${port} maps=`)), 'own listener', 45000)
+  assert.deepEqual(listener(), [`p${child.pid}`, `n${host}:${port}`])
+  const directory = execFileSync('lsof', ['-a', '-p', String(child.pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8' })
+  assert(directory.split('\n').includes('n' + fs.realpathSync(cwd)), 'wrong test server directory')
 }
 
 async function stop () {
@@ -73,6 +77,7 @@ async function login (suffix, packed = false) {
   if (packed) pack.attach(bot)
   else bot._client.once('add_resource_pack', p => bot._client.write('resource_pack_receive', { uuid: p.uuid, result: 1 }))
   const lines = [], replies = new Map()
+  bot.lines = lines
   bot.on('messagestr', (s, type) => { if (type !== 'game_info') lines.push(s) })
   bot.once('end', () => clients.delete(bot))
   bot.on('error', e => { error = e })
@@ -104,15 +109,9 @@ async function login (suffix, packed = false) {
   return bot
 }
 
-async function queueCards () {
-  // A malformed extra map must not prevent other cards from rendering.
-  const maps = path.join(cwd, 'maps-copy/maps')
-  const invalid = fs.readFileSync(path.join(maps, 'route.yml'), 'utf8')
-    .replace('id: route', 'id: unknown').replace('name: 普通路线', 'name: 无有效难度')
-  fs.writeFileSync(path.join(maps, 'unknown.yml'), invalid + '\ntiers: [UNKNOWN]\n', { flag: 'wx' })
+function seedPlayers (names) {
   const players = path.join(cwd, 'minestom-data/players')
   fs.mkdirSync(players, { recursive: true })
-  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
   for (const suffix of names) {
     const name = prefix + suffix, uuid = nameToMcOfflineUUID(name)
     fs.writeFileSync(path.join(players, uuid + '.json'), JSON.stringify({
@@ -120,6 +119,16 @@ async function queueCards () {
       loadout: { 3: { id: 'quantum_cpu', amount: 1 } }
     }), { flag: 'wx' })
   }
+}
+
+async function queueCards () {
+  // A malformed extra map must not prevent other cards from rendering.
+  const maps = path.join(cwd, 'maps-copy/maps')
+  const invalid = fs.readFileSync(path.join(maps, 'route.yml'), 'utf8')
+    .replace('id: route', 'id: unknown').replace('name: 普通路线', 'name: 无有效难度')
+  fs.writeFileSync(path.join(maps, 'unknown.yml'), invalid + '\ntiers: [UNKNOWN]\n', { flag: 'wx' })
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  seedPlayers(names)
   await start(false, true)
   const [a, b, c, d, e, viewer, painted] = await Promise.all(names.map(s => login(s, s === 'g')))
   await a.ask('/party invite ' + b.username, '已发出邀请')
@@ -226,6 +235,121 @@ async function queueCards () {
   await stop()
 }
 
+// Read the first rendered line, not a label repeated in a tooltip, tile or lower button.
+function deploymentLinks (page, packed, { queued = false, changed = false } = {}) {
+  const body = (Array.isArray(page.body) ? page.body[0] : page.body).contents
+  const parts = []
+  function visit (part, command) {
+    if (Array.isArray(part)) return part.forEach(child => visit(child, command))
+    if (typeof part === 'string') parts.push({ text: part, command })
+    else if (part) {
+      const click = part.click_event?.command || command
+      visit(part.text ?? part[''], click)
+      visit(part.extra, click)
+    }
+  }
+  visit(body)
+  const line = parts.map(part => part.text).join('').split('\n')[0]
+  const labels = queued ? ['取消匹配'] : ['查看报价', '开始匹配']
+  if (queued) assert.equal(line, '【取消匹配】')
+  else assert.match(line, changed ? /^小队已变化，请确认 +【查看报价】 {3,4}【开始匹配】$/ : /^【查看报价】 {3,4}【开始匹配】$/)
+  const end = parts.findIndex(part => part.text.includes('\n'))
+  const first = end < 0 ? parts : parts.slice(0, end)
+  const links = first.filter(part => part.command)
+  assert.deepEqual(links.map(part => part.text), labels.map(label => `【${label}】`))
+  const glyphs = require('../../src/main/resources/ui/compact_deploy.json').tiles
+  function action (label, glyph) {
+    const matches = packed ? parts.filter(part => part.text === glyph) : page.actions.filter(b => b.label === label)
+    assert.equal(matches.length, 1, `missing or duplicate ${label}`)
+    return packed ? matches[0].command : matches[0].action.command
+  }
+  for (const [i, label] of labels.entries()) {
+    const glyph = i === 0 && !queued ? glyphs.info.normal : glyphs.start[queued ? 'cancel' : 'normal']
+    assert.match(links[i].command, /^\/cv ui [\da-f-]{36}$/)
+    assert.equal(links[i].command, action(label, glyph), `header and ${label} must share a token`)
+  }
+  if (queued) {
+    if (packed) assert.equal(action('查看报价', glyphs.info.normal), undefined)
+    else assert(!page.actions.some(b => b.label === '查看报价' || b.label === '开始匹配'))
+    return { cancel: links[0].command }
+  }
+  assert.notEqual(links[0].command, links[1].command)
+  return { quote: links[0].command, start: links[1].command,
+    switchMap: page.title.text.includes('锈港') ? action('赤渊地热站', glyphs.chiyuan.normal) : undefined }
+}
+
+async function queueHeaders () {
+  seedPlayers('hijk')
+  await start(false, true)
+  for (const [suffix, partner, packed] of [['h', 'i', false], ['j', 'k', true]]) {
+    const leader = await login(suffix, packed), mate = await login(partner, !packed)
+    const count = (bot, text) => bot.lines.filter(line => line.includes(text)).length
+    const initial = await leader.dialog()
+    assert.match(initial.title.text, /^部署行动 · 锈港 · 常规/)
+    const old = deploymentLinks(initial, packed)
+    mate.chat(old.quote)
+    mate.chat(old.start)
+    await mate.ask('/cv status', '大厅')
+    assert.equal(count(mate, '战备值 ◈'), 0)
+    const map = await leader.dialog(old.switchMap)
+    assert.match(map.title.text, /^部署行动 · 赤渊地热站 · 机密/)
+    const selected = deploymentLinks(map, packed)
+    assert.notEqual(old.start, selected.start)
+    assert.notEqual(old.quote, selected.quote)
+    leader.chat(old.quote)
+    leader.chat(old.start)
+    await leader.complete('/cv queue ')
+    assert.equal(leader.page, map)
+    assert.equal(count(leader, '战备值 ◈'), 0)
+    const quote = leader.ask(selected.quote, '入场费 ◈32000')
+    leader.chat(selected.quote)
+    leader.chat(selected.start)
+    await quote
+    await leader.ask('/cv status', '大厅')
+    assert.equal(count(leader, '战备值 ◈'), 1)
+    assert.equal(count(leader, '已加入匹配'), 0)
+
+    const solo = deploymentLinks(await leader.dialog(), packed)
+    await leader.ask('/party invite ' + mate.username, '已发出邀请')
+    await mate.ask('/party accept', '已加入小队')
+    const pending = leader.dialog(solo.start)
+    leader.chat(solo.start)
+    const confirmation = await pending
+    const confirmed = deploymentLinks(confirmation, packed, { changed: true })
+    assert.match(JSON.stringify(confirmation.body), /小队已变化，请队长重新确认/)
+    assert(JSON.stringify(confirmation.body).includes(mate.username))
+    assert.notEqual(confirmed.start, solo.start)
+    await leader.complete('/cv queue ')
+    assert.equal(leader.page, confirmation)
+    assert.equal(count(leader, '已加入匹配'), 0)
+    const joined = leader.ask(confirmed.start, '已加入匹配 chiyuan · CONFIDENTIAL')
+    leader.chat(confirmed.start)
+    await joined
+    await mate.ask('/cv status', '匹配中')
+    const stale = deploymentLinks(await leader.dialog(), packed, { queued: true })
+    const queued = await leader.dialog()
+    assert.match(queued.title.text, /^匹配中 · 赤渊地热站 · 机密/)
+    const current = deploymentLinks(queued, packed, { queued: true })
+    assert.notEqual(current.cancel, stale.cancel)
+    leader.chat(stale.cancel)
+    await leader.complete('/cv queue ')
+    assert.equal(count(leader, '已取消匹配'), 0)
+    const cancelled = leader.ask(current.cancel, '已取消匹配')
+    leader.chat(current.cancel)
+    await cancelled
+    for (const bot of [leader, mate]) {
+      await bot.ask('/cv status', '大厅')
+      assert.equal(count(bot, '已加入匹配'), 1)
+      assert.equal(count(bot, '已取消匹配'), 1)
+      assert.equal(count(bot, '你没有在排队'), 0)
+      assert.equal(bot.profile().money, 500000)
+      assert(!bot.profile().activeRaid)
+    }
+    console.log('PASS', packed ? 'packed' : 'plain', 'deployment header tokens, quote, map switch, roster reconfirmation, single signup and cancellation')
+  }
+  await stop()
+}
+
 async function run () {
   assert(fs.statSync(path.join(root, '.git')).isFile())
   cwd = fs.mkdtempSync(path.join(root, 'build/map-access-'))
@@ -241,6 +365,7 @@ for key, label, test, enabled in [('lab','内部地图',True,True), ('draft','�
     (dst/'maps'/(key+'.yml')).write_text(yaml.safe_dump(data, allow_unicode=True))
 `, path.join(root, 'build/world-content')], { cwd })
   if (cards) return queueCards()
+  if (header) return queueHeaders()
   await start(false, true)
   const a = await login('a'), b = await login('b', true)
   const publicMaps = ['chiyuan', 'route', 'rustport']

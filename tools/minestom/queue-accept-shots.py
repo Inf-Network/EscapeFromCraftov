@@ -32,7 +32,39 @@ bot.on('messagestr', line => {
 '''
 
 
-def main(plain):
+def deployment(session, client, expect, tall):
+    def open_and_click(tag, dx):
+        session.cmd('cv deploy dialog')
+        time.sleep(.7)
+        session.park_mouse()
+        time.sleep(.25)
+        with Image.open(session.shot(tag)) as frame:
+            assert frame.size == (1280, 960 if tall else 720)
+            # The title is gold as well. Only look below the fixed header, without scrolling.
+            x = frame.width // 2 + dx * 4
+            pixels = frame.convert('RGB')
+            top = next((y for y in range(33 * 4, 115 * 4) if any(
+                pixels.getpixel((xx, y)) in ((255, 170, 0), (252, 168, 0))
+                for xx in range(x - 32, x + 32, 2))), None)
+            assert top is not None, tag
+        print('Click', tag, x, top + 14, flush=True)
+        session.mouse_to(x, top + 14)
+        time.sleep(.3)
+        session.shot(tag + '-hover')
+        session.xdo('click', '1')
+
+    open_and_click('quote', -34)
+    expect('入场费 ◈0')
+    assert '已加入匹配' not in client.read_text(errors='replace')
+    open_and_click('start', 34)
+    expect('已加入匹配')
+    open_and_click('cancel', 0)
+    expect('已取消匹配。')
+    text = client.read_text(errors='replace')
+    assert text.count('已加入匹配') == text.count('已取消匹配。') == 1
+
+
+def main(plain, deploy, tall):
     shots = mixed.load_shots()
     if not __debug__ or not shots.MACOS or not (ROOT / '.git').is_file() or os.getenv('SHOTS_JOIN'):
         raise RuntimeError('Use a linked macOS worktree, assertions enabled, no server override')
@@ -56,7 +88,7 @@ def main(plain):
     wrapper = run / 'local-java'
     wrapper.write_text(f"#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{sandbox(PORT, PACK)}' /usr/bin/java \"$@\"\n")
     wrapper.chmod(0o700)
-    cfg = SimpleNamespace(java=str(wrapper), name=viewer, size='1280x720', lang='zh_cn', port=PORT,
+    cfg = SimpleNamespace(java=str(wrapper), name=viewer, size='1280x960' if tall else '1280x720', lang='zh_cn', port=PORT,
                           gui_scale=0, managed_group=True)
     launcher = ROOT / 'platform/minestom/build/install/craftov/bin/craftov'
     log, peer = run / 'server.log', run / 'inviter.log'
@@ -95,34 +127,38 @@ def main(plain):
         if not plain:
             session.wait_until(lambda: 'status=SUCCESSFULLY_LOADED' in log.read_text(), 45, 'pack loaded')
         time.sleep(10)
-        session.cmd('cv queue proving NORMAL solo')
-        expect('已加入匹配')
-        assert shots.listener_pid(PORT) == server.pid
-        with peer.open('wb') as out:
-            bot = subprocess.Popen(['node', '-e', INVITER, ROOT / 'tools/bot/node_modules/mineflayer', str(PORT), inviter, viewer],
-                cwd=run, stdout=out, stderr=subprocess.STDOUT, env=env)
-        expect(inviter + ' 邀请你加入小队')
-        session.clear_chat()
-        session.cmd('party')
-        time.sleep(.65)
-        session.park_mouse()
-        waiting = session.shot('waiting')
-        with Image.open(waiting) as image:
-            assert image.size == (1280, 720)
-        # Left button, two columns at GUI scale 4. A three-line roster fits above it.
-        session.mouse_to(436, 488)
-        time.sleep(.25)
-        session.xdo('click', '1')
-        expect('已取消自己的单人匹配')
-        expect('已加入小队')
-        time.sleep(.65)
-        session.park_mouse()
-        session.shot('joined')
-        assert '当前小队人数 2/3' in peer.read_text()
+        if deploy:
+            deployment(session, client, expect, tall)
+        else:
+            session.cmd('cv queue proving NORMAL solo')
+            expect('已加入匹配')
+            assert shots.listener_pid(PORT) == server.pid
+            with peer.open('wb') as out:
+                bot = subprocess.Popen(['node', '-e', INVITER, ROOT / 'tools/bot/node_modules/mineflayer', str(PORT), inviter, viewer],
+                    cwd=run, stdout=out, stderr=subprocess.STDOUT, env=env)
+            expect(inviter + ' 邀请你加入小队')
+            session.clear_chat()
+            session.cmd('party')
+            time.sleep(.65)
+            session.park_mouse()
+            waiting = session.shot('waiting')
+            with Image.open(waiting) as image:
+                assert image.size == (1280, 720)
+            # Left button, two columns at GUI scale 4. A three-line roster fits above it.
+            session.mouse_to(436, 488)
+            time.sleep(.25)
+            session.xdo('click', '1')
+            expect('已取消自己的单人匹配')
+            expect('已加入小队')
+            time.sleep(.65)
+            session.park_mouse()
+            session.shot('joined')
+            assert '当前小队人数 2/3' in peer.read_text()
         for file in players.glob('*.json'):
             p = json.loads(file.read_text())
             assert p['money'] == 150000 and not p.get('activeRaid') and not p.get('deployment')
-        assert client.read_text(errors='replace').count('已取消自己的单人匹配') == 1
+        if not deploy:
+            assert client.read_text(errors='replace').count('已取消自己的单人匹配') == 1
     finally:
         previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
         try:
@@ -133,11 +169,17 @@ def main(plain):
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, previous)
     assert server.returncode == 0 and not any(shots.listener_pid(port) for port in ports)
-    print('PASS waiting solo accepts in-game, party of two, no fee, listeners released')
+    print('PASS deployment shortcuts, no fee, listeners released' if deploy else
+          'PASS waiting solo accepts in-game, party of two, no fee, listeners released')
 
 
 if __name__ == '__main__':
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     parser = argparse.ArgumentParser()
     parser.add_argument('--plain', action='store_true')
-    main(parser.parse_args().plain)
+    parser.add_argument('--deploy', action='store_true')
+    parser.add_argument('--tall', action='store_true')
+    args = parser.parse_args()
+    if args.tall and not args.deploy:
+        parser.error('--tall requires --deploy')
+    main(args.plain, args.deploy, args.tall)

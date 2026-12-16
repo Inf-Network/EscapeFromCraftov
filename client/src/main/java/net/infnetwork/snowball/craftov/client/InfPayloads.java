@@ -34,6 +34,18 @@ final class InfPayloads {
         @Override public Type<Practice> type() { return TYPE; }
     }
 
+    record FocusOffer(int version) implements CustomPacketPayload {
+        static final Type<FocusOffer> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "focus_offer"));
+        static final StreamCodec<ByteBuf, FocusOffer> CODEC = singleByte(FocusOffer::new, FocusOffer::version);
+        @Override public Type<FocusOffer> type() { return TYPE; }
+    }
+
+    record FocusEnd(int slot) implements CustomPacketPayload {
+        static final Type<FocusEnd> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "focus_end"));
+        static final StreamCodec<ByteBuf, FocusEnd> CODEC = singleByte(FocusEnd::new, FocusEnd::slot);
+        @Override public Type<FocusEnd> type() { return TYPE; }
+    }
+
     record LayoutOffer(int version) implements CustomPacketPayload {
         static final Type<LayoutOffer> TYPE = new Type<>(Identifier.fromNamespaceAndPath("craftov", "layout_offer"));
         static final StreamCodec<ByteBuf, LayoutOffer> CODEC = singleByte(LayoutOffer::new, LayoutOffer::version);

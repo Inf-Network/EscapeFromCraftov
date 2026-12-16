@@ -12,6 +12,30 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class InfPayloadsTest {
+    @Test void focusMessagesUseRawBytesAndRejectBadLengths() {
+        assertEquals("craftov:focus_offer", InfPayloads.FocusOffer.TYPE.id().toString());
+        assertEquals("craftov:focus_end", InfPayloads.FocusEnd.TYPE.id().toString());
+        var bytes = Unpooled.buffer();
+        try {
+            InfPayloads.FocusOffer.CODEC.encode(bytes, new InfPayloads.FocusOffer(1));
+            assertEquals(1, bytes.readableBytes());
+            assertEquals(1, InfPayloads.FocusOffer.CODEC.decode(bytes).version());
+            for (int slot : new int[]{0, 1}) {
+                InfPayloads.FocusEnd.CODEC.encode(bytes, new InfPayloads.FocusEnd(slot));
+                assertEquals(1, bytes.readableBytes());
+                assertEquals(slot, InfPayloads.FocusEnd.CODEC.decode(bytes).slot());
+            }
+            for (int length : new int[]{0, 2, 32}) {
+                assertEquals(-1, InfPayloads.FocusOffer.CODEC.decode(bytes.writeZero(length)).version());
+                assertFalse(bytes.isReadable());
+                assertEquals(-1, InfPayloads.FocusEnd.CODEC.decode(bytes.writeZero(length)).slot());
+                assertFalse(bytes.isReadable());
+            }
+        } finally {
+            bytes.release();
+        }
+    }
+
     @Test void practiceOnlyAcceptsASingleUnsignedByteAndConsumesMalformedFrames() {
         assertEquals("craftov:practice", Practice.TYPE.id().toString());
         var bytes = Unpooled.buffer();

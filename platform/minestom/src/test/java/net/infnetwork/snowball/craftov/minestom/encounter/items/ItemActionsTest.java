@@ -24,6 +24,8 @@ import net.minestom.server.item.Material;
 import net.minestom.server.item.component.AttributeList;
 import net.minestom.server.item.component.SwingAnimation;
 import net.minestom.server.network.packet.server.SendablePacket;
+import net.minestom.server.network.packet.server.play.BundlePacket;
+import net.minestom.server.network.packet.server.play.PlayerAbilitiesPacket;
 import net.minestom.server.network.packet.server.play.SetCooldownPacket;
 import net.minestom.server.network.player.GameProfile;
 import net.minestom.server.network.player.PlayerConnection;
@@ -51,11 +53,17 @@ final class ItemActionsTest {
     }
 
     private final UUID id = UUID.randomUUID();
+    private final List<String> changes = new ArrayList<>();
     private final List<SetCooldownPacket> animations = new ArrayList<>();
     private final List<String> strips = new ArrayList<>();
     private final Player player = new Player(new PlayerConnection() {
         @Override public void sendPacket(SendablePacket packet) {
-            if (packet instanceof SetCooldownPacket cooldown) animations.add(cooldown);
+            if (packet instanceof BundlePacket) changes.add("boundary");
+            if (packet instanceof PlayerAbilitiesPacket) changes.add("view");
+            if (packet instanceof SetCooldownPacket cooldown) {
+                changes.add("timer");
+                animations.add(cooldown);
+            }
         }
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     }, new GameProfile(id, "ItemTest")) {
@@ -301,6 +309,35 @@ final class ItemActionsTest {
         assertTrue(speed.modifiers().contains(existing));
     }
 
+    @Test void focusAndReturnEachEmitOneClosedBundleWithinTheTick() {
+        ready();
+        changes.clear();
+        actions.secondary(player);
+        assertEquals(List.of("boundary", "timer", "view", "boundary"), changes);
+        changes.clear();
+        actions.release(player);
+        actions.release(player);
+        assertTrue(changes.isEmpty());
+        actions.tick(101);
+        actions.tick(102);
+        assertEquals(List.of("boundary", "view", "timer", "boundary"), changes);
+        assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
+    }
+
+    @Test void releaseKeepsQueuedInputIdentityUntilTheSameTicksDisplayPass() {
+        ready();
+        actions.secondary(player);
+        ItemStack queued = player.getItemInMainHand();
+        actions.release(player);
+        assertFalse(actions.focusing(player));
+        // Game.process still has this exact pre-release reference for subsequent inputs.
+        assertSame(queued, player.getItemInMainHand());
+        assertTrue(actions.secondary(player));
+        assertTrue(actions.focusing(player));
+        actions.tick(101);
+        assertEquals(HandView.FOCUS, held().get(DataComponents.DAMAGE));
+    }
+
     @Test void appliesModelFieldsAndRestoresTheExactOriginalView() {
         item.optic = "blue";
         item.attach = Map.of("grip", "tile");
@@ -324,6 +361,7 @@ final class ItemActionsTest {
         assertEquals(HandView.FOCUSED, held().get(DataComponents.DAMAGE));
         assertEquals(focused, player.getFieldViewModifier());
         actions.release(player);
+        actions.tick(101 + skill.focusTicks());
         assertEquals(0.12f, player.getFieldViewModifier());
         assertEquals(HandView.IDLE, held().get(DataComponents.DAMAGE));
         actions.secondary(player);

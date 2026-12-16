@@ -66,6 +66,10 @@ final class ClientLink {
 
     boolean detailed() { return hudEnabled && detailed; }
 
+    boolean acceptsFocusEnd() {
+        return enhanced && validStateSent && (inRaid() || phase == Phase.LOBBY && practice != PracticeBadge.NONE);
+    }
+
     private boolean inRaid() {
         return phase == Phase.RAID || phase == Phase.EXTRACTING;
     }
@@ -127,6 +131,7 @@ final class ClientLink {
         if (!validStateSent && phase != Phase.ENTRY) {
             validStateSent = true;
             player.sendPluginMessage("craftov:layout_offer", new byte[]{1});
+            player.sendPluginMessage("craftov:focus_offer", new byte[]{1});
         }
     }
 }

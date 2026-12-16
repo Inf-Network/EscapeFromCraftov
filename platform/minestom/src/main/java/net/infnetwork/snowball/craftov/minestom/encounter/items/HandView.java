@@ -13,6 +13,7 @@ import net.minestom.server.item.component.CustomModelData;
 import net.minestom.server.item.component.SwingAnimation;
 import net.minestom.server.item.component.TooltipDisplay;
 import net.minestom.server.item.component.UseCooldown;
+import net.minestom.server.network.packet.server.play.BundlePacket;
 import net.minestom.server.network.packet.server.play.SetCooldownPacket;
 import org.jspecify.annotations.Nullable;
 
@@ -49,7 +50,37 @@ final class HandView {
 
     void point(long now) { if (pointer != null) pointer.tick(now); }
 
+    // The client may otherwise process the view and the slot on opposite sides of its
+    // render tick. Never leave a bundle open across input processing or a server tick.
+    private static final BundlePacket BOUNDARY = new BundlePacket();
+
+    void beginFocus(ItemRecord item, int ticks, double zoom) {
+        player.sendPacket(BOUNDARY);
+        try {
+            display(item, FOCUS);
+            animate(ticks);
+            focus(zoom);
+        } finally {
+            player.sendPacket(BOUNDARY);
+        }
+    }
+
     void show(ItemRecord item, int state) {
+        if (focusedView == 0 || state == FOCUS || state == FOCUSED) {
+            display(item, state);
+            return;
+        }
+        player.sendPacket(BOUNDARY);
+        try {
+            release();
+            animate(0);
+            display(item, state);
+        } finally {
+            player.sendPacket(BOUNDARY);
+        }
+    }
+
+    private void display(ItemRecord item, int state) {
         ItemStack current = player.getInventory().getItemStack(slot);
         if (player.getHeldSlot() != slot || !model.equals(current.get(DataComponents.ITEM_MODEL))) {
             releaseMotion();
@@ -90,7 +121,7 @@ final class HandView {
 
     void animate(int ticks) { player.sendPacket(new SetCooldownPacket(GROUP, ticks)); }
 
-    void focus(double zoom) {
+    private void focus(double zoom) {
         if (focusedView != 0) return;
         originalView = player.getFieldViewModifier();
         // Vanilla uses (1 + movement / abilities.walkingSpeed) / 2 for its FOV multiplier.
@@ -99,7 +130,7 @@ final class HandView {
         player.setFieldViewModifier(focusedView);
     }
 
-    void release() {
+    private void release() {
         if (focusedView != 0 && player.getFieldViewModifier() == focusedView) player.setFieldViewModifier(originalView);
         focusedView = 0;
     }

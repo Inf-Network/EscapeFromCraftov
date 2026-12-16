@@ -70,6 +70,12 @@ def check_client(mod, data):
                 path = f'net/infnetwork/snowball/craftov/client/CrateReveal{suffix}.class'
                 inf.require(path in z.namelist() and z.read(path).startswith(b'\xca\xfe\xba\xbe'),
                             'INF 缺少有效的搜箱高亮组件')
+        if inf.version(mod) >= (1, 9, 4):
+            required.update(('HandRendererMixin', 'HandLayers', 'HandTransform'))
+            for name in ('FocusMotion', 'HandPresentation', 'InfPayloads$FocusOffer', 'InfPayloads$FocusEnd'):
+                source = f'net/infnetwork/snowball/craftov/client/{name}.class'
+                inf.require(source in z.namelist() and z.read(source).startswith(b'\xca\xfe\xba\xbe'),
+                            'INF 缺少有效的第一人称显示组件')
         entries = config['client']
         inf.require(all(isinstance(e, str) and re.fullmatch('[A-Za-z0-9_$]+', e) for e in entries)
                     and len(set(entries)) == len(entries) and required.issubset(entries),

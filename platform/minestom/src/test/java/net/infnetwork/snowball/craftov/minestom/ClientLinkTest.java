@@ -35,6 +35,26 @@ final class ClientLinkTest {
         @Override public SocketAddress getRemoteAddress() { return new InetSocketAddress(0); }
     }, new GameProfile(UUID.randomUUID(), "InfHudTest"));
 
+    @Test void releaseOfferNeverGrantsAnActionOutsideAConfirmedSession() {
+        var link = new ClientLink();
+        link.practice(player, RANGE);
+        assertFalse(link.acceptsFocusEnd());
+        link.accept(player);
+        assertTrue(link.acceptsFocusEnd());
+        link.update(player, LOBBY);
+        assertFalse(link.acceptsFocusEnd());
+        link.update(player, QUEUED);
+        assertFalse(link.acceptsFocusEnd());
+        link.update(player, ENTRY);
+        assertFalse(link.acceptsFocusEnd());
+        link.update(player, RAID);
+        assertTrue(link.acceptsFocusEnd());
+        link.update(player, EXTRACTING);
+        assertTrue(link.acceptsFocusEnd());
+        link.update(player, LOBBY);
+        assertFalse(link.acceptsFocusEnd());
+    }
+
     @Test void lateHelloReceivesTheCurrentBadgeAfterLobbyAndReturnClearsItOnce() {
         var link = new ClientLink();
         link.practice(player, RANGE);
@@ -42,7 +62,7 @@ final class ClientLinkTest {
         link.accept(player);
         link.accept(player);
         link.practice(player, RANGE);
-        assertEquals(List.of("craftov:state=0", "craftov:layout_offer=1", "craftov:practice=1", "craftov:hud_offer=1"), messages);
+        assertEquals(List.of("craftov:state=0", "craftov:layout_offer=1", "craftov:focus_offer=1", "craftov:practice=1", "craftov:hud_offer=1"), messages);
         messages.clear();
         link.acknowledge(1, 1);
         link.update(player, LOBBY);
@@ -63,7 +83,7 @@ final class ClientLinkTest {
         link.practice(player, TRAINING);
         link.update(player, LOBBY);
         link.accept(player);
-        assertEquals(List.of("craftov:state=0", "craftov:layout_offer=1", "craftov:hud_offer=1"), messages);
+        assertEquals(List.of("craftov:state=0", "craftov:layout_offer=1", "craftov:focus_offer=1", "craftov:hud_offer=1"), messages);
     }
 
     @Test void compactMenusNeedAnOfferAndOnlyAffectUnspecifiedChoices() {

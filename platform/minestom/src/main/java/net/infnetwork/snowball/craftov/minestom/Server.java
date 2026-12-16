@@ -107,6 +107,11 @@ public final class Server {
                 next(() -> game.hello(event.getPlayer()));
             } else if (event.getIdentifier().equals("craftov:icons_caps") && ClientLink.supported(event.getMessage())) {
                 next(() -> game.enableIcons(event.getPlayer()));
+            } else if (event.getIdentifier().equals("craftov:focus_end") && event.getMessage().length == 1) {
+                int slot = event.getMessage()[0];
+                if ((slot == 0 || slot == 1) && slot == event.getPlayer().getHeldSlot()) {
+                    input(game, event.getPlayer(), Game.Input.FOCUS_END);
+                }
             } else if (event.getIdentifier().equals("craftov:layout_hint") && event.getMessage().length == 1) {
                 int value = event.getMessage()[0];
                 if (value == 0 || value == 1) next(() -> game.layoutHint(event.getPlayer(), value));

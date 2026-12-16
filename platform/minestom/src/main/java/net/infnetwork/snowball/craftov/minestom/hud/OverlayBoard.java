@@ -7,7 +7,7 @@ import java.math.RoundingMode;
 
 /** Quantized readout so sub-block movement doesn't rebuild the graphic title every tick. */
 record OverlayBoard(String map, long seconds, long value, String target, String detail, boolean warning,
-                    String skill, String first, String second, String location, int heading) {
+                    String skill, String first, String second, String objective, String location, int heading) {
     private static final int GOLD = 0xF2B544, MUTED = 0xA4AAB3, TEXT = 0xE9E5DA, RED = 0xFF6565;
 
     static OverlayBoard capture(RaidHud.View view, RaidHud.Status status, String tier, String operator, long value) {
@@ -15,15 +15,20 @@ record OverlayBoard(String map, long seconds, long value, String target, String 
         String target = "暂无可用撤离点";
         String detail = "";
         boolean warning = false;
+        String objective = "";
         if (point != null) {
             String name = RaidHud.shorten(point.name(), 6);
             warning = point.blocked();
             if (warning) target = name;
             else if (point.holdLeft() > 0 && point.holdTicks() > 0) {
                 target = "撤离中 " + Math.ceilDiv(point.holdLeft(), 20L) + "秒 " + name;
+                if (status.guideExit()) objective = "到了";
             } else {
-                target = RaidHud.direction(view.position(), point.center(), true)
-                        + " " + RaidHud.metres(view.position(), point.center()) + "m " + name;
+                // Some zones are narrower than three blocks. Only the server's hold
+                // confirms arrival, even when the rounded distance looks close.
+                String distance = RaidHud.metres(view.position(), point.center()) + "m";
+                target = RaidHud.direction(view.position(), point.center(), true) + " " + distance + " " + name;
+                if (status.guideExit()) objective = distance;
             }
             detail = point.hint();
         }
@@ -32,7 +37,7 @@ record OverlayBoard(String map, long seconds, long value, String target, String 
         if ((status.flags() & HudFrame.HEAVY) != 0) skill = "超载 · " + skill;
         else if ((status.flags() & HudFrame.TIRED) != 0) skill = "力竭 · " + skill;
         return new OverlayBoard(view.map() + " · " + tier, Math.ceilDiv(Math.max(0, view.ticksLeft()), 20L),
-                value, target, detail, warning, skill, mate(view, 0), mate(view, 1),
+                value, target, detail, warning, skill, mate(view, 0), mate(view, 1), objective,
                 "小队 " + view.squad() + "  " + view.position().blockX() + "  " + view.position().blockY() + "  " + view.position().blockZ(),
                 Math.round(view.position().yaw() / 5f) * 5);
     }
@@ -69,6 +74,14 @@ record OverlayBoard(String map, long seconds, long value, String target, String 
         if (!second.isEmpty()) {
             layer.icon(4, "panel_mate_2");
             layer.text("1_22", 10, 129, TEXT, second);
+        }
+        if (!objective.isEmpty()) {
+            int mates = !second.isEmpty() ? 2 : !first.isEmpty() ? 1 : 0;
+            String face = switch (mates) { case 0 -> "1_21"; case 1 -> "1_22"; default -> "1_25"; };
+            layer.icon(4, "panel_raid_goal_" + mates);
+            layer.text(face, 10, 129, GOLD, "目标 ");
+            layer.continueText(face, 139, TEXT, "前往撤离点");
+            layer.continueText(face, 139, MUTED, " · " + objective);
         }
         // Reserve independent space for both teammates even when an exit has restrictions.
         layer.icon(-180, "feed_band");

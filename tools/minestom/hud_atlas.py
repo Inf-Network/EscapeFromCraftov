@@ -43,10 +43,15 @@ def generate(pack):
         output['widths'] = {str(n): ''.join(sorted(group)) for n, group in sorted(widths.items())}
         for key, font in [('images', 'hud_craftov_hud_image'), ('center', 'hud_craftov_crosshair_image')]:
             icons = {}
+            objectives = 0
             for filename, char, width, h, height in measure(archive, font):
                 name = filename.split('craftov_')[-1].removesuffix('.png')
                 if name in ('panel_mate', 'feed_band', 'progress_empty') and name in icons:
                     name += '_2'
+                # The three raid guide rows share the skill artwork but have distinct ascents.
+                if name == 'panel_skill' and name in icons:
+                    name = f'panel_raid_goal_{objectives}'
+                    objectives += 1
                 icons.setdefault(name, [ord(char), int(width * height / h + .5) + 1])
             output[key] = icons
     return json.dumps(output, ensure_ascii=False, sort_keys=True, indent=1) + '\n'

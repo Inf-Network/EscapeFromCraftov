@@ -76,6 +76,11 @@ final class OverlayAtlas {
         text(face, x, maxWidth, color, value, false);
     }
 
+    // Adjacent spans share the same pixel budget even when the pack changes glyph widths.
+    void continueText(String face, int right, int color, String value) {
+        if (right > pen) text(face, pen, right - pen, color, value);
+    }
+
     void center(String face, int width, int color, String value) {
         text(face, 0, width, color, value, true);
     }

@@ -84,6 +84,51 @@ final class RaidOverlayTest {
         assertFalse(plain(atlas.build()).isBlank());
     }
 
+    @Test void exitGoalUsesTheFirstFreeSquadRowAndKeepsTheDistance() {
+        var status = new RaidHud.Status(100, 100, 0, "掠步", 0, true);
+        var pos = new Pos(0, 64, 0);
+        var team = List.of(new RaidHud.Mate("同伴一", pos), new RaidHud.Mate("同伴二", null));
+        for (int count = 0; count <= 2; count++) {
+            var target = new RaidHud.Target("常驻撤离点", pos.add(0, 0, 102.4));
+            var view = new RaidHud.View("试验场", pos, 2000, 3000, target, 1, team.subList(0, count));
+            var board = OverlayBoard.capture(view, status, "常规", "掠影", 1);
+            var title = frame(100, false, List.of()).render(board);
+            String text = plain(title);
+            assertTrue(text.contains("目标 前往撤离点 · 103m"));
+            assertEquals(count >= 1, text.contains("同伴一"));
+            assertEquals(count >= 2, text.contains("同伴二 断线"));
+            assertTrue(text.lastIndexOf("同伴") < text.indexOf("目标"));
+            for (int index = 0; index <= 2; index++) {
+                var icon = new OverlayAtlas();
+                icon.icon(0, "panel_raid_goal_" + index);
+                int glyph = plain(icon.build()).codePointAt(0);
+                assertEquals(index == count ? 1L : 0L, text.codePoints().filter(c -> c == glyph).count());
+            }
+        }
+    }
+
+    @Test void exitGoalOnlyAnnouncesAnAccessibleExitForAnEligiblePlayer() {
+        var here = new Pos(0, 64, 0);
+        var guide = new RaidHud.Status(100, 100, 0, "", 0, true);
+        var silent = new RaidHud.Status(100, 100, 0, "", 0);
+        for (var point : List.of(new RaidHud.Target("门口", here.add(3, 0, 0)),
+                new RaidHud.Target("站台", here.add(8, 0, 0), 50, 100))) {
+            var view = new RaidHud.View("试验场", here, 500, 36000, point, 1, List.of());
+            assertEquals(point.holdLeft() > 0 ? "到了" : "3m",
+                    OverlayBoard.capture(view, guide, "常规", "", 0).objective());
+            assertTrue(OverlayBoard.capture(view, silent, "常规", "", 0).objective().isEmpty());
+        }
+        var blocked = new RaidHud.Target("收费", here, 0, 0, "余额不足", true);
+        for (var point : new RaidHud.Target[]{blocked, null}) {
+            var view = new RaidHud.View("试验场", here, 500, 36000, point, 1, List.of());
+            var board = OverlayBoard.capture(view, guide, "常规", "", 0);
+            assertTrue(board.objective().isEmpty());
+            String title = plain(frame(100, false, List.of()).render(board));
+            assertFalse(title.contains("前往撤离点"));
+            assertTrue(title.contains(point == null ? "暂无可用撤离点" : "余额不足"));
+        }
+    }
+
     @Test void personalRestrictionsAndTheLastSecondStayReadable() {
         var status = new RaidHud.Status(100, 80, 0, "掠步", 7);
         var here = new Pos(0, 64, 0);

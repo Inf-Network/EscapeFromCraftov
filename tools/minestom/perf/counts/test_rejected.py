@@ -49,5 +49,23 @@ class RejectedPairTest(unittest.TestCase):
         self.reject('Reused pair')
 
 
+class RejectedClockTest(unittest.TestCase):
+    def test_replay_verifies_both_the_peak_and_the_first_invalid_tick(self):
+        source = Path(__file__).resolve().parents[4] / 'docs/benchmarks/paired-761-clock-rejected.json'
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            sample = Path(directory) / 'trial.json'
+            shutil.copyfile(source.with_suffix('.zip'), sample.with_suffix('.zip'))
+            shutil.copyfile(source, sample)
+            check(sample)
+            for field in ('maxClockSkewMs', 'firstInvalidTick'):
+                with self.subTest(field=field):
+                    trial = json.loads(source.read_text())
+                    error = next(e for e in trial['errors'] if e['reason'] == 'JVM clock discontinuity')
+                    error[field] += 1
+                    sample.write_text(json.dumps(trial))
+                    with self.assertRaisesRegex(ValueError, 'Rejection record'):
+                        check(sample)
+
+
 if __name__ == '__main__':
     unittest.main()

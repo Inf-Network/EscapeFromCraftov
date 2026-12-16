@@ -1802,7 +1802,7 @@ final class Game {
         }
     }
 
-    enum Input { SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH, SWING, INTERACT }
+    enum Input { SKILL, PRIMARY, SECONDARY, DROP, RELEASE, SWITCH, SWING, INTERACT, FOCUS_END }
 
     // An interaction animation and an explicit use may arrive in either order. Suppress only
     // ambiguous swings on the same connection in the same instance for this one input frame.
@@ -1840,6 +1840,13 @@ final class Game {
         Player player = intent.player();
         Input input = intent.action();
         if (intent.source() != player.getInstance() || online.get(player.getUuid()) != player) return;
+        if (input == Input.FOCUS_END) {
+            // Preserve input order. The optional message can only end the sender's existing
+            // view in the same slot and instance, never start an action or change inventory.
+            ClientLink link = links.get(player);
+            if (link == null || !link.acceptsFocusEnd() || player.getHeldSlot() != intent.slot()) return;
+            input = Input.RELEASE;
+        }
         // Operator input is seat-scoped. A hand animation can replace the display stack in
         // this frame, but must never invalidate the same player's operator shortcut.
         boolean held = input != Input.SWITCH && input != Input.RELEASE && input != Input.SKILL;

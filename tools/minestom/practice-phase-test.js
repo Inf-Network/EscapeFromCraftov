@@ -52,9 +52,18 @@ async function login (suffix, handshake = true) {
   const bot = mineflayer.createBot({ host, port, username, version: '1.21.11', auth: 'offline', viewDistance: 6, logErrors: false })
   players.add(bot)
   const lines = [], packets = []
+  bot.views = []
+  bot.cooldowns = []
+  bot.marks = []
+  bot.cues = require('./action-cues')(bot)
+  bot._client.on('abilities', packet => bot.views.push(packet.walkingSpeed))
+  bot._client.on('set_cooldown', packet => {
+    if (packet.cooldownGroup === 'craftov:reload') bot.cooldowns.push(packet.cooldownTicks)
+  })
+  bot.mark = () => bot.inventory.slots[36]?.componentMap.get('damage')?.data
   bot.send = (channel, ...bytes) => bot._client.write('custom_payload', { channel: 'craftov:' + channel, data: Buffer.from(bytes) })
   bot._client.on('custom_payload', ({ channel, data }) => {
-    if (!/^craftov:(hello|state|practice|hud|hud_offer)$/.test(channel)) return
+    if (!/^craftov:(hello|state|focus_offer|practice|hud|hud_offer)$/.test(channel)) return
     const name = channel.slice(8)
     packets.push(`${name}=${data.toString('hex')}`)
     if (handshake && name === 'hello') bot.send('hello', 1)
@@ -76,7 +85,54 @@ async function login (suffix, handshake = true) {
   }
   await wait(() => lines.some(s => s.includes('独立测试档案')) && packets.includes('hello=01'), 'login')
   if (handshake) await wait(() => packets.includes('hud_offer=01'), 'hello reply')
+  bot.inventory.on('updateSlot', slot => {
+    if (slot === 36 && bot.mark() !== bot.marks.at(-1)) bot.marks.push(bot.mark())
+  })
   return bot
+}
+
+// The server emits hand marks 3 (raising), 4 (fully focused) and 0 (idle).
+// Its fallback release deadline starts *after* mark 4. Observing 3 -> 0 without 4
+// proves early release, regardless of how long an individual server tick took.
+async function raise (bot) {
+  await wait(() => bot.quickBarSlot === 0 && bot.mark() === 0, `${bot.username} draw finished`)
+  const normal = bot.views.at(-1)
+  assert(normal > 0)
+  const from = bot.views.length, timer = bot.cooldowns.length, focus = bot.cues().focus
+  bot.marks.length = 0
+  bot.activateItem()
+  await wait(() => bot.views.at(-1) > normal && bot.marks.includes(3), `${bot.username} raised view`)
+  assert.equal(bot.mark(), 3, `${bot.username} missed the raising phase`)
+  return async (early, label) => {
+    await wait(() => bot.mark() === 0 && bot.views.at(-1) === normal, label + ' restore')
+    assert.deepEqual(bot.marks, early ? [3, 0] : [3, 4, 0], label)
+    const views = bot.views.slice(from)
+    assert(views[0] > normal, label)
+    assert.deepEqual(views.slice(1), [normal], label + ' must restore FOV once')
+    const timers = bot.cooldowns.slice(timer)
+    assert(timers[0] > 0, label)
+    assert.deepEqual(timers.slice(1), [0], label + ' must clear cooldown once')
+    assert.equal(bot.cues().focus, focus + 1, label + ' must not restart focus')
+  }
+}
+
+async function focusChecks (a, b) {
+  for (const [label, bytes] of [['wrong slot', [1]], ['empty', []], ['trailing byte', [0, 1]],
+    ['out of range', [2]], ['negative slot', [255]]]) {
+    const check = await raise(a)
+    a.send('focus_end', ...bytes)
+    await check(false, label)
+  }
+  console.log('PASS wrong slot, empty, oversized and invalid focus_end still reach full focus and time out')
+
+  const [owner, other] = await Promise.all([raise(a), raise(b)])
+  assert.deepEqual([a.mark(), b.mark()], [3, 3], 'both hands must still be raising')
+  a.send('focus_end', 0)
+  a.send('focus_end', 0)
+  // Let the other player's natural release fence any delayed duplicate on the owner.
+  await other(false, 'other player')
+  await owner(true, 'same-slot duplicate release')
+  console.log('PASS same-slot focus_end restores early once, concurrent listener completes normally')
 }
 
 async function instances (count) {
@@ -90,7 +146,7 @@ async function instances (count) {
 
 async function run () {
   await start()
-  const lobby = ['hello=01', 'state=00', 'hud_offer=01']
+  const lobby = ['hello=01', 'state=00', 'focus_offer=01', 'hud_offer=01']
   const a = await login('A')
   const b = await login('B', false)
   await a.check('大厅', lobby)
@@ -101,12 +157,20 @@ async function run () {
   await instances(2)
   await a.check('个人靶场', [...lobby, 'practice=01'])
   await b.check('训练行动', ['hello=01'])
+  const unnegotiated = await raise(b)
+  b.send('focus_end', 0)
+  await unnegotiated(false, 'no hello')
   b.send('hello', 1, 2)
   await b.check('训练行动', ['hello=01'])
   b.send('hello', 1)
   b.send('hello', 1)
-  const late = ['hello=01', 'state=00', 'practice=02', 'hud_offer=01']
+  const late = ['hello=01', 'state=00', 'focus_offer=01', 'practice=02', 'hud_offer=01']
   await b.check('训练行动', late)
+  const negotiated = await raise(b)
+  b.send('focus_end', 0)
+  await negotiated(true, 'late hello')
+  console.log('PASS no focus offer or early release before hello, exactly one v1 offer after late hello')
+  await focusChecks(a, b)
   await a.ask('queue proving NORMAL', '练习期间不可用')
   await a.check('个人靶场', [...lobby, 'practice=01'])
   console.log('PASS isolated range and training, no extension before hello, delayed handshake and no raid HUD')
@@ -142,7 +206,7 @@ async function run () {
 }
 
 async function stop () {
-  for (const player of players) player.quit()
+  for (const player of players) player.quit?.()
   if (server?.pid && !closed) {
     server.stdin.end('stop\n')
     for (let i = 0; !closed && i < 200; i++) await sleep(100)

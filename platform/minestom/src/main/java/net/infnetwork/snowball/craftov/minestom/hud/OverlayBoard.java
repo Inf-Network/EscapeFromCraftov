@@ -4,13 +4,25 @@ import net.infnetwork.snowball.craftov.core.hud.HudFrame;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 
 /** Quantized readout so sub-block movement doesn't rebuild the graphic title every tick. */
 record OverlayBoard(String map, long seconds, long value, String target, String detail, boolean warning,
-                    String skill, String first, String second, String objective, String location, int heading) {
+                    String skill, String first, String second, String objective, String location, int heading,
+                    List<NoticeRows.Line> notices) {
+    OverlayBoard(String map, long seconds, long value, String target, String detail, boolean warning,
+                 String skill, String first, String second, String objective, String location, int heading) {
+        this(map, seconds, value, target, detail, warning, skill, first, second, objective, location, heading, List.of());
+    }
+
     private static final int GOLD = 0xF2B544, MUTED = 0xA4AAB3, TEXT = 0xE9E5DA, RED = 0xFF6565;
 
     static OverlayBoard capture(RaidHud.View view, RaidHud.Status status, String tier, String operator, long value) {
+        return capture(view, status, tier, operator, value, List.of());
+    }
+
+    static OverlayBoard capture(RaidHud.View view, RaidHud.Status status, String tier, String operator, long value,
+                                List<NoticeRows.Line> notices) {
         var point = view.target();
         String target = "暂无可用撤离点";
         String detail = "";
@@ -39,7 +51,12 @@ record OverlayBoard(String map, long seconds, long value, String target, String 
         return new OverlayBoard(view.map() + " · " + tier, Math.ceilDiv(Math.max(0, view.ticksLeft()), 20L),
                 value, target, detail, warning, skill, mate(view, 0), mate(view, 1), objective,
                 "小队 " + view.squad() + "  " + view.position().blockX() + "  " + view.position().blockY() + "  " + view.position().blockZ(),
-                Math.round(view.position().yaw() / 5f) * 5);
+                Math.round(view.position().yaw() / 5f) * 5, notices);
+    }
+
+    OverlayBoard withNotices(List<NoticeRows.Line> lines) {
+        return new OverlayBoard(map, seconds, value, target, detail, warning, skill, first, second, objective,
+                location, heading, lines);
     }
 
     private static String mate(RaidHud.View view, int index) {
@@ -84,6 +101,7 @@ record OverlayBoard(String map, long seconds, long value, String target, String 
             layer.continueText(face, 139, MUTED, " · " + objective);
         }
         // Reserve independent space for both teammates even when an exit has restrictions.
+        NoticeRows.draw(layer, notices);
         layer.icon(-180, "feed_band");
         layer.text("1_26", -6, -166, TEXT, location);
         if (!detail.isEmpty()) {

@@ -16,6 +16,8 @@ import java.util.Set;
 
 /** One raid's public-to-squad notices. Identity, rewards and ownership remain with the game. */
 final class SquadFeed {
+    record Notice(Component chat, String summary, int color) {}
+
     private static final TextColor GOLD = TextColor.color(0xffc23d);
     private static final TextColor RED = TextColor.color(0xff4d4d);
     private final Map<Integer, Set<String>> seen = new HashMap<>();
@@ -28,7 +30,7 @@ final class SquadFeed {
                 .append(Component.text(" " + status));
     }
 
-    @Nullable Component found(int squad, String name, List<LootPickups.Find> picked) {
+    @Nullable Notice found(int squad, String name, List<LootPickups.Find> picked) {
         // Several distinct stacks from one take-all click share a single line.
         var items = new LinkedHashMap<String, TextColor>();
         for (var find : picked) {
@@ -51,7 +53,15 @@ final class SquadFeed {
             message.append(Component.text(catalog.name(entry.getKey()), entry.getValue()));
             first = false;
         }
-        return message.build();
+        var best = items.entrySet().iterator().next();
+        for (var entry : items.entrySet()) {
+            if (RED.equals(entry.getValue())) {
+                best = entry;
+                break;
+            }
+        }
+        String extra = items.size() > 1 ? "等" + items.size() + "种" : "";
+        return new Notice(message.build(), "找到" + catalog.name(best.getKey()) + extra, best.getValue().value());
     }
 
     /** The same seat spans connection replacements, including failed attempts to return. */
@@ -59,22 +69,23 @@ final class SquadFeed {
         private boolean away;
         private boolean finished;
 
-        @Nullable Component disconnected(String name) {
+        @Nullable Notice disconnected(String name) {
             if (away || finished) return null;
             away = true;
-            return mate(name, "已断线，等待重连");
+            return new Notice(mate(name, "已断线，等待重连"), "已断线", 0xF2C94C);
         }
 
-        @Nullable Component returned(String name) {
+        @Nullable Notice returned(String name) {
             if (!away || finished) return null;
             away = false;
-            return mate(name, "已重连，返回行动");
+            return new Notice(mate(name, "已重连，返回行动"), "已重连", 0x7FD1AE);
         }
 
-        @Nullable Component lost(String name, boolean missing) {
+        @Nullable Notice lost(String name, boolean missing) {
             if (finished) return null;
             finished = true;
-            return mate(name, missing ? "失去联络" : "断线后阵亡");
+            String status = missing ? "失去联络" : "断线后阵亡";
+            return new Notice(mate(name, status), status, 0xFF6565);
         }
     }
 }

@@ -14,6 +14,8 @@ final class SquadFeedTest {
     private static final LootCatalog CATALOG = new LootCatalog();
     private final SquadFeed feed = new SquadFeed(CATALOG);
 
+    private static String plain(SquadFeed.Notice line) { return plain(line.chat()); }
+
     private static String plain(Component line) {
         var text = new StringBuilder(((TextComponent) line).content());
         for (var child : line.children()) text.append(plain(child));
@@ -25,8 +27,10 @@ final class SquadFeedTest {
                 new Find("master_chip", "uid:private"), new Find("gold_bar", "roll:3"));
         var line = feed.found(1, "<昵称>", picks);
         assertEquals("队友 <昵称> 找到了 金条、机密主控芯片", plain(line));
-        assertEquals(0xffc23d, line.children().get(1).color().value());
-        assertEquals(0xff4d4d, line.children().getLast().color().value());
+        assertEquals("找到机密主控芯片等2种", line.summary());
+        assertEquals(0xff4d4d, line.color());
+        assertEquals(0xffc23d, line.chat().children().get(1).color().value());
+        assertEquals(0xff4d4d, line.chat().children().getLast().color().value());
         assertNull(feed.found(1, "其他队友", picks));
         assertNotNull(feed.found(1, "同名新物资", List.of(new Find("gold_bar", "roll:4"))));
     }

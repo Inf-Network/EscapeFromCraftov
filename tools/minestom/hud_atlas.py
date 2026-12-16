@@ -44,15 +44,22 @@ def generate(pack):
         for key, font in [('images', 'hud_craftov_hud_image'), ('center', 'hud_craftov_crosshair_image')]:
             icons = {}
             objectives = 0
+            feed_rows = 0
             for filename, char, width, h, height in measure(archive, font):
                 name = filename.split('craftov_')[-1].removesuffix('.png')
-                if name in ('panel_mate', 'feed_band', 'progress_empty') and name in icons:
+                if name == 'feed_band':
+                    feed_rows += 1
+                    if feed_rows > 1:
+                        name = f'feed_band_{feed_rows}'
+                if name in ('panel_mate', 'progress_empty') and name in icons:
                     name += '_2'
                 # The three raid guide rows share the skill artwork but have distinct ascents.
                 if name == 'panel_skill' and name in icons:
                     name = f'panel_raid_goal_{objectives}'
                     objectives += 1
                 icons.setdefault(name, [ord(char), int(width * height / h + .5) + 1])
+            if key == 'images' and feed_rows != 5:
+                raise ValueError('Expected five BetterHud feed bands')
             output[key] = icons
     return json.dumps(output, ensure_ascii=False, sort_keys=True, indent=1) + '\n'
 

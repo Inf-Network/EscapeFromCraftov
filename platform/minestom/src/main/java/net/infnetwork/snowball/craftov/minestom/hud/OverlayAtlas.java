@@ -38,7 +38,8 @@ final class OverlayAtlas {
             if (shift != 0) SPACES[shift + LIMIT] = spacing(shift);
         }
         for (String face : new String[]{"1_2", "4_5", "1_7", "2_8", "4_10", "5_11", "6_12", "1_14", "2_15",
-                "5_18", "6_19", "1_20", "1_21", "1_22", "1_25", "1_26", "1_27", "1_55", "1_56", "2_57", "1_58", "1_67"}) {
+                "5_18", "6_19", "1_20", "1_21", "1_22", "1_25", "1_26", "1_27", "1_28", "1_29", "1_30",
+                "1_55", "1_56", "2_57", "1_58", "1_67"}) {
             var styles = new Style[PALETTE.length];
             Key font = font(face);
             for (int i = 0; i < styles.length; i++) styles[i] = style(font, PALETTE[i]);
@@ -130,6 +131,21 @@ final class OverlayAtlas {
         center("1_55", 190, 0xF2C94C, value);
     }
 
+    private static int advance(int c, int divisor) {
+        return c == ' ' ? 4 : (WIDTH[c] + divisor / 2) / divisor + 1;
+    }
+
+    static int smallWidth(String text) {
+        int width = 0;
+        for (int offset = 0; offset < text.length();) {
+            int c = text.codePointAt(offset);
+            offset += Character.charCount(c);
+            if (c != ' ' && (c >= WIDTH.length || WIDTH[c] == 0)) c = '?';
+            width += advance(c, 4);
+        }
+        return width;
+    }
+
     private void text(String face, int x, int maxWidth, int color, String value, boolean center) {
         // The bitmap provider rounds each advance before applying the one-pixel gap.
         int divisor = face.startsWith("2_") ? 2 : 4;
@@ -139,7 +155,7 @@ final class OverlayAtlas {
         while (end < value.length()) {
             int original = value.codePointAt(end);
             int c = original != ' ' && (original >= WIDTH.length || WIDTH[original] == 0) ? '?' : original;
-            int step = c == ' ' ? 4 : (WIDTH[c] + divisor / 2) / divisor + 1;
+            int step = advance(c, divisor);
             if (width + step > limit) break;
             if (original != c && substituted == null) substituted = new StringBuilder().append(value, 0, end);
             if (substituted != null) substituted.appendCodePoint(c);

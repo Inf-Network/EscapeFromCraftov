@@ -89,7 +89,42 @@ public final class RaidHud {
     private final Map<Player, IncomingArcs> incoming = new IdentityHashMap<>();
     private final Map<Player, HitMarker.Flash> pending = new IdentityHashMap<>();
     private final Map<Player, DefeatBadge> streaks = new IdentityHashMap<>();
+    private final Map<Player, NoticeRows> notices = new IdentityHashMap<>();
     private long tick;
+
+    /** Only a full atlas board can own a squad notice. All other displays retain the chat fallback. */
+    public boolean squadNotice(Player viewer, String sender, String message, int color) {
+        var next = queued.get(viewer);
+        var last = previous.get(viewer);
+        BossBar bar = bars.get(viewer);
+        if (last == null || last.board == null || bar == null || (next != null && next.board == null)
+                || !compatible(viewer)) return false;
+        var feed = notices.computeIfAbsent(viewer, ignored -> new NoticeRows());
+        if (!feed.add(sender, message, color, tick)) return false;
+        var rows = feed.snapshot(tick);
+        // Publish before reporting success. The next navigation tick may be five ticks away,
+        // after another message, a down transition or a client renderer change.
+        var shown = new Layers(last.state, last.board.withNotices(rows), last.marker, last.directions,
+                last.badge, last.mode, last.hand);
+        try {
+            bar.name(shown.render());
+        } catch (RuntimeException error) {
+            forget(viewer);
+            LOG.log(System.Logger.Level.WARNING, "Could not show squad notice", error);
+            return false;
+        }
+        previous.put(viewer, shown);
+        if (next != null) queued.put(viewer, new Paint(next.state, next.board.withNotices(rows), next.progress));
+        return true;
+    }
+
+    private List<NoticeRows.Line> rows(Player viewer) {
+        var feed = notices.get(viewer);
+        if (feed == null) return List.of();
+        var rows = feed.snapshot(tick);
+        if (rows.isEmpty()) notices.remove(viewer);
+        return rows;
+    }
 
     public void beginTick(long now) {
         long previousTick = tick;
@@ -237,6 +272,7 @@ public final class RaidHud {
 
     /** Practice and enhanced clients supply their own navigation and status displays. */
     public void handOnly(Player viewer, @Nullable RaidOverlay state) {
+        notices.remove(viewer);
         if (state == null) clear(viewer);
         else queued.put(viewer, new Paint(state, null, 0));
     }
@@ -262,6 +298,7 @@ public final class RaidHud {
     }
 
     private void forget(Player viewer) {
+        notices.remove(viewer);
         Layers before = previous.remove(viewer);
         if (before != null && before.hand != HandFrame.EMPTY && viewer.isOnline()) {
             try {
@@ -284,7 +321,7 @@ public final class RaidHud {
             Target target = view.target();
             float progress = target != null && !target.blocked() && target.holdLeft() > 0 && target.holdTicks() > 0
                     ? 1 - ratio(target.holdLeft(), target.holdTicks()) : ratio(view.ticksLeft() / 20, view.durationTicks() / 20);
-            queued.put(viewer, new Paint(state, OverlayBoard.capture(view, status, tier, operator, value), progress));
+            queued.put(viewer, new Paint(state, OverlayBoard.capture(view, status, tier, operator, value, rows(viewer)), progress));
             return;
         }
         queued.remove(viewer);

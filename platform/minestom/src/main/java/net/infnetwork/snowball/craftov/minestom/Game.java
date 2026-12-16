@@ -1990,7 +1990,7 @@ final class Game {
         };
     }
 
-    private void squadNotice(UUID sender, Seat source, @Nullable Component line) {
+    private void squadNotice(UUID sender, Seat source, SquadFeed.@Nullable Notice line) {
         if (line == null || stopping) return;
         var access = new Access(source.raid);
         for (UUID id : source.members) {
@@ -2000,7 +2000,10 @@ final class Game {
             if (viewer == null || mate == null || mate.raid != source.raid || mate.squad != source.squad
                     || !access.active(viewer)) continue;
             try {
-                viewer.sendMessage(line);
+                if (access.drawsHud(viewer) || access.downed(id)
+                        || !hud.squadNotice(viewer, source.name, line.summary(), line.color())) {
+                    viewer.sendMessage(line.chat());
+                }
             } catch (RuntimeException error) {
                 // A closing connection must not interrupt another seat's transfer or settlement.
                 LOG.warn("Sending squad notice to {}", id, error);

@@ -299,11 +299,17 @@ final class Game {
         @Override public void defeated(Player user, Entity npc, boolean boss) {
             if (!active(user)) return;
             accounts.score(user.getUuid(), "ai_kills");
-            // Only this event credits a defeated character. A disappearing drone does not.
-            hud.confirmed(user);
             credit(user.getUuid(), DailyTasks.Kind.AI_KILL);
             if (boss) credit(user.getUuid(), DailyTasks.Kind.BOSS_KILL);
-            user.sendMessage("已击败敌方守卫。");
+            scoreNotice(user, "敌方守卫", "已击败敌方守卫。");
+        }
+
+        private void scoreNotice(Player viewer, String label, String fallback) {
+            // Keep the receipt ahead of the chime and badge, and private to this connection.
+            if (drawsHud(viewer) || downed(viewer.getUuid()) || !hud.squadNotice(viewer, "已击败", label, 0xF2C94C)) {
+                viewer.sendMessage(fallback);
+            }
+            hud.confirmed(viewer);
         }
         @Override public @Nullable Crates crates() { return crates.get(world()); }
         @Override public void remains(Entity npc, String name, String kind, int grade, int baseGrade, List<ItemRecord> carried) {
@@ -2405,12 +2411,13 @@ final class Game {
                 credit(award.id(), DailyTasks.Kind.PLAYER_KILL);
                 if (!cancelled) collectBounty(award, seat);
                 Player player = online.get(award.id());
-                if (player != null) {
-                    player.sendMessage("已击败 " + seat.name + "。");
-                    // A delayed write must never flash a result in a new raid or after reconnect.
-                    if (!cancelled && player == award.connection() && player.getInstance() == scorer.raid.world()
-                            && !scorer.life.waiting() && !settling.contains(award.id())) hud.confirmed(player);
-                }
+                // A deferred departure already removed the HUD. Its original connection can
+                // still receive the receipt before confirm() releases the terminal write.
+                if (cancelled || stopping || player == null || player != award.connection()
+                        || !player.isOnline() || player.isRemoved() || player.getInstance() != scorer.raid.world()) return;
+                String receipt = "已击败 " + seat.name + "。";
+                if (scorer.life.waiting()) player.sendMessage(receipt);
+                else if (activeSeat(player, scorer)) new Access(scorer.raid).scoreNotice(player, seat.name, receipt);
             });
         }
         Player current = online.get(id);

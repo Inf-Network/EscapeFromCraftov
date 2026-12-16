@@ -75,28 +75,33 @@ function message (bot, pattern, from = 0) {
 
 // Only this atlas face is the personal badge. The chat receipt and other HUD
 // rows can contain the same words, and a title can split the label across runs.
-function badgeText (node, font) {
-  if (Array.isArray(node)) return node.map(part => badgeText(part, font)).join('')
-  if (typeof node === 'string') return font === 'betterhud:hud_craftov_hud_text_1_67_1' ? node : ''
+function badgeText (node, font, expected = 'betterhud:hud_craftov_hud_text_1_67_1') {
+  if (Array.isArray(node)) return node.map(part => badgeText(part, font, expected)).join('')
+  if (typeof node === 'string') return font === expected ? node : ''
   if (!node || typeof node !== 'object') return ''
   const face = node.font || font
-  return badgeText(node.text ?? node[''], face) + badgeText(node.extra, face)
+  return badgeText(node.text ?? node[''], face, expected) + badgeText(node.extra, face, expected)
 }
 
 function watchStreak (bot) {
-  const state = { live: new Map(), badges: [], sounds: [] }
+  const state = { live: new Map(), badges: [], sounds: [], receipts: [], current: null }
   const bell = 'block.note_block.bell'
   const bellId = bot.registry.soundsByName[bell].id - 1
   // This fixture only awards player scores. Game sends the receipt from the
   // successful settlement callback before either private presentation packet.
   function confirmed () {
-    if (!bot.lines.some(line => line.includes('已击败 '))) failure ??= Error(`${bot.username} feedback before score receipt`)
+    if (!state.receipts.length && !bot.lines.some(line => line.includes('已击败 '))) failure ??= Error(`${bot.username} feedback before score receipt`)
   }
   bot._client.on('boss_bar', packet => {
     const id = packet.entityUUID
     if (packet.action === 1) return state.live.delete(id)
     if (!packet.title) return
-    const label = badgeText(simplify(packet.title))
+    const title = simplify(packet.title)
+    const receipt = [28, 29, 30].map(row => badgeText(title, null, `betterhud:hud_craftov_hud_text_1_${row}_1`))
+      .find(line => line.startsWith('已击败 '))
+    if (receipt && state.current !== receipt) state.receipts.push(receipt)
+    state.current = receipt
+    const label = badgeText(title)
     if (!label) return state.live.delete(id)
     // Navigation redraws refresh the same visible badge. Count each appearance once.
     if (state.live.get(id) !== label) {
@@ -585,7 +590,9 @@ async function exercise () {
     assert([a, b, d, separate].every(bot => !bot.flashes.length))
     await wait(() => !c.flash, 'defeat marker expiry', 1600)
     await wait(() => c.streak.badges.length && c.streak.sounds.length, 'confirmed personal defeat badge and chime', 3000)
-    assert.equal(c.lines.filter(line => line.includes(`已击败 ${b.username}`)).length, 1)
+    assert.deepEqual(c.streak.receipts, [`已击败 ${b.username}`])
+    assert.equal(c.lines.filter(line => line.includes(`已击败 ${b.username}`)).length, 0)
+    assert(clients.filter(bot => bot !== c).every(bot => !bot.streak.receipts.length), 'score leaked')
     await wait(() => !c.streak.live.size, 'badge expiry before extraction', 4500)
     await idleNavigation(c)
     checkStreaks(c)
@@ -724,6 +731,7 @@ async function fallbackStreak (owner) {
   await settled(target, false)
   await wait(() => viewer.streak.sounds.length, 'private vanilla bell after confirmed score', 3000)
   assert.equal(viewer.lines.filter(line => line.includes(`已击败 ${target.username}`)).length, 1)
+  assert.deepEqual(viewer.streak.receipts, [], 'declined pack received a graphic score')
   assert.equal(viewer.flashes.length, 0, 'declined pack received a graphic marker')
   checkStreaks(owner, viewer)
   await extract(viewer, 9.65, 8.75)

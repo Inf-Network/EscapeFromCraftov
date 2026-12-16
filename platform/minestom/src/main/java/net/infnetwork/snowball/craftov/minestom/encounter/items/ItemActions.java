@@ -109,9 +109,7 @@ public final class ItemActions implements AutoCloseable {
         if (hand.focused) return true;
         hand.focused = true;
         hand.focusAt = now + hand.skill.focusTicks();
-        hand.view.show(hand.item, HandView.FOCUS);
-        hand.view.animate(hand.skill.focusTicks());
-        hand.view.focus(RULES.zoom(hand.skill, hand.item));
+        hand.view.beginFocus(hand.item, hand.skill.focusTicks(), RULES.zoom(hand.skill, hand.item));
         ActionCues.focus(access, user);
         return true;
     }
@@ -143,11 +141,9 @@ public final class ItemActions implements AutoCloseable {
     public void release(Player user) {
         Hand hand = hands.get(user.getUuid());
         if (hand == null || hand.player != user || !hand.focused) return;
+        // Keep the display stack stable through the input queue. The next show in this
+        // tick restores the model and view together, unless a new focus supersedes it.
         hand.focused = false;
-        hand.view.release();
-        hand.view.animate(0);
-        // Keep the display stack stable through the input queue. Game checks the exact
-        // stack identity for later inputs. The regular display pass follows in this tick.
     }
 
     /** Reserve references only. Leaving the match, opening a menu or switching items costs nothing. */

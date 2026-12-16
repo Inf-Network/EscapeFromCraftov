@@ -2124,7 +2124,7 @@ final class Game {
         String prompt = !down && clock == null && graphics ? match.prompt(player, seat.luck) : "";
         if (!enhanced) {
             hud.update(player, view, new RaidHud.Status(match.health(id), match.stamina(id), flags,
-                    seat.operator == null ? "" : seat.operator.skill, cooldowns.left(id, now)),
+                    seat.operator == null ? "" : seat.operator.skill, cooldowns.left(id, now), seat.guideExit),
                     graphics ? RaidOverlay.capture(catalog, seat.bag, player.getHeldSlot(),
                             match.condition(id), match.stamina(id), flags, match.reticle(player), match.progress(player), prompt, clock) : null,
                     TerminalMenu.Tier.valueOf(seat.raid.pool().tier()).label,

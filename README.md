@@ -26,6 +26,8 @@ Craftov 在 Minecraft Java 1.21.11 上提供独立 Minestom 测试服与原 Pape
 
 新玩家可用 `/cv guide` 查看[新手指引](docs/migration/training.md)。输入 `/cv guide 1`、`/cv guide 2` 或 `/cv guide 3` 可直达目标、规则或操作页。每页保留两步进度，短屏上无需滚动即可开始或跳过。可从终端进入 `/cv range` 个人靶场，或从部署页进入 `/cv training` 单人训练。用 `/cv leave` 退出。练习借用品会自动归还，断线重连回大厅，原配装和安全箱保留。完成六步指引可领取一次 ◈20,000 奖励。
 
+启用新手引导且还没完成首次撤离时，原版客户端加载资源包后，局内干员与队友信息下方会常驻显示[前往撤离点的目标和距离](docs/migration/vanilla-hud.md#新手撤离目标727)。进入撤离读秒后才显示「到了」。当前撤离点受限时，先看右侧的限制原因。
+
 Craftov Enhancement 1.9.3 在支持[练习状态提示](docs/migration/practice-phase.md)的服务器上，进入个人靶场后右上角显示「INF · 靶场」，进入单人训练后显示「INF · 训练」。返回机库后恢复「INF · 大厅」。
 
 Craftov Enhancement 1.9.4 在练习和行动中让[第一人称模型与视野同步过渡](docs/migration/focus-motion.md)。加载服务器资源包后，使用支持的普通、红点或全息视角，按住右键聚焦，松开平滑复位。带全屏遮罩的视角仍沿用资源包动画。原版玩家无需安装模组。

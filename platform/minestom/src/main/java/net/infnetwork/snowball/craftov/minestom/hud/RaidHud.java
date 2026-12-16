@@ -46,7 +46,11 @@ public final class RaidHud {
         public Mate(String name, @Nullable Pos position) { this(name, position, 100, false); }
     }
 
-    public record Status(int health, int stamina, int flags, String skill, int cooldown) {}
+    public record Status(int health, int stamina, int flags, String skill, int cooldown, boolean guideExit) {
+        public Status(int health, int stamina, int flags, String skill, int cooldown) {
+            this(health, stamina, flags, skill, cooldown, false);
+        }
+    }
 
     /** Tick-thread snapshot. A null target leaves the clock visible when no exit is available. */
     public record View(String map, Pos position, long ticksLeft, long durationTicks, @Nullable Target target,

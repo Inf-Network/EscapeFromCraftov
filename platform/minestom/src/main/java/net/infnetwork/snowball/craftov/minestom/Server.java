@@ -18,6 +18,7 @@ import net.minestom.server.event.player.*;
 import net.minestom.server.event.entity.EntityAttackEvent;
 import net.minestom.server.event.entity.EntityDamageEvent;
 import net.minestom.server.network.packet.client.play.ClientTabCompletePacket;
+import net.minestom.server.network.packet.client.play.ClientTickEndPacket;
 import net.minestom.server.network.packet.client.play.ClientPlayerActionPacket;
 import net.minestom.server.network.packet.client.play.ClientVehicleMovePacket;
 import net.minestom.server.network.packet.client.play.ClientPlayerPositionPacket;
@@ -163,11 +164,10 @@ public final class Server {
                 event.setCancelled(true);
                 return;
             }
+            if (event.getPacket() instanceof ClientTickEndPacket) game.swapKeys().frame(event.getPlayer());
             if (event.getPacket() instanceof ClientPlayerActionPacket packet) {
                 switch (packet.status()) {
-                    case SWAP_ITEM_HAND -> {
-                        if (event.getPlayer().isSneaking()) input(game, event.getPlayer(), Game.Input.SKILL);
-                    }
+                    case SWAP_ITEM_HAND -> game.swapKeys().press(event.getPlayer());
                     case DROP_ITEM, DROP_ITEM_STACK -> input(game, event.getPlayer(), Game.Input.DROP);
                     case UPDATE_ITEM_STATE -> input(game, event.getPlayer(), Game.Input.RELEASE);
                     default -> { }

@@ -12,6 +12,8 @@ final class RaidOverlay {
 
     private static final int EDGE = 8, EFFECTS_BOTTOM = 58, HOTBAR_CLEARANCE = 78, VITAL_WIDTH = 112;
     private static final int RETICLE_RADIUS = 8, SKILL_HEIGHT = 20;
+    // Only the server knows whether a teammate, a carried kit or enough time remains.
+    private static final String DOWN_STATUS = "暂时无法撤离";
 
     private RaidOverlay() {}
 
@@ -140,9 +142,9 @@ final class RaidOverlay {
         int width = right - EDGE - 12;
         g.fill(EDGE, top, right, top + 4 + lines * 11, style.panel());
         Font font = g.font();
-        boolean holding = sample.holdTotal() > 0;
         boolean down = sample.has(HudFrame.DOWN);
-        String urgent = holding ? "撤离中 " + Math.ceilDiv(sample.holdLeft(), 20) + " 秒"
+        boolean holding = !down && sample.holdTotal() > 0;
+        String urgent = down ? DOWN_STATUS : holding ? "撤离中 " + Math.ceilDiv(sample.holdLeft(), 20) + " 秒"
                 : sample.has(HudFrame.BLOCKED) ? sample.hint() : "";
         String health = "生命 " + sample.health();
         String vitals = health + "  体力 " + sample.stamina();
@@ -170,7 +172,7 @@ final class RaidOverlay {
             // Never let a long exit name push the rejection (including its price) off screen.
             String reason = timer + "  " + urgent;
             if (font.width(reason) > width) reason = urgent;
-            String named = reason + "  " + sample.exit();
+            String named = down ? reason : reason + "  " + sample.exit();
             navigation = font.width(named) <= width ? named : exitHint(font, reason, width);
         } else navigation = timer + "  " + sample.exit() + "  " + sample.bearing();
         g.text(trim(font, navigation, width), EDGE + 6, top + 14, GOLD);
@@ -190,12 +192,12 @@ final class RaidOverlay {
 
     private static void navigation(Canvas g, HudFrame sample, int left, int top, int width, float progress, HudSettings style) {
         Font font = g.font();
-        boolean extracting = sample.holdTotal() > 0;
         boolean down = sample.has(HudFrame.DOWN);
+        boolean extracting = !down && sample.holdTotal() > 0;
         int accent = down ? RED : extracting ? GREEN : GOLD;
         int right = left + width;
         String phase = down ? "倒地" : extracting ? "撤离中" : "行动中";
-        String details = !sample.hint().isEmpty() ? sample.hint() : sample.compass();
+        String details = down ? "" : !sample.hint().isEmpty() ? sample.hint() : sample.compass();
         int step = style.compact() ? 11 : 13;
         int second = style.compact() ? 17 : 21;
         int height = second + 12 + (details.isEmpty() ? 0 : step);
@@ -214,8 +216,8 @@ final class RaidOverlay {
         g.text(clock, clockX, top + 4, seconds <= 60 ? RED : INK);
         g.text(phase, phaseX, top + 4, accent);
 
-        String target = down ? "等待救援" : sample.exit().isEmpty() ? "暂无可用撤离点" : sample.exit();
-        String bearing = extracting ? Math.ceilDiv(sample.holdLeft(), 20) + " 秒" : sample.bearing();
+        String target = down ? DOWN_STATUS : sample.exit().isEmpty() ? "暂无可用撤离点" : sample.exit();
+        String bearing = down ? "" : extracting ? Math.ceilDiv(sample.holdLeft(), 20) + " 秒" : sample.bearing();
         int color = down ? RED : sample.has(HudFrame.BLOCKED) ? GOLD : GREEN;
         // Leave some room for the exit even when a custom bearing exceeds the whole panel.
         bearing = withSuffix(font, bearing, width - 20 - Math.min(40, font.width(target)));

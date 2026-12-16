@@ -195,6 +195,27 @@ final class RaidOverlayTest {
         return probe;
     }
 
+    @Test void downNavigationDoesNotAssumeARescuerOrShowAnExit() throws IOException {
+        var font = font(1);
+        var view = new Viewport(1280, 720, 4);
+        var motion = new HudMotion();
+        motion.phase(InfSession.Phase.RAID, 0);
+        assertTrue(motion.offer(HudFrame.VERSION, 0));
+        for (var sample : List.of(SOLO, exitFrame(HudFrame.DOWN, 0, ""))) {
+            motion.receive(sample.encode(), 0);
+            for (int rows : new int[]{0, 10}) {
+                var screen = withChat(font, view, motion, rows, 0);
+                assertTrue(screen.labels.stream().anyMatch(l -> l.value.contains("无法撤离")));
+                assertFalse(screen.labels.stream().anyMatch(l -> l.value.contains("等待救援")
+                        || l.value.contains("/cv revive") || l.value.contains("北门")));
+            }
+        }
+        motion.receive(PAIR.encode(), 100_000_000L);
+        var restored = withChat(font, view, motion, 0, 0);
+        restored.label("常驻撤离点");
+        assertFalse(restored.labels.stream().anyMatch(l -> l.value.contains("无法撤离")));
+    }
+
     @Test void summaryTracksTheLatestRestrictionAndRestoresNavigationWhenChatFades() throws IOException {
         var font = font(1);
         var view = new Viewport(1280, 720, 4);

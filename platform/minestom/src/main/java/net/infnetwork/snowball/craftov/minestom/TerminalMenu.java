@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.minestom.encounter.vitals.Vitals;
 import net.infnetwork.snowball.craftov.minestom.operator.Operator;
 import net.infnetwork.snowball.craftov.minestom.world.Worlds;
 import net.infnetwork.snowball.craftov.profile.Profile;
@@ -192,15 +193,15 @@ final class TerminalMenu {
         return false;
     }
 
-    void raid(Player p, @Nullable Operator op, int left, boolean down, String health,
+    void raid(Player p, @Nullable Operator op, int left, Vitals.Condition condition,
               List<String> squad, String location) {
         var page = new TerminalDialog(loaded.test(p) ? RAID : null, "行动终端");
+        boolean down = condition.downSeconds() > 0;
         String skill = op == null ? "暂无可用干员" : op.label + " · " + op.skill;
         String state = down ? "倒地时无法释放" : left > 0 ? "冷却 " + left + " 秒" : "就绪";
-        page.rows("wounds", List.of(health, skill, op == null ? "" : state));
+        ConditionMenu.card(page, condition, op, state, () -> game.condition(p));
         page.rows("squad", squad);
         page.rows("extracts", List.of(location, "查看撤离点情报"));
-        page.tile("health", "生命状态", "normal", health, () -> game.condition(p));
         page.tile("secure", "安全箱", down ? "dim" : "normal", "", () -> game.command(p, new String[]{"secure"}));
         page.tile("skill", "释放技能", down || left > 0 || op == null ? "dim" : "normal", skill + " · " + state,
                 () -> game.command(p, new String[]{"skill"}));

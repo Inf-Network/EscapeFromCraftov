@@ -1,6 +1,7 @@
 package net.infnetwork.snowball.craftov.minestom;
 
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
+import net.infnetwork.snowball.craftov.core.hud.NoticeFrame;
 import net.minestom.server.entity.Player;
 
 /** Presentation capability for one connection. It never grants competition or account privileges. */
@@ -23,7 +24,7 @@ final class ClientLink {
     private boolean validStateSent;
     // The highest confirmed frame format on this connection. Zero means no HUD lease.
     private int hudVersion;
-    private boolean hand;
+    private boolean hand, notices, noticeReady;
     private boolean retryOnDeploy;
     private long deadline;
     private Phase phase = Phase.LOBBY;
@@ -55,7 +56,7 @@ final class ClientLink {
     void acknowledge(int version, long now) {
         if (!enhanced || retryOnDeploy) return;
         // A late renewal may arrive before the next display tick observes the timeout.
-        if (version != HudFrame.VERSION || deadline != 0 && now >= deadline) hand = false;
+        if (version != HudFrame.VERSION || deadline != 0 && now >= deadline) hand = notices = noticeReady = false;
         // A renewal always uses v1, even when the client is displaying v2 or v3.
         if (version != HudFrame.VERSION) hudVersion = 0;
         else if (!hudEnabled()) hudVersion = HudFrame.VERSION;
@@ -66,18 +67,38 @@ final class ClientLink {
         if (!enhanced || !hudEnabled()) return;
         if (version != HudFrame.DETAILED) {
             hudVersion = HudFrame.VERSION;
-            hand = false;
+            hand = notices = noticeReady = false;
         } else if (!detailed()) hudVersion = HudFrame.DETAILED;
     }
 
     void conditionCapabilities(int version) {
         if (!enhanced || !detailed()) return;
         hudVersion = version == 1 ? HudFrame.CONDITION : HudFrame.DETAILED;
-        if (!conditionEnabled()) hand = false;
+        if (!conditionEnabled()) hand = notices = noticeReady = false;
     }
 
     void handCapabilities(int version) {
         hand = enhanced && conditionEnabled() && version == 1;
+    }
+
+    void noticeCapabilities(int version) {
+        notices = enhanced && conditionEnabled() && version == NoticeFrame.VERSION;
+        if (!notices) noticeReady = false;
+    }
+
+    void sentHud(boolean down) {
+        noticeReady = notices && inRaid() && conditionEnabled() && !down;
+    }
+
+    boolean notice(Player player, String sender, String message, int color, int ticks, long now) {
+        if (!notices || !noticeReady || !drawsHud(player, now)) return false;
+        try {
+            player.sendPluginMessage("craftov:notice", new NoticeFrame(sender, message, color, ticks).encode());
+            return true;
+        } catch (IllegalArgumentException unsupported) {
+            // A long or formatted name can still use the original chat component.
+            return false;
+        }
     }
 
     private boolean hudEnabled() { return hudVersion != 0; }
@@ -103,7 +124,7 @@ final class ClientLink {
     void stopHud(Player player) {
         if (!hudEnabled()) return;
         hudVersion = 0;
-        hand = false;
+        hand = notices = noticeReady = false;
         retryOnDeploy = true;
         // The v1 client clears its last frame on an unsupported offer, without acknowledging it.
         player.sendPluginMessage("craftov:hud_offer", new byte[]{0});
@@ -126,6 +147,7 @@ final class ClientLink {
         boolean entering = !inRaid() && next == Phase.RAID;
         if (enhanced && next == Phase.ENTRY && !hudEnabled()) retryOnDeploy = true;
         phase = next;
+        noticeReady = false;
         if (!inRaid()) deadline = 0;
         if (enhanced) send(player);
         if (entering && retryOnDeploy && enhanced) {

@@ -1,5 +1,6 @@
 package net.infnetwork.snowball.craftov.minestom;
 
+import net.infnetwork.snowball.craftov.core.hud.NoticeFrame;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.entity.Player;
 import net.minestom.server.network.packet.server.SendablePacket;
@@ -24,10 +25,15 @@ final class ClientLinkTest {
         if (MinecraftServer.process() == null) MinecraftServer.init();
     }
 
+    private final List<byte[]> notices = new ArrayList<>();
     private final List<String> messages = new ArrayList<>();
     private final Player player = new Player(new PlayerConnection() {
         @Override public void sendPacket(SendablePacket packet) {
             if (packet instanceof PluginMessagePacket payload && payload.channel().startsWith("craftov:")) {
+                if (payload.channel().equals("craftov:notice")) {
+                    notices.add(payload.data());
+                    return;
+                }
                 assertEquals(1, payload.data().length);
                 messages.add(payload.channel() + "=" + payload.data()[0]);
             }
@@ -214,6 +220,52 @@ final class ClientLinkTest {
         fresh.acknowledge(1, 7);
         fresh.capabilities(2);
         assertFalse(fresh.conditionEnabled());
+    }
+
+    @Test void noticeDeliveryRequiresCurrentCapabilityAndFreshStandingV3Frame() throws java.io.IOException {
+        var link = new ClientLink();
+        var frame = new NoticeFrame("小队", "已重连", 0x7FD1AE, 100);
+        java.util.function.LongPredicate send = now -> link.notice(player, frame.sender(), frame.message(),
+                frame.color(), frame.ticks(), now);
+        link.accept(player);
+        link.acknowledge(1, 0);
+        link.capabilities(2);
+        link.noticeCapabilities(1);
+        link.conditionCapabilities(1);
+        link.update(player, RAID);
+        link.sentHud(false);
+        assertFalse(send.test(0));
+        link.noticeCapabilities(1);
+        assertFalse(send.test(1));
+        link.sentHud(false);
+        assertTrue(send.test(2));
+        assertEquals(frame, NoticeFrame.decode(notices.getFirst()));
+        assertFalse(link.notice(player, "n".repeat(33), "消息", 1, 100, 3));
+        link.update(player, EXTRACTING);
+        assertFalse(send.test(4));
+        link.sentHud(false);
+        assertTrue(send.test(5));
+        link.sentHud(true);
+        assertFalse(send.test(6));
+        link.sentHud(false);
+        link.handCapabilities(1);
+        link.noticeCapabilities(0);
+        assertTrue(link.drawsHand());
+        assertFalse(send.test(7));
+        link.noticeCapabilities(1);
+        link.sentHud(false);
+        assertTrue(send.test(8));
+        link.conditionCapabilities(0);
+        link.conditionCapabilities(1);
+        link.sentHud(false);
+        assertFalse(send.test(9));
+        link.noticeCapabilities(1);
+        link.sentHud(false);
+        link.acknowledge(1, 62);
+        assertFalse(send.test(63));
+        link.update(player, LOBBY);
+        assertFalse(send.test(64));
+        assertEquals(3, notices.size());
     }
 
     @Test void nativeHandNeedsTheCurrentV3LeaseAndSurvivesExtractionChanges() {

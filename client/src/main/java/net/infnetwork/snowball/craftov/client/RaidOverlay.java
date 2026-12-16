@@ -8,6 +8,8 @@ import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.GuiGraphics;
 import org.joml.Matrix3x2fStack;
 
+import java.util.List;
+
 /** Compact first-party artwork, in scaled GUI pixels. Keep chat, the reticle and the hotbar free. */
 final class RaidOverlay {
     private static final int LINE = 0xFF35454E, INK = 0xFFF4F7F6, SUB = 0xFFB6C7CE;
@@ -87,17 +89,18 @@ final class RaidOverlay {
             return;
         }
         panels(g, sample, style, EDGE - Math.round(6 * (1 - motion.entrance(now))), effects,
-                motion.progress(now), motion.health(now), motion.stamina(now), false, chatTop, motion.hand(now));
+                motion.progress(now), motion.health(now), motion.stamina(now), false, chatTop, motion.hand(now), motion.notices(now));
     }
 
     // The preview has its own bounds and no vanilla hotbar. It never feeds data into HudMotion.
     static void preview(Canvas g, HudFrame sample, HudSettings style) {
         float progress = sample.holdTotal() == 0 ? 0 : 1f - (float) sample.holdLeft() / sample.holdTotal();
-        panels(g, sample, style, EDGE, 0, progress, sample.health(), sample.stamina(), true, g.guiHeight(), HandFrame.EMPTY);
+        panels(g, sample, style, EDGE, 0, progress, sample.health(), sample.stamina(), true, g.guiHeight(), HandFrame.EMPTY, List.of());
     }
 
     private static void panels(Canvas g, HudFrame sample, HudSettings style, int left, int effects,
-                               float progress, float health, float stamina, boolean preview, int chatTop, HandFrame hand) {
+                               float progress, float health, float stamina, boolean preview, int chatTop, HandFrame hand,
+                               List<HudNotices.Row> notices) {
         // Reserve the native hotbar, offhand, item name and action line before scaling the HUD.
         int hotbarLeft = g.guiWidth() / 2 - 120;
         int vitalWidth = style.compact() ? 100 : VITAL_WIDTH;
@@ -160,6 +163,10 @@ final class RaidOverlay {
             navigation(g, sample, left, (int) Math.ceil(top / scale), width, progress, style);
             int rosterBottom = squad(g, sample, (int) Math.ceil(squadTop / scale), canvasWidth, width, style,
                     hand.name().isEmpty() ? pinnedLimit : panelBottom - 47);
+            if (!notices.isEmpty()) {
+                int end = Math.min(pinnedLimit, panelBottom - (hand.name().isEmpty() ? 0 : 47));
+                notices(g, notices, canvasWidth, width, rosterBottom + 3, end, style);
+            }
             if (!hand.name().isEmpty()) {
                 // The native hotbar and item title span 120 GUI pixels on either side.
                 int panelWidth = Math.min(120, canvasWidth / 2 - EDGE - 16);
@@ -361,6 +368,30 @@ final class RaidOverlay {
             g.text(z, left + 6, row + extra, SUB);
         }
         return bottom;
+    }
+
+    // Use only the space between the squad and the reserved hand panel. An unseen line goes to chat.
+    private static void notices(Canvas g, List<HudNotices.Row> rows, int canvasWidth, int navigationWidth,
+                                int top, int bottom, HudSettings style) {
+        int right = canvasWidth - EDGE;
+        int left = Math.max(Math.max(EDGE + navigationWidth + 8, canvasWidth / 2 + 16), right - 180);
+        int width = right - left - 12;
+        Font font = g.font();
+        for (int i = 0; i < rows.size() && top + 13 <= bottom; i++) {
+            var row = rows.get(i);
+            var value = row.notice();
+            int room = width - font.width(value.message()) - 5;
+            if (room < font.width("甲…")) continue;
+            String name = trim(font, value.sender(), room);
+            if (name.isEmpty() || name.equals("…")) continue;
+            int color = 0xFF000000 | value.color();
+            g.fill(left, top, right, top + 13, style.panel());
+            g.fill(right - 2, top, right, top + 13, color);
+            g.text(name, left + 6, top + 2, INK);
+            g.text(value.message(), right - 6 - font.width(value.message()), top + 2, color);
+            row.shown();
+            top += 15;
+        }
     }
 
     // Always preserve the actual remaining count. A truncated number would change its meaning.

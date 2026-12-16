@@ -12,6 +12,26 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class InfPayloadsTest {
+    @Test void noticeCodecBoundsThePrivateStreamIndependently() {
+        var bytes = Unpooled.buffer();
+        try {
+            var caps = new InfPayloads.NoticeCaps(1);
+            assertEquals("craftov:notice_caps", caps.type().id().toString());
+            InfPayloads.NoticeCaps.CODEC.encode(bytes, caps);
+            assertEquals(1, bytes.readableBytes());
+            assertEquals(caps, InfPayloads.NoticeCaps.CODEC.decode(bytes));
+            var msg = new InfPayloads.NoticeDisplay(new byte[]{1, 2, 3});
+            assertEquals("craftov:notice", msg.type().id().toString());
+            InfPayloads.NoticeDisplay.CODEC.encode(bytes, msg);
+            assertArrayEquals(msg.bytes(), InfPayloads.NoticeDisplay.CODEC.decode(bytes).bytes());
+            int limit = net.infnetwork.snowball.craftov.core.hud.NoticeFrame.MAX_BYTES;
+            assertEquals(0, InfPayloads.NoticeDisplay.CODEC.decode(bytes.writeZero(limit + 1)).bytes().length);
+            assertFalse(bytes.isReadable());
+        } finally {
+            bytes.release();
+        }
+    }
+
     @Test void handCapabilitiesAndSnapshotsNeverConsumeAnOversizedFrame() {
         var bytes = Unpooled.buffer();
         try {

@@ -86,6 +86,12 @@ def check_client(mod, data):
                 source = f'net/infnetwork/snowball/craftov/{name}.class'
                 inf.require(source in z.namelist() and z.read(source).startswith(b'\xca\xfe\xba\xbe'),
                             'INF 缺少有效的手持状态显示组件')
+        if inf.version(mod) >= (1, 9, 7):
+            for name in ('client/HudNotices', 'client/HudNotices$Row', 'client/InfPayloads$NoticeCaps',
+                         'client/InfPayloads$NoticeDisplay', 'core/hud/NoticeFrame'):
+                source = f'net/infnetwork/snowball/craftov/{name}.class'
+                inf.require(source in z.namelist() and z.read(source).startswith(b'\xca\xfe\xba\xbe'),
+                            'INF 缺少有效的动态消息组件')
         entries = config['client']
         inf.require(all(isinstance(e, str) and re.fullmatch('[A-Za-z0-9_$]+', e) for e in entries)
                     and len(set(entries)) == len(entries) and required.issubset(entries),

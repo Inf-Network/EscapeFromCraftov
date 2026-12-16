@@ -20,7 +20,9 @@ import net.infnetwork.snowball.craftov.client.InfPayloads.HudOffer;
 import net.infnetwork.snowball.craftov.client.InfPayloads.LayoutHint;
 import net.infnetwork.snowball.craftov.client.InfPayloads.LayoutOffer;
 import net.infnetwork.snowball.craftov.core.hud.HudFrame;
+import net.infnetwork.snowball.craftov.core.hud.NoticeFrame;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.resources.Identifier;
@@ -59,9 +61,16 @@ public final class InfClient implements ClientModInitializer {
         return connected(context.client().getConnection()) && context.responseSender() == ClientPlayNetworking.getSender();
     }
 
+    private static void localNotice(NoticeFrame notice) {
+        var game = Minecraft.getInstance();
+        if (game.player != null) game.gui.getChat().addMessage(Component.literal(notice.sender() + " " + notice.message())
+                .withColor(notice.color()));
+    }
+
     private static void reportLayout(Minecraft game) {
         // Check the previous handler even while Minecraft has no local player.
         if (!connected(BACKEND.owner()) || SESSION.phase() == null) return;
+        HUD.flushNotices(System.nanoTime(), InfClient::localNotice);
         // Vanilla skips the player FOV sample while a non-player entity owns the camera.
         boolean local = localCamera(game);
         int released = SESSION.releaseEdge(local ? SESSION.hand.selectedSlot(game) : -1, game.options.keyUse.isDown());
@@ -86,6 +95,8 @@ public final class InfClient implements ClientModInitializer {
         PayloadTypeRegistry.playC2S().register(HudCaps.TYPE, HudCaps.CODEC);
         PayloadTypeRegistry.playC2S().register(InfPayloads.IconCaps.TYPE, InfPayloads.IconCaps.CODEC);
         PayloadTypeRegistry.playC2S().register(InfPayloads.ConditionCaps.TYPE, InfPayloads.ConditionCaps.CODEC);
+        PayloadTypeRegistry.playC2S().register(InfPayloads.NoticeCaps.TYPE, InfPayloads.NoticeCaps.CODEC);
+        PayloadTypeRegistry.playS2C().register(InfPayloads.NoticeDisplay.TYPE, InfPayloads.NoticeDisplay.CODEC);
         PayloadTypeRegistry.playC2S().register(InfPayloads.HandCaps.TYPE, InfPayloads.HandCaps.CODEC);
         PayloadTypeRegistry.playS2C().register(InfPayloads.HandDisplay.TYPE, InfPayloads.HandDisplay.CODEC);
         CompetitionClient.install();
@@ -164,7 +175,13 @@ public final class InfClient implements ClientModInitializer {
                 // A separate optional capability preserves the v2 detail on older hosts.
                 context.responseSender().sendPacket(new InfPayloads.ConditionCaps(1));
                 context.responseSender().sendPacket(new InfPayloads.HandCaps(1));
+                context.responseSender().sendPacket(new InfPayloads.NoticeCaps(NoticeFrame.VERSION));
                 LOG.debug("Enabled INF HUD v{}", HudFrame.VERSION);
+            }
+        });
+        ClientPlayNetworking.registerGlobalReceiver(InfPayloads.NoticeDisplay.TYPE, (payload, context) -> {
+            if (current(context) && !HUD.receiveNotice(payload.bytes(), System.nanoTime(), InfClient::localNotice)) {
+                context.responseSender().sendPacket(new InfPayloads.NoticeCaps(0));
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(InfPayloads.HandDisplay.TYPE, (payload, context) -> {
@@ -174,7 +191,7 @@ public final class InfClient implements ClientModInitializer {
         });
         ClientPlayNetworking.registerGlobalReceiver(Display.TYPE, (payload, context) -> {
             if (!current(context)) return;
-            int ack = HUD.receive(payload.bytes(), System.nanoTime());
+            int ack = HUD.receive(payload.bytes(), System.nanoTime(), InfClient::localNotice);
             if (ack >= 0) context.responseSender().sendPacket(new HudAck(ack));
         });
         HudElementRegistry.attachElementAfter(VanillaHudElements.BOSS_BAR,

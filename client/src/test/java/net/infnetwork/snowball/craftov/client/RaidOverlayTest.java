@@ -193,6 +193,37 @@ final class RaidOverlayTest {
                 new HudFrame.Condition(41, 88, 3, 4, 2, 0, 4, false)));
     }
 
+    @Test void noticesStayBetweenRosterAndHandOrFallBackOnce() throws IOException {
+        for (var screen : List.of(new Viewport(1280, 720, 4), new Viewport(1600, 900, 3),
+                new Viewport(448, 608, 2), new Viewport(488, 240, 1))) {
+            for (int effects : new int[]{0, 1, 8}) for (int rows : new int[]{0, 4, 10}) {
+                for (boolean compact : List.of(true, false)) {
+                    var probe = new Probe(font(1), screen);
+                    var motion = new HudMotion();
+                    var phase = InfSession.Phase.RAID;
+                    motion.phase(phase, 0);
+                    motion.offer(1, 0);
+                    motion.receive(withCondition(PAIR).encode(), 0);
+                    motion.receiveHand(ITEM.encode());
+                    var chat = new ArrayList<String>();
+                    for (var label : List.of("已重连", "已断线", "找到机密主控芯片等2种")) {
+                        var notice = new net.infnetwork.snowball.craftov.core.hud.NoticeFrame("宽昵称示例", label, 0xF2C94C, 100);
+                        assertTrue(motion.receiveNotice(notice.encode(), 0, msg -> fail()));
+                    }
+                    int top = ChatSpace.top(screen.height(), rows, 9, 1);
+                    RaidOverlay.draw(probe, phase, motion, 180_000_000L, effects, new HudSettings(compact, 84, true), top);
+                    probe.check(effects);
+                    probe.checkCanvas(List.of(new Box(0, top, screen.width(), screen.height())));
+                    motion.flushNotices(350_000_000L, msg -> chat.add(msg.message()));
+                    for (var label : List.of("已重连", "已断线", "找到机密主控芯片等2种")) {
+                        assertEquals(1L, probe.labels.stream().filter(l -> label.equals(l.value())).count()
+                                + chat.stream().filter(label::equals).count(), screen + " " + label);
+                    }
+                }
+            }
+        }
+    }
+
     @Test void rightPanelAvoidsChatAndMovesCountsIntoTheShortSummary() throws IOException {
         for (var screen : List.of(new Viewport(1280, 720, 4), new Viewport(1366, 768, 4), new Viewport(1600, 900, 3),
                 new Viewport(640, 480, 2), new Viewport(448, 608, 2), new Viewport(480, 600, 2),

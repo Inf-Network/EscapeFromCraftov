@@ -161,9 +161,13 @@ final class ClientLink {
         if (validStateSent && (value == 0 || value == 1)) TerminalLayout.hint(player, value == 1);
     }
 
-    void enableIcons(Player player) {
+    static int iconVersion(byte[] message) {
+        return message.length == 1 && (message[0] == 1 || message[0] == 2) ? message[0] : 0;
+    }
+
+    void enableIcons(Player player, int version) {
         // Icon support is independent of the HUD lease and the optional server pack.
-        if (validStateSent && player instanceof SquadPlayer viewer) viewer.enableInfIcons();
+        if (validStateSent && player instanceof SquadPlayer viewer) viewer.enableInfIcons(version);
     }
 
     private void send(Player player) {

@@ -13,6 +13,7 @@ import net.infnetwork.snowball.craftov.core.match.MatchQueue.Pool;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Squad;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue.Team;
 import net.infnetwork.snowball.craftov.core.network.PublicCounts;
+import net.infnetwork.snowball.craftov.core.network.PublicQueues;
 import net.infnetwork.snowball.craftov.core.match.MatchQueue;
 import net.infnetwork.snowball.craftov.minestom.ClientLink.Phase;
 import net.infnetwork.snowball.craftov.minestom.replay.ReplayService;
@@ -522,7 +523,23 @@ final class Game {
                 + " · 练习实例 " + PracticeWorld.count();
     }
 
-    PublicCounts publicCounts() {
+    Map<Pool, String> publicPools(Set<String> requested) {
+        var pools = new HashMap<Pool, String>();
+        for (String map : requested) {
+            // Even on a local test instance a private map must not appear in a public lobby.
+            if (!worlds.maps().contains(map) || worlds.test(map)) continue;
+            for (var tier : TerminalMenu.Tier.values()) {
+                if (worlds.allows(map, tier.name())) {
+                    pools.put(new Pool(map, tier.name()), map + "_" + tier.name().toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        return Map.copyOf(pools);
+    }
+
+    PublicQueues publicCounts(Map<Pool, String> pools) {
+        Map<String, Integer> detail = pools.isEmpty() ? Map.of() : new HashMap<>();
+        for (String key : pools.values()) detail.put(key, 0);
         int waiting = 0, playing = 0, training = 0, home = 0;
         for (var entry : online.entrySet()) {
             UUID id = entry.getKey();
@@ -531,10 +548,20 @@ final class Game {
             Instance current = entry.getValue().getInstance();
             if (current instanceof PracticeWorld) training++;
             else if (current != worlds.lobby()) playing++;
-            else if (queue.queued(id)) waiting++;
-            else home++;
+            else {
+                // A disconnected player can remain in a signup until the next game tick. Both
+                // counts must refer to exactly the same online members of the lobby.
+                var pool = queue.poolOf(id);
+                if (pool.isEmpty()) home++;
+                else {
+                    waiting++;
+                    String key = pools.get(pool.get());
+                    if (key != null) detail.merge(key, 1, Integer::sum);
+                }
+            }
         }
-        return new PublicCounts(System.currentTimeMillis(), home, waiting, playing, training, raids.size());
+        var counts = new PublicCounts(System.currentTimeMillis(), home, waiting, playing, training, raids.size());
+        return new PublicQueues(counts, detail);
     }
 
     private boolean busy(UUID id) {

@@ -136,7 +136,8 @@ def clients(build):
         exact((n for n in files if not n.endswith('.class')), {'META-INF/MANIFEST.MF', 'plugin.yml'}, PAPER)
         meta = yaml.safe_load(z.read('plugin.yml'))
         require(meta['name'] == 'CraftovPaperBridge' and meta['main'].replace('.', '/') + '.class' in files
-                and 'net/infnetwork/snowball/craftov/core/network/PublicCounts.class' in files, 'Paper 扩展入口错误')
+                and 'net/infnetwork/snowball/craftov/core/network/PublicCounts.class' in files
+                and 'net/infnetwork/snowball/craftov/core/network/PublicQueues.class' in files, 'Paper 扩展入口错误')
     with archive(result[BRIDGE], BRIDGE) as (z, files):
         exact((n for n in files if not n.endswith('.class')), {'META-INF/MANIFEST.MF', 'velocity-plugin.json'}, BRIDGE)
         meta = json.loads(z.read('velocity-plugin.json'))

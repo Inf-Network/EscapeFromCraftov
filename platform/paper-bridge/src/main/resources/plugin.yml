@@ -1,5 +1,5 @@
 name: CraftovPaperBridge
-version: 1.0.0
+version: 1.1.0
 main: net.infnetwork.snowball.craftov.paperbridge.CraftovPaperBridge
 api-version: '1.21.11'
 depend: [PlaceholderAPI]

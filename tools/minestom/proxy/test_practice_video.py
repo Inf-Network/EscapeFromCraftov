@@ -1,8 +1,12 @@
 """Offline tests for recording time bases and missing practice events."""
+import io
+from pathlib import Path
 import unittest
+import zipfile
 
 import numpy as np
 
+from audio_pcm import references
 from practice_video import (ACTIONS, FPS, LATE, OLD_ACTIONS, RATE, SAMPLES, SECONDS, align,
                             check_events, post_roll)
 from test_client_audio import HEADER
@@ -67,8 +71,8 @@ class PracticeAudio(unittest.TestCase):
     def actions(plan):
         return [dict(command=c, value=v, begin=t, end=t + .03) for t, c, v in plan]
 
-    def add(self, pcm, cue, start, gain=3000):
-        signal = self.refs[cue]['sound']
+    def add(self, pcm, cue, start, gain=3000, asset='sound'):
+        signal = self.refs[cue][asset]
         window = pcm[start:start + len(signal)]
         window += signal[:len(window), None] * gain
 
@@ -99,20 +103,25 @@ class PracticeAudio(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(self.pcm, receipts=receipts)
 
+    @staticmethod
+    def server_receipts(anchors_ms):
+        receipts = []
+        for number, anchor in enumerate(anchors_ms, 1):
+            frame = round(anchor * RATE / 1000) - RATE // 20
+            receipts.append(dict(number=number, source='server', time=frame / RATE, byte=len(HEADER) + 4 * frame))
+        return receipts
+
     def overlap(self, starts, gains):
         # Receipts 3 and 4 can both see the 2090 ms event. Move the peaks of the two
         # cues apart slightly to check that each is measured from its own waveform.
-        receipts = []
         mix = self.pcm.copy()
         mix[:LATE] = 0
         for cue in (0, 1):
             self.refs[cue]['sound'][2048:] = 0
-        for number, (anchor, start, amplitudes) in enumerate(zip((800, 1900, 2025, 2125), starts, gains), 1):
-            frame = round(anchor * RATE / 1000) - RATE // 20
-            receipts.append(dict(number=number, source='server', time=frame / RATE, byte=len(HEADER) + 4 * frame))
+        for start, amplitudes in zip(starts, gains):
             for cue, amplitude in enumerate(amplitudes):
                 self.add(mix, cue, round((start + cue * 2) * RATE / 1000), amplitude)
-        return mix, receipts
+        return mix, self.server_receipts((800, 1900, 2025, 2125))
 
     def test_louder_neighbour_cannot_steal_either_onset(self):
         for starts, loud in [([800, 1900, 2000, 2090], 3), ([800, 1900, 2070, 2150], 2)]:
@@ -137,6 +146,32 @@ class PracticeAudio(unittest.TestCase):
                     mix, receipts = self.overlap(starts, gains)
                     with self.assertRaises(ValueError):
                         self.check(mix, receipts=receipts)
+
+    def test_previous_input_tail_cannot_supply_the_fourth_onset(self):
+        # Use the checked-in sounds without a built pack or a local recording.
+        root = Path(__file__).resolve().parents[3] / 'src/main/resources/pack/craftov/resourcepack'
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, 'w') as archive:
+            for name in ['sounds.json', 'sounds/hit/body.ogg'] + [f'sounds/gun/k47/fp_{i}.ogg' for i in range(4)]:
+                path = 'assets/craftov/' + name
+                archive.write(root / path, path)
+        self.refs[:2] = references(None, pack)
+
+        # Rounded INF receipt centres. A different variant matches the tail at
+        # 2334.9 ms, within 100 ms of the genuine fourth confirmation.
+        starts = [860, 2020, 2140, 2240]
+        receipts = self.server_receipts((890, 2028, 2144, 2260))
+        mix = self.pcm.copy()
+        mix[:LATE] = 0
+        frames = [round(ms * RATE / 1000) for ms in starts]
+        for start in frames:
+            self.add(mix[:LATE], 1, start, .20 * 32768, 'craftov:hit/body')
+        for start in frames[:-1]:
+            self.add(mix[:LATE], 0, start, .30 * 32768, 'craftov:gun/k47/fp_1')
+        with self.assertRaisesRegex(ValueError, 'Missing independent practice input'):
+            self.check(mix, receipts=receipts)
+        self.add(mix[:LATE], 0, frames[-1], .30 * 32768, 'craftov:gun/k47/fp_1')
+        self.assertEqual(self.check(mix, receipts=receipts)['primary_ms'], starts)
 
     def test_server_pairing_keeps_window_limits_and_full_residual_check(self):
         gains = [(3000, 3000)] * 4

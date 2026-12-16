@@ -14,6 +14,7 @@ import soundfile as sf
 RATE = 44100
 FRAMES = round(RATE * 2.3)
 HEAD_FRAMES = round(RATE * .07)
+MIN_PRIMARY = .25
 HEADER = 68
 # Packed cue variants are chosen independently by the real game. Test every declared variant.
 PACKED = (('gun.k47.fp', 1.), ('hit.body', 1.))
@@ -152,7 +153,7 @@ def assign_onsets(mono, heads, windows, gap):
     # Overlapping server windows may both prefer a louder neighbour. Find the
     # strongest complete ordered path of pairs before subtracting any waveform.
     peaks = []
-    for group, threshold in zip(heads, (.25, .40)):
+    for group, threshold in zip(heads, (MIN_PRIMARY, .40)):
         found = onset_peaks(mono, group, windows[0][0], windows[-1][1], gap)
         # Subtraction can make a tail appear stronger. Require the onset to be
         # present at the original threshold in the unmodified mix as well.
@@ -193,13 +194,20 @@ def series_matches(mono, refs, anchors, *, frames=FRAMES, server=False):
     pairs = assign_onsets(mono, heads, windows, margin) if server else []
     events = []
     residual = mono.copy()
+    primary_residual = mono.copy() if server else None
     for i, (left, right) in enumerate(windows):
         if pairs:
-            # Keep the selected primary. Subtracting an earlier cue can shift the
-            # confirmation peak slightly. Refine inside its own half-period, never
-            # taking the previous or next pair's reserved onset.
             pos, center = pairs[i]
             primary = match(mono, heads[0], pos, pos + 1)
+            if events:
+                # A previous input's long tail can match even a different variant.
+                # Recheck the same asset and frame without disturbing the confirmation scan.
+                subtract(primary_residual, refs[0], events[-1]['primary'])
+                asset = primary['asset']
+                independent = match(primary_residual, {asset: heads[0][asset]}, pos, pos + 1)
+                require(independent['correlation'] >= MIN_PRIMARY, 'Missing independent practice input')
+            # Subtracting an earlier cue can shift the confirmation peak slightly.
+            # Refine inside its own half-period without taking a neighbour's onset.
             left = max(left, center - margin // 2, pos - RATE // 10)
             right = min(right, center + margin // 2 + 1, pos + RATE // 10 + 1)
             if events:

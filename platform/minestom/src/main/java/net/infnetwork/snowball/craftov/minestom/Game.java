@@ -116,6 +116,7 @@ final class Game {
     private final Map<UUID, Cargo> lobby = new HashMap<>();
     private final SwapKeys swapKeys = new SwapKeys(this::input);
     private final LookInspection inspection = new LookInspection(this::canInspect, this::packLoaded);
+    private final LookPreview preview = new LookPreview(inspection, this::packLoaded);
     private final ConcurrentLinkedQueue<Intent> inputs = new ConcurrentLinkedQueue<>();
     private final List<Intent> inputFrame = new ArrayList<>();
     private final Map<Player, Instance> explicitUse = new java.util.IdentityHashMap<>();
@@ -431,7 +432,7 @@ final class Game {
         stations = new LobbyStations(worlds.lobby(), packs::loaded, standings::board);
         escorts = new EscortMenu(this, terminal, accounts, parties, online);
         bounty = new BountyMenu(this, terminal, accounts, online);
-        cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade);
+        cosmetics = new CosmeticMenu(terminal, catalog, this::lobbyEditor, this::submitTrade, preview);
         equipment.ground(ground::get);
         equipment.appearance(p -> command(p, new String[]{"skins"}));
         hideout = new HideoutMenu(equipment, accounts, catalog, terminal, this::editable, this::submitTrade);
@@ -729,6 +730,7 @@ final class Game {
     void quit(Player player) {
         swapKeys.quit(player);
         inspection.quit(player);
+        preview.quit(player);
         arrivals.cancel(player);
         stations.clearGuide(player);
         replay.quit(player);
@@ -1021,6 +1023,7 @@ final class Game {
     }
 
     void command(Player player, String[] args) {
+        if (args.length == 0 || !args[0].equalsIgnoreCase("ui")) preview.cancel(player);
         if (stopping || !links.containsKey(player)) return;
         UUID id = player.getUuid();
         String sub = args.length == 0 ? "menu" : args[0].toLowerCase(Locale.ROOT);
@@ -1395,6 +1398,7 @@ final class Game {
         }
         for (UUID member : squad) {
             Player mate = online.get(member);
+            preview.cancel(mate);
             parties.queued(member);
             terminal.queued(mate, map, tier, options, member.equals(id));
             equipment.close(mate);
@@ -1581,6 +1585,7 @@ final class Game {
                 var raid = raids.get(entry.getKey());
                 if (raid != null) replay.record(new Access(raid), entry.getValue().guards().bodies(), now);
             }
+            preview.tick(now);
             inspection.tick(now);
             replay.tick(now);
             if (now % 5 == 0) {
@@ -1886,12 +1891,18 @@ final class Game {
         Player player = intent.player();
         Input input = intent.action();
         if (intent.source() != player.getInstance() || online.get(player.getUuid()) != player) return;
-        if (input == Input.SWITCH) inspection.switched(player);
+        if (input == Input.SWITCH) {
+            preview.switched(player);
+            inspection.switched(player);
+        }
         if (input == Input.INSPECT) {
             if (intent.slot() == Cargo.KNIFE) inspection.press(player, now);
             return;
         }
-        if (input == Input.SWING && intent.slot() == Cargo.KNIFE) inspection.swing(player, now);
+        if (input == Input.SWING && intent.slot() == Cargo.KNIFE) {
+            preview.cancel(player);
+            inspection.swing(player, now);
+        }
         if (intent.source() == worlds.lobby()) return;
         if (input == Input.FOCUS_END) {
             // Preserve input order. The optional message can only end the sender's existing

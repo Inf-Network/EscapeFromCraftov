@@ -93,13 +93,21 @@ final class TerminalDialog {
             chest.tile(id, label, "normal", hint, action);
             return;
         }
-        // Bind both entry points to the same single-use page token.
+        shortcuts.add(linkButton(label, hint, action));
+    }
+
+    // Keep the same action above long preview lists and in the native action grid.
+    void headerButton(String label, String hint, Runnable action) {
+        rows.put("header", List.of(linkButton(label, hint, action)));
+    }
+
+    private Component linkButton(String label, String hint, Runnable action) {
         String command = bind(action);
         addButton(label, hint, command);
         Component shortcut = Component.text("【" + label + "】", NamedTextColor.GOLD)
                 .clickEvent(ClickEvent.runCommand(command));
         if (!hint.isEmpty()) shortcut = shortcut.hoverEvent(Component.text(hint));
-        shortcuts.add(shortcut);
+        return shortcut;
     }
 
     @Nullable ChestTerminal chest() { return chest; }

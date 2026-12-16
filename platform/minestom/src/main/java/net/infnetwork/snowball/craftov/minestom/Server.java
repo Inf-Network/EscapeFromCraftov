@@ -174,7 +174,10 @@ public final class Server {
                 }
             }
         });
-        events.addListener(PlayerChangeHeldSlotEvent.class, event -> input(game, event.getPlayer(), Game.Input.SWITCH));
+        events.addListener(PlayerChangeHeldSlotEvent.class, event -> {
+            // Some clients echo a server-selected slot. It is not a change of selection.
+            if (event.getOldSlot() != event.getNewSlot()) input(game, event.getPlayer(), Game.Input.SWITCH);
+        });
         // A shared map must remain immutable, including interactions with the template containers.
         events.addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
